@@ -60,7 +60,7 @@ internal sealed class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        NativeMethods.ApplyDarkTitleBar(Handle, Theme.Shell, Theme.Text);
+        NativeMethods.ApplyDarkTitleBar(Handle, Theme.Shell, Theme.Text, Theme.Border);
     }
 
     protected override async void OnShown(EventArgs e)

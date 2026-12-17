@@ -49,6 +49,7 @@ internal static partial class NativeMethods
 {
     public const int SwRestore = 9;
     public const int DwmwaUseImmersiveDarkMode = 20;
+    public const int DwmwaBorderColor = 34;
     public const int DwmwaCaptionColor = 35;
     public const int DwmwaTextColor = 36;
 
@@ -67,11 +68,13 @@ internal static partial class NativeMethods
     [LibraryImport("dwmapi.dll")]
     public static partial int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    public static void ApplyDarkTitleBar(IntPtr hwnd, Color caption, Color text)
+    public static void ApplyDarkTitleBar(IntPtr hwnd, Color caption, Color text, Color border)
     {
         var enabled = 1;
         DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref enabled, sizeof(int));
-        // Caption/text colors are Windows 11 only; older builds ignore the call.
+        // Border/caption/text colors are Windows 11 only; older builds ignore the call.
+        var borderRef = ColorTranslator.ToWin32(border);
+        DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref borderRef, sizeof(int));
         var captionRef = ColorTranslator.ToWin32(caption);
         DwmSetWindowAttribute(hwnd, DwmwaCaptionColor, ref captionRef, sizeof(int));
         var textRef = ColorTranslator.ToWin32(text);

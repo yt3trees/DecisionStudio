@@ -1291,6 +1291,7 @@ kbd {
   container: workspace / inline-size;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   padding: 20px;
 }
 .profile-workspace {
