@@ -30,7 +30,7 @@ Test cases that pass only barely are reported as `WARN`, so you notice decisions
 - Build it with your agent: over MCP an agent can read the authoring guide, save profiles and run tests, so "create a decision for this requirement and fix it until all tests pass" just works
 - Batch runs: judge every file under a folder, filtered by pattern, modified time or keyword, and export to CSV
 - Desktop app: runs as a WebView2 window app and can be published self-contained
-- Instructions can be in any language: one sample profile is intentionally kept in Japanese
+- You can write instructions in any language. The sample profiles include English and Japanese examples.
 
 ## Quick start
 
@@ -48,7 +48,7 @@ On Windows you can also run it as a window app:
 dotnet run --project src/Decision.Desktop
 ```
 
-`profiles/` ships with five samples: a command safety gate, a PR risk gate, bug triage, inquiry routing, and meeting action-item extraction.
+`profiles/` includes English and Japanese profiles and tests for command safety, PR risk, bug triage, and inquiry routing. The Japanese versions have `-ja` at the end of their IDs. The meeting action-item sample (`daily-ops/meeting-action-check`) is available in Japanese only.
 
 ## A profile
 

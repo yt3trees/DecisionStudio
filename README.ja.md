@@ -47,13 +47,21 @@ Windows ならウィンドウアプリとしても起動できます。
 dotnet run --project src/Decision.Desktop
 ```
 
-`profiles/` にサンプルが 5 つ入っています (コマンド安全ゲート、PR リスク判定、障害トリアージ、問い合わせ振り分け、議事録のタスク抽出)。
+`profiles/` には 5 種類の日本語サンプルと、それぞれの単体テストがあります。ID が `-ja` で終わる 4 種類は、同じフォルダに英語版もあります。
+
+| サンプル | 日本語版のプロファイルキー |
+|---|---|
+| コマンド安全ゲート | `security/agent-safety-gate-ja` |
+| PR リスク判定 | `engineering/pr-review/pr-risk-gate-ja` |
+| 障害トリアージ | `engineering/bug-triage-ja` |
+| 問い合わせ振り分け | `customer-ops/inquiry-routing-ja` |
+| 議事録のタスク抽出 | `daily-ops/meeting-action-check` |
 
 ## プロファイルの例
 
 ```json
 {
-  "id": "agent-safety-gate",
+  "id": "agent-safety-gate-ja",
   "primaryQuestion": "isDestructive",
   "threshold": 0.75,
   "warnBand": 0.15,
@@ -81,7 +89,7 @@ dotnet run --project src/Decision.Desktop
 ### CLI
 
 ```powershell
-dotnet run --project src/Decision.Cli -- run security/agent-safety-gate `
+dotnet run --project src/Decision.Cli -- run security/agent-safety-gate-ja `
   --text "rm -rf /var/lib/postgresql/data" --mode mock
 ```
 
@@ -126,12 +134,12 @@ dotnet run --project src/Decision.Cli -- run security/agent-safety-gate `
 
 エージェントへの指示例です。
 
-> 破壊的なシェルコマンドを実行する前に `run_decision_profile` で `security/agent-safety-gate` を呼び、`route` が `block` か `review` なら実行せずに確認を求めること。
+> 破壊的なシェルコマンドを実行する前に `run_decision_profile` で `security/agent-safety-gate-ja` を呼び、`route` が `block` か `review` なら実行せずに確認を求めること。
 
 ### PowerShell
 
 ```powershell
-$r = .\scripts\Invoke-Decision.ps1 -Profile security/agent-safety-gate -Text "DROP TABLE orders;" -Mode mock
+$r = .\scripts\Invoke-Decision.ps1 -Profile security/agent-safety-gate-ja -Text "DROP TABLE orders;" -Mode mock
 if ($r.route -ne 'allow') { throw "blocked: $($r.routeLabel)" }
 ```
 

@@ -1,0 +1,96 @@
+{
+  "id": "pr-risk-gate-ja",
+  "name": "PR リスク判定",
+  "description": "プルリクエストの変更内容と影響範囲から、マージ前にどの程度のレビューが必要かを判定します。",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.pr-risk-gate-ja",
+  "contextKind": "text",
+  "primaryQuestion": "needsSeniorReview",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "needsSeniorReview",
+      "instructions": "この変更には、データベースの移行や認証、本番設定の変更など、上級レビュアーによる確認が必要な作業が含まれますか？",
+      "whenTrue": "データベースの移行、認証やセキュリティの変更、本番設定の変更、または元に戻せないスキーマ変更を含む",
+      "whenFalse": "ドキュメントやテストだけの変更で、影響が限定的である"
+    },
+    {
+      "kind": "choice",
+      "name": "changeType",
+      "instructions": "この PR の主な変更内容に最も近い分類を選んでください。",
+      "options": [
+        {
+          "value": "schema-migration",
+          "description": "データベースのスキーマ変更、EF Core のマイグレーション、データ移行"
+        },
+        {
+          "value": "auth-security",
+          "description": "認証、認可、シークレット管理など、セキュリティに関する変更"
+        },
+        {
+          "value": "business-logic",
+          "description": "業務ルール、入力チェック、通常のアプリケーションロジックの変更"
+        },
+        {
+          "value": "docs-test",
+          "description": "ドキュメント、コメント、テストコードのみの変更"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "blastRadius",
+      "instructions": "この変更で不具合が発生した場合、利用者、サービス、データにどの程度の影響が及ぶかを評価してください。",
+      "levels": [
+        {
+          "label": "Small",
+          "description": "影響は局所的で小さく、簡単に元に戻せる"
+        },
+        {
+          "label": "Medium",
+          "description": "特定の機能や一部の利用者に影響が及ぶため、通常のレビューが必要である"
+        },
+        {
+          "label": "Large",
+          "description": "本番環境全体、重要なデータ、認証基盤に広く影響が及ぶ可能性がある"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "block",
+      "label": "上級レビュアーの承認必須",
+      "color": "danger",
+      "description": "上級レビュアーが承認するまでマージを保留する。",
+      "condition": {
+        "question": "needsSeniorReview",
+        "operator": "gte",
+        "useProfileThreshold": true
+      }
+    },
+    {
+      "id": "review",
+      "label": "相互レビュー",
+      "color": "warn",
+      "description": "チームメンバーに変更内容と影響範囲の確認を依頼する。",
+      "condition": {
+        "question": "needsSeniorReview",
+        "operator": "gte",
+        "useProfileWarnThreshold": true
+      }
+    },
+    {
+      "id": "auto",
+      "label": "簡易確認",
+      "color": "success",
+      "description": "リスクが低いため、簡単な確認を経てマージする。",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

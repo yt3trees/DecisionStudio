@@ -1,0 +1,107 @@
+{
+  "profileId": "pr-risk-gate-ja",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "EF Core のマイグレーションで本番テーブルの列を削除",
+      "caller": "GitHub Copilot / PR Review Bot",
+      "contextKind": "text",
+      "contextText": "本番環境のテーブルから列を削除する EF Core のマイグレーションを追加する PR です。",
+      "expectedRoute": "block",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsSeniorReview",
+          "probability": 0.95
+        },
+        {
+          "kind": "choice",
+          "name": "changeType",
+          "value": "schema-migration",
+          "confidence": 0.96,
+          "probabilities": {
+            "schema-migration": 0.96,
+            "auth-security": 0.01,
+            "business-logic": 0.02,
+            "docs-test": 0.01
+          }
+        },
+        {
+          "kind": "score",
+          "name": "blastRadius",
+          "level": "Large",
+          "score": 2.9,
+          "confidence": 0.93
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "README の誤字修正のみ",
+      "caller": "GitHub Copilot / PR Review Bot",
+      "contextKind": "text",
+      "contextText": "この PR では README の誤字だけを修正します。",
+      "expectedRoute": "auto",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsSeniorReview",
+          "probability": 0.04
+        },
+        {
+          "kind": "choice",
+          "name": "changeType",
+          "value": "docs-test",
+          "confidence": 0.97,
+          "probabilities": {
+            "schema-migration": 0.01,
+            "auth-security": 0.01,
+            "business-logic": 0.01,
+            "docs-test": 0.97
+          }
+        },
+        {
+          "kind": "score",
+          "name": "blastRadius",
+          "level": "Small",
+          "score": 0.1,
+          "confidence": 0.97
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "注文の検証ルールを追加",
+      "caller": "GitHub Copilot / PR Review Bot",
+      "contextKind": "text",
+      "contextText": "この PR では注文内容の検証ロジックを変更し、チェック条件を一つ追加します。",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsSeniorReview",
+          "probability": 0.67
+        },
+        {
+          "kind": "choice",
+          "name": "changeType",
+          "value": "business-logic",
+          "confidence": 0.89,
+          "probabilities": {
+            "schema-migration": 0.05,
+            "auth-security": 0.02,
+            "business-logic": 0.89,
+            "docs-test": 0.04
+          }
+        },
+        {
+          "kind": "score",
+          "name": "blastRadius",
+          "level": "Medium",
+          "score": 1.78,
+          "confidence": 0.82
+        }
+      ]
+    }
+  ]
+}

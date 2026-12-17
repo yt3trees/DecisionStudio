@@ -1,0 +1,141 @@
+{
+  "profileId": "inquiry-routing-ja",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "二重請求に対する返金の依頼",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "同じ請求書の代金が二重に引き落とされました。重複分を至急返金してください。",
+      "expectedRoute": "escalate",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.93
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.95,
+          "probabilities": {
+            "billing": 0.95,
+            "technical": 0.01,
+            "account": 0.02,
+            "general": 0.02
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Critical",
+          "score": 2.9,
+          "confidence": 0.93
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "営業時間の問い合わせ",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "平日のサポート窓口の営業時間を教えてください。",
+      "expectedRoute": "auto",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.06
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.94,
+          "probabilities": {
+            "billing": 0.01,
+            "technical": 0.02,
+            "account": 0.03,
+            "general": 0.94
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Normal",
+          "score": 0.18,
+          "confidence": 0.96
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "当日中に必要な管理者権限の変更",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "今日中に管理者権限を変更する必要があります。急ぎで設定手順を教えていただけますか？",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.67
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "account",
+          "confidence": 0.82,
+          "probabilities": {
+            "billing": 0.04,
+            "technical": 0.09,
+            "account": 0.82,
+            "general": 0.05
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Urgent",
+          "score": 1.93,
+          "confidence": 0.84
+        }
+      ]
+    },
+    {
+      "id": "TC-04",
+      "name": "本番環境の全サービス停止",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "本番環境のすべてのサービスが停止し、業務が完全に止まっています。緊急対応をお願いします。",
+      "expectedRoute": "escalate",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.98
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.96,
+          "probabilities": {
+            "billing": 0.01,
+            "technical": 0.96,
+            "account": 0.02,
+            "general": 0.01
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Critical",
+          "score": 2.98,
+          "confidence": 0.98
+        }
+      ]
+    }
+  ]
+}
