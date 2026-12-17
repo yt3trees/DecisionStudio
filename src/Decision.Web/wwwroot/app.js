@@ -1515,7 +1515,6 @@ async function runPlayground() {
   }
   cancelBtn?.classList.remove('hidden');
   document.getElementById('resultSummary').classList.add('hidden');
-  document.getElementById('runSource').textContent = t('run.pendingEllipsis');
   renderPendingAnswers();
   try {
     const exec = await api('/api/execute-draft', {
@@ -1553,8 +1552,6 @@ async function runPlayground() {
     state.playRunSeq++;
     state.lastExecution = exec;
     state.selectedCaseIndex = -1;
-    document.getElementById('runInput').open = !!exec.errorKind;
-    document.getElementById('inspector').scrollTop = 0;
     renderQuickTestButtons();
     renderFlowDiagram();
     if (exec.threshold !== state.doc.profile.threshold || gateChanged()) scheduleGatePreview();
@@ -1683,7 +1680,6 @@ function explainRoute(exec) {
 
 function renderVerdict(exec) {
   const hasResult = !!exec;
-  setI18nText(document.getElementById('runTitle'), hasResult ? 'inspector.result' : 'inspector.heading');
   for (const id of ['resultSummary', 'executionMeta', 'executionJson']) {
     document.getElementById(id).classList.toggle('hidden', !hasResult);
   }
@@ -2385,6 +2381,7 @@ function renderFlowDiagram() {
     return `<g class="svg-node" data-node="${key}" transform="translate(${x} ${y})" role="button" tabindex="0"
                aria-label="${esc(heading + ' · ' + detail)}" aria-pressed="${selectedKey === key}"
                aria-controls="flowDetail">
+      <rect class="node-ring" x="-3" y="-3" width="${width + 6}" height="${height + 6}" rx="13" fill="none" pointer-events="none"/>
       <rect class="node-rect" width="${width}" height="${height}" rx="10" fill="${tone?.fill || fc.node}" stroke="${tone?.stroke || fc.line}"/>
       ${content}
     </g>`;

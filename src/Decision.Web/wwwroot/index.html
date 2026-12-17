@@ -207,16 +207,6 @@
 
         <!-- Run inspector -->
         <aside id="inspector" class="inspector" aria-label="Run and results" data-i18n-aria-label="inspector.aria">
-          <div class="inspector-head">
-            <h2 id="runTitle" data-i18n="inspector.heading">Run</h2>
-            <span id="runSource" class="muted small"></span>
-          </div>
-          <div class="result-summary hidden" id="resultSummary" aria-live="polite">
-            <span id="playRouteBadge" class="badge"></span>
-            <div id="resultReason"></div>
-            <div id="resultGauge"></div>
-            <div id="playRunStamp" class="run-stamp hidden"></div>
-          </div>
           <div class="inspector-input">
             <details id="runInput" open>
               <summary><span data-i18n="inspector.input">Input</span><span id="inputPreview" class="truncate muted small"></span></summary>
@@ -244,6 +234,16 @@
             <p id="liveModeNote" class="live-note hidden" data-i18n="run.liveNote"></p>
           </div>
 
+          <section class="result-summary hidden" id="resultSummary" aria-live="polite">
+            <div class="inspector-head">
+              <h2 data-i18n="inspector.result">Decision</h2>
+              <span id="runSource" class="muted small"></span>
+            </div>
+            <span id="playRouteBadge" class="badge"></span>
+            <div id="resultReason"></div>
+            <div id="resultGauge"></div>
+            <div id="playRunStamp" class="run-stamp hidden"></div>
+          </section>
           <div class="result-details">
             <details open>
               <summary data-i18n="inspector.answers">Per-question results</summary>

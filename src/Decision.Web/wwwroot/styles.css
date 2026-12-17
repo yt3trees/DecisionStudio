@@ -1452,10 +1452,11 @@ kbd {
 .tc-pill-btn:hover { color: var(--fg-default); border-color: var(--border-strong); }
 .tc-pill-btn.active { background: var(--accent-subtle); border-color: rgba(91, 99, 255, 0.55); color: var(--fg-default); }
 
-.svg-node:is(:hover, :focus-visible) .node-rect { stroke: var(--accent-fg); stroke-width: 2; }
-.svg-node[aria-pressed="true"] .node-rect {
-  outline: 2px solid var(--accent-fg); outline-offset: 3px; border-radius: 10px;
-}
+/* SVG strokes follow the rounded corners consistently in Chromium and WebView2. */
+.svg-node:focus-visible { outline: none; }
+.svg-node:hover .node-rect { stroke: var(--accent-fg); stroke-width: 2; }
+.svg-node:is([aria-pressed="true"], :focus-visible) .node-ring { stroke: var(--accent-fg); stroke-width: 2; }
+.svg-node:focus-visible:not([aria-pressed="true"]) .node-ring { stroke-dasharray: 4 3; }
 .svg-node { transition: opacity 0.15s; }
 
 /* Inspector */
@@ -1471,7 +1472,7 @@ kbd {
 }
 .inspector > * { flex-shrink: 0; }
 .inspector-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.result-summary { display: grid; gap: 9px; min-width: 0; }
+.result-summary { display: grid; gap: 9px; min-width: 0; border-top: 1px solid var(--border-muted); padding-top: 14px; }
 .result-summary .badge { justify-self: start; max-width: 100%; white-space: normal; border-radius: 8px; font-size: 16px; padding: 5px 10px; }
 #resultReason { font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 #resultGauge:empty, #resultReason:empty { display: none; }
@@ -1480,7 +1481,9 @@ kbd {
 .result-meter i { position: absolute; top: -4px; width: 2px; height: 14px; background: var(--fg-default); }
 .result-scale { display: flex; justify-content: space-between; color: var(--fg-muted); font-size: 11px; }
 .inspector summary { cursor: pointer; font-size: 13px; font-weight: 600; padding-block: 8px; }
-.inspector details { border-top: 1px solid var(--border-muted); min-width: 0; }
+.result-details details { border-top: 1px solid var(--border-muted); min-width: 0; }
+#runInput summary { font-size: 16px; font-weight: 650; padding-top: 0; }
+#runInput summary::marker { font-size: 12px; color: var(--fg-muted); }
 .inspector .answers-list { margin: 4px 0 12px; }
 #runInput .code-textarea { margin-top: 8px; width: 100%; }
 #inputPreview { display: inline-block; max-width: 54%; vertical-align: middle; margin-left: 10px; font-weight: 400; }
@@ -1636,10 +1639,11 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
   .inspector {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: "head head" "summary details" "input details" "foot foot";
+    grid-template-areas: "input details" "summary details" "foot foot";
+    grid-template-rows: auto 1fr auto;
     column-gap: 20px; row-gap: 12px; align-items: start;
   }
-  .inspector-head { grid-area: head; }
+  .result-details details:first-child { border-top: none; }
   .inspector-input { grid-area: input; }
   .result-summary { grid-area: summary; }
   .result-details { grid-area: details; }
