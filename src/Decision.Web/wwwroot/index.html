@@ -17,8 +17,8 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css" />
-  <link rel="stylesheet" href="/chat.css" />
+  <link rel="stylesheet" href="/styles.css?v=nav2" />
+  <link rel="stylesheet" href="/chat.css?v=nav2" />
 </head>
 <body>
   <div id="appShell" class="app-shell">
@@ -40,13 +40,18 @@
         </button>
       </div>
 
+      <div class="view-switch" role="tablist" aria-label="View" data-i18n-aria-label="view.aria">
+        <button id="viewTabProfile" class="view-tab active" type="button" role="tab" aria-selected="true" data-view-tab="profile" onclick="navigateTo('profile')"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l7 7-7 7-7-7z"></path></svg><span data-i18n="view.profiles">Profiles</span></button>
+        <button id="viewTabPipeline" class="view-tab" type="button" role="tab" aria-selected="false" data-view-tab="pipeline" onclick="navigateTo('pipeline')"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="4.5" height="4" rx="1"></rect><rect x="8" y="8" width="4.5" height="4" rx="1"></rect><rect x="13" y="12" width="4.5" height="4" rx="1"></rect><path d="M7 6h2.5v2M12.5 10H15v2"></path></svg><span data-i18n="view.pipelines">Pipelines</span></button>
+      </div>
+
       <label class="sidebar-search">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="9" r="5.5"></circle><path d="M13.2 13.2L17 17" stroke-linecap="round"></path></svg>
-        <input id="treeFilterInput" type="search" placeholder="Search profiles" aria-label="Search profiles" data-i18n-placeholder="search.placeholder" data-i18n-aria-label="search.placeholder" oninput="renderTree()" />
+        <input id="treeFilterInput" type="search" placeholder="Search profiles" aria-label="Search profiles" data-i18n-placeholder="search.placeholder" data-i18n-aria-label="search.placeholder" oninput="renderSidebarList()" />
         <kbd>Ctrl K</kbd>
       </label>
 
-      <div class="sidebar-section-head">
+      <div id="profileTreeHead" class="sidebar-section-head">
         <span data-i18n="tree.heading">Profiles</span>
         <div class="sidebar-actions">
           <button class="icon-btn" type="button" title="New folder" aria-label="New folder" data-i18n-title="tree.newFolder" data-i18n-aria-label="tree.newFolder" onclick="openCreateFolderModal('')">
@@ -61,42 +66,53 @@
         </div>
       </div>
       <div id="folderTree" class="tree-container" role="tree" aria-label="Profiles" data-i18n-aria-label="tree.heading"></div>
+      <div id="pipelineTreeHead" class="sidebar-section-head hidden">
+        <span data-i18n="view.pipelines">Pipelines</span>
+        <div class="sidebar-actions">
+          <button class="icon-btn" type="button" title="New pipeline" aria-label="New pipeline" data-i18n-title="pipe.newTitle" data-i18n-aria-label="pipe.newTitle" onclick="newPipelineFromSidebar()">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5.5 2.5h6l3.5 3.5v10a1.5 1.5 0 01-1.5 1.5h-8A1.5 1.5 0 014 16V4a1.5 1.5 0 011.5-1.5z"></path><path d="M9.5 9v5M7 11.5h5" stroke-linecap="round"></path></svg>
+          </button>
+          <button class="icon-btn" type="button" title="Reload" aria-label="Reload" data-i18n-title="tree.reload" data-i18n-aria-label="tree.reload" onclick="reloadPipelineList()">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M16 10a6 6 0 11-1.8-4.3"></path><path d="M16 3.5v3.2h-3.2"></path></svg>
+          </button>
+        </div>
+      </div>
+      <div id="pipelineTree" class="tree-container hidden" role="tree" aria-label="Pipelines" data-i18n-aria-label="view.pipelines"></div>
 
-      <nav class="sidebar-nav" aria-label="Tools" data-i18n-aria-label="tools.heading">
-        <div class="sidebar-section-head"><span data-i18n="tools.heading">Tools</span></div>
-        <button id="pipelinesNavBtn" class="nav-item" type="button" onclick="openPipelinesTab()">
-          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="4.5" height="4" rx="1"></rect><rect x="8" y="8" width="4.5" height="4" rx="1"></rect><rect x="13" y="12" width="4.5" height="4" rx="1"></rect><path d="M7 6h2.5v2M12.5 10H15v2"></path></svg>
-          <span data-i18n="tools.pipelines">Pipelines</span><kbd>Ctrl 3</kbd>
-        </button>
-        <button id="chatNavBtn" class="nav-item" type="button" onclick="toggleChat()">
-          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5h12a1.5 1.5 0 011.5 1.5v7a1.5 1.5 0 01-1.5 1.5H9l-3.5 3v-3H4A1.5 1.5 0 012.5 13V6A1.5 1.5 0 014 4.5z"></path><path d="M10 7.2l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7z"></path></svg>
-          <span data-i18n="tools.chat">AI chat</span><kbd>Ctrl J</kbd>
-        </button>
-        <button id="historyModalBtn" class="nav-item" type="button" onclick="openHistoryModal()">
+      <nav class="sidebar-nav" aria-label="Workspace" data-i18n-aria-label="nav.workspace">
+        <div class="sidebar-section-head"><span data-i18n="nav.workspace">Workspace</span></div>
+        <button id="historyNavBtn" class="nav-item" type="button" onclick="openGlobalHistory()" aria-keyshortcuts="Control+Shift+H">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"></circle><path d="M10 6v4.2l2.8 1.8"></path></svg>
-          <span data-i18n="tools.history">Run history</span><kbd>Ctrl H</kbd>
+          <span data-i18n="tools.historyAll">Run history (all)</span>
         </button>
-        <button id="runAllTestsBtn" class="nav-item" type="button" onclick="runAllTests()">
-          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h7M3.5 10h7M3.5 14.5h5"></path><path d="M12.5 12.5l2 2 3.5-4"></path></svg>
-          <span data-i18n="tools.runAll">Test all suites</span>
+        <button id="chatNavBtn" class="nav-item" type="button" onclick="toggleChat()" data-opens="panel">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5h12a1.5 1.5 0 011.5 1.5v7a1.5 1.5 0 01-1.5 1.5H9l-3.5 3v-3H4A1.5 1.5 0 012.5 13V6A1.5 1.5 0 014 4.5z"></path><path d="M10 7.2l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7z"></path></svg>
+          <span data-i18n="tools.chat">AI chat</span><kbd>Ctrl J</kbd><i class="nav-opens" aria-hidden="true">◨</i>
         </button>
-        <button id="mcpModalBtn" class="nav-item" type="button" onclick="openMcpModal()">
+      </nav>
+
+      <nav class="sidebar-nav" aria-label="Integration" data-i18n-aria-label="nav.integration">
+        <div class="sidebar-section-head"><span data-i18n="nav.integration">Integration</span></div>
+        <button id="mcpModalBtn" class="nav-item" type="button" onclick="openMcpModal()" data-opens="modal">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11 4.5l-2 11"></path></svg>
-          <span data-i18n="tools.mcp">MCP / CLI integration</span>
+          <span data-i18n="tools.mcp">MCP / CLI integration</span><i class="nav-opens" aria-hidden="true">⧉</i>
         </button>
-        <a id="manualLink" class="nav-item" href="/manual?lang=en" data-manual-link target="_blank" rel="noopener noreferrer">
+        <a id="manualLink" class="nav-item" href="/manual?lang=en" data-manual-link target="_blank" rel="noopener noreferrer" data-opens="page">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"></circle><path d="M8 8a2 2 0 113 1.7c-.7.4-1 .8-1 1.5"></path><path d="M10 13.8v.2"></path></svg>
-          <span data-i18n="tools.manual">Manual</span><kbd>F1</kbd>
+          <span data-i18n="tools.manual">Manual</span><kbd>F1</kbd><i class="nav-opens" aria-hidden="true">↗</i>
         </a>
       </nav>
 
       <div class="sidebar-foot">
-        <div class="sidebar-path">
-          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 6.5a2 2 0 012-2h3.2l1.8 2h6a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2z"></path></svg>
-          <span id="profilesPathHint" class="mono truncate" title="">profiles/</span>
-        </div>
-        <div class="sidebar-prefs">
-        <div class="theme-switch" role="radiogroup" aria-label="Color theme" data-i18n-aria-label="theme.aria">
+        <details id="settingsMenu" class="settings-menu">
+          <summary class="nav-item settings-btn">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="2.6"></circle><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"></path></svg>
+            <span data-i18n="settings.heading">Settings</span>
+          </summary>
+          <div class="settings-pop">
+            <div class="settings-row">
+              <span class="settings-label" data-i18n="settings.theme">Theme</span>
+              <div class="theme-switch" role="radiogroup" aria-label="Color theme" data-i18n-aria-label="theme.aria">
           <button class="theme-btn" type="button" role="radio" data-theme="system" title="Match system setting" aria-label="System" data-i18n-title="theme.systemTitle" data-i18n-aria-label="theme.systemAria" onclick="setThemePreference('system')">
             <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10" rx="2"></rect><path d="M7 16.5h6M10 13.5v3"></path></svg>
             <span data-i18n="theme.system">Auto</span>
@@ -110,11 +126,23 @@
             <span data-i18n="theme.dark">Dark</span>
           </button>
         </div>
-        <div class="lang-switch" role="radiogroup" aria-label="Language" data-i18n-aria-label="lang.aria">
+            </div>
+            <div class="settings-row">
+              <span class="settings-label" data-i18n="settings.language">Language</span>
+              <div class="lang-switch" role="radiogroup" aria-label="Language" data-i18n-aria-label="lang.aria">
           <button class="theme-btn lang-btn" type="button" role="radio" data-lang="en" lang="en" title="English" onclick="setLanguage('en')">EN</button>
           <button class="theme-btn lang-btn" type="button" role="radio" data-lang="ja" lang="ja" title="日本語" onclick="setLanguage('ja')">日本語</button>
         </div>
-        </div>
+            </div>
+            <div class="settings-row">
+              <span class="settings-label" data-i18n="settings.profilesDir">Profiles folder</span>
+              <div class="sidebar-path">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 6.5a2 2 0 012-2h3.2l1.8 2h6a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2z"></path></svg>
+                <span id="profilesPathHint" class="mono truncate" title="">profiles/</span>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
       <div id="sidebarResizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" data-i18n-aria-label="sidebar.resize" tabindex="0" aria-valuemin="200" aria-valuemax="480"></div>
     </aside>
@@ -135,7 +163,6 @@
           <div class="page-title-block">
             <div class="page-title-row">
               <h1 id="profileTitle">Loading...</h1>
-              <span id="modePill" class="status-pill hidden" title="" data-i18n-title="header.liveTitle"><span class="status-dot"></span><span id="modePillText">Live</span></span>
               <span id="dirtyBadge" class="status-pill is-warn hidden"><span class="status-dot"></span><span data-i18n="header.unsaved">Unsaved</span></span>
               <div class="page-meta">
                 <span id="headerBreadcrumb" class="hidden"></span>
@@ -156,16 +183,51 @@
                       <code id="mcpChip" class="mono"></code>
                       <button class="btn btn-ghost btn-sm" type="button" onclick="copyTextById('mcpChip')" data-i18n="common.copy">Copy</button>
                     </div>
+                    <div class="meta-menu-row meta-menu-row-top">
+                      <span class="meta-menu-label" data-i18n="meta.pipelines">Pipelines</span>
+                      <div id="profilePipelinesList" class="meta-pipeline-list"></div>
+                    </div>
                   </div>
                 </details>
               </div>
             </div>
           </div>
           <div class="page-actions">
-            <button id="runTestsHeaderBtn" class="btn btn-default" type="button" title="" data-i18n-title="header.runTestsTitle" onclick="runCurrentTests()" data-i18n="header.runTests">Run tests</button>
+            <div class="mode-switch head-mode-switch" role="group" aria-label="Run mode" data-i18n-aria-label="inspector.modeAria">
+              <button id="modeMockBtn" class="mode-btn active" type="button" data-mode-btn="mock" aria-pressed="true" title="" data-i18n-title="mode.mockTitle" onclick="requestMode('mock')">Mock</button>
+              <button id="modeLiveBtn" class="mode-btn" type="button" data-mode-btn="live" aria-pressed="false" title="" data-i18n-title="mode.liveTitle" onclick="requestMode('live')">Live</button>
+            </div>
+            <div class="split-btn">
+              <button id="runTestsHeaderBtn" class="btn btn-default split-main" type="button" title="" data-i18n-title="header.runTestsTitle" onclick="runCurrentTests()" data-i18n="header.runTests">Run tests</button>
+              <details class="split-menu">
+                <summary class="btn btn-default split-toggle" title="" aria-label="More test runs" data-i18n-title="testRun.more" data-i18n-aria-label="testRun.more">
+                  <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+                </summary>
+                <div class="split-pop" role="menu">
+                  <button class="split-item" type="button" role="menuitem" onclick="runCurrentTests()"><span data-i18n="testRun.current">This profile</span><kbd>Ctrl Shift Enter</kbd></button>
+                  <button id="rerunFailedTestsBtn" class="split-item" type="button" role="menuitem" onclick="rerunFailedTests()" disabled><span data-i18n="testRun.failed">Failed cases only</span><span id="rerunFailedCount" class="counter">0</span></button>
+                  <button class="split-item" type="button" role="menuitem" onclick="runAllTests()"><span data-i18n="testRun.all">All profiles</span></button>
+                </div>
+              </details>
+            </div>
             <button id="saveProfileBtn" class="btn btn-primary" type="button" title="Save changes (Ctrl+S)" data-i18n-title="header.saveTitle" onclick="saveCurrentProfile()" data-i18n="common.save">Save</button>
           </div>
           <p id="profileDesc" class="page-desc"></p>
+          <nav class="mode-tabs" role="tablist" aria-label="Profile modes" data-i18n-aria-label="tabs.aria">
+            <button id="tabbtn-try" class="nav-tab active" data-tab="try" role="tab" aria-selected="true" aria-controls="tab-try" tabindex="0" onclick="switchMode('try')"><span data-i18n="tabs.try">Try</span></button>
+            <button id="tabbtn-editor" class="nav-tab" data-tab="editor" role="tab" aria-selected="false" aria-controls="tab-editor" tabindex="-1" onclick="switchMode('editor')"><span data-i18n="tabs.edit">Edit</span></button>
+            <button id="tabbtn-tests" class="nav-tab" data-tab="tests" role="tab" aria-selected="false" aria-controls="tab-tests" tabindex="-1" onclick="switchMode('tests')"><span data-i18n="tabs.tests">Tests</span> <span id="tabTestCount" class="counter">0</span></button>
+            <button id="tabbtn-history" class="nav-tab" data-tab="history" role="tab" aria-selected="false" aria-controls="tab-history" tabindex="-1" onclick="switchMode('history')"><span data-i18n="tabs.history">History</span></button>
+            <button id="tabbtn-json" class="nav-tab" data-tab="json" role="tab" aria-selected="false" aria-controls="tab-json" tabindex="-1" onclick="switchMode('json')">JSON</button>
+          </nav>
+          <!-- Shown only when the result column has dropped below (narrow screen or chat open): the verdict stays in view. -->
+          <button id="resultPeek" class="result-peek hidden" type="button" onclick="scrollToResult()" aria-controls="inspector">
+            <span class="result-peek-label" data-i18n="peek.label">Result</span>
+            <span id="resultPeekRoute" class="badge"></span>
+            <span id="resultPeekReason" class="result-peek-reason"></span>
+            <span id="resultPeekSource" class="result-peek-source"></span>
+            <span class="result-peek-more" data-i18n="peek.details">Details ↓</span>
+          </button>
         </header>
 
         <section class="canvas-card" aria-label="Decision flow" data-i18n-aria-label="flow.aria">
@@ -218,33 +280,6 @@
 
         <!-- Run inspector -->
         <aside id="inspector" class="inspector" aria-label="Run and results" data-i18n-aria-label="inspector.aria">
-          <div class="inspector-input">
-            <details id="runInput" open>
-              <summary><span data-i18n="inspector.input">Input</span><span id="inputPreview" class="truncate muted small"></span></summary>
-              <div class="inspector-input-bar">
-                <select id="playContextKind" onchange="playInputChanged()" class="input-sm" aria-label="Input type" data-i18n-aria-label="inspector.kindAria">
-                  <option value="text">text</option>
-                  <option value="json">json</option>
-                </select>
-                <button class="btn btn-ghost btn-sm" type="button" title="" data-i18n-title="inspector.openFileTitle" onclick="pickSingleFile()" data-i18n="inspector.openFile">Open file</button>
-                <input id="singleFileInput" type="file" class="hidden" onchange="loadSingleLocalFile(this)" />
-              </div>
-              <textarea id="playContextText" oninput="playInputChanged()" class="code-textarea" rows="5" placeholder="" data-i18n-placeholder="inspector.placeholder"></textarea>
-            </details>
-            <div id="runRow" class="run-row">
-              <div class="mode-switch run-mode-switch" role="group" aria-label="Run mode" data-i18n-aria-label="inspector.modeAria">
-                <button id="modeMockBtn" class="mode-btn active" type="button" aria-pressed="true" title="" data-i18n-title="mode.mockTitle" onclick="setMode('mock')">Mock</button>
-                <button id="modeLiveBtn" class="mode-btn" type="button" aria-pressed="false" title="" data-i18n-title="mode.liveTitle" onclick="setMode('live')">Live</button>
-              </div>
-              <button id="playRunBtn" class="btn btn-primary btn-block" type="button" onclick="runPlayground()">
-                <span class="run-spinner" aria-hidden="true"></span>
-                <span class="btn-label">Run decision</span><kbd>Ctrl Enter</kbd>
-              </button>
-              <button id="playCancelBtn" class="btn btn-danger hidden" type="button" title="" data-i18n-title="run.cancelTitle" onclick="cancelPlayground()" data-i18n="run.cancel">Cancel</button>
-            </div>
-            <p id="liveModeNote" class="live-note hidden" data-i18n="run.liveNote"></p>
-          </div>
-
           <section class="result-summary hidden" id="resultSummary" aria-live="polite">
             <div class="inspector-head">
               <h2 data-i18n="inspector.result">Decision</h2>
@@ -275,14 +310,33 @@
         </aside>
 
         <section class="editor-area">
-          <nav class="underline-nav" role="tablist" aria-label="Editor tabs" data-i18n-aria-label="tabs.aria">
-            <button id="tabbtn-tests" class="nav-tab active" data-tab="tests" role="tab" aria-selected="true" aria-controls="tab-tests" tabindex="0" onclick="switchTab('tests')"><span data-i18n="tabs.tests">Unit tests</span> <span id="tabTestCount" class="counter">0</span></button>
-            <button id="tabbtn-editor" class="nav-tab" data-tab="editor" role="tab" aria-selected="false" aria-controls="tab-editor" tabindex="-1" onclick="switchTab('editor')" data-i18n="tabs.editor">Questions &amp; routes</button>
-            <button id="tabbtn-batch" class="nav-tab" data-tab="batch" role="tab" aria-selected="false" aria-controls="tab-batch" tabindex="-1" onclick="switchTab('batch')" data-i18n="tabs.batch">Batch run</button>
-            <button id="tabbtn-json" class="nav-tab" data-tab="json" role="tab" aria-selected="false" aria-controls="tab-json" tabindex="-1" onclick="switchTab('json')">JSON</button>
-          </nav>
 
-        <section id="tab-tests" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-tests">
+        <section id="tab-try" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-try">
+          <div class="panel-card try-card inspector-input">
+            <details id="runInput" open>
+              <summary><span data-i18n="inspector.input">Input</span><span id="inputPreview" class="truncate muted small"></span></summary>
+              <div class="inspector-input-bar">
+                <select id="playContextKind" onchange="playInputChanged()" class="input-sm" aria-label="Input type" data-i18n-aria-label="inspector.kindAria">
+                  <option value="text">text</option>
+                  <option value="json">json</option>
+                </select>
+                <button class="btn btn-ghost btn-sm" type="button" title="" data-i18n-title="inspector.openFileTitle" onclick="pickSingleFile()" data-i18n="inspector.openFile">Open file</button>
+                <input id="singleFileInput" type="file" class="hidden" onchange="loadSingleLocalFile(this)" />
+              </div>
+              <textarea id="playContextText" oninput="playInputChanged()" class="code-textarea" rows="5" placeholder="" data-i18n-placeholder="inspector.placeholder"></textarea>
+            </details>
+            <div id="runRow" class="run-row">
+              <button id="playRunBtn" class="btn btn-primary btn-block" type="button" onclick="runPlayground()">
+                <span class="run-spinner" aria-hidden="true"></span>
+                <span class="btn-label">Run decision</span><kbd>Ctrl Enter</kbd>
+              </button>
+              <button id="playCancelBtn" class="btn btn-danger hidden" type="button" title="" data-i18n-title="run.cancelTitle" onclick="cancelPlayground()" data-i18n="run.cancel">Cancel</button>
+            </div>
+            <p id="liveModeNote" class="live-note hidden" data-i18n="run.liveNote"></p>
+          </div>
+        </section>
+
+        <section id="tab-tests" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-tests">
           <div class="panel-card">
             <div class="panel-head">
               <span id="testsProfileKey" class="mono"></span>
@@ -292,9 +346,7 @@
                   <button class="test-filter-btn" type="button" data-filter="fail" onclick="setTestFilter('fail')"><span data-i18n="tests.filterFail">FAIL only</span> <span id="testFilterFailCount">0</span></button>
                   <button class="test-filter-btn" type="button" data-filter="warn" onclick="setTestFilter('warn')"><span data-i18n="tests.filterWarn">WARN only</span> <span id="testFilterWarnCount">0</span></button>
                 </div>
-                <button id="rerunFailedTestsBtn" class="btn btn-default btn-sm" type="button" onclick="rerunFailedTests()" disabled data-i18n="tests.rerunFailed">Rerun failed</button>
                 <button class="btn btn-default btn-sm" type="button" onclick="addBlankTestCase()" data-i18n="tests.add">Add test case</button>
-                <button class="btn btn-primary btn-sm" type="button" onclick="runCurrentTests()" data-i18n="tests.runSuite">Run suite</button>
               </div>
             </div>
             <div class="table-wrap">
@@ -320,7 +372,6 @@
           <div id="editorUnsavedBanner" class="unsaved-banner hidden">
             <span data-i18n-html="editor.unsavedBanner"></span>
             <div class="panel-head-actions">
-              <button class="btn btn-default btn-sm" type="button" onclick="runCurrentTests()" data-i18n="editor.testWithEdits">Test with edits</button>
               <button class="btn btn-primary btn-sm" type="button" onclick="saveCurrentProfile()" data-i18n="editor.saveCtrlS">Save (Ctrl+S)</button>
             </div>
           </div>
@@ -363,8 +414,9 @@
                 <div class="field">
                   <span><span data-i18n="field.threshold">Gate threshold</span> <span class="field-key">threshold</span> <span data-i18n="field.thresholdHint"></span></span>
                   <div class="range-input-row">
-                    <input id="editThresholdRange" type="range" min="0.10" max="0.95" step="0.05" value="0.75" data-i18n-aria-label="field.threshold" oninput="syncThresholdPair(this.value)" />
-                    <input id="editThreshold" type="number" min="0.05" max="0.99" step="0.01" class="input mono num-compact" data-i18n-aria-label="field.threshold" oninput="syncProfileMetaFromEditor()" onchange="this.value=state.doc.profile.threshold.toFixed(2)" />
+                    <input id="editThresholdRange" type="range" class="hidden" min="0.10" max="0.95" step="0.05" value="0.75" tabindex="-1" aria-hidden="true" />
+                    <input id="editThreshold" type="number" min="0.05" max="0.99" step="0.01" class="input mono num-compact" readonly tabindex="-1" data-i18n-aria-label="field.threshold" />
+                    <button class="btn btn-default btn-sm" type="button" onclick="focusThresholdSlider()" data-i18n="field.thresholdOnFlow">Adjust on the flow ↑</button>
                   </div>
                 </div>
                 <div class="field">
@@ -403,18 +455,61 @@
           </div>
         </section>
 
-        <section id="tab-batch" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-batch">
+        <section id="tab-history" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-history">
+          <div id="historyHostProfile" class="history-host"></div>
+        </section>
+
+        <section id="tab-json" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-json">
+          <div class="split-2">
+            <div class="panel-card">
+              <div class="panel-head">
+                <span data-i18n="json.resultHeading"></span>
+                <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('lastResultJson')">Copy</button>
+              </div>
+              <pre id="lastResultJson" class="code-pre"></pre>
+            </div>
+            <div class="panel-card">
+              <div class="panel-head">
+                <span data-i18n="json.profileHeading"></span>
+                <div class="panel-head-actions">
+                  <button id="applyProfileJsonBtn" class="btn btn-default btn-sm" type="button" onclick="applyProfileJsonEditor()" data-i18n="json.apply">✓ Apply to editor</button>
+                  <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('profileRawJson')">Copy</button>
+                </div>
+              </div>
+              <div id="profileJsonStatus" class="json-status" role="status" aria-live="polite"></div>
+              <textarea id="profileRawJson" class="code-textarea json-editor-area" rows="16" spellcheck="false" oninput="queueProfileJsonValidation()"></textarea>
+            </div>
+          </div>
+        </section>
+        </section>
+      </div>
+
+      <div id="pipelineWorkspace" class="pipeline-workspace hidden">
+        <header class="page-head">
+          <button class="icon-btn page-sidebar-btn" type="button" title="Open sidebar (Ctrl+B)" aria-label="Open sidebar" data-i18n-title="sidebar.openTitle" data-i18n-aria-label="sidebar.open" onclick="toggleSidebar()">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="3"></rect><path d="M7.5 3.5v13"></path></svg>
+          </button>
+          <div class="page-title-block">
+            <div class="page-title-row">
+              <h1 id="pipelineTitle">Pipeline</h1>
+              <span class="status-pill"><span data-i18n="view.pipelineKicker">Pipeline</span></span>
+            </div>
+          </div>
+          <div class="page-actions">
+            <div class="mode-switch head-mode-switch" role="group" aria-label="Run mode" data-i18n-aria-label="inspector.modeAria">
+              <button class="mode-btn active" type="button" data-mode-btn="mock" aria-pressed="true" title="" data-i18n-title="mode.mockTitle" onclick="requestMode('mock')">Mock</button>
+              <button class="mode-btn" type="button" data-mode-btn="live" aria-pressed="false" title="" data-i18n-title="mode.liveTitle" onclick="requestMode('live')">Live</button>
+            </div>
+            <button id="pipelineSaveBtn" class="btn btn-primary" type="button" onclick="saveCurrentPipeline()" data-i18n="common.save">Save</button>
+          </div>
+          <p id="pipelineHeadDesc" class="page-desc"></p>
+        </header>
           <div class="pipeline-shell">
             <!-- Pipeline Toolbar -->
             <div class="panel-card pipeline-toolbar-card">
               <div class="pipeline-bar">
                 <div class="pipeline-bar-left">
-                  <label class="pipeline-select-wrap">
-                    <span class="muted small" data-i18n="pipe.label">Pipeline</span>
-                    <select id="pipelineSelect" class="input input-sm mono" onchange="onPipelineSelectChanged(this.value)"></select>
-                  </label>
-                  <button id="pipelineNewBtn" class="btn btn-default btn-sm" type="button" onclick="createNewPipelineDraft()" data-i18n="pipe.new">+ New</button>
-                  <button id="pipelineSaveBtn" class="btn btn-primary btn-sm" type="button" onclick="saveCurrentPipeline()" data-i18n="common.save">Save</button>
+                  <button id="pipelineNewBtn" class="btn btn-default btn-sm" type="button" onclick="newPipelineFromSidebar()" data-i18n="pipe.new">+ New</button>
                   <button id="pipelineDupBtn" class="btn btn-default btn-sm" type="button" onclick="duplicateCurrentPipeline()" data-i18n="common.duplicate">Duplicate</button>
                   <button id="pipelineDelBtn" class="btn btn-ghost btn-sm" type="button" onclick="deleteCurrentPipeline()" data-i18n="common.delete">Delete</button>
                 </div>
@@ -658,7 +753,10 @@
               <div class="form-grid-2">
                 <label class="field">
                   <span data-i18n="pipe.targetProfile">Decision profile</span>
-                  <select id="pipeProfileSelect" class="input mono" onchange="syncPipelineFromForm(); renderPipelineFlowDiagram()"></select>
+                  <span class="input-with-btn">
+                    <select id="pipeProfileSelect" class="input mono" onchange="syncPipelineFromForm(); renderPipelineFlowDiagram()"></select>
+                    <button class="btn btn-default btn-sm" type="button" onclick="openPipelineProfile()" data-i18n="pipe.openProfile">Open profile ↗</button>
+                  </span>
                 </label>
                 <div class="field">
                   <span data-i18n="pipe.activeNote">Using active mode (Mock / Live) from the Run inspector</span>
@@ -746,31 +844,20 @@
               </div>
             </div>
           </div>
-        </section>
+      </div>
 
-        <section id="tab-json" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-json">
-          <div class="split-2">
-            <div class="panel-card">
-              <div class="panel-head">
-                <span data-i18n="json.resultHeading"></span>
-                <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('lastResultJson')">Copy</button>
-              </div>
-              <pre id="lastResultJson" class="code-pre"></pre>
-            </div>
-            <div class="panel-card">
-              <div class="panel-head">
-                <span data-i18n="json.profileHeading"></span>
-                <div class="panel-head-actions">
-                  <button id="applyProfileJsonBtn" class="btn btn-default btn-sm" type="button" onclick="applyProfileJsonEditor()" data-i18n="json.apply">✓ Apply to editor</button>
-                  <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('profileRawJson')">Copy</button>
-                </div>
-              </div>
-              <div id="profileJsonStatus" class="json-status" role="status" aria-live="polite"></div>
-              <textarea id="profileRawJson" class="code-textarea json-editor-area" rows="16" spellcheck="false" oninput="queueProfileJsonValidation()"></textarea>
+      <div id="historyWorkspace" class="history-workspace hidden">
+        <header class="page-head">
+          <button class="icon-btn page-sidebar-btn" type="button" title="Open sidebar (Ctrl+B)" aria-label="Open sidebar" data-i18n-title="sidebar.openTitle" data-i18n-aria-label="sidebar.open" onclick="toggleSidebar()">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="3"></rect><path d="M7.5 3.5v13"></path></svg>
+          </button>
+          <div class="page-title-block">
+            <div class="page-title-row">
+              <h1 data-i18n="history.title">Run history (all profiles)</h1>
             </div>
           </div>
-        </section>
-        </section>
+        </header>
+        <div id="historyHostGlobal" class="history-host panel-card"></div>
       </div>
     </main>
   </div>
@@ -786,13 +873,9 @@
     </div>
   </div>
 
-  <!-- Execution History Modal -->
-  <div id="historyModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'historyModal')">
-    <div class="modal-dialog modal-xl">
-      <div class="modal-head">
-        <h3 data-i18n="history.title"></h3>
-        <button class="icon-btn" type="button" onclick="closeModal('historyModal')">✕</button>
-      </div>
+  <!-- Run history panel: mounted into the profile's History mode or the full-width history view -->
+  <div id="historyParking" class="hidden">
+    <div id="historyPanel" class="history-panel">
       <div class="history-toolbar">
         <select id="historyProfileFilter" class="input-sm" onchange="loadHistory()" title="" data-i18n-title="history.filterProfile">
           <option value="" data-i18n="history.allProfiles">All profiles</option>
@@ -815,7 +898,7 @@
         <span class="history-toolbar-spacer"></span>
         <button class="btn btn-default btn-sm" type="button" onclick="loadHistory()" data-i18n="history.refresh">↻ Refresh</button>
         <button class="btn btn-default btn-sm" type="button" onclick="exportHistoryCsv()" data-i18n="common.exportCsv">Export CSV</button>
-        <button class="btn btn-danger btn-sm" type="button" onclick="confirmClearHistory()" data-i18n="history.clear">Clear history</button>
+        <button class="btn btn-danger btn-sm history-clear-btn" type="button" onclick="confirmClearHistory()" data-i18n="history.clear">Clear history</button>
       </div>
       <div id="historyBody" class="modal-body history-body"></div>
       <div id="historyFootnote" class="history-footnote muted small"></div>
@@ -1150,11 +1233,11 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/i18n.js"></script>
-  <script src="/chat-i18n.js"></script>
+  <script src="/i18n.js?v=nav2"></script>
+  <script src="/chat-i18n.js?v=nav2"></script>
   <script>applyI18n();</script>
-  <script src="/app.js"></script>
-  <script src="/pipeline.js"></script>
-  <script src="/chat.js"></script>
+  <script src="/app.js?v=nav2"></script>
+  <script src="/pipeline.js?v=nav2"></script>
+  <script src="/chat.js?v=nav2"></script>
 </body>
 </html>

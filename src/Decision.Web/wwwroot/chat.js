@@ -633,6 +633,7 @@ document.addEventListener('DOMContentLoaded', () => {
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
       e.preventDefault();
+      e.stopPropagation();
       sendChatMessage();
     }
   });

@@ -786,8 +786,8 @@
               <ul>
                 <li>In the Sidebar, click <code>Agent Safety Gate</code> in the <code>security</code> folder.</li>
                 <li>Switch the test case chips above the flow (<code>TC-01</code> to <code>TC-04</code>); the probability bars on the question nodes and the highlighted route change accordingly.</li>
-                <li>Drag the "Threshold (preview)" slider at the top right of the flow to see which route the case would switch to. Nothing is written to the file until you save.</li>
-                <li>Type an input into the Run panel on the right and press "Run decision" (Ctrl+Enter) to see each question's result and the selected route.</li>
+                <li>Drag the "Threshold" slider at the top right of the flow to see which route the case would switch to. Moving it marks the profile as unsaved; nothing is written to the file until you save. This slider is the only control that changes the threshold.</li>
+                <li>Type an input in Try mode and press "Run decision" (Ctrl+Enter). The result column on the right shows each question's result and the selected route. Ctrl+Enter works from every mode.</li>
                 <li>Click "Run tests" in the header to run all unit tests and check <code>PASS / WARN / FAIL</code>.</li>
               </ul>
             </div>
@@ -815,9 +815,9 @@
             <text x="28" y="130" font-size="11" fill="#e6edf3">› engineering</text>
             <text x="42" y="150" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
             <circle cx="186" cy="146" r="3" fill="#3fb950"/>
-            <text x="28" y="186" font-size="11" font-weight="700" fill="#8b949e">Tools</text>
-            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">Pipelines / Execution history</text>
-            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">Test all / MCP / Manual</text>
+            <text x="28" y="186" font-size="11" font-weight="700" fill="#8b949e">Workspace / Integration</text>
+            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">Run history (all) / AI chat</text>
+            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">MCP / Manual</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
             <text x="112" y="300" text-anchor="middle" font-size="10.5" fill="#8b949e">Auto | Light | Dark</text>
 
@@ -829,7 +829,7 @@
             <!-- Flow -->
             <rect x="224" y="78" width="440" height="150" rx="10" fill="#161b22" stroke="#a371f7" stroke-opacity="0.6"/>
             <text x="238" y="100" font-size="12" font-weight="700" fill="#d2a8ff">[C] Decision flow (collapsible)</text>
-            <text x="650" y="100" text-anchor="end" font-size="10.5" fill="#8b949e">Threshold (preview) ━━●━ 0.75</text>
+            <text x="650" y="100" text-anchor="end" font-size="10.5" fill="#8b949e">Threshold ━━●━ 0.75</text>
             <rect x="238" y="112" width="412" height="18" rx="9" fill="#0d1117" stroke="#30363d"/>
             <text x="248" y="125" font-size="10" fill="#8b949e">● TC-01  ● TC-02  ● TC-03  ● TC-04 (scrolls horizontally)</text>
             <rect x="238" y="142" width="74" height="70" rx="8" fill="#0d1117" stroke="#30363d"/>
@@ -845,13 +845,13 @@
 
             <!-- Tabs -->
             <rect x="224" y="238" width="440" height="82" rx="10" fill="#161b22" stroke="#3fb950" stroke-opacity="0.6"/>
-            <text x="238" y="260" font-size="12" font-weight="700" fill="#56d364">[D] Editor tabs (Ctrl+1–4)</text>
-            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">Unit tests | Questions &amp; routes | Pipeline | JSON</text>
+            <text x="238" y="260" font-size="12" font-weight="700" fill="#56d364">[D] Modes (Ctrl+1–5)</text>
+            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">Try | Edit | Tests | History | JSON</text>
             <text x="238" y="304" font-size="10" fill="#8b949e">Preprocess, dynamic table, post-actions / drag to reorder / diff</text>
 
             <!-- Inspector -->
             <rect x="676" y="10" width="232" height="310" rx="10" fill="#161b22" stroke="#e3b341" stroke-opacity="0.6"/>
-            <text x="690" y="34" font-size="12" font-weight="700" fill="#e3b341">[E] Run panel</text>
+            <text x="690" y="34" font-size="12" font-weight="700" fill="#e3b341">[E] Result</text>
             <rect x="690" y="46" width="204" height="70" rx="6" fill="#0d1117" stroke="#30363d"/>
             <text x="700" y="66" font-size="10.5" fill="#8b949e">Input (text / json)</text>
             <rect x="690" y="124" width="60" height="26" rx="6" fill="#21262d"/>
@@ -864,7 +864,7 @@
             <text x="700" y="240" font-size="10" fill="#8b949e">▸ Criteria &amp; distribution</text>
             <text x="690" y="304" font-size="10" fill="#8b949e">Add this input to tests</text>
           </svg>
-          <div class="diagram-caption">Figure 2: Layout of the Sidebar, header, decision flow, editor tabs, and Run panel</div>
+          <div class="diagram-caption">Figure 2: Layout of the Sidebar, header, decision flow, modes, and result</div>
         </div>
 
         <div class="grid-2">
@@ -892,15 +892,15 @@
             <h4>[C] Decision flow</h4>
             <ul>
               <li>Thick lines show the decision path. Numbers indicate route priority. Choose Details to add question text and route descriptions. Press <kbd>Esc</kbd> to exit full screen.</li>
-              <li>Select a node to pin its details below the diagram. Press <kbd>Esc</kbd> to clear the selection. Choose Edit question, Edit gate or Edit route to jump to the corresponding field under Questions &amp; routes. Edit input opens the Run panel input.</li>
+              <li>Select a node to pin its details below the diagram. Press <kbd>Esc</kbd> to clear the selection. Edit question and Edit route switch to Edit mode and open the matching card. Edit gate moves to the threshold slider, and Edit input opens the input in Try mode.</li>
               <li>Adjust the threshold to compare the saved and draft thresholds and warning bands using the same answers, without asking the model again. Expand the change count for a case-by-case comparison. Revert restores both gate values. Save writes all draft changes.</li>
-              <li>Collapse the flow with the arrow at the top left to give the editor tabs more room (the state is remembered).</li>
+              <li>Collapse the flow with the arrow at the top left to give the modes below more room (the state is remembered). In Edit mode the flow shrinks automatically, and clicking a node opens its edit card.</li>
             </ul>
           </div>
           <div class="card">
-            <h4>[E] Run panel</h4>
+            <h4>[E] Result (and Try mode)</h4>
             <ul>
-              <li>Enter an input and click "Run decision" (Ctrl+Enter). While running, elapsed time and "Evaluating" for each question are shown; stop with "Cancel" or Esc.</li>
+              <li>The result column on the right stays visible in every mode. When the screen is narrow or the AI chat is open, the result moves below and a one-line summary (route and probability) appears under the modes instead; click it to jump to the details. Enter an input in Try mode and click "Run decision" (Ctrl+Enter). While running, elapsed time and "Evaluating" for each question are shown; stop with "Cancel" or Esc.</li>
               <li>In Live mode the panel turns to a warning color and the button becomes "Run in Live" (because it consumes quota).</li>
               <li>Below the Run button, review the route, the matching condition and changes since the previous run. Input stays open or closed as you left it. Execution details and Raw JSON are available below the answers.</li>
               <li>Expand "Criteria &amp; distribution" on each question to see its criteria (whenTrue / whenFalse, options, levels) and the probability distribution.</li>
@@ -970,7 +970,7 @@
           <div class="step">
             <div class="step-badge">2</div>
             <div class="step-body">
-              <h4>Write questions and routing rules in the "Questions &amp; routes" tab</h4>
+              <h4>Write questions and routing rules in Edit mode</h4>
               <p>Set the name, primary question, and threshold in STEP 1, the questions (<code>boolean</code> / <code>choice</code> / <code>score</code>) in STEP 2, and the routes in STEP 3. Reorder route priority by dragging (or with ↑↓). Problems such as a missing default route, unreachable routes, or references to non-existent questions are shown as warnings above the list.</p>
             </div>
           </div>
@@ -978,8 +978,8 @@
           <div class="step">
             <div class="step-badge">3</div>
             <div class="step-body">
-              <h4>Try real business text in the Run panel</h4>
-              <p>Enter an email, PR diff, command, JSON, etc. into the Run panel on the right and click "Run decision". When you have a good sample, click "Add this input to tests" to turn it into a test case.</p>
+              <h4>Try real business text in Try mode</h4>
+              <p>Enter an email, PR diff, command, JSON, etc. into the input in Try mode and click "Run decision". When you have a good sample, click "Add this input to tests" to turn it into a test case.</p>
             </div>
           </div>
 
@@ -1242,7 +1242,8 @@ dotnet test DecisionStudio.slnx</pre>
 
         <p>Decision rules (<code>profiles/*.decision.json</code>) and pre/post data processing (<code>pipelines/*.pipeline.json</code>) are managed separately. Instead of being limited to one decision per file, you can expand Excel sheets/rows, CSV rows, Markdown sections, or previous run results into multiple records and evaluate them together.</p>
 
-        <h3>Four-step pipeline workflow ("Pipeline" tab / Ctrl+3)</h3>
+        <h3>Four-step pipeline workflow ("Pipelines" at the top of the Sidebar)</h3>
+        <p>Pipelines have their own screen, separate from profiles. Switch with "Profiles | Pipelines" at the top of the Sidebar and pick one from the list. "Open profile ↗" in step 3 jumps to the target profile, and the profile header's Integration popover lists the pipelines that use it. The open screen is kept in the URL (<code>#/profile/...</code>, <code>#/pipeline/...</code>), so a reload returns to the same place.</p>
         <ul>
           <li><strong>STEP 1 Input source</strong>: Choose Folder, Files, Script, or Previous result. CSV rows and JSON arrays can expand automatically into individual records. Supports exclude patterns, content keyword, modified time, size, and max record filters.</li>
           <li><strong>STEP 2 Preprocess script &amp; AI input template</strong>: Generate record arrays with PowerShell, PowerShell 7 (<code>pwsh</code>), or Python (includes built-in templates for ImportExcel, Excel COM, CSV, Markdown sections, and log blocks). Insert detected fields via <code>{{field}}</code> chips so only essential context reaches the AI. Click <strong>"Preview input (preprocess only)"</strong> to verify extracted records before calling the AI.</li>
@@ -1254,12 +1255,12 @@ dotnet test DecisionStudio.slnx</pre>
         <ul>
           <li>Displays extracted input fields, per-question answers, primary routes, and chained routes side by side. Toggle visible columns with "Columns" and filter by clicking route badges or typing keywords.</li>
           <li>Select rows via checkboxes to Re-run, Run with other profile, Run script, or Use as next input.</li>
-          <li>Click any row to inspect it in the Decision flow diagram and Run panel, turn it into a unit test with "+ Test", or export as CSV, Excel (<code>.xlsx</code>), or JSON.</li>
+          <li>Click any row to inspect it in the Decision flow diagram and the result column, turn it into a unit test with "+ Test", or export as CSV, Excel (<code>.xlsx</code>), or JSON.</li>
           <li>Click "AI / Schedule" to copy AI authoring prompts or configure built-in interval schedules and Windows Task Scheduler commands.</li>
         </ul>
 
-        <h3>Execution history (Ctrl+H / <code>history\pipeline-runs\</code>)</h3>
-        <p>"Execution history" in the Sidebar lists, searches, and exports to CSV the history of single runs, batch runs, pipeline runs, and API calls (up to 10,000 entries in <code>history\execution-history.jsonl</code>). Full pipeline run snapshots (up to 100) are stored in <code>history\pipeline-runs\</code> and can be reloaded from the "Runs" dropdown or fed into another pipeline as a "Previous result" source.</p>
+        <h3>Execution history (Ctrl+H / Ctrl+Shift+H / <code>history\pipeline-runs\</code>)</h3>
+        <p>A profile's History mode (Ctrl+H) shows that profile's runs, and "Run history (all)" in the Sidebar (Ctrl+Shift+H) shows every profile. Both list, searches, and exports to CSV the history of single runs, batch runs, pipeline runs, and API calls (up to 10,000 entries in <code>history\execution-history.jsonl</code>). Full pipeline run snapshots (up to 100) are stored in <code>history\pipeline-runs\</code> and can be reloaded from the "Runs" dropdown or fed into another pipeline as a "Previous result" source.</p>
       </section>
 
       <!-- 11 Desktop & Shortcuts -->
@@ -1280,17 +1281,20 @@ dotnet test DecisionStudio.slnx</pre>
               <tr><td><code>Ctrl+S</code></td><td>Save</td></tr>
               <tr><td><code>Ctrl+K</code></td><td>Search profiles</td></tr>
               <tr><td><code>Ctrl+B</code></td><td>Toggle the Sidebar</td></tr>
-              <tr><td><code>Ctrl+H</code></td><td>Execution history</td></tr>
+              <tr><td><code>Ctrl+H</code></td><td>History of the open profile (History mode)</td></tr>
+              <tr><td><code>Ctrl+Shift+H</code></td><td>Run history (all profiles)</td></tr>
+              <tr><td><code>Ctrl+M</code></td><td>Switch Mock / Live (asks before switching to Live)</td></tr>
+              <tr><td><code>Ctrl+J</code></td><td>Open or close the AI chat</td></tr>
               <tr><td><code>Ctrl+N</code></td><td>New profile</td></tr>
               <tr><td><code>Ctrl+O</code></td><td>Open an input file</td></tr>
-              <tr><td><code>Ctrl+1</code>–<code>4</code></td><td>Unit tests / Questions &amp; routes / Pipeline / JSON tabs</td></tr>
+              <tr><td><code>Ctrl+1</code>–<code>5</code></td><td>Try / Edit / Tests / History / JSON modes</td></tr>
               <tr><td><code>F1</code> / <code>F5</code></td><td>Manual / reload (desktop app)</td></tr>
             </tbody>
           </table>
         </div>
 
         <ul>
-          <li>Choose the theme at the bottom of the Sidebar: Auto (follows the OS setting) / Light / Dark. Your choice is remembered.</li>
+          <li>Choose the theme (Auto, which follows the OS setting / Light / Dark) and the language (EN / 日本語) under Settings at the bottom of the Sidebar. Your choice is remembered.</li>
           <li>Fonts: Inter for Latin text, BIZ UDPGothic (bundled with Windows) for Japanese, and JetBrains Mono for code. Inter and JetBrains Mono ship with the app, so the display is the same offline.</li>
           <li>The Sidebar width and the flow's collapsed state are also remembered.</li>
         </ul>
@@ -1310,7 +1314,7 @@ dotnet test DecisionStudio.slnx</pre>
             <ul>
               <li>You are signed in to your GitHub account with the <code>copilot</code> CLI</li>
               <li>Your network can reach the GitHub Copilot API</li>
-              <li>If "Evaluating…" in the Run panel takes too long, stop it with "Cancel" or Esc</li>
+              <li>If "Evaluating…" in the result takes too long, stop it with "Cancel" or Esc</li>
               <li>Rate limits (<code>RateLimited</code>) are retried automatically; if you run many requests in a row, temporarily switch to <code>Mock</code> mode to check the structure</li>
             </ul>
           </div>

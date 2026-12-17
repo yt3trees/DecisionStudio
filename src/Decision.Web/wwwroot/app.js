@@ -24,6 +24,11 @@ const state = {
   expandedTestRows: new Set(),
   playAbort: null,
   meta: null,
+  view: 'profile',        // profile | pipeline | history
+  sidebarList: 'profile', // which list the sidebar shows: profile | pipeline
+  profileEmpty: false,
+  profileMode: 'try',     // try | editor | tests | history | json
+  historyScope: null,     // profile | global (where the history panel is mounted)
   // Modals
   selectedTemplateId: 'safety-gate',
   newProfIdTouched: false,
@@ -532,10 +537,12 @@ function runShortcut(e) {
   if (ctrl && key === 's') return 'save';
   if (ctrl && key === 'k') return 'search';
   if (ctrl && key === 'b') return 'toggle-sidebar';
+  if (ctrl && e.shiftKey && key === 'h') return 'history-all';
   if (ctrl && key === 'h') return 'history';
+  if (ctrl && key === 'm') return 'toggle-mode';
   if (ctrl && key === 'n') return 'new-profile';
   if (ctrl && key === 'o') return 'open-file';
-  if (ctrl && ['1', '2', '3', '4'].includes(key)) return `tab-${key}`;
+  if (ctrl && !e.shiftKey && ['1', '2', '3', '4', '5'].includes(key)) return `tab-${key}`;
   if (key === 'f1') return 'manual';
   if (key === 'f5' && isDesktop) return 'reload';
   return null;
@@ -543,7 +550,7 @@ function runShortcut(e) {
 
 function handleCommand(cmd) {
   if (state.flowFocused) toggleFlowFocus(false);
-  const tabs = ['tests', 'editor', 'batch', 'json'];
+  const tabs = PROFILE_MODES;
   switch (cmd) {
     case 'run': return state.doc && runPlayground();
     case 'run-tests': return state.doc && runCurrentTests();
@@ -557,7 +564,11 @@ function handleCommand(cmd) {
       return;
     }
     case 'toggle-sidebar': return toggleSidebar();
-    case 'history': return openHistoryModal();
+    case 'history': return openProfileHistory();
+    case 'history-all': return openGlobalHistory();
+    case 'view-profile': return navigateTo('profile');
+    case 'view-pipeline': return navigateTo('pipeline');
+    case 'toggle-mode': return requestMode(state.mode === 'live' ? 'mock' : 'live');
     case 'new-profile': return openNewProfileModal('');
     case 'new-folder': return openCreateFolderModal('');
     case 'open-file': return pickSingleFile();
@@ -565,11 +576,14 @@ function handleCommand(cmd) {
     case 'manual': return window.open(manualUrl(), '_blank');
     case 'reload': return location.reload();
     case 'mode-mock': return setMode('mock');
-    case 'mode-live': return setMode('live');
+    case 'mode-live': return requestMode('live');
     default:
       if (cmd?.startsWith('tab-')) {
         const name = tabs[Number(cmd.slice(4)) - 1];
-        if (name && state.doc) switchTab(name);
+        if (name && state.doc) {
+          if (state.view !== 'profile') navigateTo('profile');
+          switchMode(name);
+        }
       }
   }
 }
@@ -593,6 +607,8 @@ function toggleSidebar() {
 }
 
 function focusPlayground() {
+  if (state.view !== 'profile') navigateTo('profile');
+  switchMode('try');
   document.getElementById('runInput').open = true;
   const ta = document.getElementById('playContextText');
   ta.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -681,13 +697,30 @@ async function pickBatchFolder() {
   }
 }
 
+function setupPopoverMenus() {
+  document.addEventListener('click', e => {
+    document.querySelectorAll('details.split-menu[open], details.settings-menu[open], details.meta-menu[open]').forEach(menu => {
+      const insidePop = menu.contains(e.target);
+      const onItem = e.target.closest?.('.split-item');
+      if (!insidePop || onItem) menu.open = false;
+    });
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('details.split-menu[open], details.settings-menu[open], details.meta-menu[open]').forEach(menu => { menu.open = false; });
+  });
+}
+
 async function init() {
+  setupPopoverMenus();
   document.documentElement.classList.toggle('is-desktop', isDesktop);
   if (localStorage.getItem('decision.sidebarCollapsed') === '1') {
     document.getElementById('appShell').classList.add('sidebar-collapsed');
   }
   if (localStorage.getItem('decision.flowCollapsed') === '1') toggleFlowCollapsed(true);
   document.addEventListener('keydown', e => {
+    // Keys the chat drawer already handled (Ctrl+Enter sends the message) must not also run a decision.
+    if (e.defaultPrevented || (e.key === 'Enter' && e.target?.closest?.('#chatDrawer'))) return;
     const cmd = runShortcut(e);
     if (cmd) {
       e.preventDefault();
@@ -714,22 +747,27 @@ async function init() {
     console.warn('Meta load failed', e);
   }
   loadModelSuggestions();
-  await loadTree(true);
+  const route = parseHash();
+  await loadTree(true, route?.view === 'profile' ? route.key : '');
+  await window.ensurePipelineList?.();
+  renderProfilePipelines();
+  if (route && route.view !== 'profile') await applyRoute(route);
+  else {
+    showView('profile');
+    syncHash(true);
+  }
 }
 
 function setMode(mode, silent = false) {
   state.mode = mode === 'live' ? 'live' : 'mock';
   const isLive = state.mode === 'live';
-  const mockBtn = document.getElementById('modeMockBtn');
-  const liveBtn = document.getElementById('modeLiveBtn');
-  mockBtn.classList.toggle('active', !isLive);
-  liveBtn.classList.toggle('active', isLive);
-  mockBtn.setAttribute('aria-pressed', String(!isLive));
-  liveBtn.setAttribute('aria-pressed', String(isLive));
-  const pill = document.getElementById('modePill');
-  pill.classList.toggle('hidden', !isLive);
-  pill.classList.toggle('is-live', isLive);
-  document.getElementById('modePillText').textContent = 'Live · Copilot SDK';
+  document.querySelectorAll('[data-mode-btn]').forEach(btn => {
+    const on = btn.dataset.modeBtn === state.mode;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  document.documentElement.classList.toggle('is-live', isLive);
+  window.onPipelineProfileContextChanged?.();
   document.getElementById('runRow')?.classList.toggle('is-live', isLive);
   document.getElementById('liveModeNote')?.classList.toggle('hidden', !isLive);
   const runLabel = document.querySelector('#playRunBtn .btn-label');
@@ -743,22 +781,40 @@ function setMode(mode, silent = false) {
   }
 }
 
-async function loadTree(autoSelectFirst = false) {
+/* Switching to Live calls Copilot (and reruns the suite), so it always asks first. */
+function requestMode(mode) {
+  if (mode !== 'live' || state.mode === 'live') return setMode(mode);
+  openConfirmModal(t('mode.confirmLiveTitle'), t('mode.confirmLiveMessage'), () => setMode('live'), {
+    okLabel: t('mode.confirmLiveOk'),
+    okVariant: 'primary'
+  });
+}
+
+function focusThresholdSlider() {
+  if (state.flowFocused) toggleFlowFocus(false);
+  toggleFlowCollapsed(false);
+  const slider = document.getElementById('thresholdSlider');
+  slider.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  slider.focus({ preventScroll: true });
+  flashElement(slider.closest('.threshold-control'));
+}
+
+async function loadTree(autoSelectFirst = false, preferredKey = '') {
   state.tree = await api('/api/tree');
   collectFolderPaths(state.tree).forEach(p => state.expandedFolders.add(p));
   renderTree();
 
   if (autoSelectFirst && !state.selectedKey) {
-    const first = findFirstProfile(state.tree);
+    const first = (preferredKey && findProfileInTree(state.tree, preferredKey)) || findFirstProfile(state.tree);
     if (first) {
-      await selectProfile(first.path, { force: true });
+      await selectProfile(first.path, { force: true, keepView: true });
     } else {
       showEmptyState(true);
     }
   } else if (state.selectedKey && !findProfileInTree(state.tree, state.selectedKey)) {
     const first = findFirstProfile(state.tree);
     if (first) {
-      await selectProfile(first.path, { force: true });
+      await selectProfile(first.path, { force: true, keepView: true });
     } else {
       state.selectedKey = null;
       state.flowSelection = null;
@@ -767,7 +823,7 @@ async function loadTree(autoSelectFirst = false) {
     }
   } else if (state.selectedKey && !state.dirty) {
     // 外部 (Claude Code / Copilot MCP) で更新されたプロファイルを再読込
-    await selectProfile(state.selectedKey);
+    await selectProfile(state.selectedKey, { keepView: true });
   }
   window.onPipelineProfileContextChanged?.();
 }
@@ -805,8 +861,144 @@ function findProfileInTree(nodes, path) {
 }
 
 function showEmptyState(empty) {
-  document.getElementById('emptyState').classList.toggle('hidden', !empty);
-  document.getElementById('profileWorkspace').classList.toggle('hidden', empty);
+  state.profileEmpty = empty;
+  const onProfile = state.view === 'profile';
+  document.getElementById('emptyState').classList.toggle('hidden', !(onProfile && empty));
+  document.getElementById('profileWorkspace').classList.toggle('hidden', !(onProfile && !empty));
+}
+
+/* ===== Views and hash routing: #/profile/<key>, #/pipeline/<key>, #/history ===== */
+function buildHash(view, key = '') {
+  const tail = key ? '/' + key.split('/').map(encodeURIComponent).join('/') : '';
+  return `#/${view}${tail}`;
+}
+
+function parseHash(hash = location.hash) {
+  const m = /^#\/(profile|pipeline|history)(?:\/(.+))?$/.exec(hash || '');
+  if (!m) return null;
+  let key = '';
+  try { key = m[2] ? m[2].split('/').map(decodeURIComponent).join('/') : ''; } catch { key = m[2] || ''; }
+  return { view: m[1], key };
+}
+
+function currentRouteHash() {
+  if (state.view === 'pipeline') return buildHash('pipeline', window.currentPipelineKey?.() || '');
+  if (state.view === 'history') return buildHash('history');
+  return buildHash('profile', state.selectedKey || '');
+}
+
+function syncHash(replace = false) {
+  const hash = currentRouteHash();
+  if (location.hash === hash) return;
+  if (replace) history.replaceState(null, '', hash);
+  else history.pushState(null, '', hash);
+}
+
+function showView(view) {
+  const changed = state.view !== view;
+  state.view = view;
+  if (view !== 'history') state.sidebarList = view;
+  showEmptyState(state.profileEmpty);
+  document.getElementById('pipelineWorkspace')?.classList.toggle('hidden', view !== 'pipeline');
+  document.getElementById('historyWorkspace')?.classList.toggle('hidden', view !== 'history');
+  document.getElementById('historyNavBtn')?.classList.toggle('active', view === 'history');
+  renderSidebarChrome();
+  if (view === 'profile' && state.doc) {
+    const p = state.doc.profile;
+    document.title = `${p.name || p.id} — Decision Studio`;
+  } else if (view === 'history') {
+    document.title = `${t('tools.historyAll')} — Decision Studio`;
+  }
+  if (changed) document.querySelector('.workspace').scrollTop = 0;
+  // The history panel is a single element shared by two hosts: move it to whichever one is visible.
+  const panelHost = document.getElementById('historyPanel')?.parentElement?.id;
+  if (view === 'history' && panelHost !== 'historyHostGlobal') mountHistory('global');
+  else if (view === 'profile' && state.profileMode === 'history' && panelHost !== 'historyHostProfile') mountHistory('profile');
+}
+
+function renderSidebarChrome() {
+  const list = state.sidebarList;
+  document.querySelectorAll('[data-view-tab]').forEach(btn => {
+    const on = btn.dataset.viewTab === list;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', String(on));
+  });
+  document.getElementById('profileTreeHead').classList.toggle('hidden', list !== 'profile');
+  document.getElementById('folderTree').classList.toggle('hidden', list !== 'profile');
+  document.getElementById('pipelineTreeHead').classList.toggle('hidden', list !== 'pipeline');
+  document.getElementById('pipelineTree').classList.toggle('hidden', list !== 'pipeline');
+  const search = document.getElementById('treeFilterInput');
+  const ph = t(list === 'pipeline' ? 'search.pipelinesPlaceholder' : 'search.placeholder');
+  search.placeholder = ph;
+  search.setAttribute('aria-label', ph);
+  search.dataset.i18nPlaceholder = search.dataset.i18nAriaLabel = list === 'pipeline' ? 'search.pipelinesPlaceholder' : 'search.placeholder';
+  renderSidebarList();
+}
+
+function renderSidebarList() {
+  if (state.sidebarList === 'pipeline') window.renderPipelineTree?.();
+  else renderTree();
+}
+
+async function navigateTo(view, key = '') {
+  if (window.matchMedia('(max-width: 960px)').matches) document.getElementById('appShell').classList.remove('sidebar-open');
+  if (state.view === 'pipeline' && view !== 'pipeline' && !(await window.confirmLeavePipeline?.() ?? true)) return false;
+  if (view === 'profile') {
+    if (key && key !== state.selectedKey) {
+      if (!(await selectProfile(key, { keepView: true }))) return false;
+    }
+    showView('profile');
+  } else if (view === 'pipeline') {
+    showView('pipeline');
+    const opened = await window.openPipelineView?.(key);
+    window.renderPipelineTree?.();
+    if (opened === false) return false;
+  } else if (view === 'history') {
+    showView('history');
+    mountHistory('global');
+  }
+  syncHash();
+  return true;
+}
+
+async function applyRoute(route) {
+  if (!route) return;
+  if (state.view === 'pipeline' && route.view !== 'pipeline' && !(await window.confirmLeavePipeline?.() ?? true)) {
+    syncHash(true);
+    return;
+  }
+  if (route.view === 'profile') {
+    if (route.key && route.key !== state.selectedKey) {
+      if (!(await selectProfile(route.key, { keepView: true }))) {
+        syncHash(true);
+        return;
+      }
+    }
+    showView('profile');
+  } else if (route.view === 'pipeline') {
+    showView('pipeline');
+    await window.openPipelineView?.(route.key);
+    window.renderPipelineTree?.();
+  } else {
+    showView('history');
+    mountHistory('global');
+  }
+  syncHash(true);
+}
+
+window.addEventListener('popstate', () => applyRoute(parseHash()));
+window.onPipelineSelectionChanged = () => {
+  if (state.view === 'pipeline') syncHash(true);
+  renderProfilePipelines();
+};
+
+function renderProfilePipelines() {
+  const el = document.getElementById('profilePipelinesList');
+  if (!el) return;
+  const docs = state.selectedKey ? (window.pipelinesUsingProfile?.(state.selectedKey) || []) : [];
+  el.innerHTML = docs.length
+    ? docs.map(doc => `<button class="link-btn" type="button" onclick="navigateTo('pipeline', '${esc(doc.pipelineKey)}')">${esc(doc.pipeline?.name || doc.pipelineKey)} ↗</button>`).join('')
+    : `<span class="muted small">${esc(t('meta.pipelinesNone'))}</span>`;
 }
 
 const svgIcon = (body, size = 15) => `<svg viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -1225,8 +1417,11 @@ new MutationObserver(() => {
 
 async function selectProfile(key, opts = {}) {
   if (!opts.force && state.dirty && state.doc) {
-    if (key === state.selectedKey) return;
-    if (!(await confirmLeaveDirty())) return;
+    if (key === state.selectedKey) {
+      if (!opts.keepView) navigateTo('profile');
+      return true;
+    }
+    if (!(await confirmLeaveDirty())) return false;
   }
   try {
     const doc = await api(`/api/profiles/${encodeURI(key)}`);
@@ -1262,9 +1457,15 @@ async function selectProfile(key, opts = {}) {
     renderFlowDiagram();
     renderExecutionSummary();
     window.onPipelineProfileContextChanged?.();
+    renderProfilePipelines();
+    if (state.view === 'profile' && state.profileMode === 'history') mountHistory('profile');
+    if (!opts.keepView) showView('profile');
+    if (state.view === 'profile') syncHash(Boolean(opts.keepView));
     await runCurrentTests(true);
+    return true;
   } catch (e) {
     showToast(t('toast.profileLoadError', { msg: e.message }), true);
+    return false;
   }
 }
 
@@ -1699,6 +1900,26 @@ function renderVerdict(exec) {
          <i style="left:${100 * gauge.target}%"></i></div>
        <div class="result-scale"><span>0%</span><span>${esc(t('tile.threshold'))} ${formatPercent(gauge.target)}</span><span>100%</span></div>` : '';
   renderRunStamp(exec);
+  renderResultPeek(exec, reason);
+}
+
+/* One-line verdict under the mode tabs; CSS shows it only when the result column is stacked below. */
+function renderResultPeek(exec, reason) {
+  const peek = document.getElementById('resultPeek');
+  if (!peek) return;
+  peek.classList.toggle('hidden', !exec);
+  if (!exec) return;
+  const route = document.getElementById('resultPeekRoute');
+  route.className = `badge badge-${exec.errorKind ? 'danger' : (exec.routeColor || 'info')}`;
+  route.textContent = exec.errorKind ? `Error (${exec.errorKind})` : (exec.routeLabel || exec.route || '-');
+  document.getElementById('resultPeekReason').textContent = reason?.text || exec.errorMessage || '';
+  document.getElementById('resultPeekSource').textContent = document.getElementById('runSource').textContent;
+}
+
+function scrollToResult() {
+  const target = document.getElementById('inspector');
+  target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  flashElement(target);
 }
 
 function renderRunStamp(exec) {
@@ -2499,6 +2720,8 @@ function renderFlowDiagram() {
         : (key.startsWith('q') ? questions : routes)[Number(key.slice(1))];
       renderFlowDiagram();
       svg.querySelector(`[data-node="${key}"]`)?.focus({ preventScroll: true });
+      // In Edit mode the flow is compact and has no detail strip: a node click opens its edit card directly.
+      if (state.profileMode === 'editor' && state.flowSelection) editFlowSelection();
     };
     item.onpointerenter = item.onfocus = () => preview(item);
     item.onpointerleave = () => preview(svg.querySelector('.svg-node:focus'));
@@ -2566,9 +2789,10 @@ function editFlowSelection() {
   if (!key) return;
   if (state.flowFocused) toggleFlowFocus(false);
   if (key === 'input') return focusPlayground();
+  if (key === 'gate') return focusThresholdSlider();
   switchTab('editor');
-  const card = document.getElementById(key === 'gate' ? 'gate-settings-card' : `${key[0]}-card-${key.slice(1)}`);
-  const field = card?.querySelector('#editThreshold, [data-edit-focus]');
+  const card = document.getElementById(`${key[0]}-card-${key.slice(1)}`);
+  const field = card?.querySelector('[data-edit-focus]');
   (field || card)?.scrollIntoView({ block: 'center' });
   field?.focus({ preventScroll: true });
   flashElement(card);
@@ -2694,6 +2918,8 @@ function renderTestCasesTable() {
   if (failCountEl) failCountEl.textContent = failCount;
   if (warnCountEl) warnCountEl.textContent = warnCount;
   if (rerunButton && !rerunButton.classList.contains('is-busy')) rerunButton.disabled = failCount === 0;
+  const rerunCount = document.getElementById('rerunFailedCount');
+  if (rerunCount) rerunCount.textContent = failCount;
   if (!cases.length) {
     tbody.innerHTML = `<tr><td colspan="7" class="muted">${esc(t('tests.empty'))}</td></tr>`;
     return;
@@ -3746,18 +3972,26 @@ async function saveCurrentProfile() {
 }
 
 /* Tabs, Modals, Utilities */
-function switchTab(name) {
-  document.querySelectorAll('.nav-tab').forEach(btn => {
+const PROFILE_MODES = ['try', 'editor', 'tests', 'history', 'json'];
+
+function switchMode(name) {
+  if (!PROFILE_MODES.includes(name)) name = 'try';
+  state.profileMode = name;
+  document.querySelectorAll('.mode-tabs .nav-tab').forEach(btn => {
     const active = btn.dataset.tab === name;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
     btn.tabIndex = active ? 0 : -1;
   });
-  updateTabIndicator();
-  document.querySelectorAll('.tab-panel').forEach(panel => {
+  document.querySelectorAll('.editor-area > .tab-panel').forEach(panel => {
     panel.classList.toggle('active', panel.id === `tab-${name}`);
   });
+  // Editing needs room: the flow shrinks, but stays visible next to the result.
+  document.querySelector('.canvas-card')?.classList.toggle('is-compact', name === 'editor');
+  if (name === 'history') mountHistory('profile');
 }
+// Older callers (pipeline.js, chat.js, desktop shell) still say "tab".
+const switchTab = name => switchMode(name === 'batch' ? 'try' : name);
 
 function fillMcpModal() {
   const key = state.selectedKey || 'security/agent-safety-gate';
@@ -3952,7 +4186,7 @@ function rerenderForLanguage() {
     document.getElementById('transferSourceHint').textContent = t('transfer.source', { key: state.transferSourceKey });
   }
   if (isModalOpen('mcpModal')) safe(fillMcpModal);
-  if (isModalOpen('historyModal')) {
+  if (isHistoryVisible()) {
     safe(renderHistoryMeta);
     safe(renderHistoryTable);
   }
@@ -4127,18 +4361,10 @@ function setupModalA11y() {
 }
 
 /* Tabs: arrow-key navigation */
-function updateTabIndicator() {
-  const tab = document.querySelector('.underline-nav .nav-tab.active');
-  if (!tab) return;
-  tab.parentElement.style.setProperty('--tab-left', `${tab.offsetLeft}px`);
-  tab.parentElement.style.setProperty('--tab-width', `${tab.offsetWidth}px`);
-}
 
 function setupTabsA11y() {
-  const tablist = document.querySelector('.underline-nav[role="tablist"]');
+  const tablist = document.querySelector('.mode-tabs[role="tablist"]');
   if (!tablist) return;
-  const observer = new ResizeObserver(updateTabIndicator);
-  tablist.querySelectorAll('.nav-tab').forEach(tab => observer.observe(tab));
   tablist.addEventListener('keydown', e => {
     const tabs = Array.from(tablist.querySelectorAll('.nav-tab'));
     const idx = tabs.indexOf(document.activeElement);
@@ -4225,14 +4451,42 @@ function collectProfileKeys(nodes, out = []) {
 }
 
 function openHistoryModal() {
+  openProfileHistory();
+}
+
+function openGlobalHistory() {
+  if (state.view !== 'history') return navigateTo('history');
+  mountHistory('global');
+}
+
+function openProfileHistory() {
+  if (!state.doc) return openGlobalHistory();
+  if (state.view !== 'profile') navigateTo('profile');
+  switchMode('history');
+}
+
+/* One history panel, mounted either in the profile's History mode or in the full-width history view. */
+function mountHistory(scope) {
+  const panel = document.getElementById('historyPanel');
+  const host = document.getElementById(scope === 'profile' ? 'historyHostProfile' : 'historyHostGlobal');
+  if (!panel || !host) return;
+  if (panel.parentElement !== host) host.appendChild(panel);
+  const scopeChanged = state.historyScope !== scope;
+  state.historyScope = scope;
+  panel.classList.toggle('is-profile-scope', scope === 'profile');
   const sel = document.getElementById('historyProfileFilter');
   const current = sel.value;
   const keys = collectProfileKeys(state.tree).sort();
   sel.innerHTML = `<option value="" data-i18n="history.allProfiles">${esc(t('history.allProfiles'))}</option>` +
     keys.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
-  sel.value = keys.includes(current) ? current : '';
-  document.getElementById('historyModal').classList.remove('hidden');
+  if (scope === 'profile') sel.value = state.selectedKey || '';
+  else sel.value = scopeChanged ? '' : (keys.includes(current) ? current : '');
   loadHistory();
+}
+
+function isHistoryVisible() {
+  return (state.view === 'history' && state.historyScope === 'global')
+    || (state.view === 'profile' && state.profileMode === 'history' && state.historyScope === 'profile');
 }
 
 function scheduleHistoryReload() {
@@ -4363,9 +4617,8 @@ function toggleHistoryDetail(index) {
 async function openHistoryInPlayground(index) {
   const e = state.historyEntries?.[index];
   if (!e) return;
-  closeModal('historyModal');
   if (state.selectedKey !== e.profileKey) {
-    await selectProfile(e.profileKey);
+    if (!(await selectProfile(e.profileKey))) return;
   }
   document.getElementById('playContextKind').value = e.contextKind || 'text';
   document.getElementById('playContextText').value = e.contextText || '';
@@ -4412,8 +4665,6 @@ function confirmClearHistory() {
   openConfirmModal(t('history.clearTitle'), t('history.clearMessage'), async () => {
     await api('/api/history', { method: 'DELETE' });
     showToast(t('toast.historyCleared'));
-    if (!document.getElementById('historyModal').classList.contains('hidden')) {
-      await loadHistory();
-    }
+    if (isHistoryVisible()) await loadHistory();
   }, { okLabel: t('history.clear') });
 }

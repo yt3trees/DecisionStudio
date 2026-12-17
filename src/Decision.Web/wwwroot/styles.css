@@ -2087,3 +2087,156 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 .pipe-log-row { display: grid; grid-template-columns: 74px 64px 90px 1fr; gap: 8px; padding: 2px 4px; }
 .pipe-log-warn { color: var(--warn-fg); }
 .pipe-log-error { color: var(--danger-fg); }
+
+/* ===== Navigation overhaul (docs/ux-navigation-proposal.html) ===== */
+
+/* Mock / Live lives in the header and is always visible */
+.head-mode-switch { border-radius: 10px; padding: 2px; }
+.head-mode-switch .mode-btn { padding: 5px 12px; font-size: 12.5px; border-radius: 8px; }
+.mode-btn[data-mode-btn="live"].active,
+#modeLiveBtn.active { background: var(--danger-emphasis); color: #fff; }
+html.is-live .head-mode-switch { border-color: var(--danger-emphasis); box-shadow: 0 0 0 2px var(--danger-subtle); }
+
+/* Split button: one entry point for running tests */
+.split-btn { display: inline-flex; align-items: stretch; position: relative; }
+.split-btn .split-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split-menu { position: relative; display: flex; }
+.split-toggle {
+  list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  padding-inline: 8px; border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; height: 100%;
+}
+.split-toggle::-webkit-details-marker { display: none; }
+.split-pop {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; min-width: 260px;
+  background: var(--bg-elevated); border: 1px solid var(--border-default); border-radius: 12px;
+  box-shadow: var(--shadow-float); padding: 6px; display: flex; flex-direction: column; gap: 2px;
+}
+.split-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 7px 10px; border-radius: 8px; font-size: 13px; color: var(--fg-default);
+}
+.split-item span:first-child { flex: 1; }
+.split-item:hover:not(:disabled) { background: var(--bg-hover); }
+.split-item:disabled { color: var(--fg-subtle); cursor: default; }
+.split-item kbd { font-size: 10.5px; }
+
+/* Sidebar groups, "how it opens" markers and the settings popover */
+.sidebar-nav + .sidebar-nav { border-top: none; padding-top: 0; }
+.nav-opens { font-style: normal; font-size: 12px; color: var(--fg-subtle); width: 14px; text-align: center; flex-shrink: 0; }
+.nav-item.active { background: var(--bg-elevated); color: var(--fg-default); }
+.settings-menu { position: relative; }
+.settings-btn { list-style: none; }
+.settings-btn::-webkit-details-marker { display: none; }
+.settings-menu[open] .settings-btn { background: var(--bg-subtle); color: var(--fg-default); }
+.settings-pop {
+  position: absolute; bottom: calc(100% + 6px); left: 0; right: 0; z-index: 40;
+  background: var(--bg-elevated); border: 1px solid var(--border-default); border-radius: 12px;
+  box-shadow: var(--shadow-float); padding: 10px; display: flex; flex-direction: column; gap: 10px;
+}
+.settings-row { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.settings-label { font-size: 11.5px; font-weight: 600; color: var(--fg-subtle); }
+.settings-pop .sidebar-path { padding: 0; }
+
+/* Threshold on the editor card is display-only: the flow slider is the single control */
+#editThreshold[readonly] { background: var(--bg-subtle); color: var(--fg-muted); cursor: default; }
+
+/* View switch: profiles | pipelines */
+.view-switch {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2px;
+  background: var(--bg-inset, var(--bg-subtle)); border-radius: 11px; padding: 3px;
+}
+.view-tab {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border: none; background: transparent; font: inherit; cursor: pointer;
+  padding: 7px 8px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--fg-subtle);
+  transition: background-color 0.15s, color 0.15s;
+}
+.view-tab svg { flex-shrink: 0; opacity: 0.85; }
+.view-tab:hover { color: var(--fg-default); }
+.view-tab.active { background: var(--bg-elevated); color: var(--fg-default); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--border-muted); }
+.view-tab.active svg { color: var(--accent-fg); opacity: 1; }
+.view-tab:focus-visible { outline: 2px solid var(--accent-emphasis); outline-offset: -2px; }
+
+/* Sidebar toggle in every view header (profile header keeps its id-based rule) */
+.pipeline-workspace .page-sidebar-btn, .history-workspace .page-sidebar-btn { display: none; }
+.app-shell.sidebar-collapsed .pipeline-workspace .page-sidebar-btn,
+.app-shell.sidebar-collapsed .history-workspace .page-sidebar-btn { display: inline-flex; }
+@media (max-width: 960px) {
+  .pipeline-workspace .page-sidebar-btn, .history-workspace .page-sidebar-btn { display: inline-flex; }
+}
+
+/* Pipeline view: full width */
+.pipeline-workspace, .history-workspace { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pipeline-workspace.hidden, .history-workspace.hidden { display: none !important; }
+.pipeline-workspace .page-actions .head-mode-switch { margin-right: 2px; }
+
+/* Profile -> pipeline links in the Integration popover */
+.meta-menu-row-top { align-items: start; }
+.meta-pipeline-list { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; grid-column: span 2; }
+.link-btn { color: var(--accent-fg); font-size: 12.5px; padding: 2px 0; text-align: left; }
+.link-btn:hover { text-decoration: underline; }
+
+/* Profile modes live in the header. No moving underline: the active mode is a filled pill. */
+.mode-tabs {
+  flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px;
+  background: var(--bg-subtle); border: 1px solid var(--border-muted); border-radius: 10px; padding: 3px; width: fit-content;
+}
+.mode-tabs .nav-tab {
+  border: none; border-radius: 8px; padding: 5px 14px; font-size: 13px; font-weight: 550;
+  color: var(--fg-muted); background: transparent; box-shadow: none;
+}
+.mode-tabs .nav-tab:hover { color: var(--fg-default); }
+.mode-tabs .nav-tab.active { background: var(--bg-hover); color: var(--fg-default); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+.mode-tabs .nav-tab .counter { margin-left: 4px; }
+.editor-area > .tab-panel.active { animation: none; }
+
+/* The result column now holds only the result; the input moved into the Try mode. */
+.try-card { display: flex; flex-direction: column; gap: 10px; }
+.try-card #runInput > summary { font-size: 13px; font-weight: 600; cursor: pointer; padding-bottom: 6px; }
+
+/* Editing: the flow gets compact so the edit cards and the result fit on one screen */
+.canvas-card.is-compact .flow-svg { max-height: 230px; }
+.canvas-card.is-compact .flow-detail { display: none; }
+
+@container workspace (max-width: 1030px) {
+  .profile-workspace { grid-template-areas: "head" "canvas" "editor" "inspector"; }
+}
+@container workspace (max-width: 1030px) and (min-width: 704px) {
+  .inspector {
+    grid-template-areas: "summary details" "foot foot";
+    grid-template-rows: auto auto;
+  }
+}
+
+/* History panel: shared by the profile's History mode and the full-width history view */
+.history-host .history-panel { display: flex; flex-direction: column; gap: 8px; }
+.history-host .history-body { padding: 0; max-height: none; overflow: visible; }
+#historyHostProfile .history-panel { background: var(--bg-elevated); border: 1px solid var(--border-muted); border-radius: var(--radius-panel); padding: 12px; }
+.history-panel.is-profile-scope #historyProfileFilter { display: none; }
+.history-workspace .history-host { padding: 12px; }
+.split-item, .link-btn { border: none; background: transparent; font: inherit; cursor: pointer; }
+.split-item { font-size: 13px; }
+.link-btn { font-size: 12.5px; }
+/* Clearing removes every profile's history, so it is offered only on the full-width history view */
+.history-panel.is-profile-scope .history-clear-btn { display: none; }
+.sidebar-nav .nav-item > span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-nav .nav-item kbd { flex-shrink: 0; }
+
+/* One-line result summary: hidden while the result column sits beside the flow */
+.result-peek { display: none; }
+@container workspace (max-width: 1030px) {
+  .result-peek:not(.hidden) {
+    flex-basis: 100%; display: flex; align-items: center; gap: 10px; min-width: 0;
+    margin-top: 2px; padding: 7px 12px; border: 1px solid var(--border-muted); border-radius: 10px;
+    background: var(--bg-elevated); color: var(--fg-default); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+  }
+  .result-peek:hover { border-color: var(--border-default); background: var(--bg-hover); }
+  .result-peek .badge { flex-shrink: 0; }
+  .result-peek-label { flex-shrink: 0; color: var(--fg-muted); font-size: 12px; font-weight: 600; }
+  .result-peek-reason { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .result-peek-source { flex-shrink: 0; margin-left: auto; color: var(--fg-subtle); font-size: 12px; font-family: var(--font-mono); }
+  .result-peek-more { flex-shrink: 0; color: var(--accent-fg); font-size: 12px; font-weight: 600; }
+}
+@container workspace (max-width: 580px) {
+  .result-peek-source { display: none; }
+}

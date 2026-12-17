@@ -166,7 +166,11 @@ namespace Decision.Web
         private static void MapEndpoints(WebApplication app)
         {
             app.UseDefaultFiles();
-            app.UseStaticFiles();
+            // index.html and its scripts must always match after an update, so the browser revalidates them every time.
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache"
+            });
             app.MapGet("/favicon.ico", () => Results.Redirect("/favicon.svg", permanent: true));
 
             var api = app.MapGroup("/api");

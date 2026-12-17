@@ -32,17 +32,21 @@ internal static class Strings
     public static string MenuRun => L("&Run", "実行(&R)");
     public static string RunDecision => L("Run Decision", "判定を実行");
     public static string RunTests => L("Run Tests", "テストを実行");
-    public static string RunAllSuites => L("Test All Suites", "全スイートをテスト");
+    public static string RunAllSuites => L("Test All Profiles", "全プロファイルをテスト");
     public static string MockMode => L("Mock Mode", "Mock モード");
     public static string LiveMode => L("Live Mode (Copilot SDK)", "Live モード (Copilot SDK)");
 
     public static string MenuView => L("&View", "表示(&V)");
     public static string Sidebar => L("Sidebar", "サイドバー");
     public static string SearchProfiles => L("Search Profiles", "プロファイルを検索");
-    public static string History => L("Run History", "実行履歴");
-    public static string UnitTestsTab => L("Unit Tests", "単体テスト");
-    public static string QuestionsRoutesTab => L("Questions & Routes", "設問とルート");
-    public static string BatchTab => L("Pipeline", "パイプライン");
+    public static string History => L("Run History (This Profile)", "実行履歴 (このプロファイル)");
+    public static string HistoryAll => L("Run History (All Profiles)", "実行履歴 (全体)");
+    public static string ProfilesView => L("Profiles", "プロファイル");
+    public static string PipelinesView => L("Pipelines", "パイプライン");
+    public static string TryMode => L("Try", "試す");
+    public static string EditMode => L("Edit", "編集");
+    public static string TestsMode => L("Tests", "テスト");
+    public static string HistoryMode => L("History", "履歴");
     public static string ZoomIn => L("Zoom In", "拡大");
     public static string ZoomInShortcut => L("Ctrl+Plus", "Ctrl+プラス");
     public static string ZoomOut => L("Zoom Out", "縮小");

@@ -140,7 +140,8 @@ output_records = rows`
     pendingScriptConfirm: null,
     scriptFileTarget: null,
     abortController: null,
-    initialized: false
+    initialized: false,
+    listLoaded: false
   };
 
   function createBlankPipeline() {
@@ -186,14 +187,17 @@ output_records = rows`
     return JSON.parse(JSON.stringify(obj));
   }
 
-  async function initPipelineWorkspace() {
+  async function initPipelineWorkspace(preferredKey = '') {
     if (pState.initialized) {
       refreshProfileSelects();
       return;
     }
     pState.initialized = true;
     await Promise.all([loadPipelinesList(), loadPipelineRunsList()]);
-    if (pState.pipelines.length > 0 && !pState.currentKey) {
+    const preferred = preferredKey && pState.pipelines.find(d => d.pipelineKey === preferredKey);
+    if (preferred) {
+      loadPipelineIntoForm(preferred);
+    } else if (pState.pipelines.length > 0 && !pState.currentKey) {
       loadPipelineIntoForm(pState.pipelines[0]);
     } else {
       if (!pState.pipeline.profileKey && state?.selectedKey) {
@@ -210,7 +214,79 @@ output_records = rows`
     } catch {
       pState.pipelines = [];
     }
+    pState.listLoaded = true;
     renderPipelineSelect();
+  }
+
+  /* The sidebar list and the profile header need the list before the pipeline view is opened. */
+  async function ensurePipelineList() {
+    if (!pState.listLoaded) await loadPipelinesList();
+    return pState.pipelines;
+  }
+
+  async function reloadPipelineList() {
+    await loadPipelinesList();
+  }
+
+  /* Opens the pipeline view on the given key (or keeps the current one when no key is given). */
+  async function openPipelineView(key = '') {
+    await initPipelineWorkspace(key);
+    if (!key || key === pState.currentKey) return true;
+    if (!(await confirmLeavePipeline())) return false;
+    if (!pState.listLoaded) await loadPipelinesList();
+    const found = pState.pipelines.find(d => d.pipelineKey === key);
+    if (found) loadPipelineIntoForm(found);
+    else showToast(t('pipe.notFound', { key }), true);
+    return true;
+  }
+
+  async function newPipelineFromSidebar() {
+    if (state?.view !== 'pipeline' && typeof navigateTo === 'function') await navigateTo('pipeline');
+    if (!(await confirmLeavePipeline())) return;
+    createNewPipelineDraft();
+  }
+
+  function openPipelineProfile() {
+    const key = document.getElementById('pipeProfileSelect')?.value || pState.pipeline.profileKey;
+    if (key && typeof navigateTo === 'function') navigateTo('profile', key);
+  }
+
+  function pipelinesUsingProfile(profileKey) {
+    return pState.pipelines.filter(doc => {
+      const p = doc.pipeline || {};
+      if (p.profileKey === profileKey) return true;
+      return (p.postActions || []).some(a => a.targetProfileKey === profileKey);
+    });
+  }
+
+  const PIPELINE_TREE_ICON = '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="4.5" height="4" rx="1"></rect><rect x="8" y="8" width="4.5" height="4" rx="1"></rect><rect x="13" y="12" width="4.5" height="4" rx="1"></rect><path d="M7 6h2.5v2M12.5 10H15v2"></path></svg>';
+
+  function renderPipelineTree() {
+    const el = document.getElementById('pipelineTree');
+    if (!el) return;
+    const filter = (document.getElementById('treeFilterInput')?.value || '').trim().toLowerCase();
+    const onView = state?.view === 'pipeline';
+    const items = pState.pipelines.filter(doc => !filter
+      || (doc.pipeline?.name || '').toLowerCase().includes(filter)
+      || doc.pipelineKey.toLowerCase().includes(filter));
+    let html = '';
+    if (pState.initialized && !pState.currentKey) {
+      html += `<div class="tree-item ${onView ? 'selected' : ''}" role="treeitem" style="padding-left:8px;">
+          <span class="tree-icon" aria-hidden="true">${PIPELINE_TREE_ICON}</span>
+          <span class="tree-label">${esc(pState.pipeline.name || t('pipe.draftOption'))}</span>
+          <span class="tree-meta">${esc(t('pipe.draftBadge'))}</span>
+        </div>`;
+    }
+    html += items.map(doc => {
+      const selected = onView && doc.pipelineKey === pState.currentKey;
+      const key = esc(doc.pipelineKey);
+      const name = doc.pipeline?.name || doc.pipelineKey;
+      return `<div class="tree-item ${selected ? 'selected' : ''}" role="treeitem" style="padding-left:8px;" onclick="navigateTo('pipeline', '${key}')">
+          <span class="tree-icon" aria-hidden="true">${PIPELINE_TREE_ICON}</span>
+          <span class="tree-label" title="${esc(name)}&#10;${key}">${esc(name)}</span>
+        </div>`;
+    }).join('');
+    el.innerHTML = html || `<div class="muted small" style="padding:14px;">${esc(t(filter ? 'tree.noMatch' : 'pipe.noneYet'))}</div>`;
   }
 
   async function loadPipelineRunsList() {
@@ -223,6 +299,13 @@ output_records = rows`
   }
 
   function renderPipelineSelect() {
+    renderPipelineTree();
+    const title = document.getElementById('pipelineTitle');
+    if (title) title.textContent = pState.pipeline?.name || t('pipe.draftOption');
+    const desc = document.getElementById('pipelineHeadDesc');
+    if (desc) desc.textContent = pState.pipeline?.description || '';
+    if (state?.view === 'pipeline') document.title = `${pState.pipeline?.name || t('pipe.draftOption')} — Decision Studio`;
+    window.onPipelineSelectionChanged?.();
     const sel = document.getElementById('pipelineSelect');
     if (!sel) return;
     const opts = [
@@ -348,6 +431,7 @@ output_records = rows`
     renderPostResults();
     renderPipelineLogs();
     renderPipelineFlowDiagram();
+    markPipelineClean();
   }
 
   function loadPipelineIntoForm(doc) {
@@ -369,6 +453,41 @@ output_records = rows`
     renderPostResults();
     renderPipelineLogs();
     renderPipelineFlowDiagram();
+    markPipelineClean();
+  }
+
+  /* Unsaved-change guard: compare the form against the snapshot taken when it was loaded or saved. */
+  function pipelineSnapshot() {
+    syncPipelineFromForm();
+    return JSON.stringify({ key: document.getElementById('pipelineKeyInput')?.value.trim() || '', pipeline: pState.pipeline });
+  }
+  function markPipelineClean() {
+    pState.savedSnapshot = pipelineSnapshot();
+  }
+  function isPipelineDirty() {
+    return pState.savedSnapshot != null && pipelineSnapshot() !== pState.savedSnapshot;
+  }
+  function confirmLeavePipeline() {
+    if (!isPipelineDirty()) return Promise.resolve(true);
+    return new Promise(resolve => {
+      openConfirmModal(
+        t('unsaved.title'),
+        t('unsaved.message', { name: pState.pipeline.name || pState.currentKey || t('pipe.newTitle') }),
+        async () => resolve(await saveCurrentPipeline()),
+        {
+          okLabel: t('unsaved.save'),
+          okVariant: 'primary',
+          altLabel: t('unsaved.discard'),
+          altCallback: () => {
+            // Discard means going back to the saved definition, not keeping the edits in the hidden form.
+            const saved = pState.pipelines.find(d => d.pipelineKey === pState.currentKey);
+            if (saved) loadPipelineIntoForm(saved); else createNewPipelineDraft();
+            resolve(true);
+          },
+          onCancel: () => resolve(false)
+        }
+      );
+    });
   }
 
   function renderPipelineForm() {
@@ -432,6 +551,8 @@ output_records = rows`
       p.id = rawKey.split('/').pop();
     }
     p.description = document.getElementById('pipelineDescInput')?.value || '';
+    const titleEl = document.getElementById('pipelineTitle');
+    if (titleEl) titleEl.textContent = p.name || t('pipe.draftOption');
     const profSel = document.getElementById('pipeProfileSelect');
     if (profSel && profSel.value) p.profileKey = profSel.value;
 
@@ -553,12 +674,15 @@ output_records = rows`
       pState.pipeline = res.document.pipeline;
       renderPipelineSelect();
       renderPipelineForm();
+      markPipelineClean();
       showToast(t('pipe.toastSaved', { key: pState.currentKey }));
       if (res.warnings?.length) {
         showToast(res.warnings[0], true);
       }
+      return true;
     } catch (e) {
       showToast(e.message, true);
+      return false;
     }
   }
 
@@ -1741,8 +1865,7 @@ output_records = rows`
   }
 
   function openPipelinesTab() {
-    if (typeof switchTab === 'function') switchTab('batch');
-    initPipelineWorkspace();
+    if (typeof navigateTo === 'function') navigateTo('pipeline');
   }
 
   // Close column picker popover when clicking outside
@@ -1756,8 +1879,17 @@ output_records = rows`
 
   // Expose hooks globally for inline HTML handlers & app.js
   Object.assign(window, {
+    confirmLeavePipeline,
     initPipelineWorkspace,
     openPipelinesTab,
+    openPipelineView,
+    ensurePipelineList,
+    reloadPipelineList,
+    renderPipelineTree,
+    newPipelineFromSidebar,
+    openPipelineProfile,
+    pipelinesUsingProfile,
+    currentPipelineKey: () => pState.currentKey,
     onPipelineSelectChanged,
     createNewPipelineDraft,
     saveCurrentPipeline,
@@ -1810,8 +1942,10 @@ output_records = rows`
     openPipelineAiModal,
     onPipelineProfileContextChanged: () => {
       if (pState.initialized) refreshProfileSelects();
+      renderPipelineTree();
     },
     renderPipelineUi: () => {
+      renderPipelineTree();
       if (!pState.initialized) return;
       renderPipelineSelect();
       renderPipelineRunsSelects();
@@ -1823,12 +1957,4 @@ output_records = rows`
     }
   });
 
-  // Auto-init when Pipeline tab becomes active or on DOMContentLoaded
-  const origSwitchTab = window.switchTab;
-  window.switchTab = function (name) {
-    if (origSwitchTab) origSwitchTab(name);
-    if (name === 'batch') {
-      initPipelineWorkspace();
-    }
-  };
 })();

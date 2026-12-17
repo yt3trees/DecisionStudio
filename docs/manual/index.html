@@ -786,8 +786,8 @@
               <ul>
                 <li>サイドバーから <code>security</code> フォルダの <code>Agent Safety Gate</code> をクリックします。</li>
                 <li>フロー図上部のテストケースチップ (<code>TC-01</code> 〜 <code>TC-04</code>) を切り替えると、設問ノードの確率バーと点灯するルートが変わります。</li>
-                <li>フロー図右上の「しきい値 (試算)」スライダーを動かすと、どのルートに切り替わるかをその場で試せます。保存するまでファイルには反映されません。</li>
-                <li>右側の実行パネルに入力を書いて「判定を実行」(Ctrl+Enter) を押すと、設問ごとの判定と選ばれたルートが表示されます。</li>
+                <li>フロー図右上の「しきい値」スライダーを動かすと、どのルートに切り替わるかをその場で試せます。動かすと未保存の状態になり、保存するまでファイルには反映されません。しきい値を変える操作部品はこのスライダーだけです。</li>
+                <li>「試す」モードの入力欄に入力を書いて「判定を実行」(Ctrl+Enter) を押すと、右側の判定結果に設問ごとの判定と選ばれたルートが表示されます。Ctrl+Enter はどのモードからでも使えます。</li>
                 <li>ヘッダーの「テストを実行」で単体テストを一括実行し、<code>PASS / WARN / FAIL</code> を確認します。</li>
               </ul>
             </div>
@@ -815,9 +815,9 @@
             <text x="28" y="130" font-size="11" fill="#e6edf3">› engineering</text>
             <text x="42" y="150" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
             <circle cx="186" cy="146" r="3" fill="#3fb950"/>
-            <text x="28" y="186" font-size="11" font-weight="700" fill="#8b949e">ツール</text>
-            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">パイプライン / 実行履歴</text>
-            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">全スイート / MCP / マニュアル</text>
+            <text x="28" y="186" font-size="11" font-weight="700" fill="#8b949e">ワークスペース / 連携</text>
+            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">実行履歴 (全体) / AI チャット</text>
+            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">MCP / マニュアル</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
             <text x="112" y="300" text-anchor="middle" font-size="10.5" fill="#8b949e">自動 | ライト | ダーク</text>
 
@@ -829,7 +829,7 @@
             <!-- Flow -->
             <rect x="224" y="78" width="440" height="150" rx="10" fill="#161b22" stroke="#a371f7" stroke-opacity="0.6"/>
             <text x="238" y="100" font-size="12" font-weight="700" fill="#d2a8ff">[C] 判定フロー (折りたたみ可)</text>
-            <text x="650" y="100" text-anchor="end" font-size="10.5" fill="#8b949e">しきい値 (試算) ━━●━ 0.75</text>
+            <text x="650" y="100" text-anchor="end" font-size="10.5" fill="#8b949e">しきい値 ━━●━ 0.75</text>
             <rect x="238" y="112" width="412" height="18" rx="9" fill="#0d1117" stroke="#30363d"/>
             <text x="248" y="125" font-size="10" fill="#8b949e">● TC-01  ● TC-02  ● TC-03  ● TC-04 (横スクロール)</text>
             <rect x="238" y="142" width="74" height="70" rx="8" fill="#0d1117" stroke="#30363d"/>
@@ -845,13 +845,13 @@
 
             <!-- Tabs -->
             <rect x="224" y="238" width="440" height="82" rx="10" fill="#161b22" stroke="#3fb950" stroke-opacity="0.6"/>
-            <text x="238" y="260" font-size="12" font-weight="700" fill="#56d364">[D] 編集タブ (Ctrl+1〜4)</text>
-            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">単体テスト ｜ 設問とルート ｜ パイプライン ｜ JSON</text>
+            <text x="238" y="260" font-size="12" font-weight="700" fill="#56d364">[D] モード (Ctrl+1〜5)</text>
+            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">試す ｜ 編集 ｜ テスト ｜ 履歴 ｜ JSON</text>
             <text x="238" y="304" font-size="10" fill="#8b949e">前処理・動的結果テーブル・後続処理 / ドラッグ並べ替え / 差分確認</text>
 
             <!-- Inspector -->
             <rect x="676" y="10" width="232" height="310" rx="10" fill="#161b22" stroke="#e3b341" stroke-opacity="0.6"/>
-            <text x="690" y="34" font-size="12" font-weight="700" fill="#e3b341">[E] 実行パネル</text>
+            <text x="690" y="34" font-size="12" font-weight="700" fill="#e3b341">[E] 判定結果</text>
             <rect x="690" y="46" width="204" height="70" rx="6" fill="#0d1117" stroke="#30363d"/>
             <text x="700" y="66" font-size="10.5" fill="#8b949e">入力 (text / json)</text>
             <rect x="690" y="124" width="60" height="26" rx="6" fill="#21262d"/>
@@ -864,7 +864,7 @@
             <text x="700" y="240" font-size="10" fill="#8b949e">▸ 判定基準と分布</text>
             <text x="690" y="304" font-size="10" fill="#8b949e">この入力をテストに追加</text>
           </svg>
-          <div class="diagram-caption">図2: サイドバー・ヘッダー・判定フロー・編集タブ・実行パネルの配置</div>
+          <div class="diagram-caption">図2: サイドバー・ヘッダー・判定フロー・モード・判定結果の配置</div>
         </div>
 
         <div class="grid-2">
@@ -892,15 +892,15 @@
             <h4>[C] 判定フロー</h4>
             <ul>
               <li>太線で判定経路を、番号でルートの優先順位を示します。「詳細表示」で設問文やルートの説明を追加できます。全画面表示は <kbd>Esc</kbd> で終了します。</li>
-              <li>ノードを選ぶと図の下に詳細を固定します。選択解除は <kbd>Esc</kbd> です。「設問を編集」「ゲートを編集」「ルートを編集」を押すと下の「設問とルート」の該当欄に移動します。「入力を編集」は実行パネルの入力欄を開きます。</li>
-              <li>「しきい値 (試算)」は取得済みの回答を共通にして、保存したしきい値・境界注意幅と編集中の値でルートを比較します。AI への再問い合わせはありません。変更件数を開くとケースごとの比較を確認できます。「戻す」はしきい値と境界注意幅を保存値に戻します。「保存」は編集中の変更全体を保存します。</li>
-              <li>左上の矢印でフロー図を折りたたむと、編集タブを広く使えます (状態は記憶されます)。</li>
+              <li>ノードを選ぶと図の下に詳細を固定します。選択解除は <kbd>Esc</kbd> です。「設問を編集」「ルートを編集」を押すと「編集」モードに切り替わり、該当のカードが開きます。「ゲートを編集」はしきい値スライダーに、「入力を編集」は「試す」モードの入力欄に移動します。</li>
+              <li>「しきい値」は取得済みの回答を共通にして、保存したしきい値・境界注意幅と編集中の値でルートを比較します。AI への再問い合わせはありません。変更件数を開くとケースごとの比較を確認できます。「戻す」はしきい値と境界注意幅を保存値に戻します。「保存」は編集中の変更全体を保存します。</li>
+              <li>左上の矢印でフロー図を折りたたむと、下のモードの領域を広く使えます (状態は記憶されます)。「編集」モードではフロー図が自動で小さくなり、ノードをクリックすると該当の編集カードが開きます。</li>
             </ul>
           </div>
           <div class="card">
-            <h4>[E] 実行パネル</h4>
+            <h4>[E] 判定結果 (と「試す」モード)</h4>
             <ul>
-              <li>入力を書いて「判定を実行」(Ctrl+Enter)。実行中は経過時間と設問ごとの「判定中」が表示され、「中止」または Esc で止められます。</li>
+              <li>右側の判定結果は、どのモードでも表示されたままです。画面が狭いときや AI チャットを開いているときは判定結果が下に回り、代わりにモードの下へ「判定結果」の 1 行要約 (ルートと確率) が出ます。要約をクリックすると詳細へ移動します。「試す」モードで入力を書いて「判定を実行」(Ctrl+Enter)。実行中は経過時間と設問ごとの「判定中」が表示され、「中止」または Esc で止められます。</li>
               <li>Live モードでは警告色になり、ボタンが「Live で判定」に変わります (利用枠を消費するため)。</li>
               <li>実行ボタンの下で採用ルートと判定根拠、前回実行との差を確認できます。「入力内容」の開閉状態は実行後も維持されます。実行情報と Raw JSON は必要に応じて展開できます。</li>
               <li>各設問の「判定基準と分布」を開くと、設問の基準 (whenTrue / whenFalse・選択肢・段階) と確率分布を確認できます。</li>
@@ -970,7 +970,7 @@
           <div class="step">
             <div class="step-badge">2</div>
             <div class="step-body">
-              <h4>「設問とルート」タブで設問と分岐ルールを書く</h4>
+              <h4>「編集」モードで設問と分岐ルールを書く</h4>
               <p>STEP 1 で名前・主要設問・しきい値、STEP 2 で設問 (<code>boolean</code> / <code>choice</code> / <code>score</code>)、STEP 3 で分岐ルートを設定します。ルートはドラッグ (または ↑↓) で優先順を並べ替えられます。デフォルトルートがない、到達できないルートがある、存在しない設問を参照しているといった問題は、一覧上部に警告で表示されます。</p>
             </div>
           </div>
@@ -978,8 +978,8 @@
           <div class="step">
             <div class="step-badge">3</div>
             <div class="step-body">
-              <h4>実行パネルで実業務テキストを試す</h4>
-              <p>右側の実行パネルにメール・PR 差分・コマンド・JSON などを入力し、「判定を実行」を押します。良いサンプルができたら「この入力をテストに追加」でそのままテストケース化できます。</p>
+              <h4>「試す」モードで実業務テキストを試す</h4>
+              <p>「試す」モードの入力欄にメール・PR 差分・コマンド・JSON などを入力し、「判定を実行」を押します。良いサンプルができたら「この入力をテストに追加」でそのままテストケース化できます。</p>
             </div>
           </div>
 
@@ -1241,7 +1241,8 @@ dotnet test DecisionStudio.slnx</pre>
 
         <p>判定ロジック (<code>profiles/*.decision.json</code>) と前後のデータ処理 (<code>pipelines/*.pipeline.json</code>) を分離して管理します。「1ファイル＝1判定」に限らず、Excel の複数シート/行・CSV の各行・Markdown 見出し・前回実行結果から複数レコードを生成して一括判定できます。</p>
 
-        <h3>4ステップのパイプライン実行 (「パイプライン」タブ / Ctrl+3)</h3>
+        <h3>4ステップのパイプライン実行 (サイドバー上部の「パイプライン」)</h3>
+        <p>パイプラインはプロファイルとは別の画面です。サイドバー上部の「プロファイル | パイプライン」で切り替え、一覧から選んで開きます。「③ 判定」の「プロファイルを開く ↗」で対象プロファイルへ移動でき、逆にプロファイルのヘッダーの「連携情報」から、そのプロファイルを使うパイプラインへ移動できます。開いている画面は URL (<code>#/profile/...</code>、<code>#/pipeline/...</code>) に保存されるため、再読み込みしても同じ画面に戻ります。</p>
         <ul>
           <li><strong>STEP 1 入力ソース</strong>: 「フォルダ」「ファイル」「スクリプト」「前回結果」から選びます。CSV 行や JSON 配列は自動的に個別レコードへ展開できます。絞り込み条件 (除外パターン・本文キーワード・更新日時・サイズ・最大レコード数) にも対応します。</li>
           <li><strong>STEP 2 前処理スクリプト &amp; AI入力テンプレート</strong>: PowerShell / PowerShell 7 (<code>pwsh</code>) / Python でレコード配列を生成できます (ImportExcel・Excel COM・CSV・Markdown・ログ抽出などのテンプレート付き)。抽出フィールドは <code>{{name}}</code> のようにテンプレートへ埋め込めるため、AI には判定に必要な最小限の情報だけを渡せます。<strong>「前処理のみ実行 (入力プレビュー)」</strong> で AI 呼び出し前にレコード表を確認できます。</li>
@@ -1253,12 +1254,12 @@ dotnet test DecisionStudio.slnx</pre>
         <ul>
           <li>結果テーブルには入力フィールド・設問ごとの判定結果・主判定ルート・連携プロファイル結果が並びます。「列の表示設定」で表示列を切り替え、ルートバッジのクリックやキーワードで絞り込めます。</li>
           <li>行をチェック選択すると「再判定」「別プロファイルで判定」「スクリプト実行」「次の入力にする」が実行できます。</li>
-          <li>行クリックで上部の判定フロー図と実行パネルへ詳細を反映でき、「+ テスト」で単体テスト化、「CSV」「Excel (.xlsx)」「JSON」で結果を保存できます。</li>
+          <li>行クリックで判定フロー図と判定結果へ詳細を反映でき、「+ テスト」で単体テスト化、「CSV」「Excel (.xlsx)」「JSON」で結果を保存できます。</li>
           <li>上部の「AI作成 / 定期実行」から、Claude Code / GitHub Copilot 向けのパイプライン作成プロンプト取得や、サーバー組み込み間隔スケジュール・Windows タスクスケジューラ登録コマンドを生成できます。</li>
         </ul>
 
-        <h3>実行履歴 (Ctrl+H / <code>history\pipeline-runs\</code>)</h3>
-        <p>サイドバーの「実行履歴」で、単発実行・一括実行・パイプライン・API 呼び出しの履歴 (日時・ルート・確率・判定時間・入力) を一覧・検索・CSV 出力できます。履歴は <code>profiles</code> と同じ階層の <code>history\execution-history.jsonl</code> に最大 10,000 件保存されます。また、パイプラインの実行スナップショットは <code>history\pipeline-runs\</code> に最大 100 件保存され、タブ上部の「実行履歴」セレクタから再表示や「前回結果」入力として再利用できます。</p>
+        <h3>実行履歴 (Ctrl+H / Ctrl+Shift+H / <code>history\pipeline-runs\</code>)</h3>
+        <p>プロファイルの「履歴」モード (Ctrl+H) ではそのプロファイルの履歴を、サイドバーの「実行履歴 (全体)」(Ctrl+Shift+H) では全プロファイルの履歴を表示します。単発実行・一括実行・パイプライン・API 呼び出しの履歴 (日時・ルート・確率・判定時間・入力) を一覧・検索・CSV 出力できます。履歴は <code>profiles</code> と同じ階層の <code>history\execution-history.jsonl</code> に最大 10,000 件保存されます。また、パイプラインの実行スナップショットは <code>history\pipeline-runs\</code> に最大 100 件保存され、タブ上部の「実行履歴」セレクタから再表示や「前回結果」入力として再利用できます。</p>
       </section>
 
       <!-- 11 Desktop & Shortcuts -->
@@ -1279,17 +1280,20 @@ dotnet test DecisionStudio.slnx</pre>
               <tr><td><code>Ctrl+S</code></td><td>保存</td></tr>
               <tr><td><code>Ctrl+K</code></td><td>プロファイルを検索</td></tr>
               <tr><td><code>Ctrl+B</code></td><td>サイドバーの開閉</td></tr>
-              <tr><td><code>Ctrl+H</code></td><td>実行履歴</td></tr>
+              <tr><td><code>Ctrl+H</code></td><td>表示中のプロファイルの履歴 (履歴モード)</td></tr>
+              <tr><td><code>Ctrl+Shift+H</code></td><td>実行履歴 (全体)</td></tr>
+              <tr><td><code>Ctrl+M</code></td><td>Mock / Live の切り替え (Live へは確認あり)</td></tr>
+              <tr><td><code>Ctrl+J</code></td><td>AI チャットの開閉</td></tr>
               <tr><td><code>Ctrl+N</code></td><td>新規プロファイル</td></tr>
               <tr><td><code>Ctrl+O</code></td><td>入力ファイルを開く</td></tr>
-              <tr><td><code>Ctrl+1</code>〜<code>4</code></td><td>単体テスト / 設問とルート / パイプライン / JSON タブ</td></tr>
+              <tr><td><code>Ctrl+1</code>〜<code>5</code></td><td>試す / 編集 / テスト / 履歴 / JSON モード</td></tr>
               <tr><td><code>F1</code> / <code>F5</code></td><td>マニュアル / 再読み込み (デスクトップ版)</td></tr>
             </tbody>
           </table>
         </div>
 
         <ul>
-          <li>テーマはサイドバー下部で「自動 (OS 設定に合わせる) / ライト / ダーク」から選べます。選択は記憶されます。</li>
+          <li>テーマと表示言語は、サイドバー下部の「設定」から「自動 (OS 設定に合わせる) / ライト / ダーク」と「EN / 日本語」を選べます。選択は記憶されます。</li>
           <li>フォントは英数字に Inter、日本語に BIZ UDPゴシック (Windows 標準)、コード表示に JetBrains Mono を使います。Inter と JetBrains Mono はアプリに同梱しているため、オフラインでも同じ表示になります。</li>
           <li>サイドバーの幅とフロー図の折りたたみ状態も記憶されます。</li>
         </ul>
@@ -1309,7 +1313,7 @@ dotnet test DecisionStudio.slnx</pre>
             <ul>
               <li><code>copilot</code> CLI で GitHub アカウントにログイン済みであること</li>
               <li>ネットワークが GitHub Copilot API へ接続可能であること</li>
-              <li>実行パネルの「判定中…」が長く続く場合は「中止」または Esc で止められます</li>
+              <li>判定結果の「判定中…」が長く続く場合は「中止」または Esc で止められます</li>
               <li>レート制限 (<code>RateLimited</code>) の場合は自動でリトライされますが、連続実行が多い場合は一時的に <code>Mock</code> モードで構造確認を行ってください</li>
             </ul>
           </div>

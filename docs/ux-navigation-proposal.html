@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Decision Studio — 導線改善案 A〜D</title>
+<style>
+  :root {
+    --bg: #0d1017;
+    --surface: #151a23;
+    --surface-2: #1b212c;
+    --surface-3: #232b38;
+    --border: #2a3342;
+    --border-strong: #3a4558;
+    --text: #e6e9ef;
+    --text-2: #a9b2c3;
+    --text-3: #7b8597;
+    --accent: #6b72ff;
+    --accent-soft: rgba(107, 114, 255, 0.14);
+    --accent-border: rgba(107, 114, 255, 0.45);
+    --danger: #ff8a5c;
+    --danger-soft: rgba(255, 138, 92, 0.12);
+    --success: #4ade80;
+    --success-soft: rgba(74, 222, 128, 0.12);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.12);
+    --purple: #b794f6;
+    --radius: 14px;
+    --radius-sm: 8px;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+    --sans: "Segoe UI", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); line-height: 1.7; font-size: 14px; }
+  .container { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  code, .mono { font-family: var(--mono); font-size: 12.5px; }
+  code { background: var(--surface-3); padding: 1px 6px; border-radius: 5px; color: #c9cdfc; }
+  a { color: #a5aaff; }
+
+  /* Hero */
+  .hero { padding: 56px 0 40px; background: radial-gradient(circle at 85% 10%, rgba(107,114,255,.25), transparent 45%), radial-gradient(circle at 10% 100%, rgba(183,148,246,.14), transparent 40%); border-bottom: 1px solid var(--border); }
+  .eyebrow { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .06em; color: #c9cdfc; background: var(--accent-soft); border: 1px solid var(--accent-border); padding: 3px 12px; border-radius: 999px; }
+  h1 { font-size: clamp(26px, 3.4vw, 38px); margin: 16px 0 10px; line-height: 1.25; letter-spacing: -.01em; }
+  .lead { color: var(--text-2); max-width: 820px; font-size: 15px; margin: 0 0 28px; }
+  .pillars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .pillar { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; text-decoration: none; color: inherit; transition: border-color .15s; }
+  .pillar:hover { border-color: var(--accent-border); }
+  .pillar .tag { font-family: var(--mono); font-size: 12px; color: var(--accent); font-weight: 700; }
+  .pillar h3 { margin: 4px 0 6px; font-size: 15px; }
+  .pillar p { margin: 0; color: var(--text-2); font-size: 13px; }
+
+  section { padding: 48px 0; border-bottom: 1px solid var(--border); }
+  h2 { font-size: 22px; margin: 0 0 6px; display: flex; align-items: center; gap: 10px; }
+  h2 .letter { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 17px; font-family: var(--mono); }
+  .sub { color: var(--text-2); margin: 0 0 24px; }
+  h4 { margin: 0 0 8px; font-size: 13px; color: var(--text-3); letter-spacing: .05em; text-transform: uppercase; }
+
+  /* Problems */
+  .problems { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .problem { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: var(--radius-sm); padding: 14px 16px; }
+  .problem b { display: block; margin-bottom: 4px; }
+  .problem p { margin: 0; color: var(--text-2); font-size: 13px; }
+  .problem .to { margin-top: 8px; font-family: var(--mono); font-size: 12px; color: var(--accent); }
+
+  /* Before / After */
+  .ba { display: grid; grid-template-columns: 1fr 40px 1fr; gap: 0; align-items: stretch; margin-bottom: 24px; }
+  .ba .arrow { display: grid; place-items: center; color: var(--accent); font-size: 22px; }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  .panel.before { border-color: rgba(255,138,92,.35); }
+  .panel.after { border-color: var(--accent-border); }
+  .panel-label { font-size: 12px; font-weight: 700; margin-bottom: 10px; letter-spacing: .05em; }
+  .before .panel-label { color: var(--danger); }
+  .after .panel-label { color: var(--accent); }
+
+  /* Wireframe primitives */
+  .wf { display: grid; gap: 6px; font-size: 11.5px; }
+  .wf-box { background: var(--surface-2); border: 1px dashed var(--border-strong); border-radius: 6px; padding: 7px 9px; color: var(--text-2); }
+  .wf-box.solid { border-style: solid; }
+  .wf-box.hl { border: 1.5px solid var(--accent); background: var(--accent-soft); color: var(--text); }
+  .wf-box.bad { border: 1.5px solid var(--danger); background: var(--danger-soft); color: var(--text); }
+  .wf-box.ok { border: 1.5px solid var(--success); background: var(--success-soft); color: var(--text); }
+  .wf-row { display: flex; gap: 6px; }
+  .wf-row > * { flex: 1; }
+  .wf-shell { display: grid; grid-template-columns: 30% 1fr; gap: 6px; }
+  .wf-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .wf-tab { padding: 2px 8px; border-radius: 5px; background: var(--surface-3); color: var(--text-2); font-size: 11px; }
+  .wf-tab.on { background: var(--accent); color: #fff; }
+  .wf-tab.x { text-decoration: line-through; color: var(--danger); background: var(--danger-soft); }
+  .wf-note { font-size: 11px; color: var(--text-3); }
+  .scroll-hint { writing-mode: vertical-rl; font-size: 11px; color: var(--danger); text-align: center; }
+
+  /* Spec */
+  .spec { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; }
+  .card ul { margin: 0; padding-left: 18px; }
+  .card li { margin: 4px 0; color: var(--text-2); }
+  .card li strong { color: var(--text); font-weight: 600; }
+  .card + .card { margin-top: 16px; }
+  .files li code { font-size: 11.5px; }
+  .ac li::marker { content: "✓  "; color: var(--success); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--text-3); font-weight: 600; font-size: 12px; }
+  td.old { color: var(--text-3); text-decoration: line-through; }
+  kbd { font-family: var(--mono); font-size: 11.5px; background: var(--surface-3); border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; color: var(--text); }
+
+  /* Overall mock */
+  .mock { background: #0a0d13; border: 1px solid var(--border-strong); border-radius: 16px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
+  .mock-bar { height: 28px; background: var(--surface-2); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 6px; padding: 0 12px; }
+  .mock-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--surface-3); display: inline-block; }
+  .mock-body { display: grid; grid-template-columns: 210px 1fr; min-height: 520px; font-size: 12px; }
+  .m-side { background: var(--surface); border-right: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--surface-3); border-radius: 8px; padding: 3px; gap: 3px; }
+  .seg span { text-align: center; padding: 4px 0; border-radius: 6px; color: var(--text-2); font-size: 11.5px; }
+  .seg span.on { background: var(--accent); color: #fff; }
+  .m-search { background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px; padding: 5px 8px; color: var(--text-3); font-size: 11.5px; display: flex; justify-content: space-between; }
+  .m-tree { display: grid; gap: 2px; color: var(--text-2); font-size: 11.5px; }
+  .m-tree .f { color: var(--text-3); }
+  .m-tree .p { padding: 3px 8px 3px 16px; border-radius: 6px; display: flex; justify-content: space-between; }
+  .m-tree .p.on { background: var(--surface-3); color: var(--text); }
+  .m-tree .p .ok { color: var(--success); font-size: 10px; }
+  .m-group { font-size: 10.5px; color: var(--text-3); letter-spacing: .06em; margin-top: 4px; }
+  .m-item { display: flex; justify-content: space-between; color: var(--text-2); padding: 3px 6px; font-size: 11.5px; }
+  .m-item small { color: var(--text-3); font-family: var(--mono); font-size: 10px; }
+  .m-foot { margin-top: auto; display: flex; justify-content: space-between; color: var(--text-3); font-size: 11px; border-top: 1px solid var(--border); padding-top: 8px; }
+  .m-main { padding: 14px 16px; display: grid; gap: 10px; align-content: start; }
+  .m-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .m-head b { font-size: 15px; }
+  .pill { font-size: 10.5px; padding: 1px 8px; border-radius: 999px; background: var(--success-soft); color: var(--success); }
+  .pill.mock-p { background: var(--surface-3); color: var(--text-2); }
+  .modes { display: flex; gap: 2px; background: var(--surface-2); border-radius: 8px; padding: 3px; margin-left: auto; }
+  .modes span { padding: 3px 10px; border-radius: 6px; color: var(--text-2); font-size: 11.5px; }
+  .modes span.on { background: var(--surface-3); color: var(--text); }
+  .btn { font-size: 11.5px; padding: 4px 10px; border-radius: 7px; background: var(--surface-3); color: var(--text); border: 1px solid var(--border-strong); white-space: nowrap; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .split { display: inline-flex; }
+  .split .btn:first-child { border-radius: 7px 0 0 7px; }
+  .split .btn:last-child { border-radius: 0 7px 7px 0; border-left: none; padding: 4px 7px; }
+  .m-flow { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .m-flow-head { display: flex; justify-content: space-between; color: var(--text-2); font-size: 11.5px; margin-bottom: 8px; }
+  .m-flow-head .th { font-family: var(--mono); color: var(--accent); }
+  .flow-row { display: grid; grid-template-columns: 1fr 1.3fr 1fr 1.2fr; gap: 14px; align-items: center; }
+  .node { background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 8px; font-size: 11px; color: var(--text-2); }
+  .node b { color: var(--text); display: block; font-size: 11.5px; }
+  .node.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .node.route { border-color: var(--danger); color: var(--danger); }
+  .stack { display: grid; gap: 6px; }
+  .m-split { display: grid; grid-template-columns: 1fr 230px; gap: 10px; }
+  .mock-body.with-drawer { grid-template-columns: 200px 1fr 230px; }
+  .m-drawer { background: var(--surface); border-left: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 11.5px; }
+  .m-drawer-head { display: flex; justify-content: space-between; align-items: center; }
+  .m-drawer-head small { color: var(--text-3); font-family: var(--mono); font-size: 10px; }
+  .msg { border-radius: 8px; padding: 6px 8px; color: var(--text-2); line-height: 1.5; }
+  .msg.user { background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--text); align-self: flex-end; max-width: 90%; }
+  .msg.ai { background: var(--surface-2); border: 1px solid var(--border); }
+  .msg .diff { display: block; margin-top: 4px; font-family: var(--mono); font-size: 10.5px; color: var(--success); }
+  .m-input { margin-top: auto; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 8px; color: var(--text-3); display: flex; justify-content: space-between; }
+  .mode-sw { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 999px; padding: 2px; font-size: 10.5px; }
+  .mode-sw span { padding: 1px 9px; border-radius: 999px; color: var(--text-3); }
+  .mode-sw span.on { background: var(--surface-3); color: var(--text); }
+  .mode-sw span.live { color: var(--danger); }
+  .m-pane { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .m-pane h5 { margin: 0 0 8px; font-size: 12px; display: flex; justify-content: space-between; }
+  .m-pane h5 span { color: var(--text-3); font-weight: 400; font-size: 11px; }
+  .field { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; color: var(--text-2); font-size: 11px; margin-bottom: 6px; }
+  .field.on { border-color: var(--accent); }
+  .lbl { font-size: 10.5px; color: var(--text-3); margin-bottom: 2px; }
+  .route-badge { display: inline-block; background: var(--danger-soft); color: var(--danger); border-radius: 6px; padding: 2px 8px; font-weight: 600; margin-bottom: 6px; }
+  .gauge { height: 6px; background: var(--surface-3); border-radius: 3px; position: relative; margin: 6px 0 4px; }
+  .gauge i { position: absolute; left: 0; top: 0; bottom: 0; width: 93%; background: var(--accent); border-radius: 3px; }
+  .rtabs { display: flex; gap: 10px; font-size: 11px; color: var(--text-3); border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-bottom: 8px; }
+  .rtabs .on { color: var(--text); box-shadow: 0 2px 0 var(--accent); }
+  .callout { position: relative; }
+  .num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--warn); color: #111; font-size: 10.5px; font-weight: 700; font-family: var(--mono); margin-right: 4px; vertical-align: middle; }
+  .legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 20px; margin-top: 16px; color: var(--text-2); font-size: 13px; }
+
+  /* Roadmap */
+  .road { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .step { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; position: relative; }
+  .step .n { font-family: var(--mono); color: var(--accent); font-size: 12px; font-weight: 700; }
+  .step h3 { margin: 4px 0 8px; font-size: 16px; }
+  .step ul { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 13px; }
+  .size { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
+  .size.s { background: var(--success-soft); color: var(--success); }
+  .size.m { background: var(--warn-soft); color: var(--warn); }
+  .size.l { background: var(--danger-soft); color: var(--danger); }
+  .risks { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+
+  footer { padding: 28px 0 48px; color: var(--text-3); font-size: 12px; }
+
+  @media (max-width: 900px) {
+    .pillars, .problems { grid-template-columns: 1fr 1fr; }
+    .ba { grid-template-columns: 1fr; }
+    .ba .arrow { transform: rotate(90deg); height: 32px; }
+    .spec, .road, .risks { grid-template-columns: 1fr; }
+    .mock-body, .mock-body.with-drawer { grid-template-columns: 1fr; }
+    .m-side, .m-drawer { display: none; }
+    .m-split { grid-template-columns: 1fr; }
+    .legend { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="container">
+    <span class="eyebrow">UX 改善提案 · 2026-12-17</span>
+    <h1>「どこで何をするか」を迷わない Decision Studio へ</h1>
+    <p class="lead">現状の GUI を一通り操作して見えた導線の詰まりを 4 つに整理し、それぞれの具体的な仕様に落としました。狙いは、PRODUCT.md の原則「判定フローが作業場」「編集と検証は 1 操作の距離」を、画面の構造そのもので守ることです。</p>
+    <div class="pillars">
+      <a class="pillar" href="#a"><span class="tag">A</span><h3>パイプラインを独立画面に</h3><p>プロファイルのタブから外し、サイドバーで切り替える独立したビューにする</p></a>
+      <a class="pillar" href="#b"><span class="tag">B</span><h3>モード切り替えで縦スクロールをなくす</h3><p>フローと結果は常に表示し、試す・編集・テストは上部のモードで切り替える</p></a>
+      <a class="pillar" href="#c"><span class="tag">C</span><h3>操作の入口を 1 つに</h3><p>4 か所に散ったテスト実行と、2 か所にあるしきい値を集約する</p></a>
+      <a class="pillar" href="#d"><span class="tag">D</span><h3>サイドバーを役割で分ける</h3><p>画面・補助・設定を分け、挙動の違いをアイコンで示す</p></a>
+    </div>
+  </div>
+</header>
+
+<section>
+  <div class="container">
+    <h2>現状の詰まりどころ</h2>
+    <p class="sub">サンプルの「問い合わせ振り分け」プロファイルを使い、800×600 の画面で操作して確認しました。</p>
+    <div class="problems">
+      <div class="problem"><b>パイプラインの所属が不明</b><p>プロファイルのタブにあるのに、中身は別プロファイル (<code>pr-risk-gate-ja</code>) を使うパイプラインが表示される。サイドバーの「パイプライン」も同じタブに飛ぶだけ。</p><div class="to">→ 案 A</div></div>
+      <div class="problem"><b>編集が画面の一番下</b><p>フロー → 入力 → 結果 → タブの順に縦に積まれ、編集はさらにその下。フロー図自身が「変更は下の『設問とルート』から」と案内している。</p><div class="to">→ 案 B</div></div>
+      <div class="problem"><b>同じ操作の入口が複数</b><p>テスト実行はヘッダー・タブ内 2 つ・サイドバーの計 4 か所。しきい値はフロー上と編集タブの 2 か所で変えられる。</p><div class="to">→ 案 C</div></div>
+      <div class="problem"><b>ツールの挙動がばらばら</b><p>見た目は同じ並びなのに、画面遷移・モーダル・即実行・別ページが混在。履歴は全体モーダルなので毎回絞り込みが要る。</p><div class="to">→ 案 D</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== A ===================== -->
+<section id="a">
+  <div class="container">
+    <h2><span class="letter">A</span>パイプラインを独立画面にする</h2>
+    <p class="sub">パイプラインは複数のプロファイルを束ねる上位の概念です。プロファイルの子 (タブ) ではなく、プロファイルと並ぶ独立したビューとして扱います。</p>
+
+    <div class="ba">
+      <div class="panel before">
+        <div class="panel-label">BEFORE</div>
+        <div class="wf-shell">
+          <div class="wf">
+            <div class="wf-box solid">プロファイル ツリー</div>
+            <div class="wf-box bad">ツール › パイプライン<br><span class="wf-note">→ 下のタブへスクロールするだけ</span></div>
+          </div>
+          <div class="wf">
+            <div class="wf-box solid">問い合わせ振り分け (フロー・実行)</div>
+            <div class="wf-tabs"><span class="wf-tab">単体テスト</span><span class="wf-tab">設問とルート</span><span class="wf-tab on">パイプライン</span><span class="wf-tab">JSON</span></div>
+            <div class="wf-box bad">設計書品質チェック<br><span class="wf-note">判定: pr-risk-gate-ja ← 今のプロファイルと無関係</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="arrow">➜</div>
+      <div class="panel after">
+        <div class="panel-label">AFTER</div>
+        <div class="wf-shell">
+          <div class="wf">
+            <div class="wf-row"><div class="wf-box">プロファイル</div><div class="wf-box hl">パイプライン</div></div>
+            <div class="wf-box solid">パイプライン ツリー<br><span class="wf-note">pipelines/*.pipeline.json</span></div>
+          </div>
+          <div class="wf">
+            <div class="wf-box hl">設計書品質チェック (全幅)</div>
+            <div class="wf-row"><div class="wf-box solid">① 入力</div><div class="wf-box solid">② 前処理</div><div class="wf-box ok">③ 判定 ↗</div><div class="wf-box solid">④ 後処理</div></div>
+            <div class="wf-note">③ の「プロファイルを開く ↗」でプロファイル画面へ。逆方向はプロファイルの「連携情報」から。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="spec">
+      <div>
+        <div class="card">
+          <h4>仕様</h4>
+          <ul>
+            <li><strong>ビュー切り替え</strong>: サイドバー最上部に「プロファイル | パイプライン」のセグメントを置く。選択中のビューに応じて、ツリー・検索・新規作成ボタンの対象が切り替わる。</li>
+            <li><strong>パイプライン画面</strong>: 現在のタブの中身 (選択・新規・保存・複製・削除、実行履歴、ステッパー、全体フロー、AI 作成 / 定期実行) を全幅のワークスペースに移す。上部のパイプライン選択ドロップダウンはツリーに置き換えて廃止。</li>
+            <li><strong>相互リンク</strong>: パイプラインの「③ 判定」ステップに、対象プロファイルへのリンクを置く。プロファイル側の「連携情報」に、そのプロファイルを使うパイプラインを一覧表示する。</li>
+            <li><strong>URL で状態を持つ</strong>: <code>#/profile/&lt;key&gt;</code> と <code>#/pipeline/&lt;key&gt;</code> でビューと選択を表し、ブラウザの戻る / 進むやデスクトップ版の再読み込みでも元の画面に戻れるようにする。</li>
+            <li><strong>未保存ガード</strong>: ビュー切り替え時、プロファイルかパイプラインに未保存の変更があれば確認ダイアログを出す (既存の <code>beforeunload</code> と同じ判定を流用)。</li>
+          </ul>
+        </div>
+      </div>
+      <div>
+        <div class="card files">
+          <h4>主な変更箇所</h4>
+          <ul>
+            <li><code>index.html</code>: <code>#tabbtn-batch</code> と <code>#tab-batch</code> を新設の <code>#pipelineWorkspace</code> に移設</li>
+            <li><code>pipeline.js</code>: 描画先の差し替え。ツリー描画を追加</li>
+            <li><code>app.js</code>: ビュー状態 <code>state.view</code> とハッシュルーティングを追加</li>
+            <li>API: 既存の <code>GET /pipelines</code> で足りる。逆引き (プロファイル → パイプライン) はクライアント側で計算</li>
+          </ul>
+        </div>
+        <div class="card ac">
+          <h4>完了の目安</h4>
+          <ul>
+            <li>プロファイル画面のどこにも、無関係なパイプラインが表示されない</li>
+            <li>パイプライン ⇄ プロファイルを 1 クリックで行き来できる</li>
+            <li>再読み込み後も同じパイプラインが開いている</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== B ===================== -->
+<section id="b">
+  <div class="container">
+    <h2><span class="letter">B</span>モード切り替えで縦スクロールをなくす</h2>
+    <p class="sub">フロー図と直近の判定結果を「いつも見える場所」に固定し、変わる部分だけを上部のモードで切り替えます。編集してすぐ試す往復を、スクロールなしで回せるようにします。</p>
+
+    <div class="ba">
+      <div class="panel before">
+        <div class="panel-label">BEFORE (縦に 1 列)</div>
+        <div style="display:grid;grid-template-columns:1fr 18px;gap:6px">
+          <div class="wf">
+            <div class="wf-box solid">ヘッダー (タイトル・テストを実行・保存)</div>
+            <div class="wf-box solid">判定フロー + しきい値 (試算)</div>
+            <div class="wf-row"><div class="wf-box solid">入力 / Mock・Live / 実行</div><div class="wf-box solid">設問ごとの判定</div></div>
+            <div class="wf-box solid">判定結果</div>
+            <div class="wf-tabs"><span class="wf-tab">単体テスト</span><span class="wf-tab">設問とルート</span><span class="wf-tab">パイプライン</span><span class="wf-tab">JSON</span></div>
+            <div class="wf-box bad">設問とルートの編集 ← ここまで 2〜3 画面分スクロール</div>
+          </div>
+          <div class="scroll-hint">↓ スクロール ↓</div>
+        </div>
+      </div>
+      <div class="arrow">➜</div>
+      <div class="panel after">
+        <div class="panel-label">AFTER (固定エリア + モード)</div>
+        <div class="wf">
+          <div class="wf-row" style="align-items:center"><div class="wf-box solid" style="flex:1.2">タイトル · PASS 4 · Mock|Live</div><div class="wf-tabs" style="flex:2"><span class="wf-tab on">試す</span><span class="wf-tab">編集</span><span class="wf-tab">テスト</span><span class="wf-tab">履歴</span><span class="wf-tab">JSON</span></div></div>
+          <div class="wf-box hl">判定フロー (常に表示・折りたたみ可)</div>
+          <div style="display:grid;grid-template-columns:1.6fr 1fr;gap:6px">
+            <div class="wf-box solid" style="min-height:70px">モードの中身<br><span class="wf-note">試す: 入力・実行 / 編集: Gate・設問・ルート / テスト: 表</span></div>
+            <div class="wf-box hl">判定結果 (常に表示)<br><span class="wf-note">ルート・確率・設問ごとの値</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="spec">
+      <div>
+        <div class="card">
+          <h4>5 つのモード</h4>
+          <table>
+            <tr><th>モード</th><th>中身</th><th>現在の場所</th></tr>
+            <tr><td>試す</td><td>入力 (text / json / ファイル)、判定を実行、この入力をテストに追加。Mock / Live はヘッダーへ移動</td><td>フロー直下の入力欄</td></tr>
+            <tr><td>編集</td><td>Gate 設定、設問 (STEP 2)、ルート (STEP 3)。未保存バナーはモード上部に固定</td><td>タブ「設問とルート」</td></tr>
+            <tr><td>テスト</td><td>テストケース表、フィルタ、ケース追加。行の「試す」で入力欄に読み込む</td><td>タブ「単体テスト」</td></tr>
+            <tr><td>履歴</td><td>このプロファイルで絞り込んだ実行履歴 (案 D と連動)</td><td>全体モーダルのみ</td></tr>
+            <tr><td>JSON</td><td>JSON 直接編集</td><td>タブ「JSON」</td></tr>
+          </table>
+        </div>
+        <div class="card">
+          <h4>挙動のルール</h4>
+          <ul>
+            <li><strong>フローのノード → 編集</strong>: ノードを選んで「編集」を押すと、編集モードに切り替えて該当カードまでスクロールし、ハイライトする。ページ全体は動かさず、モード領域の中だけでスクロールする。</li>
+            <li><strong>結果パネルはモードをまたいで残る</strong>: 編集中でも直近の結果が右に見えるので、変更前の挙動と比べながら直せる。</li>
+            <li><strong><kbd>Ctrl</kbd>+<kbd>Enter</kbd> はどのモードでも判定を実行</strong>: 編集モードで押したら、今の入力で即判定し、右の結果だけ更新する (モードは切り替えない)。</li>
+            <li><strong>フローは編集モードで自動的にコンパクト表示</strong>: 高さを抑え、編集領域を広く取る。手動の折りたたみ (既存の <code>flowCollapseBtn</code>) も残す。</li>
+            <li><strong>Mock / Live はヘッダーに常に表示</strong>: 今の <code>modePill</code> (Live のときだけ出る表示) を切り替えスイッチにし、実行ボタン横の切り替えはなくす。Live のときはオレンジ系で目立たせる。判定・テストともこの設定で動く。</li>
+            <li><strong>チャットは右ドロワー</strong>: 右端から開閉する。幅 1440px 以上ではワークスペースを押し縮めて「モード / 結果 / チャット」の 3 列に、それ未満では結果パネルの上に重ねて表示する。結果パネルのタブにはしない。</li>
+            <li><strong>狭い画面</strong>: 幅 1100px 未満では結果パネルをモード領域の下に回す。</li>
+          </ul>
+        </div>
+      </div>
+      <div>
+        <div class="card">
+          <h4>ショートカット</h4>
+          <table>
+            <tr><th>キー</th><th>変更後</th><th>現在</th></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>1</kbd>〜<kbd>5</kbd></td><td>試す / 編集 / テスト / 履歴 / JSON</td><td class="old">タブ 1〜4</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>判定を実行 (全モード)</td><td>同じ</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>テストを実行</td><td>同じ</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>H</kbd></td><td>履歴モード (このプロファイル)</td><td class="old">全体の履歴モーダル</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd></td><td>全体の履歴 (全幅の画面)</td><td>—</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>J</kbd></td><td>チャットのドロワーを開閉</td><td>—</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>M</kbd></td><td>Mock / Live を切り替え (Live へは確認あり)</td><td>—</td></tr>
+          </table>
+        </div>
+        <div class="card files">
+          <h4>主な変更箇所</h4>
+          <ul>
+            <li><code>index.html</code>: <code>.underline-nav</code> をヘッダー内へ移動。<code>#inspector</code> を右カラム固定に。入力欄を「試す」パネルへ。<code>#modeMockBtn</code> / <code>#modeLiveBtn</code> をヘッダーへ。チャット用の <code>#chatDrawer</code> を追加</li>
+            <li><code>app.js</code>: <code>switchTab()</code> を <code>switchMode()</code> に拡張。<code>editFlowSelection()</code> をモード切り替え + カード強調に変更</li>
+            <li><code>styles.css</code>: ワークスペースを 2 段 (固定 + モード) の grid に</li>
+          </ul>
+        </div>
+        <div class="card ac">
+          <h4>完了の目安</h4>
+          <ul>
+            <li>1366×768 で、編集 → 実行 → 結果確認がページスクロールなしで回る</li>
+            <li>フローのノードから 1 クリックで該当の編集カードが開く</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== C ===================== -->
+<section id="c">
+  <div class="container">
+    <h2><span class="letter">C</span>操作の入口を 1 つにまとめる</h2>
+    <p class="sub">同じ結果になる操作が複数の場所にあると、「どれを押せばいいのか」「違いは何か」で迷います。入口を 1 つに絞り、バリエーションはメニューで選ぶ形にします。</p>
+
+    <div class="spec">
+      <div class="card">
+        <h4>テスト実行: 4 か所 → ヘッダーの 1 ボタン</h4>
+        <table>
+          <tr><th>現在の入口</th><th>変更後</th></tr>
+          <tr><td>ヘッダー「テストを実行」</td><td>残す。分割ボタン <span class="split"><span class="btn">▷ テストを実行</span><span class="btn">▾</span></span> にする</td></tr>
+          <tr><td>テストタブ「スイートを実行」</td><td class="old">削除 (ヘッダーと同じ)</td></tr>
+          <tr><td>テストタブ「失敗のみ再実行」</td><td>▾ メニューへ。テストモードでは FAIL 件数をボタン横に表示</td></tr>
+          <tr><td>サイドバー「全スイートをテスト」</td><td>▾ メニューへ (「全プロファイルのテスト」)</td></tr>
+        </table>
+        <p class="wf-note" style="margin:10px 0 0">▾ メニュー: このプロファイル (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>) / 失敗したケースだけ / 全プロファイル</p>
+      </div>
+      <div class="card">
+        <h4>しきい値: 2 か所 → フロー上の 1 本</h4>
+        <ul>
+          <li>内部の値は今も 1 つ (<code>onThresholdInput()</code> が両方を同期) だが、画面上は 2 つの操作部品があり、フロー側は「試算」と書かれているのに実際は未保存の変更になる。この食い違いを解消する。</li>
+          <li><strong>フロー上のスライダーを正とする</strong>: ラベルを「しきい値 (試算)」→「しきい値」に変え、動かしたら未保存バッジを出す (現状どおり)。</li>
+          <li><strong>編集モードの Gate 設定</strong>: しきい値は読み取り表示にし、「フロー上で調整 ↑」と案内する。warnBand・プリセット (厳しめ / 標準 / ゆるめ) は Gate 設定に残す。</li>
+          <li>「Gate 変更の影響」(<code>#gateImpact</code>) はスライダーのすぐ下に出し、テスト結果がどう変わるかを動かしながら見られるようにする。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="card ac" style="margin-top:16px">
+      <h4>完了の目安</h4>
+      <ul>
+        <li>テストを走らせるボタンが画面上に 1 つだけ見えている</li>
+        <li>しきい値を変える操作部品が画面上に 1 つだけある</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== D ===================== -->
+<section id="d">
+  <div class="container">
+    <h2><span class="letter">D</span>サイドバーを役割で分ける</h2>
+    <p class="sub">サイドバーは「どこへ行くか」を選ぶ場所に絞ります。開き方の違う項目はアイコンで見分けられるようにし、設定類は 1 つのボタンにしまいます。</p>
+
+    <div class="ba">
+      <div class="panel before">
+        <div class="panel-label">BEFORE</div>
+        <div class="wf">
+          <div class="wf-box solid">ブランド · 検索</div>
+          <div class="wf-box solid">プロファイル ツリー</div>
+          <div class="wf-box bad">ツール<br>パイプライン (画面遷移) / 実行履歴 (モーダル) / 全スイートをテスト (即実行) / MCP・CLI 連携 (モーダル) / マニュアル (別ページ)</div>
+          <div class="wf-box solid">パス · テーマ 3 択 · 言語 2 択</div>
+        </div>
+      </div>
+      <div class="arrow">➜</div>
+      <div class="panel after">
+        <div class="panel-label">AFTER</div>
+        <div class="wf">
+          <div class="wf-box solid">ブランド</div>
+          <div class="wf-row"><div class="wf-box hl">プロファイル</div><div class="wf-box">パイプライン</div></div>
+          <div class="wf-box solid">検索 · ツリー (広く取れる)</div>
+          <div class="wf-box ok">ワークスペース: 実行履歴 (全体)</div>
+          <div class="wf-box solid">連携: MCP / CLI ⧉ · マニュアル ↗</div>
+          <div class="wf-box solid">⚙ 設定 (テーマ・言語・プロファイルの保存先)</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="spec">
+      <div class="card">
+        <h4>項目の行き先</h4>
+        <table>
+          <tr><th>項目</th><th>変更後の置き場所</th><th>開き方</th></tr>
+          <tr><td>パイプライン</td><td>最上部のビュー切り替え (案 A)</td><td>画面切り替え</td></tr>
+          <tr><td>実行履歴</td><td>「ワークスペース」グループ。プロファイル単位は各画面の履歴モード (案 B)。表の部品は共通</td><td>全幅の画面</td></tr>
+          <tr><td>全スイートをテスト</td><td>テスト実行の ▾ メニュー (案 C)</td><td>—</td></tr>
+          <tr><td>MCP / CLI 連携</td><td>「連携」グループ</td><td>⧉ モーダル</td></tr>
+          <tr><td>マニュアル</td><td>「連携」グループ</td><td>↗ 別ページ</td></tr>
+          <tr><td>テーマ · 言語 · パス</td><td>⚙ 設定ポップオーバーにまとめる</td><td>ポップオーバー</td></tr>
+        </table>
+      </div>
+      <div>
+        <div class="card">
+          <h4>補足</h4>
+          <ul>
+            <li><strong>開き方のアイコン</strong>: モーダルには ⧉、別ページ・別ウィンドウには ↗ を末尾に付ける。何も付かない項目は画面が切り替わる。</li>
+            <li><strong>全体の実行履歴はモーダルから画面へ</strong>: 列が多く、行を開いて詳細を見る使い方なので、全幅の画面のほうが読みやすい。</li>
+            <li><strong>ツリーの領域が広がる</strong>: 下部のテーマ 3 択と言語 2 択 (現在 2 段) がなくなるため、800×600 でもツリーを 3〜4 行多く表示できる。</li>
+          </ul>
+        </div>
+        <div class="card ac">
+          <h4>完了の目安</h4>
+          <ul>
+            <li>サイドバーに「押すと即実行される」項目が残っていない</li>
+            <li>項目の見た目だけで、画面遷移かモーダルか別ページかが分かる</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Overall ===================== -->
+<section id="overall">
+  <div class="container">
+    <h2>A〜D を合わせた完成イメージ</h2>
+    <p class="sub">プロファイル画面で「編集」モードを開き、フローの <code>needsEscalation</code> ノードから設問を編集しながら、右のチャットで AI に修正案を出させているところです。</p>
+
+    <div class="mock">
+      <div class="mock-bar"><i></i><i></i><i></i></div>
+      <div class="mock-body with-drawer">
+        <aside class="m-side">
+          <div style="font-weight:700">◆ Decision Studio</div>
+          <div class="m-group"><span class="num">1</span>ビュー</div>
+          <div class="seg"><span class="on">プロファイル</span><span>パイプライン</span></div>
+          <div class="m-search"><span>検索</span><span class="mono">Ctrl K</span></div>
+          <div class="m-tree">
+            <div class="f">▾ customer-ops</div>
+            <div class="p on"><span>問い合わせ振り分け</span><span class="ok">● 4</span></div>
+            <div class="p"><span>Inquiry Routing</span><span class="ok">4</span></div>
+            <div class="f">▾ daily-ops</div>
+            <div class="p"><span>Meeting Action Check</span><span>3</span></div>
+            <div class="f">▾ engineering</div>
+            <div class="p"><span>PR リスク判定</span><span>3</span></div>
+            <div class="p"><span>障害トリアージ</span><span>4</span></div>
+            <div class="f">▾ security</div>
+            <div class="p"><span>コマンド安全ゲート</span><span>4</span></div>
+          </div>
+          <div class="m-group"><span class="num">2</span>ワークスペース</div>
+          <div class="m-item"><span>実行履歴 (全体)</span><small>Ctrl⇧H</small></div>
+          <div class="m-group">連携</div>
+          <div class="m-item"><span>MCP / CLI 連携</span><small>⧉</small></div>
+          <div class="m-item"><span>マニュアル</span><small>↗ F1</small></div>
+          <div class="m-foot"><span>⚙ 設定 (テーマ・言語)</span></div>
+        </aside>
+        <div class="m-main">
+          <div class="m-head">
+            <b>問い合わせ振り分け</b><span class="pill">PASS 4</span><span class="mode-sw"><span class="on">Mock</span><span class="live">Live</span></span><span class="num">7</span>
+            <div class="modes"><span>試す</span><span class="on">編集</span><span>テスト</span><span>履歴</span><span>JSON</span></div><span class="num">3</span>
+            <span class="split"><span class="btn">▷ テストを実行</span><span class="btn">▾</span></span><span class="num">4</span>
+            <span class="btn primary">保存</span>
+          </div>
+          <div class="m-flow">
+            <div class="m-flow-head"><span>判定フロー (コンパクト)</span><span><span class="num">5</span>しきい値 <span class="th">━━━━━━●── 0.75</span> warn ≥ 0.60</span></div>
+            <div class="flow-row">
+              <div class="node"><b>TC-01</b>text</div>
+              <div class="stack"><div class="node sel"><b>needsEscalation</b>93% · 判定に使用</div><div class="node"><b>category</b>billing 95%</div></div>
+              <div class="node"><b>Gate</b>93% ≥ 75%</div>
+              <div class="node route"><b>1 担当者に即時通知</b>≥ 0.75</div>
+            </div>
+          </div>
+          <div class="m-split">
+            <div class="m-pane">
+              <h5>STEP 2 設問定義 <span>未保存の変更 1 件 · Ctrl+S で保存</span></h5>
+              <div class="lbl">boolean · needsEscalation ★ 主設問</div>
+              <div class="field on">AI への質問文: この問い合わせは、すぐに担当者に引き継ぐ必要がありますか？</div>
+              <div class="wf-row"><div><div class="lbl">True の基準</div><div class="field">大規模障害や金銭的な損失が…</div></div><div><div class="lbl">False の基準</div><div class="field">定型の回答で解決できる…</div></div></div>
+              <div class="lbl">choice · category</div>
+              <div class="field">一次対応を担当するチームとして最も適切なものを…</div>
+            </div>
+            <div class="m-pane">
+              <h5>判定結果 <span>常に表示</span></h5>
+              <div class="route-badge">担当者に即時通知</div>
+              <div style="color:var(--text-2);font-size:11px">ルート 1 · needsEscalation 93% ≥ 75%</div>
+              <div class="gauge"><i></i></div>
+              <div style="color:var(--text-3);font-size:10.5px;margin-bottom:8px">TC-01 · Mock · 8 ms</div>
+              <div class="lbl">設問ごとの判定</div>
+              <div class="field">boolean needsEscalation 93.0%</div>
+              <div class="field">choice category billing</div>
+              <div class="field">score urgency Critical</div>
+              <div style="text-align:right;font-size:10.5px;color:var(--text-3)">Ctrl+Enter で再実行</div>
+            </div>
+          </div>
+        </div>
+        <aside class="m-drawer">
+          <div class="m-drawer-head"><b>チャット <span class="num">6</span></b><small>Ctrl J · ×</small></div>
+          <div style="color:var(--text-3);font-size:10.5px">Copilot · 編集中: needsEscalation</div>
+          <div class="msg user">返金の催促も「即時通知」に含めたい</div>
+          <div class="msg ai">True の基準に「返金・二重請求の催促」を追加する案です。<span class="diff">+ 返金や二重請求に関する催促</span></div>
+          <div class="msg ai">適用後、TC-01〜04 を Mock で再実行して確認できます。<br><span class="btn" style="display:inline-block;margin-top:4px">適用</span> <span class="btn" style="display:inline-block;margin-top:4px">テストを実行</span></div>
+          <div class="m-input"><span>メッセージ</span><span>⏎</span></div>
+        </aside>
+      </div>
+    </div>
+
+    <div class="legend">
+      <div><span class="num">1</span>A: ビュー切り替え。ツリーと検索の対象が変わる</div>
+      <div><span class="num">2</span>D: 画面系と連携系を分け、開き方をアイコンで示す</div>
+      <div><span class="num">3</span>B: モード切り替え。<kbd>Ctrl</kbd>+<kbd>1</kbd>〜<kbd>5</kbd></div>
+      <div><span class="num">4</span>C: テスト実行はここだけ。▾ で失敗のみ・全プロファイル</div>
+      <div><span class="num">5</span>C: しきい値の操作部品はフロー上の 1 本だけ</div>
+      <div><span class="num">6</span>チャットは右ドロワー。結果を隠さずに横で会話できる (<kbd>Ctrl</kbd>+<kbd>J</kbd>)</div>
+      <div><span class="num">7</span>Mock / Live はヘッダーに常に表示。どのモードから実行しても取り違えない</div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Roadmap ===================== -->
+<section id="roadmap">
+  <div class="container">
+    <h2>進め方</h2>
+    <p class="sub">小さく効くものから順に入れ、毎段階で動く状態を保ちます。各段階の終わりに、既存の単体テストと手動での一巡確認 (選択 → 実行 → 編集 → 保存 → テスト) を行います。</p>
+    <div class="road">
+      <div class="step">
+        <div class="n">STEP 1</div>
+        <h3>C + D <span class="size s">小</span></h3>
+        <ul>
+          <li>テスト実行の分割ボタン化と重複ボタンの削除</li>
+          <li>しきい値の表示を一本化</li>
+          <li>サイドバーのグループ分け、⚙ 設定ポップオーバー</li>
+          <li>Mock / Live の切り替えをヘッダーへ移動</li>
+        </ul>
+      </div>
+      <div class="step">
+        <div class="n">STEP 2</div>
+        <h3>A <span class="size m">中</span></h3>
+        <ul>
+          <li>ビュー状態とハッシュルーティングを追加</li>
+          <li>パイプラインのタブを全幅の画面へ移設</li>
+          <li>プロファイル ⇄ パイプラインの相互リンク</li>
+        </ul>
+      </div>
+      <div class="step">
+        <div class="n">STEP 3</div>
+        <h3>B <span class="size l">大</span></h3>
+        <ul>
+          <li>ワークスペースを「固定エリア + モード」の 2 段構成へ</li>
+          <li>フローのノード → 編集カードの直結</li>
+          <li>履歴の表を部品化し、履歴モードと全体の履歴画面で共用</li>
+          <li>チャットの右ドロワー (チャット機能の完成に合わせて)</li>
+        </ul>
+      </div>
+    </div>
+    <div class="risks">
+      <div class="card">
+        <h4>気をつける点</h4>
+        <ul>
+          <li><strong>ショートカットの意味が変わる</strong>: <kbd>Ctrl</kbd>+<kbd>1</kbd>〜<kbd>4</kbd> と <kbd>Ctrl</kbd>+<kbd>H</kbd> の割り当てが変わる。マニュアル (<code>docs/manual</code>) と画面内のキー表示を同時に直す。</li>
+          <li><strong>i18n</strong>: ラベルの追加・変更は <code>i18n.js</code> の英語と日本語の両方に入れる。</li>
+          <li><strong>デスクトップ版</strong>: WebView2 でもハッシュの変化と <kbd>F5</kbd> 再読み込みで状態が戻るか確認する。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>決めたこと (B の柱「結果はいつも見える」「どのモードからでも実行」に合わせる)</h4>
+        <ul>
+          <li><strong>チャット → 独立した右ドロワー</strong>: 結果パネルのタブにすると、チャット中は結果が隠れる。チャットは <code>ChatEditorContext</code> で編集中の状態を受け取り、設問を直しながらフローと結果の変化を見る使い方になるので、結果と横並びにできるドロワーにする。セッション一覧やモデル選択もあり、結果パネルの幅では狭い。</li>
+          <li><strong>全体の実行履歴 → 全幅の画面</strong>: プロファイル単位の履歴は B の履歴モードで見るので、全体の履歴はプロファイルをまたいだ検索・CSV 出力のときに使う。列が 8 つあり、モーダルではルート名が折り返されている。表の部品は履歴モードと共通にし、フィルタの初期値だけ変える。</li>
+          <li><strong>Mock / Live → ヘッダーに常に表示</strong>: <kbd>Ctrl</kbd>+<kbd>Enter</kbd> はどのモードからでも実行でき、テスト実行も同じモードを使う。切り替えを「試す」モードの中に置くと、どちらで実行されるのか見えないまま実行してしまう (PRODUCT.md「Mock と Live を取り違えない」)。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="container">Decision Studio 導線改善案 · 現状の画面 (src/Decision.Web/wwwroot) を元に作成。数値は件数・画面サイズなど確認した事実のみを記載。</div>
+</footer>
+
+</body>
+</html>
