@@ -1847,10 +1847,14 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 .threshold-draft-label { font-size: 12px; color: var(--warn-fg); }
 
 .run-row { flex-wrap: wrap; }
-.run-row.is-live .btn-block { background: var(--danger-emphasis); }
-.run-row.is-live .btn-block:hover:not(:disabled) { background: var(--danger-fg); }
+/* Live costs real usage: a solid fill so it still reads as a button, but a muted orange */
+.run-row.is-live .btn-block { --live-btn-bg: color-mix(in srgb, var(--danger-emphasis) 52%, var(--bg-subtle)); background: var(--live-btn-bg); color: #fff; }
+.run-row.is-live .btn-block:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-emphasis) 78%, var(--bg-subtle)); color: #fff; }
+:root[data-color-mode="light"] .run-row.is-live .btn-block { --live-btn-bg: color-mix(in srgb, var(--danger-fg) 88%, #fff); }
+:root[data-color-mode="light"] .run-row.is-live .btn-block:hover:not(:disabled) { background: var(--danger-fg); }
 .run-row.is-live .run-mode-switch .mode-btn.active { color: var(--danger-fg); }
-.live-note { margin: 0; font-size: 12px; color: var(--danger-fg); background: var(--danger-subtle); border-radius: 8px; padding: 6px 10px; }
+.live-note { margin: 0; font-size: 12px; color: var(--fg-muted); padding: 0 2px; }
+.live-note::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--danger-fg); margin-right: 6px; vertical-align: 1px; }
 .live-note.hidden { display: none; }
 .status-pill.is-live { background: var(--danger-subtle); color: var(--danger-fg); }
 
@@ -2099,8 +2103,8 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 .head-mode-switch { border-radius: 10px; padding: 2px; }
 .head-mode-switch .mode-btn { padding: 5px 12px; font-size: 12.5px; border-radius: 8px; }
 .mode-btn[data-mode-btn="live"].active,
-#modeLiveBtn.active { background: var(--danger-emphasis); color: #fff; }
-html.is-live .head-mode-switch { border-color: var(--danger-emphasis); box-shadow: 0 0 0 2px var(--danger-subtle); }
+#modeLiveBtn.active { background: var(--danger-subtle); color: var(--danger-fg); }
+html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-fg) 40%, transparent); }
 
 /* Split button: one entry point for running tests */
 .split-btn { display: inline-flex; align-items: stretch; position: relative; }
