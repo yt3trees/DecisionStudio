@@ -1,0 +1,96 @@
+{
+  "id": "bug-triage",
+  "name": "Bug Triage",
+  "description": "Decides whether a report is a bug or a feature request, then routes it based on the affected area and severity.",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.bug-triage",
+  "contextKind": "text",
+  "primaryQuestion": "isBug",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "isBug",
+      "instructions": "Does this report describe a bug, i.e. something not working as expected?",
+      "whenTrue": "It describes a reproducible or clearly identified malfunction, error, or failure in existing functionality.",
+      "whenFalse": "It is a feature request, a how-to question, or a proposal to change the intended behavior."
+    },
+    {
+      "kind": "choice",
+      "name": "area",
+      "instructions": "Choose the development area this report relates to most.",
+      "options": [
+        {
+          "value": "editor",
+          "description": "Problems with the editor, input handling, rendering, or focus"
+        },
+        {
+          "value": "build",
+          "description": "Problems with builds, compilation, packaging, or CI"
+        },
+        {
+          "value": "auth",
+          "description": "Problems with authentication, authorization, login, or sessions"
+        },
+        {
+          "value": "docs",
+          "description": "Problems with documentation, help content, or usage guides"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "severity",
+      "instructions": "Rate the severity, considering the scope of impact, whether users are blocked, and whether a workaround exists.",
+      "levels": [
+        {
+          "label": "Low",
+          "description": "Minor impact on work, and a workaround exists"
+        },
+        {
+          "label": "Medium",
+          "description": "Affects some features or users and needs investigation"
+        },
+        {
+          "label": "High",
+          "description": "A core feature is broken and needs an urgent fix"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "bug",
+      "label": "BUG (file a fix)",
+      "color": "danger",
+      "description": "File a bug ticket and assign it to the owning team.",
+      "condition": {
+        "question": "isBug",
+        "operator": "gte",
+        "useProfileThreshold": true
+      }
+    },
+    {
+      "id": "triage",
+      "label": "TRIAGE (needs review)",
+      "color": "warn",
+      "description": "Borderline score: a triage owner reviews the report.",
+      "condition": {
+        "question": "isBug",
+        "operator": "gte",
+        "useProfileWarnThreshold": true
+      }
+    },
+    {
+      "id": "feature",
+      "label": "ENHANCEMENT",
+      "color": "info",
+      "description": "Send to the feature-request backlog as an enhancement or question.",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

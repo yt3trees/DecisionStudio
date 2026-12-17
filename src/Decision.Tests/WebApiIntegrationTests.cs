@@ -1,0 +1,420 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Decision.Core.Models;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Xunit;
+
+namespace Decision.Tests;
+
+public sealed class WebApiIntegrationTests : IDisposable
+{
+    private readonly string _tempDirectory = Path.Combine(
+        Path.GetTempPath(),
+        "decision-web-api-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly WebApplicationFactory<Program> _factory;
+    private readonly HttpClient _client;
+
+    public WebApiIntegrationTests()
+    {
+        Directory.CreateDirectory(_tempDirectory);
+        _factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+                builder.UseSetting("ProfilesDir", _tempDirectory)
+                    .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl")));
+        _client = _factory.CreateClient();
+    }
+
+    [Fact]
+    public async Task ApiContracts_CreateRunMoveAndDeleteProfile()
+    {
+        const string sourceKey = "engineering/pr-review/review-gate";
+        const string movedKey = "operations/review-gate";
+
+        using var initialTreeResponse = await _client.GetAsync("/api/tree");
+        var initialTree = await ReadJsonAsync(initialTreeResponse);
+        Assert.Equal(JsonValueKind.Array, initialTree.ValueKind);
+        Assert.Equal(0, initialTree.GetArrayLength());
+
+        using var folderResponse = await _client.PostAsJsonAsync(
+            "/api/folders",
+            new { path = "engineering/pr-review" });
+        var folderResult = await ReadJsonAsync(folderResponse);
+        Assert.Equal(
+            "engineering/pr-review",
+            folderResult.GetProperty("path").GetString());
+        var engineering = Assert.Single(
+            folderResult.GetProperty("tree").EnumerateArray());
+        var prReview = Assert.Single(engineering.GetProperty("children").EnumerateArray());
+        Assert.Equal("engineering/pr-review", prReview.GetProperty("path").GetString());
+
+        var profile = CreateProfile();
+        var testSuite = new DecisionTestSuite
+        {
+            ProfileId = profile.Id,
+            Cases =
+            [
+                new DecisionTestCase
+                {
+                    Id = "TC-01",
+                    Name = "High risk review",
+                    ExpectedRoute = "approve",
+                    MockAnswers =
+                    [
+                        new DecisionAnswerDto
+                        {
+                            Kind = "boolean",
+                            Name = "needsReview",
+                            Probability = 0.92
+                        }
+                    ]
+                }
+            ]
+        };
+
+        using var putResponse = await _client.PutAsJsonAsync(
+            $"/api/profiles/{sourceKey}",
+            new
+            {
+                profile,
+                testSuite
+            });
+        var putResult = await ReadJsonAsync(putResponse);
+        Assert.Equal(
+            sourceKey,
+            putResult
+                .GetProperty("document")
+                .GetProperty("profileKey")
+                .GetString());
+
+        using var getResponse = await _client.GetAsync(
+            $"/api/profiles/{sourceKey}");
+        var stored = await ReadJsonAsync(getResponse);
+        Assert.Equal(sourceKey, stored.GetProperty("profileKey").GetString());
+        Assert.Equal(
+            "review-gate",
+            stored.GetProperty("profile").GetProperty("id").GetString());
+        Assert.Equal(
+            1,
+            stored.GetProperty("testSuite").GetProperty("cases").GetArrayLength());
+
+        using var executeResponse = await _client.PostAsJsonAsync(
+            $"/api/execute/{sourceKey}",
+            new DecisionExecutionRequest
+            {
+                ContextKind = "text",
+                ContextText = "Review this high-impact change.",
+                Mode = "mock",
+                MockAnswers =
+                [
+                    new DecisionAnswerDto
+                    {
+                        Kind = "boolean",
+                        Name = "needsReview",
+                        Probability = 0.92
+                    }
+                ]
+            });
+        var execution = await ReadJsonAsync(executeResponse);
+        Assert.Equal("mock", execution.GetProperty("mode").GetString());
+        Assert.Equal("approve", execution.GetProperty("route").GetString());
+        Assert.Equal(sourceKey, execution.GetProperty("profileKey").GetString());
+
+        using var testRunResponse = await _client.PostAsJsonAsync(
+            $"/api/test-run/{sourceKey}",
+            new
+            {
+                mode = "mock"
+            });
+        var testRun = await ReadJsonAsync(testRunResponse);
+        Assert.Equal(sourceKey, testRun.GetProperty("profileKey").GetString());
+        Assert.Equal(1, testRun.GetProperty("passed").GetInt32());
+        Assert.Equal(0, testRun.GetProperty("warned").GetInt32());
+        Assert.Equal(0, testRun.GetProperty("failed").GetInt32());
+        Assert.Equal(0, testRun.GetProperty("errors").GetInt32());
+
+        using var moveResponse = await _client.PostAsJsonAsync(
+            "/api/profiles/move",
+            new
+            {
+                sourceKey,
+                targetKey = movedKey
+            });
+        var moveResult = await ReadJsonAsync(moveResponse);
+        Assert.Equal(
+            movedKey,
+            moveResult
+                .GetProperty("document")
+                .GetProperty("profileKey")
+                .GetString());
+
+        using var oldProfileResponse = await _client.GetAsync(
+            $"/api/profiles/{sourceKey}");
+        Assert.Equal(HttpStatusCode.NotFound, oldProfileResponse.StatusCode);
+
+        using var movedProfileResponse = await _client.GetAsync(
+            $"/api/profiles/{movedKey}");
+        var movedProfile = await ReadJsonAsync(movedProfileResponse);
+        Assert.Equal(movedKey, movedProfile.GetProperty("profileKey").GetString());
+
+        using var deleteResponse = await _client.DeleteAsync(
+            $"/api/profiles/{movedKey}");
+        var deleteResult = await ReadJsonAsync(deleteResponse);
+        Assert.True(deleteResult.GetProperty("deleted").GetBoolean());
+        Assert.False(
+            File.Exists(
+                Path.Combine(
+                    _tempDirectory,
+                    "operations",
+                    "review-gate.decision.json")));
+        Assert.False(
+            File.Exists(
+                Path.Combine(
+                    _tempDirectory,
+                    "operations",
+                    "review-gate.tests.json")));
+
+        using var deletedProfileResponse = await _client.GetAsync(
+            $"/api/profiles/{movedKey}");
+        Assert.Equal(HttpStatusCode.NotFound, deletedProfileResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task DraftEndpointsAndManual_WorkWithoutSavingProfile()
+    {
+        var draftProfile = CreateProfile();
+        draftProfile.Threshold = 0.80;
+
+        using var execDraftRes = await _client.PostAsJsonAsync(
+            "/api/execute-draft",
+            new
+            {
+                profileKey = "draft/unsaved-gate",
+                profile = draftProfile,
+                contextKind = "text",
+                contextText = "Urgent database migration",
+                mode = "mock",
+                mockAnswers = new[]
+                {
+                    new DecisionAnswerDto
+                    {
+                        Kind = "boolean",
+                        Name = "needsReview",
+                        Probability = 0.85
+                    }
+                }
+            });
+        var execDraft = await ReadJsonAsync(execDraftRes);
+        Assert.Equal("approve", execDraft.GetProperty("route").GetString());
+        Assert.Equal("draft/unsaved-gate", execDraft.GetProperty("profileKey").GetString());
+
+        using var testDraftRes = await _client.PostAsJsonAsync(
+            "/api/test-run-draft",
+            new
+            {
+                profileKey = "draft/unsaved-gate",
+                profile = draftProfile,
+                testSuite = new DecisionTestSuite
+                {
+                    ProfileId = draftProfile.Id,
+                    Cases =
+                    [
+                        new DecisionTestCase
+                        {
+                            Id = "TC-01",
+                            Name = "Above threshold",
+                            ExpectedRoute = "approve",
+                            MockAnswers =
+                            [
+                                new DecisionAnswerDto
+                                {
+                                    Kind = "boolean",
+                                    Name = "needsReview",
+                                    Probability = 0.88
+                                }
+                            ]
+                        }
+                    ]
+                },
+                mode = "mock"
+            });
+        var testDraft = await ReadJsonAsync(testDraftRes);
+        Assert.Equal(1, testDraft.GetProperty("passed").GetInt32());
+        Assert.Equal(0, testDraft.GetProperty("failed").GetInt32());
+
+        using var manualRes = await _client.GetAsync("/manual");
+        Assert.Equal(HttpStatusCode.OK, manualRes.StatusCode);
+        var manualHtml = await manualRes.Content.ReadAsStringAsync();
+        Assert.Contains("Decision Studio", manualHtml);
+    }
+
+    [Fact]
+    public async Task ExecuteFolderDraft_AppliesFiltersExcludeAndDryRun()
+    {
+        var folder = Path.Combine(_tempDirectory, "logs-batch");
+        var sub = Path.Combine(folder, "sub");
+        Directory.CreateDirectory(sub);
+
+        File.WriteAllText(Path.Combine(folder, "prod-error.log"), "ERROR: Delete production table now.");
+        File.WriteAllText(Path.Combine(folder, "small.log"), "OK");
+        File.WriteAllText(Path.Combine(sub, "nested-error.log"), "ERROR: Drop staging index.");
+        File.WriteAllText(Path.Combine(sub, "ignore-me.bak.log"), "ERROR: Ignored backup.");
+
+        var draftProfile = CreateProfile();
+
+        using var previewRes = await _client.PostAsJsonAsync(
+            "/api/execute-folder-draft",
+            new
+            {
+                profileKey = "draft/logs",
+                profile = draftProfile,
+                folderPath = folder,
+                searchPattern = "*.log",
+                excludePattern = "*.bak.*",
+                includeSubdirectories = true,
+                minSizeBytes = 10,
+                contentContains = "ERROR",
+                dryRun = true,
+                mode = "mock"
+            });
+        var preview = await ReadJsonAsync(previewRes);
+        Assert.True(preview.GetProperty("dryRun").GetBoolean());
+        Assert.Equal(2, preview.GetProperty("processedCount").GetInt32());
+        Assert.Equal(2, preview.GetProperty("filteredOutCount").GetInt32());
+
+        using var runRes = await _client.PostAsJsonAsync(
+            "/api/execute-folder-draft",
+            new
+            {
+                profileKey = "draft/logs",
+                profile = draftProfile,
+                folderPath = folder,
+                searchPattern = "*.log",
+                excludePattern = "*.bak.*",
+                includeSubdirectories = true,
+                minSizeBytes = 10,
+                contentContains = "ERROR",
+                dryRun = false,
+                mode = "mock"
+            });
+        var batch = await ReadJsonAsync(runRes);
+        Assert.False(batch.GetProperty("dryRun").GetBoolean());
+        Assert.Equal(2, batch.GetProperty("processedCount").GetInt32());
+        Assert.Equal(0, batch.GetProperty("errorCount").GetInt32());
+        Assert.Equal(2, batch.GetProperty("items").GetArrayLength());
+
+        using var historyRes = await _client.GetAsync("/api/history?source=folder-batch");
+        var history = await ReadJsonAsync(historyRes);
+        var entries = history.GetProperty("entries");
+        Assert.Equal(2, entries.GetArrayLength());
+        Assert.All(entries.EnumerateArray(), e => Assert.EndsWith("error.log", e.GetProperty("sourceName").GetString()));
+    }
+
+    [Fact]
+    public async Task History_RecordsExecutionsNewestFirstFiltersAndClears()
+    {
+        var profile = CreateProfile();
+        foreach (var (key, text) in new[] { ("draft/a", "first input"), ("draft/b", "second input"), ("draft/a", "third input") })
+        {
+            using var res = await _client.PostAsJsonAsync("/api/execute-draft", new
+            {
+                profileKey = key,
+                profile,
+                contextKind = "text",
+                contextText = text,
+                mode = "mock"
+            });
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        }
+
+        using var testRunRes = await _client.PostAsJsonAsync("/api/test-run-draft", new
+        {
+            profileKey = "draft/a",
+            profile,
+            testSuite = new DecisionTestSuite { ProfileId = profile.Id, Cases = [new DecisionTestCase { Id = "TC", Name = "n", ContextText = "x", ExpectedRoute = "approve" }] },
+            mode = "mock"
+        });
+        Assert.Equal(HttpStatusCode.OK, testRunRes.StatusCode);
+
+        var all = await ReadJsonAsync(await _client.GetAsync("/api/history"));
+        Assert.Equal(3, all.GetProperty("total").GetInt32());
+        var allEntries = all.GetProperty("entries").EnumerateArray().ToList();
+        Assert.Equal(["third input", "second input", "first input"], allEntries.Select(e => e.GetProperty("contextText").GetString()));
+        Assert.All(allEntries, e => Assert.Equal("playground", e.GetProperty("source").GetString()));
+
+        var filtered = await ReadJsonAsync(await _client.GetAsync("/api/history?profile=draft/a&q=third"));
+        Assert.Single(filtered.GetProperty("entries").EnumerateArray());
+
+        using var clearRes = await _client.DeleteAsync("/api/history");
+        Assert.Equal(HttpStatusCode.OK, clearRes.StatusCode);
+        var cleared = await ReadJsonAsync(await _client.GetAsync("/api/history"));
+        Assert.Equal(0, cleared.GetProperty("total").GetInt32());
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+
+        if (Directory.Exists(_tempDirectory))
+        {
+            Directory.Delete(_tempDirectory, recursive: true);
+        }
+    }
+
+    private static async Task<JsonElement> ReadJsonAsync(
+        HttpResponseMessage response,
+        HttpStatusCode expectedStatus = HttpStatusCode.OK)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == expectedStatus,
+            $"Expected {(int)expectedStatus} but got {(int)response.StatusCode}. Body: {body}");
+
+        using var document = JsonDocument.Parse(body);
+        return document.RootElement.Clone();
+    }
+
+    private static DecisionProfile CreateProfile()
+    {
+        return new DecisionProfile
+        {
+            Id = "review-gate",
+            Name = "Review Gate",
+            Description = "Requires review for risky pull requests.",
+            PrimaryQuestion = "needsReview",
+            Threshold = 0.75,
+            WarnBand = 0.15,
+            Questions =
+            [
+                new DecisionQuestionDef
+                {
+                    Kind = "boolean",
+                    Name = "needsReview",
+                    Instructions = "Does this change require a review?"
+                }
+            ],
+            Routes =
+            [
+                new DecisionRouteDef
+                {
+                    Id = "approve",
+                    Label = "APPROVE",
+                    Condition = new DecisionRouteCondition
+                    {
+                        Question = "needsReview",
+                        Operator = "gte",
+                        UseProfileThreshold = true
+                    }
+                },
+                new DecisionRouteDef
+                {
+                    Id = "reject",
+                    Label = "REJECT",
+                    Condition = new DecisionRouteCondition { IsDefault = true }
+                }
+            ]
+        };
+    }
+}

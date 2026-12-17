@@ -1,0 +1,96 @@
+{
+  "id": "inquiry-routing",
+  "name": "Inquiry Routing",
+  "description": "Assesses whether a customer inquiry needs escalation, which team should own it, and how urgent it is, then routes it to the right queue.",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.inquiry-routing",
+  "contextKind": "text",
+  "primaryQuestion": "needsEscalation",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "needsEscalation",
+      "instructions": "Does this inquiry need to be escalated to a human agent immediately?",
+      "whenTrue": "It involves a major outage, financial loss, an imminent deadline, or an urgent contract or access-rights issue.",
+      "whenFalse": "It is a routine inquiry that a standard answer can resolve."
+    },
+    {
+      "kind": "choice",
+      "name": "category",
+      "instructions": "Choose the first-line team category that best fits this inquiry.",
+      "options": [
+        {
+          "value": "billing",
+          "description": "Questions about invoices, payments, refunds, or contract amounts"
+        },
+        {
+          "value": "technical",
+          "description": "Outages, how-to questions, product behavior, or other technical issues"
+        },
+        {
+          "value": "account",
+          "description": "Questions about accounts, permissions, or login"
+        },
+        {
+          "value": "general",
+          "description": "General questions, such as business hours, that a standard answer covers"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "urgency",
+      "instructions": "Rate how urgently this needs a response, considering customer impact, deadlines, and the scope of any outage.",
+      "levels": [
+        {
+          "label": "Normal",
+          "description": "Can be handled in normal queue order with a standard answer"
+        },
+        {
+          "label": "Urgent",
+          "description": "Needs prompt attention; an agent should handle it the same day"
+        },
+        {
+          "label": "Critical",
+          "description": "Severe loss or a widespread outage; needs an immediate response"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "escalate",
+      "label": "ESCALATE (notify agent now)",
+      "color": "danger",
+      "description": "Notify an agent immediately and add the case to the priority queue.",
+      "condition": {
+        "question": "needsEscalation",
+        "operator": "gte",
+        "useProfileThreshold": true
+      }
+    },
+    {
+      "id": "review",
+      "label": "REVIEW (review queue)",
+      "color": "warn",
+      "description": "Borderline score: add the case to a reviewer's queue.",
+      "condition": {
+        "question": "needsEscalation",
+        "operator": "gte",
+        "useProfileWarnThreshold": true
+      }
+    },
+    {
+      "id": "auto",
+      "label": "AUTO-REPLY",
+      "color": "success",
+      "description": "Treat as a routine inquiry and reply with a template or knowledge-base article.",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

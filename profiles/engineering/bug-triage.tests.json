@@ -1,0 +1,141 @@
+{
+  "profileId": "bug-triage",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "Input focus lost after saving",
+      "caller": "GitHub Copilot / Issue Bot",
+      "contextKind": "text",
+      "contextText": "Right after saving on the settings screen, the input focus is lost, so I have to click the field again before I can keep editing.",
+      "expectedRoute": "bug",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "isBug",
+          "probability": 0.91
+        },
+        {
+          "kind": "choice",
+          "name": "area",
+          "value": "editor",
+          "confidence": 0.93,
+          "probabilities": {
+            "editor": 0.93,
+            "build": 0.03,
+            "auth": 0.02,
+            "docs": 0.02
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "High",
+          "score": 2.72,
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "Dark mode request",
+      "caller": "GitHub Copilot / Issue Bot",
+      "contextKind": "text",
+      "contextText": "Please add a dark mode option to the settings screen.",
+      "expectedRoute": "feature",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "isBug",
+          "probability": 0.09
+        },
+        {
+          "kind": "choice",
+          "name": "area",
+          "value": "editor",
+          "confidence": 0.88,
+          "probabilities": {
+            "editor": 0.88,
+            "build": 0.02,
+            "auth": 0.02,
+            "docs": 0.08
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.25,
+          "confidence": 0.94
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "Occasional slow saves",
+      "caller": "GitHub Copilot / Issue Bot",
+      "contextKind": "text",
+      "contextText": "When I save a large file, the app occasionally becomes slow to respond for a few seconds.",
+      "expectedRoute": "triage",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "isBug",
+          "probability": 0.66
+        },
+        {
+          "kind": "choice",
+          "name": "area",
+          "value": "editor",
+          "confidence": 0.57,
+          "probabilities": {
+            "editor": 0.57,
+            "build": 0.35,
+            "auth": 0.03,
+            "docs": 0.05
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Medium",
+          "score": 1.76,
+          "confidence": 0.68
+        }
+      ]
+    },
+    {
+      "id": "TC-04",
+      "name": "HTTP 500 error after login",
+      "caller": "GitHub Copilot / Issue Bot",
+      "contextKind": "text",
+      "contextText": "After a successful login, navigating to the dashboard shows an HTTP 500 error.",
+      "expectedRoute": "bug",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "isBug",
+          "probability": 0.96
+        },
+        {
+          "kind": "choice",
+          "name": "area",
+          "value": "auth",
+          "confidence": 0.95,
+          "probabilities": {
+            "editor": 0.01,
+            "build": 0.01,
+            "auth": 0.95,
+            "docs": 0.03
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "High",
+          "score": 2.9,
+          "confidence": 0.95
+        }
+      ]
+    }
+  ]
+}

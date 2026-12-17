@@ -1,0 +1,63 @@
+using System.Globalization;
+
+namespace Decision.Desktop;
+
+// UI strings for the desktop shell: Japanese when the UI culture is Japanese, English otherwise.
+internal static class Strings
+{
+    private static readonly bool IsJapanese =
+        CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("ja", StringComparison.OrdinalIgnoreCase);
+
+    private static string L(string en, string ja) => IsJapanese ? ja : en;
+
+    public static string Starting => L("Starting Decision Studio…", "Decision Studio を起動しています…");
+    public static string ServerStartFailed => L("Failed to start the internal server.", "内部サーバーの起動に失敗しました。");
+    public static string WebViewMissing => L(
+        "Microsoft Edge WebView2 Runtime was not found.\n\nOpen Decision Studio in your default browser instead?\n(Closing this window also stops the server.)",
+        "Microsoft Edge WebView2 Runtime が見つかりません。\n\n既定のブラウザーで Decision Studio を開きますか?\n(このウィンドウを閉じるとサーバーも停止します)");
+    public static string ShowingInBrowser(string url) => L(
+        $"Showing in your browser: {url}\nClosing this window exits the app.",
+        $"ブラウザーで表示中: {url}\nこのウィンドウを閉じるとアプリが終了します。");
+    public static string WebViewInitFailed => L("Failed to initialize WebView2.", "WebView2 の初期化に失敗しました。");
+    public static string AboutVersion(string version) => L($"Version {version}", $"バージョン {version}");
+
+    public static string MenuFile => L("&File", "ファイル(&F)");
+    public static string NewProfile => L("New Profile", "新しいプロファイル");
+    public static string NewFolder => L("New Folder", "新しいフォルダ");
+    public static string OpenInputFile => L("Open Input File…", "入力ファイルを開く…");
+    public static string Save => L("Save", "保存");
+    public static string OpenProfilesFolder => L("Open Profiles Folder", "プロファイルのフォルダを開く");
+    public static string Exit => L("Exit", "終了");
+
+    public static string MenuRun => L("&Run", "実行(&R)");
+    public static string RunDecision => L("Run Decision", "判定を実行");
+    public static string RunTests => L("Run Tests", "テストを実行");
+    public static string RunAllSuites => L("Test All Suites", "全スイートをテスト");
+    public static string MockMode => L("Mock Mode", "Mock モード");
+    public static string LiveMode => L("Live Mode (Copilot SDK)", "Live モード (Copilot SDK)");
+
+    public static string MenuView => L("&View", "表示(&V)");
+    public static string Sidebar => L("Sidebar", "サイドバー");
+    public static string SearchProfiles => L("Search Profiles", "プロファイルを検索");
+    public static string History => L("Run History", "実行履歴");
+    public static string UnitTestsTab => L("Unit Tests", "単体テスト");
+    public static string QuestionsRoutesTab => L("Questions & Routes", "設問とルート");
+    public static string BatchTab => L("Batch Run", "一括実行");
+    public static string ZoomIn => L("Zoom In", "拡大");
+    public static string ZoomInShortcut => L("Ctrl+Plus", "Ctrl+プラス");
+    public static string ZoomOut => L("Zoom Out", "縮小");
+    public static string ZoomOutShortcut => L("Ctrl+Minus", "Ctrl+マイナス");
+    public static string Reload => L("Reload", "再読み込み");
+
+    public static string MenuHelp => L("&Help", "ヘルプ(&H)");
+    public static string Manual => L("Manual", "マニュアル");
+    public static string McpCli => L("MCP / CLI Integration", "MCP / CLI 連携");
+    public static string About => L("About", "バージョン情報");
+
+    public static string SelectFilesToEvaluate => L("Select Files to Evaluate", "判定するファイルを選択");
+    public static string FileFilter => L(
+        "Text / JSON (*.txt;*.md;*.json;*.log;*.csv)|*.txt;*.md;*.json;*.log;*.csv|All files (*.*)|*.*",
+        "テキスト / JSON (*.txt;*.md;*.json;*.log;*.csv)|*.txt;*.md;*.json;*.log;*.csv|すべてのファイル (*.*)|*.*");
+    public static string TooManyFiles(int max) => L($"You can select up to {max} files at a time.", $"一度に選べるのは {max} ファイルまでです。");
+    public static string SelectFolderToEvaluate => L("Select a Folder Containing Files to Evaluate", "判定するファイルがあるフォルダを選択");
+}

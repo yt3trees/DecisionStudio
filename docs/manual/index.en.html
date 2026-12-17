@@ -1,0 +1,1402 @@
+<!DOCTYPE html>
+<html lang="en" data-color-mode="dark" data-dark-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Decision Studio User Manual</title>
+  <style>
+    :root {
+      --bg-canvas: #0d1117;
+      --bg-surface: #161b22;
+      --bg-elevated: #1c2128;
+      --bg-subtle: #21262d;
+      --border-default: #30363d;
+      --border-muted: #21262d;
+      --fg-default: #e6edf3;
+      --fg-muted: #8b949e;
+      --fg-subtle: #6e7681;
+      --accent: #58a6ff;
+      --accent-emphasis: #1f6feb;
+      --accent-subtle: rgba(56, 139, 253, 0.14);
+      --success: #3fb950;
+      --success-subtle: rgba(46, 160, 67, 0.15);
+      --warn: #d29922;
+      --warn-subtle: rgba(187, 128, 9, 0.15);
+      --danger: #f85149;
+      --danger-subtle: rgba(248, 81, 73, 0.15);
+      --purple: #a371f7;
+      --purple-subtle: rgba(163, 113, 247, 0.15);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace;
+      --radius: 8px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--bg-canvas);
+      color: var(--fg-default);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.72;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-default);
+      border-radius: 5px;
+      padding: 1px 6px;
+      color: #c9d1d9;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 56px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-default);
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--fg-default);
+    }
+
+    .brand-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: var(--accent-subtle);
+      border: 1px solid rgba(88, 166, 255, 0.4);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .topbar-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border-default);
+      background: var(--bg-subtle);
+      color: var(--fg-muted);
+    }
+
+    .pill-blue { color: #79c0ff; background: var(--accent-subtle); border-color: rgba(88, 166, 255, 0.35); }
+    .pill-green { color: #56d364; background: var(--success-subtle); border-color: rgba(63, 185, 80, 0.35); }
+    .pill-warn { color: #e3b341; background: var(--warn-subtle); border-color: rgba(210, 153, 34, 0.35); }
+    .pill-danger { color: #ff7b72; background: var(--danger-subtle); border-color: rgba(248, 81, 73, 0.35); }
+    .pill-purple { color: #d2a8ff; background: var(--purple-subtle); border-color: rgba(163, 113, 247, 0.35); }
+
+    /* Layout */
+    .shell {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      gap: 28px;
+      padding: 24px 20px 64px;
+    }
+
+    /* Sidebar TOC */
+    .toc {
+      position: sticky;
+      top: 76px;
+      align-self: start;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 14px;
+      max-height: calc(100vh - 96px);
+      overflow-y: auto;
+    }
+
+    .toc-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--fg-muted);
+      margin: 0 0 10px 6px;
+    }
+
+    .toc ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .toc a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 13px;
+      color: var(--fg-muted);
+      border: 1px solid transparent;
+    }
+
+    .toc a:hover {
+      background: var(--bg-subtle);
+      color: var(--fg-default);
+      text-decoration: none;
+    }
+
+    .toc a.active {
+      background: var(--accent-subtle);
+      color: var(--fg-default);
+      border-color: rgba(88, 166, 255, 0.35);
+      font-weight: 600;
+    }
+
+    .toc-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--fg-subtle);
+      width: 18px;
+      flex-shrink: 0;
+    }
+
+    /* Main Content */
+    .content {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    .hero {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: 10px;
+      padding: 24px 26px;
+    }
+
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: 26px;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+    }
+
+    .hero p {
+      margin: 0 0 16px;
+      color: var(--fg-muted);
+      font-size: 15px;
+    }
+
+    .hero-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    section.doc-section {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: 10px;
+      padding: 22px 24px;
+      scroll-margin-top: 72px;
+    }
+
+    .sec-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-default);
+    }
+
+    .sec-num {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--accent-subtle);
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      border-radius: 6px;
+      padding: 2px 8px;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 19px;
+      line-height: 1.35;
+    }
+
+    h3 {
+      margin: 18px 0 8px;
+      font-size: 15.5px;
+      color: var(--fg-default);
+    }
+
+    p { margin: 8px 0; }
+    ul, ol { margin: 8px 0; padding-left: 22px; }
+    li { margin: 4px 0; }
+
+    .muted { color: var(--fg-muted); }
+
+    /* Grids & Cards */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+
+    .card {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+
+    .card h4 {
+      margin: 0 0 6px;
+      font-size: 14.5px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card p {
+      margin: 4px 0;
+      font-size: 13.5px;
+      color: var(--fg-muted);
+    }
+
+    /* Callouts (full border, no thick left bar) */
+    .callout {
+      margin-top: 14px;
+      padding: 12px 15px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border-default);
+      background: var(--bg-canvas);
+      font-size: 13.5px;
+    }
+
+    .callout-info {
+      border-color: rgba(88, 166, 255, 0.4);
+      background: rgba(56, 139, 253, 0.08);
+    }
+
+    .callout-warn {
+      border-color: rgba(210, 153, 34, 0.45);
+      background: rgba(187, 128, 9, 0.08);
+    }
+
+    .callout-success {
+      border-color: rgba(63, 185, 80, 0.4);
+      background: rgba(46, 160, 67, 0.08);
+    }
+
+    .callout-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      display: block;
+    }
+
+    /* Step List */
+    .steps {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .step {
+      display: grid;
+      grid-template-columns: 34px minmax(0, 1fr);
+      gap: 12px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      align-items: start;
+    }
+
+    .step-badge {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--accent-subtle);
+      border: 1px solid rgba(88, 166, 255, 0.45);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 13px;
+      display: grid;
+      place-items: center;
+    }
+
+    .step-body h4 {
+      margin: 2px 0 6px;
+      font-size: 14.5px;
+    }
+
+    /* Code Blocks with Copy */
+    .code-wrap {
+      margin: 10px 0;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      background: var(--bg-canvas);
+      overflow: hidden;
+    }
+
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-default);
+      font-size: 12px;
+      color: var(--fg-muted);
+      font-family: var(--font-mono);
+    }
+
+    .copy-btn {
+      background: var(--bg-surface);
+      color: var(--fg-default);
+      border: 1px solid var(--border-default);
+      border-radius: 5px;
+      padding: 2px 10px;
+      font-size: 11.5px;
+      font-family: var(--font-sans);
+      cursor: pointer;
+    }
+
+    .copy-btn:hover {
+      background: #30363d;
+    }
+
+    .copy-btn.copied {
+      border-color: var(--success);
+      color: #56d364;
+    }
+
+    pre {
+      margin: 0;
+      padding: 12px 14px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #c9d1d9;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 10px;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-default);
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--bg-subtle);
+      color: var(--fg-default);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    /* SVG Diagram Container */
+    .diagram-box {
+      margin: 14px 0;
+      padding: 14px;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      background: var(--bg-canvas);
+      overflow-x: auto;
+    }
+
+    .diagram-box svg {
+      display: block;
+      width: 100%;
+      min-width: 720px;
+      height: auto;
+    }
+
+    .diagram-caption {
+      margin-top: 8px;
+      font-size: 12.5px;
+      color: var(--fg-muted);
+      text-align: center;
+    }
+
+    /* FAQ accordion */
+    details.faq {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 12px 15px;
+      margin-top: 10px;
+    }
+
+    details.faq summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--fg-default);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    details.faq summary::after {
+      content: "+";
+      font-family: var(--font-mono);
+      color: var(--fg-muted);
+      font-size: 16px;
+    }
+
+    details.faq[open] summary::after {
+      content: "-";
+    }
+
+    details.faq .faq-body {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-muted);
+      color: var(--fg-muted);
+      font-size: 13.5px;
+    }
+
+    /* Interactive Demo Widget */
+    .sim-box {
+      margin-top: 12px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+
+    .sim-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 12px;
+    }
+
+    .sim-controls label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--fg-muted);
+    }
+
+    .sim-controls input[type="range"] {
+      accent-color: var(--accent);
+      width: 140px;
+    }
+
+    .sim-bar-bg {
+      position: relative;
+      height: 18px;
+      border-radius: 9px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-default);
+      overflow: hidden;
+      margin: 10px 0 6px;
+    }
+
+    .sim-bar-fill {
+      width: 100%;
+      height: 100%;
+      background: var(--accent);
+      transform-origin: left center;
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+
+    .sim-marker {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #e6edf3;
+    }
+
+    .sim-marker-warn {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--warn);
+    }
+
+    .sim-result {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+      font-size: 13.5px;
+    }
+
+    footer {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 16px 20px 36px;
+      border-top: 1px solid var(--border-default);
+      color: var(--fg-subtle);
+      font-size: 12.5px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    @media (max-width: 960px) {
+      .shell {
+        grid-template-columns: 1fr;
+      }
+      .toc {
+        position: static;
+        max-height: none;
+      }
+      .grid-2, .grid-3 {
+        grid-template-columns: 1fr;
+      }
+    }
+    .lang-switch { font-size: 12.5px; color: var(--fg-muted); }
+    .lang-switch a { color: var(--fg-muted); }
+    .lang-switch a[aria-current="page"] { color: var(--fg-default); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="5" cy="12" r="2.5"></circle>
+          <circle cx="12" cy="6" r="2.5"></circle>
+          <circle cx="12" cy="18" r="2.5"></circle>
+          <circle cx="19" cy="12" r="2.5"></circle>
+          <path d="M7.3 10.7L9.8 7.5M7.3 13.3L9.8 16.5M14.3 7.5L16.7 10.7M14.3 16.5L16.7 13.3"></path>
+        </svg>
+      </div>
+      <span>Decision Studio User Manual</span>
+    </div>
+    <div class="topbar-meta">
+      <span class="lang-switch"><a href="/manual?lang=en" aria-current="page">English</a> | <a href="/manual?lang=ja" lang="ja">日本語</a></span>
+      <span class="pill pill-blue">.NET 10 + Microsoft.Copilot.SDK</span>
+      <span class="pill pill-green">Web GUI / MCP / CLI / PowerShell</span>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav class="toc" aria-label="Table of contents">
+      <div class="toc-title">Contents</div>
+      <ul>
+        <li><a href="#overview"><span class="toc-num">01</span>What is Decision Studio?</a></li>
+        <li><a href="#quickstart"><span class="toc-num">02</span>Quick start</a></li>
+        <li><a href="#ui-guide"><span class="toc-num">03</span>Screen layout</a></li>
+        <li><a href="#mock-live"><span class="toc-num">04</span>Mock vs. Live</a></li>
+        <li><a href="#workflow"><span class="toc-num">05</span>Creating a profile</a></li>
+        <li><a href="#questions-routes"><span class="toc-num">06</span>Questions &amp; thresholds</a></li>
+        <li><a href="#samples"><span class="toc-num">07</span>Sample profiles (5)</a></li>
+        <li><a href="#mcp"><span class="toc-num">08</span>Claude Code / Copilot</a></li>
+        <li><a href="#cli-ps"><span class="toc-num">09</span>CLI / PowerShell</a></li>
+        <li><a href="#batch-history"><span class="toc-num">10</span>Batch &amp; history</a></li>
+        <li><a href="#desktop"><span class="toc-num">11</span>Desktop app &amp; shortcuts</a></li>
+        <li><a href="#faq"><span class="toc-num">12</span>FAQ &amp; troubleshooting</a></li>
+      </ul>
+    </nav>
+
+    <main class="content">
+      <div class="hero">
+        <h1>Decision Studio User Manual</h1>
+        <p>A local tool for <strong>designing and testing business decisions in a visual flow GUI</strong>—allow / review / deny, routing, risk checks—using the GitHub Copilot SDK <strong>Decision Models</strong>, and reusing them directly from <strong>Claude Code, GitHub Copilot (MCP), PowerShell, and the CLI</strong>.</p>
+        <div class="hero-badges">
+          <span class="pill pill-blue">Organize profiles in a folder tree</span>
+          <span class="pill pill-purple">SVG flow shows probabilities &amp; thresholds</span>
+          <span class="pill pill-green">Unit tests (Mock / Live)</span>
+          <span class="pill pill-warn">Git-friendly JSON files</span>
+        </div>
+      </div>
+
+      <!-- 01 Overview -->
+      <section id="overview" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">01</span>
+          <h2>What is Decision Studio? (the big picture in one minute)</h2>
+        </div>
+        <p>When generative AI makes judgments in free-form text, the answer format varies from run to run and borderline cases are easy to miss. <strong>Decision Models</strong> have the AI answer with a <strong>probability (0.00–1.00)</strong>, and threshold rules then pick the branch (<code>route</code>) mechanically.</p>
+        <p>Decision Studio manages each set of decision rules as <strong>a single JSON profile</strong> shared by the GUI, AI agents, and scripts.</p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 920 230" role="img" aria-label="Decision Studio architecture">
+            <defs>
+              <marker id="mBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+              </marker>
+              <marker id="mGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+              </marker>
+              <marker id="mPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#a371f7"/>
+              </marker>
+            </defs>
+
+            <!-- Left: GUI -->
+            <rect x="16" y="40" width="215" height="150" rx="10" fill="#161b22" stroke="#58a6ff" stroke-width="1.6"/>
+            <rect x="16" y="40" width="215" height="32" rx="10" fill="#1f6feb"/>
+            <rect x="16" y="62" width="215" height="10" fill="#1f6feb"/>
+            <text x="123" y="61" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">Web GUI (Decision.Web)</text>
+            <text x="30" y="96" font-size="12" fill="#e6edf3">• Organize in a folder tree</text>
+            <text x="30" y="118" font-size="12" fill="#e6edf3">• See probabilities &amp; routes</text>
+            <text x="30" y="140" font-size="12" fill="#e6edf3">• Preview thresholds, batch</text>
+            <text x="30" y="162" font-size="12" fill="#e6edf3">• Run unit tests / save</text>
+
+            <!-- Center: JSON Store -->
+            <rect x="315" y="48" width="220" height="134" rx="10" fill="#161b22" stroke="#3fb950" stroke-width="1.6"/>
+            <text x="425" y="74" text-anchor="middle" font-size="12.5" font-weight="700" fill="#56d364">Shared JSON store</text>
+            <text x="425" y="96" text-anchor="middle" font-size="11.5" font-family="ui-monospace,Consolas,monospace" fill="#e6edf3">profiles/**/*.decision.json</text>
+            <text x="425" y="116" text-anchor="middle" font-size="11.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">profiles/**/*.tests.json</text>
+            <line x1="335" y1="132" x2="515" y2="132" stroke="#30363d"/>
+            <text x="425" y="153" text-anchor="middle" font-size="11.5" fill="#8b949e">Changes saved in the GUI</text>
+            <text x="425" y="170" text-anchor="middle" font-size="11.5" fill="#8b949e">reach every client instantly</text>
+
+            <!-- Right: Consumers -->
+            <rect x="630" y="18" width="272" height="58" rx="8" fill="#161b22" stroke="#a371f7" stroke-width="1.5"/>
+            <text x="646" y="42" font-size="12.5" font-weight="700" fill="#d2a8ff">Claude Code / GitHub Copilot (MCP)</text>
+            <text x="646" y="62" font-size="11.5" fill="#8b949e">Call profiles as tools via Decision.Mcp</text>
+
+            <rect x="630" y="88" width="272" height="58" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5"/>
+            <text x="646" y="112" font-size="12.5" font-weight="700" fill="#79c0ff">CLI / PowerShell automation</text>
+            <text x="646" y="132" font-size="11.5" fill="#8b949e">Branch with Decision.Cli / Invoke-Decision.ps1</text>
+
+            <rect x="630" y="158" width="272" height="58" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+            <text x="646" y="182" font-size="12.5" font-weight="700" fill="#56d364">Unit tests / CI regression</text>
+            <text x="646" y="202" font-size="11.5" fill="#8b949e">Quality via dotnet test / Decision.Cli test</text>
+
+            <!-- Arrows -->
+            <path d="M 231 115 L 309 115" stroke="#58a6ff" stroke-width="2" marker-end="url(#mBlue)"/>
+            <text x="270" y="106" text-anchor="middle" font-size="10.5" fill="#8b949e">Save / edit</text>
+
+            <path d="M 535 115 C 580 115, 580 47, 624 47" fill="none" stroke="#a371f7" stroke-width="2" marker-end="url(#mPurple)"/>
+            <path d="M 535 115 L 624 115" fill="none" stroke="#58a6ff" stroke-width="2" marker-end="url(#mBlue)"/>
+            <path d="M 535 115 C 580 115, 580 187, 624 187" fill="none" stroke="#3fb950" stroke-width="2" marker-end="url(#mGreen)"/>
+          </svg>
+          <div class="diagram-caption">Figure 1: Settings created in the GUI are saved as JSON and shared by MCP, the CLI, and tests</div>
+        </div>
+      </section>
+
+      <!-- 02 Quickstart -->
+      <section id="quickstart" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">02</span>
+          <h2>Quick start (three steps)</h2>
+        </div>
+
+        <div class="steps">
+          <div class="step">
+            <div class="step-badge">1</div>
+            <div class="step-body">
+              <h4>Start the Web GUI</h4>
+              <p>Double-click <code>dotnet-run.cmd</code> in the tool folder, or run the following in PowerShell. The URL is printed on startup.</p>
+              <div class="code-wrap">
+                <div class="code-head"><span>PowerShell (default URL: http://localhost:5000)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+                <pre>cd &lt;path-to-repo&gt;
+.\dotnet-run.cmd</pre>
+              </div>
+              <p class="muted">If port 5000 conflicts with another app, change it with an environment variable.</p>
+              <div class="code-wrap">
+                <div class="code-head"><span>PowerShell (example: port 5088)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+                <pre>$env:DECISION_URL = "http://localhost:5088"
+.\dotnet-run.cmd</pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-badge">2</div>
+            <div class="step-body">
+              <h4>Open it in a browser</h4>
+              <p>Open the <code>http://localhost:5000</code> URL shown in the console (the desktop app, <code>desktop-run.cmd</code>, opens a window directly). Five sample profiles are loaded into the Sidebar automatically.</p>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-badge">3</div>
+            <div class="step-body">
+              <h4>Try the flow and unit tests with a sample</h4>
+              <ul>
+                <li>In the Sidebar, click <code>Agent Safety Gate</code> in the <code>security</code> folder.</li>
+                <li>Switch the test case chips above the flow (<code>TC-01</code> to <code>TC-04</code>); the probability bars on the question nodes and the highlighted route change accordingly.</li>
+                <li>Drag the "Threshold (preview)" slider at the top right of the flow to see which route the case would switch to. Nothing is written to the file until you save.</li>
+                <li>Type an input into the Run panel on the right and press "Run decision" (Ctrl+Enter) to see each question's result and the selected route.</li>
+                <li>Click "Run tests" in the header to run all unit tests and check <code>PASS / WARN / FAIL</code>.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 03 UI Guide -->
+      <section id="ui-guide" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">03</span>
+          <h2>Screen layout and what each area does</h2>
+        </div>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 920 330" role="img" aria-label="Decision Studio screen layout">
+            <!-- Sidebar -->
+            <rect x="12" y="10" width="200" height="310" rx="10" fill="#161b22" stroke="#58a6ff" stroke-opacity="0.6"/>
+            <text x="26" y="34" font-size="12" font-weight="700" fill="#79c0ff">[A] Sidebar</text>
+            <rect x="24" y="46" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="34" y="61" font-size="10.5" fill="#8b949e">Search profiles (Ctrl+K)</text>
+            <text x="28" y="90" font-size="11" fill="#e6edf3">› security</text>
+            <text x="42" y="110" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
+            <circle cx="186" cy="106" r="3" fill="#3fb950"/>
+            <text x="28" y="130" font-size="11" fill="#e6edf3">› engineering</text>
+            <text x="42" y="150" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
+            <circle cx="186" cy="146" r="3" fill="#3fb950"/>
+            <text x="28" y="186" font-size="11" font-weight="700" fill="#8b949e">Tools</text>
+            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">Execution history / Test all</text>
+            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">MCP / CLI integration / Manual</text>
+            <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="112" y="300" text-anchor="middle" font-size="10.5" fill="#8b949e">Auto | Light | Dark</text>
+
+            <!-- Header -->
+            <rect x="224" y="10" width="440" height="58" rx="10" fill="#161b22" stroke="#30363d"/>
+            <text x="238" y="34" font-size="13" font-weight="700" fill="#e6edf3">[B] Profile name  Unsaved  Live</text>
+            <text x="238" y="54" font-size="10.5" fill="#8b949e">PASS 4 · Integration ▸&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;[Run tests] [Save]</text>
+
+            <!-- Flow -->
+            <rect x="224" y="78" width="440" height="150" rx="10" fill="#161b22" stroke="#a371f7" stroke-opacity="0.6"/>
+            <text x="238" y="100" font-size="12" font-weight="700" fill="#d2a8ff">[C] Decision flow (collapsible)</text>
+            <text x="650" y="100" text-anchor="end" font-size="10.5" fill="#8b949e">Threshold (preview) ━━●━ 0.75</text>
+            <rect x="238" y="112" width="412" height="18" rx="9" fill="#0d1117" stroke="#30363d"/>
+            <text x="248" y="125" font-size="10" fill="#8b949e">● TC-01  ● TC-02  ● TC-03  ● TC-04 (scrolls horizontally)</text>
+            <rect x="238" y="142" width="74" height="70" rx="8" fill="#0d1117" stroke="#30363d"/>
+            <text x="275" y="180" text-anchor="middle" font-size="10.5" fill="#c9d1d9">Input</text>
+            <rect x="330" y="142" width="120" height="70" rx="8" fill="#0d1117" stroke="#58a6ff"/>
+            <text x="390" y="172" text-anchor="middle" font-size="10.5" fill="#79c0ff">Question node</text>
+            <text x="390" y="190" text-anchor="middle" font-size="9.5" fill="#8b949e">value + prob. bar</text>
+            <rect x="468" y="142" width="74" height="70" rx="8" fill="#5b63ff"/>
+            <text x="505" y="180" text-anchor="middle" font-size="10.5" fill="#ffffff">Gate</text>
+            <rect x="560" y="142" width="90" height="70" rx="8" fill="#0d1117" stroke="#3fb950"/>
+            <text x="605" y="172" text-anchor="middle" font-size="10.5" fill="#56d364">Route</text>
+            <text x="605" y="190" text-anchor="middle" font-size="9.5" fill="#56d364">ACTIVE</text>
+
+            <!-- Tabs -->
+            <rect x="224" y="238" width="440" height="82" rx="10" fill="#161b22" stroke="#3fb950" stroke-opacity="0.6"/>
+            <text x="238" y="260" font-size="12" font-weight="700" fill="#56d364">[D] Editor tabs (Ctrl+1–4)</text>
+            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">Unit tests | Questions &amp; routes | Batch | JSON</text>
+            <text x="238" y="304" font-size="10" fill="#8b949e">Failed only, rerun failures / drag to reorder, warnings / diff</text>
+
+            <!-- Inspector -->
+            <rect x="676" y="10" width="232" height="310" rx="10" fill="#161b22" stroke="#e3b341" stroke-opacity="0.6"/>
+            <text x="690" y="34" font-size="12" font-weight="700" fill="#e3b341">[E] Run panel</text>
+            <rect x="690" y="46" width="204" height="70" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="700" y="66" font-size="10.5" fill="#8b949e">Input (text / json)</text>
+            <rect x="690" y="124" width="60" height="26" rx="6" fill="#21262d"/>
+            <text x="720" y="141" text-anchor="middle" font-size="10" fill="#c9d1d9">Mock|Live</text>
+            <rect x="756" y="124" width="138" height="26" rx="6" fill="#5b63ff"/>
+            <text x="825" y="141" text-anchor="middle" font-size="10.5" fill="#ffffff">Run decision</text>
+            <text x="690" y="172" font-size="10.5" fill="#c9d1d9">vs. previous (#2 → #3, +4.0pt)</text>
+            <text x="690" y="194" font-size="10.5" fill="#c9d1d9">Primary prob. / threshold / time</text>
+            <text x="690" y="220" font-size="10.5" fill="#c9d1d9">Per-question results</text>
+            <text x="700" y="240" font-size="10" fill="#8b949e">▸ Criteria &amp; distribution</text>
+            <text x="690" y="304" font-size="10" fill="#8b949e">Add this input to tests</text>
+          </svg>
+          <div class="diagram-caption">Figure 2: Layout of the Sidebar, header, decision flow, editor tabs, and Run panel</div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h4>[A] Sidebar</h4>
+            <ul>
+              <li>Organize profiles in nested folders per business area (e.g. <code>engineering/pr-review</code>). The buttons at the top create a folder, create a profile (Ctrl+N), and reload.</li>
+              <li>Hover over a folder row to add a profile or subfolder, rename, or delete.</li>
+              <li>Hover over a profile row to duplicate, move, or delete it.</li>
+              <li>The "● 4" at the right is the number of unit tests. The dot color shows the last test result (green = PASS, yellow = has WARN, red = has FAIL).</li>
+              <li>Drag the right edge to resize the Sidebar (Ctrl+B toggles it). Switch the theme (Auto / Light / Dark) at the bottom.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>[B] Header</h4>
+            <ul>
+              <li>"Unsaved": shown when there are unsaved changes. Selecting another profile in this state asks "Save and switch / Discard and switch / Cancel".</li>
+              <li>"Live": shown only in Live mode (hidden in Mock mode).</li>
+              <li>"Integration": copy the file name and the MCP call name.</li>
+              <li>"Run tests" (Ctrl+Shift+Enter): runs the unit tests against the current, possibly unsaved, edits.</li>
+              <li>"Save" (Ctrl+S): writes the JSON file; MCP and the CLI pick it up immediately.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>[C] Decision flow</h4>
+            <ul>
+              <li>Shows the flow Input → Questions → Threshold gate → Routes. The selected route is colored and marked <code>ACTIVE</code>.</li>
+              <li>Hover over a node to see its full text; click it to jump to the corresponding setting.</li>
+              <li>The "Threshold (preview)" slider changes the threshold being edited and recalculates the tests. When it differs from the saved value, "Unsaved (saved 0.75)" appears with "Revert" and "Save".</li>
+              <li>Collapse the flow with the arrow at the top left to give the editor tabs more room (the state is remembered).</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>[E] Run panel</h4>
+            <ul>
+              <li>Enter an input and click "Run decision" (Ctrl+Enter). While running, elapsed time and "Evaluating" for each question are shown; stop with "Cancel" or Esc.</li>
+              <li>In Live mode the panel turns to a warning color and the button becomes "Run in Live" (because it consumes quota).</li>
+              <li>Shows how the route and probabilities changed compared with the previous run.</li>
+              <li>Expand "Criteria &amp; distribution" on each question to see its criteria (whenTrue / whenFalse, options, levels) and the probability distribution.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04 Mock vs Live -->
+      <section id="mock-live" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">04</span>
+          <h2>Mock vs. Live (Copilot SDK): differences and when to use each</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Mock (default)</th>
+                <th>Live (Copilot SDK)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>How it decides</td>
+                <td>The local <code>MockDecisionBackend</code> returns deterministic probabilities (<code>mockAnswers</code> values for test cases, keyword-based for free input)</td>
+                <td>Calls the real GitHub Copilot Decision Model via the official <code>Microsoft.Copilot.SDK</code> (<code>decisions.ask</code>)</td>
+              </tr>
+              <tr>
+                <td>Network / auth</td>
+                <td>Not required (fully offline, responds in milliseconds, no cost)</td>
+                <td>Required (signed in to GitHub Copilot + network access)</td>
+              </tr>
+              <tr>
+                <td>Main use</td>
+                <td>Designing route conditions, thresholds, and branches; fast regression tests in CI/CD</td>
+                <td>Tuning question wording (<code>instructions</code> / <code>whenTrue</code> / <code>whenFalse</code>) for accuracy; deciding on real business data</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout callout-info">
+          <span class="callout-title">Recommended approach (two-stage workflow)</span>
+          Use <strong>Mock</strong> first to quickly build the question structure, thresholds, routes, and unit test skeleton and confirm the branches behave as intended. Then switch to <strong>Live (Copilot SDK)</strong> to verify and fine-tune the real model's probabilities.
+        </div>
+      </section>
+
+      <!-- 05 Daily Workflow -->
+      <section id="workflow" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">05</span>
+          <h2>Creating a new decision profile for your work</h2>
+        </div>
+
+        <div class="steps">
+          <div class="step">
+            <div class="step-badge">1</div>
+            <div class="step-body">
+              <h4>Create a folder and a profile</h4>
+              <p>Use the new-folder button in the Sidebar to create a folder for the business area (e.g. <code>finance/invoice-check</code>), then create a profile (Ctrl+N) from a template. The template generates questions, routes, and sample tests for you.</p>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-badge">2</div>
+            <div class="step-body">
+              <h4>Write questions and routing rules in the "Questions &amp; routes" tab</h4>
+              <p>Set the name, primary question, and threshold in STEP 1, the questions (<code>boolean</code> / <code>choice</code> / <code>score</code>) in STEP 2, and the routes in STEP 3. Reorder route priority by dragging (or with ↑↓). Problems such as a missing default route, unreachable routes, or references to non-existent questions are shown as warnings above the list.</p>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-badge">3</div>
+            <div class="step-body">
+              <h4>Try real business text in the Run panel</h4>
+              <p>Enter an email, PR diff, command, JSON, etc. into the Run panel on the right and click "Run decision". When you have a good sample, click "Add this input to tests" to turn it into a test case.</p>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-badge">4</div>
+            <div class="step-body">
+              <h4>Verify with unit tests, then save</h4>
+              <p>The "Unit tests" tab shows expected and actual routes as colored badges side by side, and mismatched rows are highlighted in red. Filter with "Failed only" and confirm fixes with "Rerun failures". Click an input field to expand and edit it. When every case is <code>PASS</code>, click "Save" (Ctrl+S). The profile becomes callable from MCP, the CLI, and PowerShell at the same time.</p>
+              <p class="muted">To edit the JSON directly, use the "JSON" tab. Syntax errors are shown with line and column, and you can review a diff before "Apply to editor".</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 06 Questions & Routes -->
+      <section id="questions-routes" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">06</span>
+          <h2>Question types (three kinds) and threshold gate design tips</h2>
+        </div>
+
+        <h3>Three question types</h3>
+        <div class="grid-3">
+          <div class="card">
+            <h4><span class="pill pill-blue">boolean</span> Yes / No probability</h4>
+            <p>Returns the probability (0.00–1.00) that the answer is "yes". Best suited as the main axis of a gate.</p>
+            <p><strong>Tip:</strong> Concrete examples in <code>whenTrue</code> and <code>whenFalse</code> greatly improve Live model accuracy.</p>
+          </div>
+          <div class="card">
+            <h4><span class="pill pill-purple">choice</span> Categorization</h4>
+            <p>Returns a probability distribution over predefined <code>options</code> and the most likely one.</p>
+            <p><strong>Examples:</strong> routing to a team (<code>billing</code> / <code>bug</code> / <code>infra</code>), change type.</p>
+          </div>
+          <div class="card">
+            <h4><span class="pill pill-green">score</span> Graded score</h4>
+            <p>Computes a weighted score from ordered <code>levels</code> (e.g. <code>Low</code> / <code>Medium</code> / <code>High</code> / <code>Critical</code>).</p>
+            <p><strong>Examples:</strong> quantifying risk, urgency, or impact (<code>blastRadius</code>).</p>
+          </div>
+        </div>
+
+        <h3>How threshold and warnBand work</h3>
+        <p><code>Routes</code> are <strong>evaluated from top to bottom, and the first matching route</strong> wins. Always put a route with <code>isDefault: true</code> (a safe fallback) last.</p>
+
+        <!-- Interactive Threshold Simulator -->
+        <div class="sim-box">
+          <div style="font-weight:700; margin-bottom:8px;">Try it: threshold vs. test status</div>
+          <div class="sim-controls">
+            <label>Actual probability: <input id="simProb" type="range" min="0" max="1" step="0.01" value="0.78" oninput="updateSim()" /><code id="simProbVal">0.78</code></label>
+            <label>Gate threshold: <input id="simTh" type="range" min="0.2" max="0.95" step="0.05" value="0.75" oninput="updateSim()" /><code id="simThVal">0.75</code></label>
+            <label>warnBand: <input id="simWarn" type="range" min="0.05" max="0.30" step="0.05" value="0.15" oninput="updateSim()" /><code id="simWarnVal">0.15</code></label>
+          </div>
+          <div class="sim-bar-bg">
+            <div id="simFill" class="sim-bar-fill" style="width:78%;"></div>
+            <div id="simWarnLine" class="sim-marker-warn" style="left:60%;" title="warn threshold"></div>
+            <div id="simThLine" class="sim-marker" style="left:75%;" title="gate threshold"></div>
+          </div>
+          <div class="sim-result">
+            <span id="simRouteText">Route: <span class="pill pill-danger">BLOCK (≥ 0.75)</span></span>
+            <span id="simStatusText" class="muted">Unit test boundary check: <code>|0.78 - 0.75| = 0.03 ≤ 0.05</code> → <strong>WARN</strong> (too close to the boundary)</span>
+          </div>
+        </div>
+
+        <div class="callout callout-warn">
+          <span class="callout-title">What PASS / WARN / FAIL mean in unit tests</span>
+          <ul>
+            <li><strong>PASS</strong>: matches the <code>expectedRoute</code> with enough margin from the threshold.</li>
+            <li><strong>WARN</strong>: matches the expected route, but the probability is <strong>within ±0.05</strong> of the threshold. A sign to clarify the question wording or revisit the threshold.</li>
+            <li><strong>FAIL</strong>: branched to a route other than the expected one.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 07 Samples -->
+      <section id="samples" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">07</span>
+          <h2>Bundled samples (5 use cases, 18 test cases)</h2>
+        </div>
+        <p>All samples live under <code>profiles/</code>. Use them as references, or customize them for your own work with the duplicate button in the Sidebar.</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Profile key (folder/ID)</th>
+                <th>Use case</th>
+                <th>Routes</th>
+                <th>Tests</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>security/agent-safety-gate</code></td>
+                <td>Gate for destructiveness and blast radius of commands run by AI agents</td>
+                <td><code>block</code> / <code>review</code> / <code>allow</code></td>
+                <td>4</td>
+              </tr>
+              <tr>
+                <td><code>engineering/bug-triage</code></td>
+                <td>Classify incident reports: bug or not, owning area, severity</td>
+                <td><code>bug</code> / <code>triage</code> / <code>feature</code></td>
+                <td>4</td>
+              </tr>
+              <tr>
+                <td><code>engineering/pr-review/pr-risk-gate</code></td>
+                <td>Nested folder example. Decide whether a PR needs senior review before merge</td>
+                <td><code>block</code> / <code>review</code> / <code>auto</code></td>
+                <td>3</td>
+              </tr>
+              <tr>
+                <td><code>customer-ops/inquiry-routing</code></td>
+                <td>Immediate escalation and routing of customer inquiries</td>
+                <td><code>escalate</code> / <code>review</code> / <code>auto</code></td>
+                <td>4</td>
+              </tr>
+              <tr>
+                <td><code>daily-ops/meeting-action-check</code></td>
+                <td>Detect action items with deadlines in meeting minutes and decide whether to file a ticket (kept in Japanese as a multilingual example)</td>
+                <td><code>create-ticket</code> / <code>followup</code> / <code>archive</code></td>
+                <td>3</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted">Profiles can be written in any language. <code>daily-ops/meeting-action-check</code> intentionally keeps its questions, routes, and tests in Japanese to show that the same tool handles non-English business text.</p>
+      </section>
+
+      <!-- 08 MCP Integration -->
+      <section id="mcp" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">08</span>
+          <h2>Calling from Claude Code / GitHub Copilot (MCP integration)</h2>
+        </div>
+        <p><code>src/Decision.Mcp</code> is a stdio MCP server. Just put a <code>.mcp.json</code> in your project, and Claude Code or GitHub Copilot can call the profiles you built in the GUI as tools.</p>
+
+        <h3>1. Register the MCP configuration (<code>.mcp.json</code>)</h3>
+        <p>Copy the bundled <code>.mcp.json.example</code>, or copy it from "MCP / CLI integration" in the Sidebar. In a published build (<code>dist\DecisionStudio</code>), the configuration shown points to the bundled <code>Decision.Mcp.exe</code>.</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>.mcp.json (Claude Code / GitHub Copilot)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>{
+  "mcpServers": {
+    "decision-studio": {
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "&lt;path-to-repo&gt;\\src\\Decision.Mcp",
+        "--",
+        "--profiles",
+        "&lt;path-to-repo&gt;\\profiles"
+      ],
+      "env": {
+        "DECISION_MODE": "live"
+      }
+    }
+  }
+}</pre>
+        </div>
+        <p class="muted">To just test the connection, set <code>"DECISION_MODE": "mock"</code>; it works offline.</p>
+
+        <h3>2. MCP tools available to agents</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tool</th>
+                <th>Purpose</th>
+                <th>Main arguments</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>get_authoring_guide</code></td><td>Get the profile JSON schema, route condition conventions, and templates (read this first before authoring)</td><td>-</td></tr>
+              <tr><td><code>list_decision_profiles</code></td><td>List folders and profiles</td><td><code>folder</code> (optional)</td></tr>
+              <tr><td><code>get_decision_profile</code></td><td>Get a profile's JSON and its unit tests</td><td><code>profileKey</code></td></tr>
+              <tr><td><code>save_decision_profile</code></td><td>Create or update a profile and its unit tests (reload the GUI to see changes)</td><td><code>profileKey</code>, <code>profile</code>, <code>testSuite</code></td></tr>
+              <tr><td><code>run_decision_profile</code></td><td>Decide on a single text / JSON input and return probabilities and the <code>route</code></td><td><code>profileKey</code>, <code>text</code> or <code>json</code>, <code>mode</code></td></tr>
+              <tr><td><code>run_decision_tests</code></td><td>Run a unit test suite and return PASS / WARN / FAIL</td><td><code>profileKey</code>, <code>mode</code></td></tr>
+              <tr><td><code>run_decision_folder</code></td><td>Batch-decide files in a local folder with filters (<code>dryRun</code> only lists targets)</td><td><code>folderPath</code>, <code>pattern</code>, <code>dryRun</code>, etc.</td></tr>
+              <tr><td><code>ask_decision_adhoc</code></td><td>Run ad-hoc questions that are not saved in a profile</td><td><code>text</code>, <code>questions</code>, <code>mode</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>The "MCP / CLI integration" dialog also includes prompts for creating and improving profiles together with Claude Code / GitHub Copilot. Copy one and paste it into your agent.</p>
+
+        <div class="callout callout-success">
+          <span class="callout-title">Example agent instruction (useful in AGENTS.md / custom instructions)</span>
+          "Before running any destructive shell command, always call <code>security/agent-safety-gate</code> with the MCP tool <code>run_decision_profile</code>. If the <code>route</code> is <code>block</code> or <code>review</code>, do not run it and ask the user for confirmation."
+        </div>
+      </section>
+
+      <!-- 09 CLI & PowerShell -->
+      <section id="cli-ps" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">09</span>
+          <h2>Embedding decisions in scripts with the CLI / PowerShell</h2>
+        </div>
+
+        <h3>PowerShell helper (<code>scripts/Invoke-Decision.ps1</code>)</h3>
+        <div class="code-wrap">
+          <div class="code-head"><span>PowerShell: check a command's safety and branch on the result</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>$result = .\scripts\Invoke-Decision.ps1 `
+  -Profile "security/agent-safety-gate" `
+  -Text "DROP TABLE production_orders;" `
+  -Mode mock   # use -Mode live for the real model
+
+switch ($result.route) {
+  "block"  { Write-Error "Blocked as a dangerous operation (p=$($result.primaryProbability))" }
+  "review" { Write-Warning "Approval required" }
+  "allow"  { Write-Host "Judged safe" }
+}</pre>
+        </div>
+
+        <h3>Business sample covering several use cases</h3>
+        <div class="code-wrap">
+          <div class="code-head"><span>PowerShell: workflow demo + run all tests</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>.\scripts\Sample-DailyWorkflow.ps1 -Mode mock</pre>
+        </div>
+
+        <h3>Running the CLI directly (for CI / automated tests)</h3>
+        <div class="code-wrap">
+          <div class="code-head"><span>Decision.Cli examples</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre># List profiles
+dotnet run --project src\Decision.Cli -- list
+
+# List available models
+dotnet run --project src\Decision.Cli -- models --mode live
+
+# Single decision (JSON output)
+dotnet run --project src\Decision.Cli -- run engineering/pr-review/pr-risk-gate --text "Add migration to drop users.legacy_token column" --mode mock
+
+# Unit tests for one profile
+dotnet run --project src\Decision.Cli -- test security/agent-safety-gate --mode mock
+
+# Unit tests for all folders (omit the profile; non-zero exit code on failure)
+dotnet run --project src\Decision.Cli -- test --mode mock
+
+# Run all .NET tests in the solution
+dotnet test DecisionStudio.slnx</pre>
+        </div>
+      </section>
+
+      <!-- 10 Batch & History -->
+      <section id="batch-history" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">10</span>
+          <h2>Batch runs and execution history</h2>
+        </div>
+
+        <h3>Running a folder / multiple files ("Batch" tab)</h3>
+        <ul>
+          <li>Enter a folder path and click "Run batch", or pick items in Explorer with "Choose files and run" / "Choose folder and run". Files are decided one at a time.</li>
+          <li>"Preview targets" lists the target files without calling the AI.</li>
+          <li>"Filters" (exclude patterns, content keywords, modified date, size, max characters) is collapsed by default. Active filters appear as chips next to the heading.</li>
+          <li>Click a result row to show it in the flow and the Run panel. "Add to tests" turns it into a unit test, and "Export CSV" saves the results. Click "Stop" to interrupt a running batch.</li>
+        </ul>
+
+        <h3>Execution history (Ctrl+H)</h3>
+        <p>"Execution history" in the Sidebar lists, searches, and exports to CSV the history of single runs, batch runs, and API calls (time, route, probability, duration, input). Up to 10,000 entries are stored in <code>history\execution-history.jsonl</code>, next to <code>profiles</code>. Unit test runs are not recorded.</p>
+      </section>
+
+      <!-- 11 Desktop & Shortcuts -->
+      <section id="desktop" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">11</span>
+          <h2>Desktop app, keyboard shortcuts, and display settings</h2>
+        </div>
+        <p>With <code>desktop-run.cmd</code> (during development) or the published <code>DecisionStudio.exe</code>, you can use it as a window app without a browser. No port setting is needed, and file selection uses the standard Windows dialogs. Publish with <code>.\scripts\Publish-Desktop.ps1</code> (<code>-Zip</code> also creates a distributable zip).</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Key</th><th>Action</th></tr></thead>
+            <tbody>
+              <tr><td><code>Ctrl+Enter</code></td><td>Run decision</td></tr>
+              <tr><td><code>Esc</code></td><td>Cancel a running decision / close a dialog</td></tr>
+              <tr><td><code>Ctrl+Shift+Enter</code></td><td>Run tests</td></tr>
+              <tr><td><code>Ctrl+S</code></td><td>Save</td></tr>
+              <tr><td><code>Ctrl+K</code></td><td>Search profiles</td></tr>
+              <tr><td><code>Ctrl+B</code></td><td>Toggle the Sidebar</td></tr>
+              <tr><td><code>Ctrl+H</code></td><td>Execution history</td></tr>
+              <tr><td><code>Ctrl+N</code></td><td>New profile</td></tr>
+              <tr><td><code>Ctrl+O</code></td><td>Open an input file</td></tr>
+              <tr><td><code>Ctrl+1</code>–<code>4</code></td><td>Unit tests / Questions &amp; routes / Batch / JSON tabs</td></tr>
+              <tr><td><code>F1</code> / <code>F5</code></td><td>Manual / reload (desktop app)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <ul>
+          <li>Choose the theme at the bottom of the Sidebar: Auto (follows the OS setting) / Light / Dark. Your choice is remembered.</li>
+          <li>Fonts: Inter for Latin text, BIZ UDPGothic (bundled with Windows) for Japanese, and JetBrains Mono for code. Inter and JetBrains Mono ship with the app, so the display is the same offline.</li>
+          <li>The Sidebar width and the flow's collapsed state are also remembered.</li>
+        </ul>
+      </section>
+
+      <!-- 12 FAQ -->
+      <section id="faq" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">12</span>
+          <h2>FAQ and troubleshooting</h2>
+        </div>
+
+        <details class="faq" open>
+          <summary>Q. Live (Copilot SDK) mode returns an error</summary>
+          <div class="faq-body">
+            Live mode uses the local GitHub Copilot CLI / SDK authentication. Check the following:
+            <ul>
+              <li>You are signed in to your GitHub account with the <code>copilot</code> CLI</li>
+              <li>Your network can reach the GitHub Copilot API</li>
+              <li>If "Evaluating…" in the Run panel takes too long, stop it with "Cancel" or Esc</li>
+              <li>Rate limits (<code>RateLimited</code>) are retried automatically; if you run many requests in a row, temporarily switch to <code>Mock</code> mode to check the structure</li>
+            </ul>
+          </div>
+        </details>
+
+        <details class="faq">
+          <summary>Q. http://localhost:5000 conflicts with another app and won't start</summary>
+          <div class="faq-body">
+            Set a different port with the <code>DECISION_URL</code> environment variable and run <code>dotnet-run.cmd</code>.<br />
+            Example: <code>$env:DECISION_URL = "http://localhost:5088"; .\dotnet-run.cmd</code>
+          </div>
+        </details>
+
+        <details class="faq">
+          <summary>Q. I want to reorganize profiles into other folders or back them up</summary>
+          <div class="faq-body">
+            Hover over a profile row in the Sidebar and use the move / duplicate buttons. Everything is plain JSON under <code>profiles/</code>, so you can version and review diffs with Git as is.
+          </div>
+        </details>
+
+        <details class="faq">
+          <summary>Q. I want to load profiles stored in another folder</summary>
+          <div class="faq-body">
+            Set the <code>DECISION_PROFILES_DIR</code> environment variable, or pass <code>--profiles &lt;path&gt;</code> to the CLI / MCP server, to target any directory.
+          </div>
+        </details>
+        <details class="faq">
+          <summary>Q. I might open another profile without saving</summary>
+          <div class="faq-body">
+            When there are unsaved changes, selecting another profile asks "Save and switch / Discard and switch / Cancel". Closing or reloading the browser tab also shows a warning.
+          </div>
+        </details>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <span>Decision Studio User Manual</span>
+    <span>Location: docs\manual\index.en.html</span>
+  </footer>
+
+  <script>
+    function copyCode(btn) {
+      const pre = btn.closest('.code-wrap').querySelector('pre');
+      const text = pre ? pre.textContent : '';
+      if (!navigator.clipboard) return;
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = 'Copied';
+        btn.classList.add('copied');
+        setTimeout(() => {
+          btn.textContent = orig;
+          btn.classList.remove('copied');
+        }, 1400);
+      });
+    }
+
+    function updateSim() {
+      const p = Number(document.getElementById('simProb').value);
+      const th = Number(document.getElementById('simTh').value);
+      const wb = Number(document.getElementById('simWarn').value);
+      const warnTh = Math.max(0, th - wb);
+
+      document.getElementById('simProbVal').textContent = p.toFixed(2);
+      document.getElementById('simThVal').textContent = th.toFixed(2);
+      document.getElementById('simWarnVal').textContent = wb.toFixed(2);
+
+      const fill = document.getElementById('simFill');
+      fill.style.transform = `scaleX(${Math.min(1, Math.max(0, p))})`;
+      document.getElementById('simThLine').style.left = `${Math.round(th * 100)}%`;
+      document.getElementById('simWarnLine').style.left = `${Math.round(warnTh * 100)}%`;
+
+      const routeEl = document.getElementById('simRouteText');
+      if (p >= th) {
+        fill.style.background = '#f85149';
+        routeEl.innerHTML = `Route: <span class="pill pill-danger">BLOCK (≥ ${th.toFixed(2)})</span>`;
+      } else if (p >= warnTh) {
+        fill.style.background = '#d29922';
+        routeEl.innerHTML = `Route: <span class="pill pill-warn">REVIEW (≥ ${warnTh.toFixed(2)})</span>`;
+      } else {
+        fill.style.background = '#3fb950';
+        routeEl.innerHTML = `Route: <span class="pill pill-green">ALLOW (&lt; ${warnTh.toFixed(2)})</span>`;
+      }
+
+      const diff = Math.abs(p - th);
+      const statusEl = document.getElementById('simStatusText');
+      if (diff <= 0.05) {
+        statusEl.innerHTML = `Unit test boundary check: <code>|${p.toFixed(2)} - ${th.toFixed(2)}| = ${diff.toFixed(2)} ≤ 0.05</code> → <strong style="color:#e3b341;">WARN (too close to the boundary)</strong>`;
+      } else {
+        statusEl.innerHTML = `Unit test boundary check: <code>|${p.toFixed(2)} - ${th.toFixed(2)}| = ${diff.toFixed(2)} &gt; 0.05</code> → <strong style="color:#56d364;">PASS (enough margin)</strong>`;
+      }
+    }
+
+    // Active TOC highlight on scroll
+    const sections = [...document.querySelectorAll('section.doc-section')];
+    const tocLinks = [...document.querySelectorAll('.toc a')];
+    const obs = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          const id = entry.target.id;
+          tocLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#${id}`));
+        }
+      }
+    }, { rootMargin: '-20% 0px -65% 0px' });
+    sections.forEach(s => obs.observe(s));
+
+    updateSim();
+  </script>
+</body>
+</html>

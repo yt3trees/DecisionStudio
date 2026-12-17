@@ -1,0 +1,441 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Decision.Core.Models;
+
+namespace Decision.Core.Storage;
+
+public sealed class DecisionProfileStore
+{
+    public const string ProfileSuffix = ".decision.json";
+    public const string TestSuffix = ".tests.json";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    public string RootDirectory { get; }
+
+    public DecisionProfileStore(string rootDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(rootDirectory))
+        {
+            throw new ArgumentException("Root directory must not be empty.", nameof(rootDirectory));
+        }
+
+        RootDirectory = Path.GetFullPath(rootDirectory);
+        Directory.CreateDirectory(RootDirectory);
+    }
+
+    public List<ProfileTreeNode> GetTree()
+    {
+        Directory.CreateDirectory(RootDirectory);
+        return BuildNodes(RootDirectory, string.Empty);
+    }
+
+    public List<StoredProfileDocument> ListAllProfiles()
+    {
+        Directory.CreateDirectory(RootDirectory);
+        var results = new List<StoredProfileDocument>();
+
+        foreach (var file in Directory.EnumerateFiles(RootDirectory, $"*{ProfileSuffix}", SearchOption.AllDirectories)
+                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            var key = FilePathToProfileKey(file);
+            var doc = LoadDocumentByKey(key);
+            if (doc is not null)
+            {
+                results.Add(doc);
+            }
+        }
+
+        return results;
+    }
+
+    public string? ResolveProfileKey(string idOrKey)
+    {
+        if (string.IsNullOrWhiteSpace(idOrKey))
+        {
+            return null;
+        }
+
+        var normalized = NormalizeKey(idOrKey);
+        if (TryGetProfileFilePath(normalized, out var directPath) && File.Exists(directPath))
+        {
+            return normalized;
+        }
+
+        var all = ListAllProfiles();
+        var exactIdMatch = all.FirstOrDefault(p =>
+            string.Equals(p.Profile.Id, idOrKey.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Path.GetFileName(p.ProfileKey), normalized, StringComparison.OrdinalIgnoreCase));
+
+        return exactIdMatch?.ProfileKey;
+    }
+
+    public StoredProfileDocument? GetProfile(string idOrKey)
+    {
+        var key = ResolveProfileKey(idOrKey);
+        return key is null ? null : LoadDocumentByKey(key);
+    }
+
+    public StoredProfileDocument SaveProfile(string profileKey, DecisionProfile profile, DecisionTestSuite? testSuite = null)
+    {
+        var normalizedKey = ValidateAndNormalizeKey(profileKey);
+        var profilePath = GetSafeAbsolutePath(normalizedKey + ProfileSuffix);
+        var parentDir = Path.GetDirectoryName(profilePath)!;
+        Directory.CreateDirectory(parentDir);
+
+        var fileNameId = normalizedKey.Split('/').Last();
+        if (string.IsNullOrWhiteSpace(profile.Id))
+        {
+            profile.Id = fileNameId;
+        }
+
+        if (string.IsNullOrWhiteSpace(profile.Name))
+        {
+            profile.Name = profile.Id;
+        }
+
+        WriteJsonAtomic(profilePath, profile);
+
+        var testPath = GetSafeAbsolutePath(normalizedKey + TestSuffix);
+        if (testSuite is not null)
+        {
+            testSuite.ProfileId = profile.Id;
+            WriteJsonAtomic(testPath, testSuite);
+        }
+        else if (!File.Exists(testPath))
+        {
+            WriteJsonAtomic(testPath, new DecisionTestSuite { ProfileId = profile.Id, Cases = [] });
+        }
+
+        return LoadDocumentByKey(normalizedKey)!;
+    }
+
+    public DecisionTestSuite SaveTestSuite(string idOrKey, DecisionTestSuite suite)
+    {
+        var key = ResolveProfileKey(idOrKey) ?? ValidateAndNormalizeKey(idOrKey);
+        var profile = LoadDocumentByKey(key)?.Profile;
+        if (profile is not null && string.IsNullOrWhiteSpace(suite.ProfileId))
+        {
+            suite.ProfileId = profile.Id;
+        }
+
+        var testPath = GetSafeAbsolutePath(key + TestSuffix);
+        Directory.CreateDirectory(Path.GetDirectoryName(testPath)!);
+        WriteJsonAtomic(testPath, suite);
+        return suite;
+    }
+
+    public bool DeleteProfile(string idOrKey)
+    {
+        var key = ResolveProfileKey(idOrKey);
+        if (key is null)
+        {
+            return false;
+        }
+
+        var profilePath = GetSafeAbsolutePath(key + ProfileSuffix);
+        var testPath = GetSafeAbsolutePath(key + TestSuffix);
+
+        var deleted = false;
+        if (File.Exists(profilePath))
+        {
+            File.Delete(profilePath);
+            deleted = true;
+        }
+
+        if (File.Exists(testPath))
+        {
+            File.Delete(testPath);
+        }
+
+        return deleted;
+    }
+
+    public StoredProfileDocument DuplicateProfile(string sourceIdOrKey, string targetKey)
+    {
+        var source = GetProfile(sourceIdOrKey)
+            ?? throw new FileNotFoundException($"Profile not found: {sourceIdOrKey}");
+
+        var normalizedTarget = ValidateAndNormalizeKey(targetKey);
+        var targetPath = GetSafeAbsolutePath(normalizedTarget + ProfileSuffix);
+        if (File.Exists(targetPath))
+        {
+            throw new InvalidOperationException($"Target profile already exists: {normalizedTarget}");
+        }
+
+        var clonedProfile = DeepClone(source.Profile);
+        clonedProfile.Id = normalizedTarget.Split('/').Last();
+        clonedProfile.Name = $"{source.Profile.Name} (Copy)";
+
+        var clonedTests = DeepClone(source.TestSuite);
+        clonedTests.ProfileId = clonedProfile.Id;
+
+        return SaveProfile(normalizedTarget, clonedProfile, clonedTests);
+    }
+
+    public StoredProfileDocument MoveProfile(string sourceIdOrKey, string targetKey)
+    {
+        var source = GetProfile(sourceIdOrKey)
+            ?? throw new FileNotFoundException($"Profile not found: {sourceIdOrKey}");
+
+        var normalizedTarget = ValidateAndNormalizeKey(targetKey);
+        if (string.Equals(source.ProfileKey, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            return source;
+        }
+
+        var targetPath = GetSafeAbsolutePath(normalizedTarget + ProfileSuffix);
+        if (File.Exists(targetPath))
+        {
+            throw new InvalidOperationException($"Target profile already exists: {normalizedTarget}");
+        }
+
+        var movedProfile = DeepClone(source.Profile);
+        movedProfile.Id = normalizedTarget.Split('/').Last();
+        var movedTests = DeepClone(source.TestSuite);
+        movedTests.ProfileId = movedProfile.Id;
+
+        var saved = SaveProfile(normalizedTarget, movedProfile, movedTests);
+        DeleteProfile(source.ProfileKey);
+        return saved;
+    }
+
+    public string CreateFolder(string folderPath)
+    {
+        var normalized = ValidateAndNormalizeKey(folderPath);
+        var absPath = GetSafeAbsolutePath(normalized);
+        Directory.CreateDirectory(absPath);
+        return normalized;
+    }
+
+    public bool DeleteFolder(string folderPath, bool recursive)
+    {
+        var normalized = ValidateAndNormalizeKey(folderPath);
+        var absPath = GetSafeAbsolutePath(normalized);
+        if (!Directory.Exists(absPath))
+        {
+            return false;
+        }
+
+        Directory.Delete(absPath, recursive);
+        return true;
+    }
+
+    public string RenameFolder(string sourceFolderPath, string targetFolderPath)
+    {
+        var normalizedSource = ValidateAndNormalizeKey(sourceFolderPath);
+        var normalizedTarget = ValidateAndNormalizeKey(targetFolderPath);
+
+        var sourceAbs = GetSafeAbsolutePath(normalizedSource);
+        var targetAbs = GetSafeAbsolutePath(normalizedTarget);
+
+        if (!Directory.Exists(sourceAbs))
+        {
+            throw new DirectoryNotFoundException($"Folder not found: {normalizedSource}");
+        }
+
+        if (Directory.Exists(targetAbs))
+        {
+            throw new InvalidOperationException($"Target folder already exists: {normalizedTarget}");
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(targetAbs)!);
+        Directory.Move(sourceAbs, targetAbs);
+        return normalizedTarget;
+    }
+
+    private List<ProfileTreeNode> BuildNodes(string currentDir, string relativePrefix)
+    {
+        var nodes = new List<ProfileTreeNode>();
+
+        foreach (var dir in Directory.EnumerateDirectories(currentDir)
+                     .OrderBy(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase))
+        {
+            var dirName = Path.GetFileName(dir);
+            if (dirName.StartsWith('.'))
+            {
+                continue;
+            }
+
+            var relPath = string.IsNullOrEmpty(relativePrefix) ? dirName : $"{relativePrefix}/{dirName}";
+            nodes.Add(new ProfileTreeNode
+            {
+                Kind = "folder",
+                Name = dirName,
+                Path = relPath,
+                Children = BuildNodes(dir, relPath)
+            });
+        }
+
+        foreach (var file in Directory.EnumerateFiles(currentDir, $"*{ProfileSuffix}")
+                     .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
+        {
+            var key = FilePathToProfileKey(file);
+            var doc = LoadDocumentByKey(key);
+            if (doc is null)
+            {
+                continue;
+            }
+
+            nodes.Add(new ProfileTreeNode
+            {
+                Kind = "profile",
+                Name = string.IsNullOrWhiteSpace(doc.Profile.Name) ? doc.Profile.Id : doc.Profile.Name,
+                Path = doc.ProfileKey,
+                ProfileId = doc.Profile.Id,
+                Description = doc.Profile.Description,
+                QuestionCount = doc.Profile.Questions.Count,
+                TestCaseCount = doc.TestSuite.Cases.Count
+            });
+        }
+
+        return nodes;
+    }
+
+    private StoredProfileDocument? LoadDocumentByKey(string normalizedKey)
+    {
+        if (!TryGetProfileFilePath(normalizedKey, out var profilePath) || !File.Exists(profilePath))
+        {
+            return null;
+        }
+
+        var profileJson = File.ReadAllText(profilePath);
+        var profile = JsonSerializer.Deserialize<DecisionProfile>(profileJson, JsonOptions);
+        if (profile is null)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(profile.Id))
+        {
+            profile.Id = normalizedKey.Split('/').Last();
+        }
+
+        var testPath = GetSafeAbsolutePath(normalizedKey + TestSuffix);
+        DecisionTestSuite testSuite;
+        if (File.Exists(testPath))
+        {
+            var testJson = File.ReadAllText(testPath);
+            testSuite = JsonSerializer.Deserialize<DecisionTestSuite>(testJson, JsonOptions)
+                ?? new DecisionTestSuite { ProfileId = profile.Id };
+        }
+        else
+        {
+            testSuite = new DecisionTestSuite { ProfileId = profile.Id };
+        }
+
+        var lastSlash = normalizedKey.LastIndexOf('/');
+        var folderPath = lastSlash >= 0 ? normalizedKey[..lastSlash] : string.Empty;
+
+        return new StoredProfileDocument
+        {
+            ProfileKey = normalizedKey,
+            FolderPath = folderPath,
+            Profile = profile,
+            TestSuite = testSuite
+        };
+    }
+
+    private string FilePathToProfileKey(string absoluteFilePath)
+    {
+        var relative = Path.GetRelativePath(RootDirectory, absoluteFilePath)
+            .Replace('\\', '/');
+
+        if (relative.EndsWith(ProfileSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            relative = relative[..^ProfileSuffix.Length];
+        }
+
+        return relative;
+    }
+
+    private bool TryGetProfileFilePath(string normalizedKey, out string fullPath)
+    {
+        try
+        {
+            var validated = ValidateAndNormalizeKey(normalizedKey);
+            fullPath = GetSafeAbsolutePath(validated + ProfileSuffix);
+            return true;
+        }
+        catch
+        {
+            fullPath = string.Empty;
+            return false;
+        }
+    }
+
+    private string GetSafeAbsolutePath(string normalizedRelativePath)
+    {
+        var combined = Path.GetFullPath(Path.Combine(RootDirectory, normalizedRelativePath.Replace('/', Path.DirectorySeparatorChar)));
+        var rootWithSep = RootDirectory.EndsWith(Path.DirectorySeparatorChar)
+            ? RootDirectory
+            : RootDirectory + Path.DirectorySeparatorChar;
+
+        if (!combined.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Path escapes root directory: {normalizedRelativePath}");
+        }
+
+        return combined;
+    }
+
+    private static string NormalizeKey(string raw)
+    {
+        var key = raw.Trim().Replace('\\', '/').Trim('/');
+        if (key.EndsWith(ProfileSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            key = key[..^ProfileSuffix.Length];
+        }
+
+        return key;
+    }
+
+    public static string ValidateAndNormalizeKey(string raw)
+    {
+        var key = NormalizeKey(raw);
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            throw new ArgumentException("Path must not be empty.", nameof(raw));
+        }
+
+        var segments = key.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+        {
+            throw new ArgumentException("Path must contain at least one segment.", nameof(raw));
+        }
+
+        foreach (var seg in segments)
+        {
+            if (seg is "." or ".." || seg.Contains("..", StringComparison.Ordinal))
+            {
+                throw new ArgumentException($"Invalid path segment: {seg}", nameof(raw));
+            }
+
+            if (seg.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || seg.Contains(':'))
+            {
+                throw new ArgumentException($"Path segment contains invalid characters: {seg}", nameof(raw));
+            }
+        }
+
+        return string.Join('/', segments);
+    }
+
+    private static void WriteJsonAtomic<T>(string path, T value)
+    {
+        var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var json = JsonSerializer.Serialize(value, JsonOptions);
+        File.WriteAllText(tempPath, json, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.Move(tempPath, path, overwrite: true);
+    }
+
+    private static T DeepClone<T>(T value)
+    {
+        var json = JsonSerializer.Serialize(value, JsonOptions);
+        return JsonSerializer.Deserialize<T>(json, JsonOptions)!;
+    }
+}

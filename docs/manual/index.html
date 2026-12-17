@@ -1,0 +1,1401 @@
+<!DOCTYPE html>
+<html lang="ja" data-color-mode="dark" data-dark-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Decision Studio 使い方マニュアル</title>
+  <style>
+    :root {
+      --bg-canvas: #0d1117;
+      --bg-surface: #161b22;
+      --bg-elevated: #1c2128;
+      --bg-subtle: #21262d;
+      --border-default: #30363d;
+      --border-muted: #21262d;
+      --fg-default: #e6edf3;
+      --fg-muted: #8b949e;
+      --fg-subtle: #6e7681;
+      --accent: #58a6ff;
+      --accent-emphasis: #1f6feb;
+      --accent-subtle: rgba(56, 139, 253, 0.14);
+      --success: #3fb950;
+      --success-subtle: rgba(46, 160, 67, 0.15);
+      --warn: #d29922;
+      --warn-subtle: rgba(187, 128, 9, 0.15);
+      --danger: #f85149;
+      --danger-subtle: rgba(248, 81, 73, 0.15);
+      --purple: #a371f7;
+      --purple-subtle: rgba(163, 113, 247, 0.15);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace;
+      --radius: 8px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--bg-canvas);
+      color: var(--fg-default);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.72;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-default);
+      border-radius: 5px;
+      padding: 1px 6px;
+      color: #c9d1d9;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 56px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-default);
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--fg-default);
+    }
+
+    .brand-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: var(--accent-subtle);
+      border: 1px solid rgba(88, 166, 255, 0.4);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .topbar-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border-default);
+      background: var(--bg-subtle);
+      color: var(--fg-muted);
+    }
+
+    .pill-blue { color: #79c0ff; background: var(--accent-subtle); border-color: rgba(88, 166, 255, 0.35); }
+    .pill-green { color: #56d364; background: var(--success-subtle); border-color: rgba(63, 185, 80, 0.35); }
+    .pill-warn { color: #e3b341; background: var(--warn-subtle); border-color: rgba(210, 153, 34, 0.35); }
+    .pill-danger { color: #ff7b72; background: var(--danger-subtle); border-color: rgba(248, 81, 73, 0.35); }
+    .pill-purple { color: #d2a8ff; background: var(--purple-subtle); border-color: rgba(163, 113, 247, 0.35); }
+
+    /* Layout */
+    .shell {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      gap: 28px;
+      padding: 24px 20px 64px;
+    }
+
+    /* Sidebar TOC */
+    .toc {
+      position: sticky;
+      top: 76px;
+      align-self: start;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 14px;
+      max-height: calc(100vh - 96px);
+      overflow-y: auto;
+    }
+
+    .toc-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--fg-muted);
+      margin: 0 0 10px 6px;
+    }
+
+    .toc ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .toc a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 13px;
+      color: var(--fg-muted);
+      border: 1px solid transparent;
+    }
+
+    .toc a:hover {
+      background: var(--bg-subtle);
+      color: var(--fg-default);
+      text-decoration: none;
+    }
+
+    .toc a.active {
+      background: var(--accent-subtle);
+      color: var(--fg-default);
+      border-color: rgba(88, 166, 255, 0.35);
+      font-weight: 600;
+    }
+
+    .toc-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--fg-subtle);
+      width: 18px;
+      flex-shrink: 0;
+    }
+
+    /* Main Content */
+    .content {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    .hero {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: 10px;
+      padding: 24px 26px;
+    }
+
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: 26px;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+    }
+
+    .hero p {
+      margin: 0 0 16px;
+      color: var(--fg-muted);
+      font-size: 15px;
+    }
+
+    .hero-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    section.doc-section {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: 10px;
+      padding: 22px 24px;
+      scroll-margin-top: 72px;
+    }
+
+    .sec-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-default);
+    }
+
+    .sec-num {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--accent-subtle);
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      border-radius: 6px;
+      padding: 2px 8px;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 19px;
+      line-height: 1.35;
+    }
+
+    h3 {
+      margin: 18px 0 8px;
+      font-size: 15.5px;
+      color: var(--fg-default);
+    }
+
+    p { margin: 8px 0; }
+    ul, ol { margin: 8px 0; padding-left: 22px; }
+    li { margin: 4px 0; }
+
+    .muted { color: var(--fg-muted); }
+
+    /* Grids & Cards */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+
+    .card {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+
+    .card h4 {
+      margin: 0 0 6px;
+      font-size: 14.5px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card p {
+      margin: 4px 0;
+      font-size: 13.5px;
+      color: var(--fg-muted);
+    }
+
+    /* Callouts (full border, no thick left bar) */
+    .callout {
+      margin-top: 14px;
+      padding: 12px 15px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border-default);
+      background: var(--bg-canvas);
+      font-size: 13.5px;
+    }
+
+    .callout-info {
+      border-color: rgba(88, 166, 255, 0.4);
+      background: rgba(56, 139, 253, 0.08);
+    }
+
+    .callout-warn {
+      border-color: rgba(210, 153, 34, 0.45);
+      background: rgba(187, 128, 9, 0.08);
+    }
+
+    .callout-success {
+      border-color: rgba(63, 185, 80, 0.4);
+      background: rgba(46, 160, 67, 0.08);
+    }
+
+    .callout-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      display: block;
+    }
+
+    /* Step List */
+    .steps {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .step {
+      display: grid;
+      grid-template-columns: 34px minmax(0, 1fr);
+      gap: 12px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      align-items: start;
+    }
+
+    .step-badge {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--accent-subtle);
+      border: 1px solid rgba(88, 166, 255, 0.45);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 13px;
+      display: grid;
+      place-items: center;
+    }
+
+    .step-body h4 {
+      margin: 2px 0 6px;
+      font-size: 14.5px;
+    }
+
+    /* Code Blocks with Copy */
+    .code-wrap {
+      margin: 10px 0;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      background: var(--bg-canvas);
+      overflow: hidden;
+    }
+
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-default);
+      font-size: 12px;
+      color: var(--fg-muted);
+      font-family: var(--font-mono);
+    }
+
+    .copy-btn {
+      background: var(--bg-surface);
+      color: var(--fg-default);
+      border: 1px solid var(--border-default);
+      border-radius: 5px;
+      padding: 2px 10px;
+      font-size: 11.5px;
+      font-family: var(--font-sans);
+      cursor: pointer;
+    }
+
+    .copy-btn:hover {
+      background: #30363d;
+    }
+
+    .copy-btn.copied {
+      border-color: var(--success);
+      color: #56d364;
+    }
+
+    pre {
+      margin: 0;
+      padding: 12px 14px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #c9d1d9;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 10px;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-default);
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--bg-subtle);
+      color: var(--fg-default);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    /* SVG Diagram Container */
+    .diagram-box {
+      margin: 14px 0;
+      padding: 14px;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      background: var(--bg-canvas);
+      overflow-x: auto;
+    }
+
+    .diagram-box svg {
+      display: block;
+      width: 100%;
+      min-width: 720px;
+      height: auto;
+    }
+
+    .diagram-caption {
+      margin-top: 8px;
+      font-size: 12.5px;
+      color: var(--fg-muted);
+      text-align: center;
+    }
+
+    /* FAQ accordion */
+    details.faq {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 12px 15px;
+      margin-top: 10px;
+    }
+
+    details.faq summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--fg-default);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    details.faq summary::after {
+      content: "+";
+      font-family: var(--font-mono);
+      color: var(--fg-muted);
+      font-size: 16px;
+    }
+
+    details.faq[open] summary::after {
+      content: "-";
+    }
+
+    details.faq .faq-body {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-muted);
+      color: var(--fg-muted);
+      font-size: 13.5px;
+    }
+
+    /* Interactive Demo Widget */
+    .sim-box {
+      margin-top: 12px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+
+    .sim-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 12px;
+    }
+
+    .sim-controls label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--fg-muted);
+    }
+
+    .sim-controls input[type="range"] {
+      accent-color: var(--accent);
+      width: 140px;
+    }
+
+    .sim-bar-bg {
+      position: relative;
+      height: 18px;
+      border-radius: 9px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-default);
+      overflow: hidden;
+      margin: 10px 0 6px;
+    }
+
+    .sim-bar-fill {
+      width: 100%;
+      height: 100%;
+      background: var(--accent);
+      transform-origin: left center;
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+
+    .sim-marker {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #e6edf3;
+    }
+
+    .sim-marker-warn {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--warn);
+    }
+
+    .sim-result {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+      font-size: 13.5px;
+    }
+
+    footer {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 16px 20px 36px;
+      border-top: 1px solid var(--border-default);
+      color: var(--fg-subtle);
+      font-size: 12.5px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    @media (max-width: 960px) {
+      .shell {
+        grid-template-columns: 1fr;
+      }
+      .toc {
+        position: static;
+        max-height: none;
+      }
+      .grid-2, .grid-3 {
+        grid-template-columns: 1fr;
+      }
+    }
+    .lang-switch { font-size: 12.5px; color: var(--fg-muted); }
+    .lang-switch a { color: var(--fg-muted); }
+    .lang-switch a[aria-current="page"] { color: var(--fg-default); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="5" cy="12" r="2.5"></circle>
+          <circle cx="12" cy="6" r="2.5"></circle>
+          <circle cx="12" cy="18" r="2.5"></circle>
+          <circle cx="19" cy="12" r="2.5"></circle>
+          <path d="M7.3 10.7L9.8 7.5M7.3 13.3L9.8 16.5M14.3 7.5L16.7 10.7M14.3 16.5L16.7 13.3"></path>
+        </svg>
+      </div>
+      <span>Decision Studio 使い方マニュアル</span>
+    </div>
+    <div class="topbar-meta">
+      <span class="lang-switch"><a href="/manual?lang=en" lang="en">English</a> | <a href="/manual?lang=ja" aria-current="page">日本語</a></span>
+      <span class="pill pill-blue">.NET 10 + Microsoft.Copilot.SDK</span>
+      <span class="pill pill-green">Web GUI / MCP / CLI / PowerShell</span>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav class="toc" aria-label="目次">
+      <div class="toc-title">Contents</div>
+      <ul>
+        <li><a href="#overview"><span class="toc-num">01</span>Decision Studio とは</a></li>
+        <li><a href="#quickstart"><span class="toc-num">02</span>クイックスタート</a></li>
+        <li><a href="#ui-guide"><span class="toc-num">03</span>画面の読み方</a></li>
+        <li><a href="#mock-live"><span class="toc-num">04</span>Mock と Live の使い分け</a></li>
+        <li><a href="#workflow"><span class="toc-num">05</span>業務プロファイル作成手順</a></li>
+        <li><a href="#questions-routes"><span class="toc-num">06</span>設問タイプとしきい値設計</a></li>
+        <li><a href="#samples"><span class="toc-num">07</span>サンプル一覧 (5件)</a></li>
+        <li><a href="#mcp"><span class="toc-num">08</span>Claude Code / Copilot 連携</a></li>
+        <li><a href="#cli-ps"><span class="toc-num">09</span>CLI / PowerShell 連携</a></li>
+        <li><a href="#batch-history"><span class="toc-num">10</span>一括実行と実行履歴</a></li>
+        <li><a href="#desktop"><span class="toc-num">11</span>デスクトップ版・操作</a></li>
+        <li><a href="#faq"><span class="toc-num">12</span>FAQ・トラブル対策</a></li>
+      </ul>
+    </nav>
+
+    <main class="content">
+      <div class="hero">
+        <h1>Decision Studio 使い方マニュアル</h1>
+        <p>GitHub Copilot SDK の <strong>Decision Models</strong> を使い、業務上の「許可 / 要確認 / 拒否」「振り分け」「リスク判定」を <strong>ビジュアルフロー GUI で設計・テスト</strong> し、そのまま <strong>Claude Code・GitHub Copilot (MCP)・PowerShell・CLI</strong> から再利用するためのローカルツールです。</p>
+        <div class="hero-badges">
+          <span class="pill pill-blue">サイドバーで業務フォルダツリー管理</span>
+          <span class="pill pill-purple">SVG フロー図で確率としきい値を可視化</span>
+          <span class="pill pill-green">単体テスト実行 (Mock / Live)</span>
+          <span class="pill pill-warn">Git 管理しやすい JSON 保存</span>
+        </div>
+      </div>
+
+      <!-- 01 Overview -->
+      <section id="overview" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">01</span>
+          <h2>Decision Studio とは？ (1分でわかる全体像)</h2>
+        </div>
+        <p>生成AIに長い自由記述で判断させると、毎回回答の書式がぶれたり、あいまいな境界ケースを見落としがちです。<strong>Decision Models</strong> は、AI に <strong>確率値 (0.00〜1.00)</strong> で判断させ、しきい値ルールで機械的に分岐 (<code>route</code>) を決める仕組みです。</p>
+        <p>Decision Studio では、その判定ルールを <strong>1つの JSON プロファイル</strong> として管理し、GUI・AIエージェント・スクリプトのすべてで共有します。</p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 920 230" role="img" aria-label="Decision Studio 全体構成図">
+            <defs>
+              <marker id="mBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+              </marker>
+              <marker id="mGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+              </marker>
+              <marker id="mPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#a371f7"/>
+              </marker>
+            </defs>
+
+            <!-- Left: GUI -->
+            <rect x="16" y="40" width="215" height="150" rx="10" fill="#161b22" stroke="#58a6ff" stroke-width="1.6"/>
+            <rect x="16" y="40" width="215" height="32" rx="10" fill="#1f6feb"/>
+            <rect x="16" y="62" width="215" height="10" fill="#1f6feb"/>
+            <text x="123" y="61" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">Web GUI (Decision.Web)</text>
+            <text x="30" y="96" font-size="12" fill="#e6edf3">・フォルダツリーで業務整理</text>
+            <text x="30" y="118" font-size="12" fill="#e6edf3">・ノード図で確率と分岐を確認</text>
+            <text x="30" y="140" font-size="12" fill="#e6edf3">・しきい値の試算と一括実行</text>
+            <text x="30" y="162" font-size="12" fill="#e6edf3">・単体テスト実行 / 保存</text>
+
+            <!-- Center: JSON Store -->
+            <rect x="315" y="48" width="220" height="134" rx="10" fill="#161b22" stroke="#3fb950" stroke-width="1.6"/>
+            <text x="425" y="74" text-anchor="middle" font-size="12.5" font-weight="700" fill="#56d364">共通 JSON ストア</text>
+            <text x="425" y="96" text-anchor="middle" font-size="11.5" font-family="ui-monospace,Consolas,monospace" fill="#e6edf3">profiles/**/*.decision.json</text>
+            <text x="425" y="116" text-anchor="middle" font-size="11.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">profiles/**/*.tests.json</text>
+            <line x1="335" y1="132" x2="515" y2="132" stroke="#30363d"/>
+            <text x="425" y="153" text-anchor="middle" font-size="11.5" fill="#8b949e">GUI の保存内容が即座に</text>
+            <text x="425" y="170" text-anchor="middle" font-size="11.5" fill="#8b949e">全クライアントへ反映</text>
+
+            <!-- Right: Consumers -->
+            <rect x="630" y="18" width="272" height="58" rx="8" fill="#161b22" stroke="#a371f7" stroke-width="1.5"/>
+            <text x="646" y="42" font-size="12.5" font-weight="700" fill="#d2a8ff">Claude Code / GitHub Copilot (MCP)</text>
+            <text x="646" y="62" font-size="11.5" fill="#8b949e">Decision.Mcp でプロファイルをツール呼び出し</text>
+
+            <rect x="630" y="88" width="272" height="58" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5"/>
+            <text x="646" y="112" font-size="12.5" font-weight="700" fill="#79c0ff">CLI / PowerShell 自動化</text>
+            <text x="646" y="132" font-size="11.5" fill="#8b949e">Decision.Cli / Invoke-Decision.ps1 で分岐</text>
+
+            <rect x="630" y="158" width="272" height="58" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+            <text x="646" y="182" font-size="12.5" font-weight="700" fill="#56d364">単体テスト / CI 回帰検証</text>
+            <text x="646" y="202" font-size="11.5" fill="#8b949e">dotnet test / Decision.Cli test で品質担保</text>
+
+            <!-- Arrows -->
+            <path d="M 231 115 L 309 115" stroke="#58a6ff" stroke-width="2" marker-end="url(#mBlue)"/>
+            <text x="270" y="106" text-anchor="middle" font-size="10.5" fill="#8b949e">保存 / 編集</text>
+
+            <path d="M 535 115 C 580 115, 580 47, 624 47" fill="none" stroke="#a371f7" stroke-width="2" marker-end="url(#mPurple)"/>
+            <path d="M 535 115 L 624 115" fill="none" stroke="#58a6ff" stroke-width="2" marker-end="url(#mBlue)"/>
+            <path d="M 535 115 C 580 115, 580 187, 624 187" fill="none" stroke="#3fb950" stroke-width="2" marker-end="url(#mGreen)"/>
+          </svg>
+          <div class="diagram-caption">図1: GUI で作成した設定を JSON に保存し、MCP・CLI・テストすべてで共通利用する構成</div>
+        </div>
+      </section>
+
+      <!-- 02 Quickstart -->
+      <section id="quickstart" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">02</span>
+          <h2>クイックスタート (3ステップで開始)</h2>
+        </div>
+
+        <div class="steps">
+          <div class="step">
+            <div class="step-badge">1</div>
+            <div class="step-body">
+              <h4>Web GUI を起動する</h4>
+              <p>ツール直下にある <code>dotnet-run.cmd</code> をダブルクリックするか、PowerShell で次を実行します。起動時にアクセス URL が表示されます。</p>
+              <div class="code-wrap">
+                <div class="code-head"><span>PowerShell (既定 URL: http://localhost:5000)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+                <pre>cd &lt;path-to-repo&gt;
+.\dotnet-run.cmd</pre>
+              </div>
+              <p class="muted">ポート 5000 が他アプリと競合する場合は、環境変数で変更できます。</p>
+              <div class="code-wrap">
+                <div class="code-head"><span>PowerShell (ポート変更例: 5088)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+                <pre>$env:DECISION_URL = "http://localhost:5088"
+.\dotnet-run.cmd</pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-badge">2</div>
+            <div class="step-body">
+              <h4>ブラウザで開く</h4>
+              <p>コンソールに表示された <code>http://localhost:5000</code> をブラウザで開きます (デスクトップ版なら <code>desktop-run.cmd</code> でウィンドウが直接開きます)。サイドバーに 5 つのサンプルプロファイルが自動的に読み込まれます。</p>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-badge">3</div>
+            <div class="step-body">
+              <h4>サンプルでフロー図と単体テストを体験する</h4>
+              <ul>
+                <li>サイドバーから <code>security</code> フォルダの <code>Agent Safety Gate</code> をクリックします。</li>
+                <li>フロー図上部のテストケースチップ (<code>TC-01</code> 〜 <code>TC-04</code>) を切り替えると、設問ノードの確率バーと点灯するルートが変わります。</li>
+                <li>フロー図右上の「しきい値 (試算)」スライダーを動かすと、どのルートに切り替わるかをその場で試せます。保存するまでファイルには反映されません。</li>
+                <li>右側の実行パネルに入力を書いて「判定を実行」(Ctrl+Enter) を押すと、設問ごとの判定と選ばれたルートが表示されます。</li>
+                <li>ヘッダーの「テストを実行」で単体テストを一括実行し、<code>PASS / WARN / FAIL</code> を確認します。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 03 UI Guide -->
+      <section id="ui-guide" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">03</span>
+          <h2>画面の読み方・各エリアの役割</h2>
+        </div>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 920 330" role="img" aria-label="Decision Studio 画面レイアウト図">
+            <!-- Sidebar -->
+            <rect x="12" y="10" width="200" height="310" rx="10" fill="#161b22" stroke="#58a6ff" stroke-opacity="0.6"/>
+            <text x="26" y="34" font-size="12" font-weight="700" fill="#79c0ff">[A] サイドバー</text>
+            <rect x="24" y="46" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="34" y="61" font-size="10.5" fill="#8b949e">プロファイルを検索 (Ctrl+K)</text>
+            <text x="28" y="90" font-size="11" fill="#e6edf3">› security</text>
+            <text x="42" y="110" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
+            <circle cx="186" cy="106" r="3" fill="#3fb950"/>
+            <text x="28" y="130" font-size="11" fill="#e6edf3">› engineering</text>
+            <text x="42" y="150" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
+            <circle cx="186" cy="146" r="3" fill="#3fb950"/>
+            <text x="28" y="186" font-size="11" font-weight="700" fill="#8b949e">ツール</text>
+            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">実行履歴 / 全スイートをテスト</text>
+            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">MCP / CLI 連携 / マニュアル</text>
+            <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="112" y="300" text-anchor="middle" font-size="10.5" fill="#8b949e">自動 | ライト | ダーク</text>
+
+            <!-- Header -->
+            <rect x="224" y="10" width="440" height="58" rx="10" fill="#161b22" stroke="#30363d"/>
+            <text x="238" y="34" font-size="13" font-weight="700" fill="#e6edf3">[B] プロファイル名  未保存  Live</text>
+            <text x="238" y="54" font-size="10.5" fill="#8b949e">PASS 4 ・ 連携情報 ▸　　　　　[テストを実行] [保存]</text>
+
+            <!-- Flow -->
+            <rect x="224" y="78" width="440" height="150" rx="10" fill="#161b22" stroke="#a371f7" stroke-opacity="0.6"/>
+            <text x="238" y="100" font-size="12" font-weight="700" fill="#d2a8ff">[C] 判定フロー (折りたたみ可)</text>
+            <text x="650" y="100" text-anchor="end" font-size="10.5" fill="#8b949e">しきい値 (試算) ━━●━ 0.75</text>
+            <rect x="238" y="112" width="412" height="18" rx="9" fill="#0d1117" stroke="#30363d"/>
+            <text x="248" y="125" font-size="10" fill="#8b949e">● TC-01  ● TC-02  ● TC-03  ● TC-04 (横スクロール)</text>
+            <rect x="238" y="142" width="74" height="70" rx="8" fill="#0d1117" stroke="#30363d"/>
+            <text x="275" y="180" text-anchor="middle" font-size="10.5" fill="#c9d1d9">入力</text>
+            <rect x="330" y="142" width="120" height="70" rx="8" fill="#0d1117" stroke="#58a6ff"/>
+            <text x="390" y="172" text-anchor="middle" font-size="10.5" fill="#79c0ff">設問ノード</text>
+            <text x="390" y="190" text-anchor="middle" font-size="9.5" fill="#8b949e">値 + 確率バー</text>
+            <rect x="468" y="142" width="74" height="70" rx="8" fill="#5b63ff"/>
+            <text x="505" y="180" text-anchor="middle" font-size="10.5" fill="#ffffff">ゲート</text>
+            <rect x="560" y="142" width="90" height="70" rx="8" fill="#0d1117" stroke="#3fb950"/>
+            <text x="605" y="172" text-anchor="middle" font-size="10.5" fill="#56d364">ルート</text>
+            <text x="605" y="190" text-anchor="middle" font-size="9.5" fill="#56d364">ACTIVE</text>
+
+            <!-- Tabs -->
+            <rect x="224" y="238" width="440" height="82" rx="10" fill="#161b22" stroke="#3fb950" stroke-opacity="0.6"/>
+            <text x="238" y="260" font-size="12" font-weight="700" fill="#56d364">[D] 編集タブ (Ctrl+1〜4)</text>
+            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">単体テスト ｜ 設問とルート ｜ 一括実行 ｜ JSON</text>
+            <text x="238" y="304" font-size="10" fill="#8b949e">FAIL 絞り込み・失敗のみ再実行 / ドラッグで並べ替え・警告 / 差分確認</text>
+
+            <!-- Inspector -->
+            <rect x="676" y="10" width="232" height="310" rx="10" fill="#161b22" stroke="#e3b341" stroke-opacity="0.6"/>
+            <text x="690" y="34" font-size="12" font-weight="700" fill="#e3b341">[E] 実行パネル</text>
+            <rect x="690" y="46" width="204" height="70" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="700" y="66" font-size="10.5" fill="#8b949e">入力 (text / json)</text>
+            <rect x="690" y="124" width="60" height="26" rx="6" fill="#21262d"/>
+            <text x="720" y="141" text-anchor="middle" font-size="10" fill="#c9d1d9">Mock|Live</text>
+            <rect x="756" y="124" width="138" height="26" rx="6" fill="#5b63ff"/>
+            <text x="825" y="141" text-anchor="middle" font-size="10.5" fill="#ffffff">判定を実行</text>
+            <text x="690" y="172" font-size="10.5" fill="#c9d1d9">前回比較 (#2 → #3, +4.0pt)</text>
+            <text x="690" y="194" font-size="10.5" fill="#c9d1d9">主要確率 / しきい値 / 判定時間</text>
+            <text x="690" y="220" font-size="10.5" fill="#c9d1d9">設問ごとの判定</text>
+            <text x="700" y="240" font-size="10" fill="#8b949e">▸ 判定基準と分布</text>
+            <text x="690" y="304" font-size="10" fill="#8b949e">この入力をテストに追加</text>
+          </svg>
+          <div class="diagram-caption">図2: サイドバー・ヘッダー・判定フロー・編集タブ・実行パネルの配置</div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h4>[A] サイドバー</h4>
+            <ul>
+              <li>業務カテゴリごとに多階層フォルダで整理できます (例: <code>engineering/pr-review</code>)。上部のボタンで新規フォルダ・新規プロファイル (Ctrl+N)・再読み込みができます。</li>
+              <li>フォルダ行にマウスを合わせると、プロファイル追加・サブフォルダ追加・名前変更・削除のボタンが出ます。</li>
+              <li>プロファイル行にマウスを合わせると、複製・移動・削除のボタンが出ます。</li>
+              <li>右端の「● 4」は単体テスト件数です。点の色は前回のテスト結果 (緑=PASS、黄=WARN あり、赤=FAIL あり) です。</li>
+              <li>右端をドラッグするとサイドバーの幅を変えられます (Ctrl+B で開閉)。下部でテーマ (自動 / ライト / ダーク) を切り替えられます。</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>[B] ヘッダー</h4>
+            <ul>
+              <li>「未保存」: 保存していない変更があるときに表示されます。この状態で別のプロファイルを選ぶと「保存して移動 / 破棄して移動 / キャンセル」を確認します。</li>
+              <li>「Live」: Live モードのときだけ表示されます (Mock のときは非表示)。</li>
+              <li>「連携情報」: ファイル名と MCP 呼び出し名をコピーできます。</li>
+              <li>「テストを実行」(Ctrl+Shift+Enter): 編集中の内容のまま単体テストを実行します。</li>
+              <li>「保存」(Ctrl+S): JSON ファイルに保存し、MCP / CLI にも即時反映します。</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>[C] 判定フロー</h4>
+            <ul>
+              <li>入力 → 設問 → しきい値ゲート → ルートの流れを図示します。選ばれたルートは色付きで <code>ACTIVE</code> 表示になります。</li>
+              <li>ノードにマウスを合わせると全文、クリックすると対応する設定欄へ移動します。</li>
+              <li>「しきい値 (試算)」スライダーは編集中のしきい値を変えてテストを再計算します。保存値と違うと「未保存 (保存値 0.75)」と「戻す」「保存」が出ます。</li>
+              <li>左上の矢印でフロー図を折りたたむと、編集タブを広く使えます (状態は記憶されます)。</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>[E] 実行パネル</h4>
+            <ul>
+              <li>入力を書いて「判定を実行」(Ctrl+Enter)。実行中は経過時間と設問ごとの「判定中」が表示され、「中止」または Esc で止められます。</li>
+              <li>Live モードでは警告色になり、ボタンが「Live で判定」に変わります (利用枠を消費するため)。</li>
+              <li>前回の実行と比べてルートや確率がどう変わったかを表示します。</li>
+              <li>各設問の「判定基準と分布」を開くと、設問の基準 (whenTrue / whenFalse・選択肢・段階) と確率分布を確認できます。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04 Mock vs Live -->
+      <section id="mock-live" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">04</span>
+          <h2>Mock と Live (Copilot SDK) の違いと使い分け</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>項目</th>
+                <th>Mock (既定)</th>
+                <th>Live (Copilot SDK)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>判定の仕組み</td>
+                <td>ローカルの <code>MockDecisionBackend</code> が決定論的に確率を返却 (テストケースは <code>mockAnswers</code> 値、自由入力はキーワードベース)</td>
+                <td>公式 <code>Microsoft.Copilot.SDK</code> (<code>decisions.ask</code>) で実際の GitHub Copilot Decision Model を呼び出し</td>
+              </tr>
+              <tr>
+                <td>通信・認証</td>
+                <td>不要 (完全オフライン・数msで応答・コスト0)</td>
+                <td>必要 (GitHub Copilot ログイン済み環境 + ネットワーク接続)</td>
+              </tr>
+              <tr>
+                <td>主な用途</td>
+                <td>ルート条件・しきい値・フロー分岐の設計、CI/CD での高速回帰テスト</td>
+                <td>設問文 (<code>instructions</code> / <code>whenTrue</code> / <code>whenFalse</code>) の精度チューニング、本番業務データの判定</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout callout-info">
+          <span class="callout-title">おすすめの進め方 (2段階ワークフロー)</span>
+          まず <strong>Mock</strong> で「設問構造・しきい値・ルート分岐・単体テストの枠組み」を高速に組み上げ、意図どおりに分岐することを確認してから <strong>Live (Copilot SDK)</strong> に切り替えて実モデルの確率精度を検証・微調整するのが効率的です。
+        </div>
+      </section>
+
+      <!-- 05 Daily Workflow -->
+      <section id="workflow" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">05</span>
+          <h2>日々の業務で新しい判定プロファイルを作る手順</h2>
+        </div>
+
+        <div class="steps">
+          <div class="step">
+            <div class="step-badge">1</div>
+            <div class="step-body">
+              <h4>フォルダとプロファイルを作る</h4>
+              <p>サイドバーの新規フォルダボタンで業務領域フォルダ (例: <code>finance/invoice-check</code>) を作り、新規プロファイル (Ctrl+N) でテンプレートを選んで作成します。テンプレートから設問・ルート・サンプルテストが自動生成されます。</p>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-badge">2</div>
+            <div class="step-body">
+              <h4>「設問とルート」タブで設問と分岐ルールを書く</h4>
+              <p>STEP 1 で名前・主要設問・しきい値、STEP 2 で設問 (<code>boolean</code> / <code>choice</code> / <code>score</code>)、STEP 3 で分岐ルートを設定します。ルートはドラッグ (または ↑↓) で優先順を並べ替えられます。デフォルトルートがない、到達できないルートがある、存在しない設問を参照しているといった問題は、一覧上部に警告で表示されます。</p>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-badge">3</div>
+            <div class="step-body">
+              <h4>実行パネルで実業務テキストを試す</h4>
+              <p>右側の実行パネルにメール・PR 差分・コマンド・JSON などを入力し、「判定を実行」を押します。良いサンプルができたら「この入力をテストに追加」でそのままテストケース化できます。</p>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-badge">4</div>
+            <div class="step-body">
+              <h4>単体テストで確認 → 保存</h4>
+              <p>「単体テスト」タブでは期待ルートと実測ルートが色付きバッジで並び、外れた行は赤く強調されます。「FAIL のみ」で絞り込み、「失敗のみ再実行」で修正を確認できます。入力欄はクリックで展開して編集します。全ケースが <code>PASS</code> になったら「保存」(Ctrl+S) を押します。保存と同時に MCP・CLI・PowerShell からも呼べるようになります。</p>
+              <p class="muted">JSON を直接書き換えたい場合は「JSON」タブを使います。構文エラーは行・列つきで表示され、「画面に反映」の前に差分を確認できます。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 06 Questions & Routes -->
+      <section id="questions-routes" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">06</span>
+          <h2>設問タイプ (3種類) としきい値ゲート設計のコツ</h2>
+        </div>
+
+        <h3>3種類の設問タイプ</h3>
+        <div class="grid-3">
+          <div class="card">
+            <h4><span class="pill pill-blue">boolean</span> Yes / No 確率</h4>
+            <p>「はい」である確率 (0.00〜1.00) を返します。ゲート判定の主軸に最適です。</p>
+            <p><strong>コツ:</strong> <code>whenTrue</code> と <code>whenFalse</code> に具体例を書くと Live モデルの精度が大きく向上します。</p>
+          </div>
+          <div class="card">
+            <h4><span class="pill pill-purple">choice</span> カテゴリ分類</h4>
+            <p>あらかじめ定義した候補 (<code>options</code>) ごとの確率分布と最有力候補を返します。</p>
+            <p><strong>用途例:</strong> 担当チーム振り分け (<code>billing</code> / <code>bug</code> / <code>infra</code>)、変更種別など。</p>
+          </div>
+          <div class="card">
+            <h4><span class="pill pill-green">score</span> 段階スコア評価</h4>
+            <p>順序付きの段階 (<code>levels</code>、例: <code>Low</code> / <code>Medium</code> / <code>High</code> / <code>Critical</code>) から重み付きスコアを算出します。</p>
+            <p><strong>用途例:</strong> リスク度・緊急度・影響範囲 (<code>blastRadius</code>) の数値化。</p>
+          </div>
+        </div>
+
+        <h3>しきい値 (threshold) と 境界注意幅 (warnBand) の動き</h3>
+        <p>分岐ルート (<code>Routes</code>) は <strong>上から順番に評価され、最初に一致したルート</strong> が採用されます。最後のルートには <code>isDefault: true</code> (安全側のフォールバック) を置くのが鉄則です。</p>
+
+        <!-- Interactive Threshold Simulator -->
+        <div class="sim-box">
+          <div style="font-weight:700; margin-bottom:8px;">インタラクティブ体験: しきい値と判定ステータスの関係</div>
+          <div class="sim-controls">
+            <label>実測確率 (actual): <input id="simProb" type="range" min="0" max="1" step="0.01" value="0.78" oninput="updateSim()" /><code id="simProbVal">0.78</code></label>
+            <label>Gate しきい値 (threshold): <input id="simTh" type="range" min="0.2" max="0.95" step="0.05" value="0.75" oninput="updateSim()" /><code id="simThVal">0.75</code></label>
+            <label>注意幅 (warnBand): <input id="simWarn" type="range" min="0.05" max="0.30" step="0.05" value="0.15" oninput="updateSim()" /><code id="simWarnVal">0.15</code></label>
+          </div>
+          <div class="sim-bar-bg">
+            <div id="simFill" class="sim-bar-fill" style="width:78%;"></div>
+            <div id="simWarnLine" class="sim-marker-warn" style="left:60%;" title="warn threshold"></div>
+            <div id="simThLine" class="sim-marker" style="left:75%;" title="gate threshold"></div>
+          </div>
+          <div class="sim-result">
+            <span id="simRouteText">判定ルート: <span class="pill pill-danger">BLOCK (≥ 0.75)</span></span>
+            <span id="simStatusText" class="muted">単体テスト境界チェック: <code>|0.78 - 0.75| = 0.03 ≤ 0.05</code> → <strong>WARN</strong> (境界ギリギリ注意)</span>
+          </div>
+        </div>
+
+        <div class="callout callout-warn">
+          <span class="callout-title">単体テストの PASS / WARN / FAIL の意味</span>
+          <ul>
+            <li><strong>PASS</strong>: 期待した <code>expectedRoute</code> と一致し、しきい値からも十分余裕がある状態。</li>
+            <li><strong>WARN</strong>: 期待 Route とは一致したが、確率がしきい値の <strong>±0.05 以内</strong> でギリギリ通過した状態。設問文の明確化やしきい値見直しのサインです。</li>
+            <li><strong>FAIL</strong>: 期待 Route と異なるルートに分岐した状態。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 07 Samples -->
+      <section id="samples" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">07</span>
+          <h2>付属サンプル一覧 (5ユースケース・全18テストケース)</h2>
+        </div>
+        <p>すべて <code>profiles/</code> 配下に配置済みです。そのまま参考にしたり、サイドバーの複製ボタンから自社業務向けにカスタマイズできます。</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>プロファイルキー (フォルダ/ID)</th>
+                <th>業務ユースケース</th>
+                <th>分岐ルート</th>
+                <th>テスト</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>security/agent-safety-gate</code></td>
+                <td>AI エージェント実行コマンドの破壊性・影響範囲ゲート</td>
+                <td><code>block</code> / <code>review</code> / <code>allow</code></td>
+                <td>4件</td>
+              </tr>
+              <tr>
+                <td><code>engineering/bug-triage</code></td>
+                <td>障害報告のバグ判定・担当領域分類・深刻度評価</td>
+                <td><code>bug</code> / <code>triage</code> / <code>feature</code></td>
+                <td>4件</td>
+              </tr>
+              <tr>
+                <td><code>engineering/pr-review/pr-risk-gate</code></td>
+                <td>多階層フォルダ例。PR マージ前のシニアレビュー要否判定</td>
+                <td><code>block</code> / <code>review</code> / <code>auto</code></td>
+                <td>3件</td>
+              </tr>
+              <tr>
+                <td><code>customer-ops/inquiry-routing</code></td>
+                <td>顧客問い合わせの即時エスカレーション・担当窓口振り分け</td>
+                <td><code>escalate</code> / <code>review</code> / <code>auto</code></td>
+                <td>4件</td>
+              </tr>
+              <tr>
+                <td><code>daily-ops/meeting-action-check</code></td>
+                <td>議事録から期限付き要対応タスクを検出しチケット起票判定</td>
+                <td><code>create-ticket</code> / <code>followup</code> / <code>archive</code></td>
+                <td>3件</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 08 MCP Integration -->
+      <section id="mcp" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">08</span>
+          <h2>Claude Code / GitHub Copilot から呼び出す (MCP 連携)</h2>
+        </div>
+        <p><code>src/Decision.Mcp</code> は標準入出力 (stdio) の MCP サーバーです。対象プロジェクトに <code>.mcp.json</code> を配置するだけで、GUI で作ったプロファイルを Claude Code や GitHub Copilot から直接ツール呼び出しできます。</p>
+
+        <h3>1. MCP 設定ファイル (<code>.mcp.json</code>) を登録</h3>
+        <p>同梱の <code>.mcp.json.example</code> をコピーするか、サイドバーの「MCP / CLI 連携」からコピーしてください。発行版 (<code>dist\DecisionStudio</code>) では同梱の <code>Decision.Mcp.exe</code> を指す設定が表示されます。</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>.mcp.json (Claude Code / GitHub Copilot 共通)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>{
+  "mcpServers": {
+    "decision-studio": {
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "&lt;path-to-repo&gt;\\src\\Decision.Mcp",
+        "--",
+        "--profiles",
+        "&lt;path-to-repo&gt;\\profiles"
+      ],
+      "env": {
+        "DECISION_MODE": "live"
+      }
+    }
+  }
+}</pre>
+        </div>
+        <p class="muted">テスト接続したいだけの場合は <code>"DECISION_MODE": "mock"</code> にするとオフラインでも動作確認できます。</p>
+
+        <h3>2. エージェントから利用できる MCP ツール</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ツール名</th>
+                <th>役割</th>
+                <th>主な引数</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>get_authoring_guide</code></td><td>プロファイル JSON のスキーマ・分岐条件の規約・テンプレートを取得 (作成前に最初に読む)</td><td>-</td></tr>
+              <tr><td><code>list_decision_profiles</code></td><td>フォルダ・プロファイル一覧を取得</td><td><code>folder</code> (任意)</td></tr>
+              <tr><td><code>get_decision_profile</code></td><td>指定プロファイルの設定 JSON と単体テストを取得</td><td><code>profileKey</code></td></tr>
+              <tr><td><code>save_decision_profile</code></td><td>プロファイルと単体テストを作成・更新 (保存後は GUI の再読み込みで反映)</td><td><code>profileKey</code>, <code>profile</code>, <code>testSuite</code></td></tr>
+              <tr><td><code>run_decision_profile</code></td><td>単発のテキスト / JSON を判定し、確率と <code>route</code> を返す</td><td><code>profileKey</code>, <code>text</code> または <code>json</code>, <code>mode</code></td></tr>
+              <tr><td><code>run_decision_tests</code></td><td>単体テストスイートを実行し PASS / WARN / FAIL を返す</td><td><code>profileKey</code>, <code>mode</code></td></tr>
+              <tr><td><code>run_decision_folder</code></td><td>ローカルフォルダ配下のファイルを条件付きで一括判定 (<code>dryRun</code> で対象確認のみ)</td><td><code>folderPath</code>, <code>pattern</code>, <code>dryRun</code> ほか</td></tr>
+              <tr><td><code>ask_decision_adhoc</code></td><td>未登録の臨時設問を直接実行</td><td><code>text</code>, <code>questions</code>, <code>mode</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>「MCP / CLI 連携」ダイアログには、Claude Code / GitHub Copilot と一緒にプロファイルを新規作成・改善するためのプロンプトも用意されています。コピーしてエージェントに貼り付けてください。</p>
+
+        <div class="callout callout-success">
+          <span class="callout-title">エージェントへの指示例 (AGENTS.md / カスタム指示に書くと便利)</span>
+          「破壊的なシェルコマンドを実行する前に、必ず MCP ツール <code>run_decision_profile</code> で <code>security/agent-safety-gate</code> を呼び出し、<code>route</code> が <code>block</code> または <code>review</code> の場合は実行せずユーザーに確認すること。」
+        </div>
+      </section>
+
+      <!-- 09 CLI & PowerShell -->
+      <section id="cli-ps" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">09</span>
+          <h2>CLI / PowerShell から業務スクリプトに組み込む</h2>
+        </div>
+
+        <h3>PowerShell ヘルパー (<code>scripts/Invoke-Decision.ps1</code>)</h3>
+        <div class="code-wrap">
+          <div class="code-head"><span>PowerShell: コマンド安全判定して結果で分岐する例</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>$result = .\scripts\Invoke-Decision.ps1 `
+  -Profile "security/agent-safety-gate" `
+  -Text "DROP TABLE production_orders;" `
+  -Mode mock   # 実モデル実行時は -Mode live
+
+switch ($result.route) {
+  "block"  { Write-Error "危険操作のためブロックしました (p=$($result.primaryProbability))" }
+  "review" { Write-Warning "承認確認が必要です" }
+  "allow"  { Write-Host "安全と判定されました" }
+}</pre>
+        </div>
+
+        <h3>複数ユースケースをまとめて試す業務サンプル</h3>
+        <div class="code-wrap">
+          <div class="code-head"><span>PowerShell: 業務フローデモ + 全テスト一括実行</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>.\scripts\Sample-DailyWorkflow.ps1 -Mode mock</pre>
+        </div>
+
+        <h3>CLI 直接実行 (CI / 自動テスト向け)</h3>
+        <div class="code-wrap">
+          <div class="code-head"><span>Decision.Cli コマンド例</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre># プロファイル一覧表示
+dotnet run --project src\Decision.Cli -- list
+
+# 利用可能なモデル一覧
+dotnet run --project src\Decision.Cli -- models --mode live
+
+# 単発判定 (JSON出力)
+dotnet run --project src\Decision.Cli -- run engineering/pr-review/pr-risk-gate --text "Add migration to drop users.legacy_token column" --mode mock
+
+# 1 プロファイルの単体テスト
+dotnet run --project src\Decision.Cli -- test security/agent-safety-gate --mode mock
+
+# 全フォルダの単体テスト一括実行 (プロファイル省略、失敗があれば終了コード非0)
+dotnet run --project src\Decision.Cli -- test --mode mock
+
+# ソリューション全体の .NET テスト実行
+dotnet test DecisionStudio.slnx</pre>
+        </div>
+      </section>
+
+      <!-- 10 Batch & History -->
+      <section id="batch-history" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">10</span>
+          <h2>一括実行と実行履歴</h2>
+        </div>
+
+        <h3>フォルダ / 複数ファイルの一括実行 (「一括実行」タブ)</h3>
+        <ul>
+          <li>フォルダパスを指定して「一括実行」するか、「ファイルを選んで実行」「フォルダを選んで実行」でエクスプローラーから選びます。1 ファイルずつ順に判定されます。</li>
+          <li>「対象をプレビュー」で AI を呼ばずに対象ファイルだけ確認できます。</li>
+          <li>「絞り込み条件」(除外パターン・本文キーワード・更新日時・サイズ・最大文字数) は初期状態で閉じています。設定中の条件は見出しの横にチップで表示されます。</li>
+          <li>結果の行をクリックするとフロー図と実行パネルに反映されます。「テストに追加」で単体テスト化、「CSV 出力」で結果を保存できます。実行中は「停止」で中断できます。</li>
+        </ul>
+
+        <h3>実行履歴 (Ctrl+H)</h3>
+        <p>サイドバーの「実行履歴」で、単発実行・一括実行・API 呼び出しの履歴 (日時・ルート・確率・判定時間・入力) を一覧・検索・CSV 出力できます。履歴は <code>profiles</code> と同じ階層の <code>history\execution-history.jsonl</code> に最大 10,000 件保存されます。単体テストの実行は記録されません。</p>
+      </section>
+
+      <!-- 11 Desktop & Shortcuts -->
+      <section id="desktop" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">11</span>
+          <h2>デスクトップ版・キーボード操作・表示設定</h2>
+        </div>
+        <p><code>desktop-run.cmd</code> (開発時) または発行版の <code>DecisionStudio.exe</code> で、ブラウザなしのウィンドウアプリとして使えます。ポート指定は不要で、ファイル選択には Windows 標準のダイアログを使います。発行は <code>.\scripts\Publish-Desktop.ps1</code> (<code>-Zip</code> で配布用 zip も作成) です。</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>キー</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr><td><code>Ctrl+Enter</code></td><td>判定を実行</td></tr>
+              <tr><td><code>Esc</code></td><td>実行中の判定を中止 / ダイアログを閉じる</td></tr>
+              <tr><td><code>Ctrl+Shift+Enter</code></td><td>単体テストを実行</td></tr>
+              <tr><td><code>Ctrl+S</code></td><td>保存</td></tr>
+              <tr><td><code>Ctrl+K</code></td><td>プロファイルを検索</td></tr>
+              <tr><td><code>Ctrl+B</code></td><td>サイドバーの開閉</td></tr>
+              <tr><td><code>Ctrl+H</code></td><td>実行履歴</td></tr>
+              <tr><td><code>Ctrl+N</code></td><td>新規プロファイル</td></tr>
+              <tr><td><code>Ctrl+O</code></td><td>入力ファイルを開く</td></tr>
+              <tr><td><code>Ctrl+1</code>〜<code>4</code></td><td>単体テスト / 設問とルート / 一括実行 / JSON タブ</td></tr>
+              <tr><td><code>F1</code> / <code>F5</code></td><td>マニュアル / 再読み込み (デスクトップ版)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <ul>
+          <li>テーマはサイドバー下部で「自動 (OS 設定に合わせる) / ライト / ダーク」から選べます。選択は記憶されます。</li>
+          <li>フォントは英数字に Inter、日本語に BIZ UDPゴシック (Windows 標準)、コード表示に JetBrains Mono を使います。Inter と JetBrains Mono はアプリに同梱しているため、オフラインでも同じ表示になります。</li>
+          <li>サイドバーの幅とフロー図の折りたたみ状態も記憶されます。</li>
+        </ul>
+      </section>
+
+      <!-- 12 FAQ -->
+      <section id="faq" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">12</span>
+          <h2>よくある質問・トラブルシューティング</h2>
+        </div>
+
+        <details class="faq" open>
+          <summary>Q. Live (Copilot SDK) モードでエラーになる場合は？</summary>
+          <div class="faq-body">
+            Live モードはローカルの GitHub Copilot CLI / SDK 認証を使用します。以下を確認してください。
+            <ul>
+              <li><code>copilot</code> CLI で GitHub アカウントにログイン済みであること</li>
+              <li>ネットワークが GitHub Copilot API へ接続可能であること</li>
+              <li>実行パネルの「判定中…」が長く続く場合は「中止」または Esc で止められます</li>
+              <li>レート制限 (<code>RateLimited</code>) の場合は自動でリトライされますが、連続実行が多い場合は一時的に <code>Mock</code> モードで構造確認を行ってください</li>
+            </ul>
+          </div>
+        </details>
+
+        <details class="faq">
+          <summary>Q. http://localhost:5000 が別のアプリと競合して起動できません</summary>
+          <div class="faq-body">
+            <code>DECISION_URL</code> 環境変数で別ポートを指定して <code>dotnet-run.cmd</code> を実行してください。<br />
+            例: <code>$env:DECISION_URL = "http://localhost:5088"; .\dotnet-run.cmd</code>
+          </div>
+        </details>
+
+        <details class="faq">
+          <summary>Q. プロファイルを別フォルダへ整理し直したい・バックアップしたい</summary>
+          <div class="faq-body">
+            サイドバーのプロファイル行にマウスを合わせると表示される移動・複製ボタンから GUI 上で移動できます。また、実体はすべて <code>profiles/</code> 配下のプレーン JSON なので、そのまま Git でバージョン管理・差分レビューできます。
+          </div>
+        </details>
+
+        <details class="faq">
+          <summary>Q. 別のフォルダに保存した profiles を読み込みたい</summary>
+          <div class="faq-body">
+            環境変数 <code>DECISION_PROFILES_DIR</code> を設定するか、CLI / MCP の引数に <code>--profiles &lt;パス&gt;</code> を渡すと任意のディレクトリを対象にできます。
+          </div>
+        </details>
+        <details class="faq">
+          <summary>Q. 保存し忘れたまま別のプロファイルを開いてしまいそう</summary>
+          <div class="faq-body">
+            未保存の変更があるときは、別のプロファイルを選ぶと「保存して移動 / 破棄して移動 / キャンセル」を確認します。ブラウザのタブを閉じる・再読み込みするときも警告が出ます。
+          </div>
+        </details>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <span>Decision Studio User Manual</span>
+    <span>Location: docs\manual\index.html</span>
+  </footer>
+
+  <script>
+    function copyCode(btn) {
+      const pre = btn.closest('.code-wrap').querySelector('pre');
+      const text = pre ? pre.textContent : '';
+      if (!navigator.clipboard) return;
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = 'Copied';
+        btn.classList.add('copied');
+        setTimeout(() => {
+          btn.textContent = orig;
+          btn.classList.remove('copied');
+        }, 1400);
+      });
+    }
+
+    function updateSim() {
+      const p = Number(document.getElementById('simProb').value);
+      const th = Number(document.getElementById('simTh').value);
+      const wb = Number(document.getElementById('simWarn').value);
+      const warnTh = Math.max(0, th - wb);
+
+      document.getElementById('simProbVal').textContent = p.toFixed(2);
+      document.getElementById('simThVal').textContent = th.toFixed(2);
+      document.getElementById('simWarnVal').textContent = wb.toFixed(2);
+
+      const fill = document.getElementById('simFill');
+      fill.style.transform = `scaleX(${Math.min(1, Math.max(0, p))})`;
+      document.getElementById('simThLine').style.left = `${Math.round(th * 100)}%`;
+      document.getElementById('simWarnLine').style.left = `${Math.round(warnTh * 100)}%`;
+
+      const routeEl = document.getElementById('simRouteText');
+      if (p >= th) {
+        fill.style.background = '#f85149';
+        routeEl.innerHTML = `判定ルート: <span class="pill pill-danger">BLOCK (≥ ${th.toFixed(2)})</span>`;
+      } else if (p >= warnTh) {
+        fill.style.background = '#d29922';
+        routeEl.innerHTML = `判定ルート: <span class="pill pill-warn">REVIEW (≥ ${warnTh.toFixed(2)})</span>`;
+      } else {
+        fill.style.background = '#3fb950';
+        routeEl.innerHTML = `判定ルート: <span class="pill pill-green">ALLOW (&lt; ${warnTh.toFixed(2)})</span>`;
+      }
+
+      const diff = Math.abs(p - th);
+      const statusEl = document.getElementById('simStatusText');
+      if (diff <= 0.05) {
+        statusEl.innerHTML = `単体テスト境界チェック: <code>|${p.toFixed(2)} - ${th.toFixed(2)}| = ${diff.toFixed(2)} ≤ 0.05</code> → <strong style="color:#e3b341;">WARN (境界ギリギリ注意)</strong>`;
+      } else {
+        statusEl.innerHTML = `単体テスト境界チェック: <code>|${p.toFixed(2)} - ${th.toFixed(2)}| = ${diff.toFixed(2)} &gt; 0.05</code> → <strong style="color:#56d364;">PASS (余裕あり)</strong>`;
+      }
+    }
+
+    // Active TOC highlight on scroll
+    const sections = [...document.querySelectorAll('section.doc-section')];
+    const tocLinks = [...document.querySelectorAll('.toc a')];
+    const obs = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          const id = entry.target.id;
+          tocLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#${id}`));
+        }
+      }
+    }, { rootMargin: '-20% 0px -65% 0px' });
+    sections.forEach(s => obs.observe(s));
+
+    updateSim();
+  </script>
+</body>
+</html>

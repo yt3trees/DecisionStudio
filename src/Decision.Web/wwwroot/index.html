@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en" data-color-mode="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#0c0d10" />
+  <title>Decision Studio</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script>
+    (function () {
+      try {
+        var pref = localStorage.getItem('decision.theme') || 'system';
+        var mode = pref === 'light' || pref === 'dark' ? pref
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.setAttribute('data-color-mode', mode);
+      } catch (e) { }
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<!--
+THESIS: The decision flow is the workspace. The canvas owns the center, a persistent inspector keeps input -> run -> result beside it; we refuse the stacked "header + diagram + tabs below the fold" dashboard.
+OWN-WORLD: Graphite shell (#0c0d10) with soft rounded panels (#15161a, 18px radius), one cobalt accent (#5b63ff) for primary action, current selection and the gate; ember (#ff6b3d) for failures; mono only for keys, numbers and code.
+STORY: The operator picks a profile, edits input, runs, and sees route, timing and change-vs-previous without scrolling; editing tabs sit under the canvas.
+FIRST VIEWPORT: Left nav (tree, tools, Mock/Live switch). Center: large profile title + status pills, flow canvas card with a drenched cobalt gate node. Right: inspector with input, cobalt "Run decision", result tiles.
+FORM: Brief-pinned reference (left nav / canvas / inspector), rendered dark. No concept roll; seed n/a.
+-->
+<body>
+  <div id="appShell" class="app-shell">
+    <!-- Navigation -->
+    <aside id="sidebar" class="sidebar" aria-label="Navigation" data-i18n-aria-label="nav.sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <circle cx="5" cy="12" r="2.4"></circle>
+            <circle cx="12" cy="5.5" r="2.4"></circle>
+            <circle cx="12" cy="18.5" r="2.4"></circle>
+            <circle cx="19" cy="12" r="2.4"></circle>
+            <path d="M7.2 10.6L9.9 7.4M7.2 13.4L9.9 16.6M14.1 7.4L16.8 10.6M14.1 16.6L16.8 13.4"></path>
+          </svg>
+        </div>
+        <span class="brand-name">Decision Studio</span>
+        <button class="icon-btn" type="button" title="Close sidebar (Ctrl+B)" aria-label="Close sidebar" data-i18n-title="sidebar.closeTitle" data-i18n-aria-label="sidebar.close" onclick="toggleSidebar()">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="3"></rect><path d="M7.5 3.5v13"></path></svg>
+        </button>
+      </div>
+
+      <label class="sidebar-search">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="9" r="5.5"></circle><path d="M13.2 13.2L17 17" stroke-linecap="round"></path></svg>
+        <input id="treeFilterInput" type="search" placeholder="Search profiles" aria-label="Search profiles" data-i18n-placeholder="search.placeholder" data-i18n-aria-label="search.placeholder" oninput="renderTree()" />
+        <kbd>Ctrl K</kbd>
+      </label>
+
+      <div class="sidebar-section-head">
+        <span data-i18n="tree.heading">Profiles</span>
+        <div class="sidebar-actions">
+          <button class="icon-btn" type="button" title="New folder" aria-label="New folder" data-i18n-title="tree.newFolder" data-i18n-aria-label="tree.newFolder" onclick="openCreateFolderModal('')">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 6.5a2 2 0 012-2h3.2l1.8 2h6a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2z"></path><path d="M10 9.5v4M8 11.5h4" stroke-linecap="round"></path></svg>
+          </button>
+          <button class="icon-btn" type="button" title="New profile (Ctrl+N)" aria-label="New profile" data-i18n-title="tree.newProfileTitle" data-i18n-aria-label="tree.newProfile" onclick="openNewProfileModal('')">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5.5 2.5h6l3.5 3.5v10a1.5 1.5 0 01-1.5 1.5h-8A1.5 1.5 0 014 16V4a1.5 1.5 0 011.5-1.5z"></path><path d="M9.5 9v5M7 11.5h5" stroke-linecap="round"></path></svg>
+          </button>
+          <button class="icon-btn" type="button" title="Reload tree" aria-label="Reload tree" data-i18n-title="tree.reload" data-i18n-aria-label="tree.reload" onclick="loadTree()">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M16 10a6 6 0 11-1.8-4.3"></path><path d="M16 3.5v3.2h-3.2"></path></svg>
+          </button>
+        </div>
+      </div>
+      <div id="folderTree" class="tree-container" role="tree" aria-label="Profiles" data-i18n-aria-label="tree.heading"></div>
+
+      <nav class="sidebar-nav" aria-label="Tools" data-i18n-aria-label="tools.heading">
+        <div class="sidebar-section-head"><span data-i18n="tools.heading">Tools</span></div>
+        <button id="historyModalBtn" class="nav-item" type="button" onclick="openHistoryModal()">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"></circle><path d="M10 6v4.2l2.8 1.8"></path></svg>
+          <span data-i18n="tools.history">Run history</span><kbd>Ctrl H</kbd>
+        </button>
+        <button id="runAllTestsBtn" class="nav-item" type="button" onclick="runAllTests()">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h7M3.5 10h7M3.5 14.5h5"></path><path d="M12.5 12.5l2 2 3.5-4"></path></svg>
+          <span data-i18n="tools.runAll">Test all suites</span>
+        </button>
+        <button id="mcpModalBtn" class="nav-item" type="button" onclick="openMcpModal()">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11 4.5l-2 11"></path></svg>
+          <span data-i18n="tools.mcp">MCP / CLI integration</span>
+        </button>
+        <a id="manualLink" class="nav-item" href="/manual?lang=en" data-manual-link target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"></circle><path d="M8 8a2 2 0 113 1.7c-.7.4-1 .8-1 1.5"></path><path d="M10 13.8v.2"></path></svg>
+          <span data-i18n="tools.manual">Manual</span><kbd>F1</kbd>
+        </a>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="sidebar-path">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 6.5a2 2 0 012-2h3.2l1.8 2h6a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2z"></path></svg>
+          <span id="profilesPathHint" class="mono truncate" title="">profiles/</span>
+        </div>
+        <div class="sidebar-prefs">
+        <div class="theme-switch" role="radiogroup" aria-label="Color theme" data-i18n-aria-label="theme.aria">
+          <button class="theme-btn" type="button" role="radio" data-theme="system" title="Match system setting" aria-label="System" data-i18n-title="theme.systemTitle" data-i18n-aria-label="theme.systemAria" onclick="setThemePreference('system')">
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10" rx="2"></rect><path d="M7 16.5h6M10 13.5v3"></path></svg>
+            <span data-i18n="theme.system">Auto</span>
+          </button>
+          <button class="theme-btn" type="button" role="radio" data-theme="light" title="Light theme" aria-label="Light" data-i18n-title="theme.lightTitle" data-i18n-aria-label="theme.light" onclick="setThemePreference('light')">
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.2"></circle><path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7l1.3 1.3M14 14l1.3 1.3M4.7 15.3L6 14M14 6l1.3-1.3"></path></svg>
+            <span data-i18n="theme.light">Light</span>
+          </button>
+          <button class="theme-btn" type="button" role="radio" data-theme="dark" title="Dark theme" aria-label="Dark" data-i18n-title="theme.darkTitle" data-i18n-aria-label="theme.dark" onclick="setThemePreference('dark')">
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 12.2A6.5 6.5 0 017.8 4a6.5 6.5 0 108.2 8.2z"></path></svg>
+            <span data-i18n="theme.dark">Dark</span>
+          </button>
+        </div>
+        <div class="lang-switch" role="radiogroup" aria-label="Language" data-i18n-aria-label="lang.aria">
+          <button class="theme-btn lang-btn" type="button" role="radio" data-lang="en" lang="en" title="English" onclick="setLanguage('en')">EN</button>
+          <button class="theme-btn lang-btn" type="button" role="radio" data-lang="ja" lang="ja" title="日本語" onclick="setLanguage('ja')">日本語</button>
+        </div>
+        </div>
+      </div>
+      <div id="sidebarResizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" data-i18n-aria-label="sidebar.resize" tabindex="0" aria-valuemin="200" aria-valuemax="480"></div>
+    </aside>
+
+    <!-- Main -->
+    <main class="workspace">
+      <div id="emptyState" class="empty-state hidden">
+        <h2 data-i18n="empty.title">Select a profile</h2>
+        <p class="muted" data-i18n="empty.desc">Pick a use case from the tree on the left, or create a new one from a template.</p>
+        <button class="btn btn-primary" type="button" onclick="openNewProfileModal('')" data-i18n="empty.create">Create from template</button>
+      </div>
+
+      <div id="profileWorkspace" class="profile-workspace">
+        <header class="page-head">
+          <button id="sidebarOpenBtn" class="icon-btn page-sidebar-btn" type="button" title="Open sidebar (Ctrl+B)" aria-label="Open sidebar" data-i18n-title="sidebar.openTitle" data-i18n-aria-label="sidebar.open" onclick="toggleSidebar()">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="3"></rect><path d="M7.5 3.5v13"></path></svg>
+          </button>
+          <div class="page-title-block">
+            <div class="page-title-row">
+              <h1 id="profileTitle">Loading...</h1>
+              <span id="modePill" class="status-pill hidden" title="" data-i18n-title="header.liveTitle"><span class="status-dot"></span><span id="modePillText">Live</span></span>
+              <span id="dirtyBadge" class="status-pill is-warn hidden"><span class="status-dot"></span><span data-i18n="header.unsaved">Unsaved</span></span>
+            </div>
+            <p id="profileDesc" class="page-desc"></p>
+            <div class="page-meta">
+              <span id="headerBreadcrumb" class="hidden"></span>
+              <span id="suiteSummaryBadges" class="profile-bar-stats"></span>
+              <details class="meta-menu">
+                <summary class="meta-menu-btn" title="File name and MCP call name" data-i18n-title="meta.title">
+                  <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M10 9v4.5M10 6.4v.1"></path></svg>
+                  <span data-i18n="meta.label">Integration</span>
+                </summary>
+                <div class="meta-menu-pop">
+                  <div class="meta-menu-row">
+                    <span class="meta-menu-label" data-i18n="meta.file">File</span>
+                    <code id="profileKeyChip" class="mono"></code>
+                    <button class="btn btn-ghost btn-sm" type="button" onclick="copyTextById('profileKeyChip')" data-i18n="common.copy">Copy</button>
+                  </div>
+                  <div class="meta-menu-row">
+                    <span class="meta-menu-label">MCP</span>
+                    <code id="mcpChip" class="mono"></code>
+                    <button class="btn btn-ghost btn-sm" type="button" onclick="copyTextById('mcpChip')" data-i18n="common.copy">Copy</button>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+          <div class="page-actions">
+            <button id="runTestsHeaderBtn" class="btn btn-default" type="button" title="" data-i18n-title="header.runTestsTitle" onclick="runCurrentTests()" data-i18n="header.runTests">Run tests</button>
+            <button id="saveProfileBtn" class="btn btn-primary" type="button" title="Save changes (Ctrl+S)" data-i18n-title="header.saveTitle" onclick="saveCurrentProfile()" data-i18n="common.save">Save</button>
+          </div>
+        </header>
+
+        <section class="canvas-card" aria-label="Decision flow" data-i18n-aria-label="flow.aria">
+          <div class="card-head">
+            <div class="card-title-row">
+              <button id="flowCollapseBtn" class="icon-btn flow-collapse-btn" type="button" aria-expanded="true" aria-controls="flowCanvasStage" title="Collapse flow diagram" onclick="toggleFlowCollapsed()">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+              </button>
+              <div>
+                <h2 data-i18n="flow.heading">Decision flow</h2>
+                <p class="card-sub" data-i18n="flow.sub"></p>
+              </div>
+            </div>
+            <div class="threshold-control">
+              <label for="thresholdSlider" class="control-label" title="" data-i18n-title="threshold.labelTitle" data-i18n="threshold.label">Threshold (what-if)</label>
+              <input id="thresholdSlider" type="range" min="0.10" max="0.95" step="0.05" value="0.75" oninput="onThresholdInput(this.value)" />
+              <span id="thresholdValue" class="mono threshold-num">0.75</span>
+              <span id="warnBandHint" class="muted mono small">warn ≥ 0.60</span>
+              <span id="thresholdDraftHint" class="threshold-draft hidden">
+                <span class="threshold-draft-label"><span data-i18n="threshold.unsavedPrefix">Unsaved (saved:</span> <span id="thresholdSavedValue" class="mono">0.75</span>)</span>
+                <button class="btn btn-ghost btn-sm" type="button" onclick="resetThresholdToSaved()" data-i18n="common.revert">Revert</button>
+                <button class="btn btn-primary btn-sm" type="button" onclick="saveCurrentProfile()" data-i18n="common.save">Save</button>
+              </span>
+            </div>
+          </div>
+          <div id="flowCanvasStage" class="canvas-stage">
+            <div class="canvas-toolbar">
+              <span class="control-label" data-i18n="canvas.testCases">Test cases</span>
+              <div id="tcQuickButtons" class="tc-btn-group"></div>
+            </div>
+            <div class="flow-canvas-scroll">
+              <svg id="flowSvg" class="flow-svg" viewBox="0 0 1000 420" role="img" aria-label="Decision flow diagram" data-i18n-aria-label="flow.svgAria"></svg>
+            </div>
+          </div>
+        </section>
+
+        <!-- Run inspector -->
+        <aside id="inspector" class="inspector" aria-label="Run and results" data-i18n-aria-label="inspector.aria">
+          <div class="inspector-head">
+            <div>
+              <h2 data-i18n="inspector.heading">Run</h2>
+              <p class="card-sub" data-i18n="inspector.sub">Evaluate an input and review the result</p>
+            </div>
+            <span id="playRouteBadge" class="badge">-</span>
+          </div>
+
+          <div class="inspector-input">
+            <div class="inspector-input-bar">
+              <select id="playContextKind" class="input-sm" aria-label="Input type" data-i18n-aria-label="inspector.kindAria">
+                <option value="text">text</option>
+                <option value="json">json</option>
+              </select>
+              <button class="btn btn-ghost btn-sm" type="button" title="" data-i18n-title="inspector.openFileTitle" onclick="pickSingleFile()" data-i18n="inspector.openFile">Open file</button>
+              <input id="singleFileInput" type="file" class="hidden" onchange="loadSingleLocalFile(this)" />
+            </div>
+            <textarea id="playContextText" class="code-textarea" rows="6" placeholder="" data-i18n-placeholder="inspector.placeholder"></textarea>
+            <div id="runRow" class="run-row">
+              <div class="mode-switch run-mode-switch" role="group" aria-label="Run mode" data-i18n-aria-label="inspector.modeAria">
+                <button id="modeMockBtn" class="mode-btn active" type="button" aria-pressed="true" title="" data-i18n-title="mode.mockTitle" onclick="setMode('mock')">Mock</button>
+                <button id="modeLiveBtn" class="mode-btn" type="button" aria-pressed="false" title="" data-i18n-title="mode.liveTitle" onclick="setMode('live')">Live</button>
+              </div>
+              <button id="playRunBtn" class="btn btn-primary btn-block" type="button" onclick="runPlayground()">
+                <span class="run-spinner" aria-hidden="true"></span>
+                <span class="btn-label">Run decision</span><kbd>Ctrl Enter</kbd>
+              </button>
+              <button id="playCancelBtn" class="btn btn-danger hidden" type="button" title="" data-i18n-title="run.cancelTitle" onclick="cancelPlayground()" data-i18n="run.cancel">Cancel</button>
+            </div>
+            <p id="liveModeNote" class="live-note hidden" data-i18n="run.liveNote"></p>
+          </div>
+
+          <div id="playRunStamp" class="run-stamp hidden"></div>
+          <div id="playStatTiles" class="stat-tiles hidden"></div>
+
+          <div class="inspector-section-head" data-i18n="inspector.answers">Per-question results</div>
+          <div id="playAnswersList" class="answers-list"></div>
+
+          <div class="inspector-foot">
+            <span id="playLatencyHint" class="muted mono small"></span>
+            <button class="btn btn-default btn-sm" type="button" onclick="addPlaygroundAsTestCase()" data-i18n="inspector.addAsTest">Add this input as a test</button>
+          </div>
+        </aside>
+
+        <section class="editor-area">
+          <nav class="underline-nav" role="tablist" aria-label="Editor tabs" data-i18n-aria-label="tabs.aria">
+            <button id="tabbtn-tests" class="nav-tab active" data-tab="tests" role="tab" aria-selected="true" aria-controls="tab-tests" tabindex="0" onclick="switchTab('tests')"><span data-i18n="tabs.tests">Unit tests</span> <span id="tabTestCount" class="counter">0</span></button>
+            <button id="tabbtn-editor" class="nav-tab" data-tab="editor" role="tab" aria-selected="false" aria-controls="tab-editor" tabindex="-1" onclick="switchTab('editor')" data-i18n="tabs.editor">Questions &amp; routes</button>
+            <button id="tabbtn-batch" class="nav-tab" data-tab="batch" role="tab" aria-selected="false" aria-controls="tab-batch" tabindex="-1" onclick="switchTab('batch')" data-i18n="tabs.batch">Batch run</button>
+            <button id="tabbtn-json" class="nav-tab" data-tab="json" role="tab" aria-selected="false" aria-controls="tab-json" tabindex="-1" onclick="switchTab('json')">JSON</button>
+          </nav>
+
+        <section id="tab-tests" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-tests">
+          <div class="panel-card">
+            <div class="panel-head">
+              <span><span data-i18n="tests.heading">Unit test cases</span> (<span id="testsProfileKey" class="mono"></span>)</span>
+              <div class="panel-head-actions">
+                <div id="testFilterBar" class="test-filter-bar" aria-label="Test result filter" data-i18n-aria-label="tests.filterAria">
+                  <button class="test-filter-btn active" type="button" data-filter="all" onclick="setTestFilter('all')"><span data-i18n="tests.filterAll">All</span> <span id="testFilterAllCount">0</span></button>
+                  <button class="test-filter-btn" type="button" data-filter="fail" onclick="setTestFilter('fail')"><span data-i18n="tests.filterFail">FAIL only</span> <span id="testFilterFailCount">0</span></button>
+                  <button class="test-filter-btn" type="button" data-filter="warn" onclick="setTestFilter('warn')"><span data-i18n="tests.filterWarn">WARN only</span> <span id="testFilterWarnCount">0</span></button>
+                </div>
+                <button id="rerunFailedTestsBtn" class="btn btn-default btn-sm" type="button" onclick="rerunFailedTests()" disabled data-i18n="tests.rerunFailed">Rerun failed</button>
+                <button class="btn btn-default btn-sm" type="button" onclick="addBlankTestCase()" data-i18n="tests.add">Add test case</button>
+                <button class="btn btn-primary btn-sm" type="button" onclick="runCurrentTests()" data-i18n="tests.runSuite">Run suite</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="gh-table">
+                <thead>
+                  <tr>
+                    <th style="width:76px;">ID</th>
+                    <th style="width:200px;" data-i18n="tests.colName">Case name</th>
+                    <th data-i18n="tests.colInput">Input context</th>
+                    <th style="width:110px;" data-i18n="tests.colExpected">Expected route</th>
+                    <th style="width:110px;" data-i18n="tests.colActual">Actual route</th>
+                    <th style="width:82px;" data-i18n="tests.colProb">Probability</th>
+                    <th style="width:92px;" data-i18n="tests.colResult">Result</th>
+                    <th style="width:128px;" data-i18n="tests.colActions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="testCasesTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-editor" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-editor">
+          <div id="editorUnsavedBanner" class="unsaved-banner hidden">
+            <span data-i18n-html="editor.unsavedBanner"></span>
+            <div class="panel-head-actions">
+              <button class="btn btn-default btn-sm" type="button" onclick="runCurrentTests()" data-i18n="editor.testWithEdits">Test with edits</button>
+              <button class="btn btn-primary btn-sm" type="button" onclick="saveCurrentProfile()" data-i18n="editor.saveCtrlS">Save (Ctrl+S)</button>
+            </div>
+          </div>
+
+          <div class="editor-grid">
+            <!-- STEP 1 -->
+            <div id="gate-settings-card" class="panel-card">
+              <div class="panel-head">
+                <span class="step-heading"><span class="step-pill">STEP 1</span> <span data-i18n="step1.heading">Basics &amp; gate threshold</span></span>
+                <div class="preset-group">
+                  <span class="muted small" data-i18n="step1.presets">Threshold presets:</span>
+                  <button class="chip-btn" type="button" onclick="applyThresholdPreset(0.85, 0.15)" data-i18n="step1.strict">Strict 0.85</button>
+                  <button class="chip-btn" type="button" onclick="applyThresholdPreset(0.75, 0.15)" data-i18n="step1.standard">Standard 0.75</button>
+                  <button class="chip-btn" type="button" onclick="applyThresholdPreset(0.60, 0.15)" data-i18n="step1.loose">Loose 0.60</button>
+                </div>
+              </div>
+              <p class="step-hint" data-i18n="step1.hint"></p>
+              <div class="form-grid-2">
+                <label class="field">
+                  <span><span data-i18n="field.name">Display name</span> <span class="field-key">name</span></span>
+                  <input id="editName" class="input" placeholder="" data-i18n-placeholder="field.namePh" oninput="syncProfileMetaFromEditor()" />
+                </label>
+                <label class="field">
+                  <span><span data-i18n="field.id">Profile ID</span> <span class="field-key">id</span></span>
+                  <input id="editId" class="input mono" placeholder="" data-i18n-placeholder="field.idPh" oninput="syncProfileMetaFromEditor()" />
+                </label>
+                <label class="field full">
+                  <span><span data-i18n="field.desc">Description</span> <span class="field-key">description</span></span>
+                  <input id="editDescription" class="input" placeholder="" data-i18n-placeholder="field.descPh" oninput="syncProfileMetaFromEditor()" />
+                </label>
+                <label class="field">
+                  <span><span data-i18n="field.primary">Primary question (gate axis)</span> <span class="field-key">primaryQuestion</span></span>
+                  <select id="editPrimaryQuestion" class="input mono" onchange="syncProfileMetaFromEditor()"></select>
+                </label>
+                <label class="field">
+                  <span><span data-i18n="field.model">Model (blank = default model)</span> <span class="field-key">model</span></span>
+                  <input id="editModel" class="input mono" list="modelSuggestions" placeholder="default (optional)" data-i18n-placeholder="field.modelPh" oninput="syncProfileMetaFromEditor()" />
+                  <datalist id="modelSuggestions"></datalist>
+                </label>
+                <div class="field">
+                  <span><span data-i18n="field.threshold">Gate threshold</span> <span class="field-key">threshold</span> <span data-i18n="field.thresholdHint"></span></span>
+                  <div class="range-input-row">
+                    <input id="editThresholdRange" type="range" min="0.10" max="0.95" step="0.05" value="0.75" oninput="syncThresholdPair('range', this.value)" />
+                    <input id="editThreshold" type="number" min="0" max="1" step="0.05" class="input mono num-compact" oninput="syncThresholdPair('number', this.value)" />
+                  </div>
+                </div>
+                <div class="field">
+                  <span><span data-i18n="field.warnBand">Warn band</span> <span class="field-key">warnBand</span> <span data-i18n="field.warnBandHint"></span></span>
+                  <div class="range-input-row">
+                    <input id="editWarnBandRange" type="range" min="0.00" max="0.50" step="0.05" value="0.15" oninput="syncWarnBandPair('range', this.value)" />
+                    <input id="editWarnBand" type="number" min="0" max="0.5" step="0.05" class="input mono num-compact" oninput="syncWarnBandPair('number', this.value)" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- STEP 2 -->
+            <div class="panel-card">
+              <div class="panel-head">
+                <span class="step-heading"><span class="step-pill">STEP 2</span> <span data-i18n="step2.heading"></span></span>
+                <div class="panel-head-actions">
+                  <button class="btn btn-default btn-sm" type="button" title="" data-i18n-title="step2.boolTitle" onclick="addQuestion('boolean')" data-i18n="step2.addBool">+ Yes/No (boolean)</button>
+                  <button class="btn btn-default btn-sm" type="button" title="" data-i18n-title="step2.choiceTitle" onclick="addQuestion('choice')" data-i18n="step2.addChoice">+ Category (choice)</button>
+                  <button class="btn btn-default btn-sm" type="button" title="" data-i18n-title="step2.scoreTitle" onclick="addQuestion('score')" data-i18n="step2.addScore">+ Rating (score)</button>
+                </div>
+              </div>
+              <p class="step-hint" data-i18n="step2.hint"></p>
+              <div id="questionsEditorList" class="stack-list"></div>
+            </div>
+
+            <!-- STEP 3 -->
+            <div class="panel-card">
+              <div class="panel-head">
+                <span class="step-heading"><span class="step-pill">STEP 3</span> <span data-i18n="step3.heading"></span></span>
+                <button class="btn btn-default btn-sm" type="button" onclick="addRoute()" data-i18n="step3.addRoute">+ Add route</button>
+              </div>
+              <p class="step-hint" data-i18n-html="step3.hint"></p>
+              <div id="routesEditorList" class="stack-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-batch" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-batch">
+          <div class="panel-card">
+            <div class="panel-head">
+              <span data-i18n="batch.heading">Batch run over a folder / multiple files</span>
+              <div class="panel-head-actions">
+                <button id="batchPickFilesBtn" class="btn btn-default btn-sm" type="button" title="" data-i18n-title="batch.pickFilesTitle" onclick="pickBatchFiles()" data-i18n="batch.pickFiles">Pick files &amp; run</button>
+                <button id="batchPickDirBtn" class="btn btn-default btn-sm" type="button" title="" data-i18n-title="batch.pickDirTitle" onclick="pickBatchFolder()" data-i18n="batch.pickDir">Pick folder &amp; run</button>
+                <input id="batchFilesInput" type="file" multiple class="hidden" onchange="runBrowserBatchFiles(this.files, this)" />
+                <input id="batchDirInput" type="file" webkitdirectory directory multiple class="hidden" onchange="runBrowserBatchFiles(this.files, this)" />
+                <button id="batchCancelBtn" class="btn btn-danger btn-sm hidden" type="button" onclick="cancelBrowserBatch()" data-i18n="batch.stop">Stop</button>
+                <button id="batchExportCsvBtn" class="btn btn-default btn-sm hidden" type="button" onclick="exportBatchCsv()" data-i18n="common.exportCsv">Export CSV</button>
+              </div>
+            </div>
+            <p class="step-hint" data-i18n="batch.hint"></p>
+
+            <div class="batch-path-form">
+              <label class="field">
+                <span data-i18n="batch.folderPath">Local folder path (read directly on the server)</span>
+                <span class="input-with-btn"><input id="batchFolderPath" class="input mono" placeholder="" data-i18n-placeholder="batch.folderPathPh" /><button id="batchBrowseBtn" class="btn btn-default btn-sm desktop-only" type="button" onclick="browseBatchFolder()" data-i18n="batch.browse">Browse…</button></span>
+              </label>
+              <label class="field">
+                <span data-i18n="batch.pattern">Include patterns (wildcards, ;-separated)</span>
+                <input id="batchPattern" class="input mono" value="*.txt;*.md;*.json;*.log;*.csv" placeholder="*.txt;*.md;*.json" />
+              </label>
+              <label class="field">
+                <span data-i18n="batch.maxFiles">Max files</span>
+                <input id="batchMaxFiles" type="number" min="1" max="200" value="50" class="input mono" />
+              </label>
+              <div class="batch-path-actions">
+                <label class="checkbox-inline">
+                  <input id="batchRecursive" type="checkbox" />
+                  <span data-i18n="batch.recursive">Include subfolders</span>
+                </label>
+                <button id="previewFolderBatchBtn" class="btn btn-default btn-sm" type="button" title="" data-i18n-title="batch.previewTitle" onclick="runServerFolderBatch(true)" data-i18n="batch.preview">Preview targets</button>
+                <button id="runFolderBatchBtn" class="btn btn-primary btn-sm" type="button" onclick="runServerFolderBatch(false)" data-i18n="batch.run">Run batch</button>
+              </div>
+            </div>
+
+            <details class="batch-filters-details">
+              <summary class="batch-filters-summary"><span data-i18n="batch.filters">Filters</span><span class="muted small" data-i18n="batch.filtersNote"></span><span id="batchFilterChips" class="filter-chips"></span></summary>
+              <div class="batch-filters-grid" oninput="renderBatchFilterChips()" onchange="renderBatchFilterChips()">
+                <label class="field">
+                  <span data-i18n="batch.exclude"></span>
+                  <input id="batchExclude" class="input mono" value="*.bak;*.tmp;node_modules;bin;obj;.git" placeholder="" data-i18n-placeholder="batch.excludePh" />
+                </label>
+                <label class="field">
+                  <span data-i18n="batch.contains"></span>
+                  <input id="batchContains" class="input" placeholder="" data-i18n-placeholder="batch.containsPh" />
+                </label>
+                <label class="field">
+                  <span data-i18n="batch.modified">Modified time filter</span>
+                  <select id="batchModifiedHours" class="input">
+                    <option value="" data-i18n="batch.modAny">Any time (all)</option>
+                    <option value="1" data-i18n="batch.mod1">Within 1 hour</option>
+                    <option value="24" data-i18n="batch.mod24">Within 24 hours</option>
+                    <option value="168" data-i18n="batch.mod168">Within 7 days</option>
+                    <option value="720" data-i18n="batch.mod720">Within 30 days</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span data-i18n="batch.minSize">Min size (KB)</span>
+                  <input id="batchMinSizeKb" type="number" min="0" step="1" placeholder="" data-i18n-placeholder="batch.minSizePh" class="input mono" />
+                </label>
+                <label class="field">
+                  <span data-i18n="batch.maxSize">Max size (KB)</span>
+                  <input id="batchMaxSizeKb" type="number" min="1" step="64" value="5120" class="input mono" />
+                </label>
+                <label class="field">
+                  <span data-i18n="batch.maxChars">Max characters per file</span>
+                  <input id="batchMaxChars" type="number" min="500" max="200000" step="1000" value="32000" class="input mono" />
+                </label>
+              </div>
+            </details>
+
+            <div id="batchSummaryBar" class="batch-summary-bar hidden"></div>
+            <div id="batchResultsWrap" class="table-wrap hidden" style="margin-top:10px;">
+              <table class="gh-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="batch.colFile">File</th>
+                    <th style="width:140px;" data-i18n="batch.colRoute">Route</th>
+                    <th style="width:86px;" data-i18n="tile.primary">Primary prob.</th>
+                    <th style="width:86px;" data-i18n="batch.colTime">Time</th>
+                    <th style="width:92px;" data-i18n="batch.colStatus">Status</th>
+                    <th style="width:155px;" data-i18n="tests.colActions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="batchResultsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-json" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-json">
+          <div class="split-2">
+            <div class="panel-card">
+              <div class="panel-head">
+                <span data-i18n="json.resultHeading"></span>
+                <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('lastResultJson')">Copy</button>
+              </div>
+              <pre id="lastResultJson" class="code-pre"></pre>
+            </div>
+            <div class="panel-card">
+              <div class="panel-head">
+                <span data-i18n="json.profileHeading"></span>
+                <div class="panel-head-actions">
+                  <button id="applyProfileJsonBtn" class="btn btn-default btn-sm" type="button" onclick="applyProfileJsonEditor()" data-i18n="json.apply">✓ Apply to editor</button>
+                  <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('profileRawJson')">Copy</button>
+                </div>
+              </div>
+              <div id="profileJsonStatus" class="json-status" role="status" aria-live="polite"></div>
+              <textarea id="profileRawJson" class="code-textarea json-editor-area" rows="16" spellcheck="false" oninput="queueProfileJsonValidation()"></textarea>
+            </div>
+          </div>
+        </section>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- All Suites Test Modal -->
+  <div id="allSuitesModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'allSuitesModal')">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3 data-i18n="allSuites.title"></h3>
+        <button class="icon-btn" type="button" onclick="closeModal('allSuitesModal')">✕</button>
+      </div>
+      <div id="allSuitesBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Execution History Modal -->
+  <div id="historyModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'historyModal')">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-head">
+        <h3 data-i18n="history.title"></h3>
+        <button class="icon-btn" type="button" onclick="closeModal('historyModal')">✕</button>
+      </div>
+      <div class="history-toolbar">
+        <select id="historyProfileFilter" class="input-sm" onchange="loadHistory()" title="" data-i18n-title="history.filterProfile">
+          <option value="" data-i18n="history.allProfiles">All profiles</option>
+        </select>
+        <select id="historyModeFilter" class="input-sm" onchange="loadHistory()" title="" data-i18n-title="history.filterMode">
+          <option value="">mock + live</option>
+          <option value="live" data-i18n="history.liveOnly">live only</option>
+          <option value="mock" data-i18n="history.mockOnly">mock only</option>
+        </select>
+        <select id="historySourceFilter" class="input-sm" onchange="loadHistory()" title="" data-i18n-title="history.filterSource">
+          <option value="" data-i18n="history.allSources">All sources</option>
+          <option value="playground" data-i18n="source.playground">Single run</option>
+          <option value="file-batch" data-i18n="source.fileBatch">Multiple files</option>
+          <option value="folder-batch" data-i18n="source.folderBatch">Folder batch</option>
+          <option value="api">API</option>
+        </select>
+        <input id="historyKeyword" class="input-sm history-search" type="search" placeholder="" data-i18n-placeholder="history.searchPh" oninput="scheduleHistoryReload()" />
+        <span id="historyCount" class="muted small"></span>
+        <span class="history-toolbar-spacer"></span>
+        <button class="btn btn-default btn-sm" type="button" onclick="loadHistory()" data-i18n="history.refresh">↻ Refresh</button>
+        <button class="btn btn-default btn-sm" type="button" onclick="exportHistoryCsv()" data-i18n="common.exportCsv">Export CSV</button>
+        <button class="btn btn-danger btn-sm" type="button" onclick="confirmClearHistory()" data-i18n="history.clear">Clear history</button>
+      </div>
+      <div id="historyBody" class="modal-body history-body"></div>
+      <div id="historyFootnote" class="history-footnote muted small"></div>
+    </div>
+  </div>
+
+  <!-- MCP / CLI Integration Modal -->
+  <div id="mcpModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'mcpModal')">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3 data-i18n="mcp.title"></h3>
+        <button class="icon-btn" type="button" onclick="closeModal('mcpModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small" data-i18n-html="mcp.intro"></p>
+
+        <div class="panel-head" style="margin-top:12px;">
+          <span data-i18n="mcp.promptHeading"></span>
+          <div class="panel-head-actions">
+            <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('aiCollabNewPromptPre')" data-i18n="mcp.copyNew"></button>
+            <button class="btn btn-primary btn-sm" type="button" onclick="copyTextById('aiCollabEditPromptPre')" data-i18n="mcp.copyEdit"></button>
+          </div>
+        </div>
+        <pre id="aiCollabEditPromptPre" class="code-pre" style="max-height:170px;"></pre>
+        <pre id="aiCollabNewPromptPre" class="code-pre hidden"></pre>
+
+        <div class="panel-head" style="margin-top:14px;">
+          <span data-i18n="mcp.jsonHeading"></span>
+          <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('mcpSnippetPre')">Copy</button>
+        </div>
+        <pre id="mcpSnippetPre" class="code-pre" style="max-height:170px;"></pre>
+
+        <div class="panel-head" style="margin-top:14px;">
+          <span data-i18n="mcp.cliHeading"></span>
+          <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('cliSnippetPre')">Copy</button>
+        </div>
+        <pre id="cliSnippetPre" class="code-pre" style="max-height:150px;"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Profile Modal (with Templates) -->
+  <div id="newProfileModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'newProfileModal')">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3 data-i18n="newProfile.title"></h3>
+        <button class="icon-btn" type="button" onclick="closeModal('newProfileModal')">✕</button>
+      </div>
+      <form class="modal-body" onsubmit="submitNewProfileModal(event)">
+        <div class="field" style="margin-bottom:14px;">
+          <span data-i18n="newProfile.step1"></span>
+          <div id="templatePicker" class="template-grid"></div>
+        </div>
+        <div class="form-grid-2">
+          <label class="field">
+            <span data-i18n="newProfile.folder"></span>
+            <select id="newProfFolderSelect" class="input mono" onchange="onNewProfFolderSelectChange()"></select>
+          </label>
+          <label id="newProfCustomFolderWrap" class="field hidden">
+            <span data-i18n="newProfile.customFolder"></span>
+            <input id="newProfCustomFolder" class="input mono" placeholder="" data-i18n-placeholder="newProfile.customFolderPh" />
+          </label>
+          <label class="field">
+            <span data-i18n="newProfile.name"></span>
+            <input id="newProfName" class="input" required placeholder="" data-i18n-placeholder="newProfile.namePh" oninput="onNewProfNameInput()" />
+          </label>
+          <label class="field">
+            <span data-i18n="newProfile.id"></span>
+            <input id="newProfId" class="input mono" required placeholder="" data-i18n-placeholder="newProfile.idPh" oninput="state.newProfIdTouched = true" />
+          </label>
+          <label class="field full">
+            <span data-i18n="newProfile.desc"></span>
+            <input id="newProfDesc" class="input" placeholder="" data-i18n-placeholder="newProfile.descPh" />
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-default" type="button" onclick="closeModal('newProfileModal')" data-i18n="common.cancel">Cancel</button>
+          <button class="btn btn-primary" type="submit" data-i18n="newProfile.submit"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Folder Create / Rename Modal -->
+  <div id="folderModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'folderModal')">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-head">
+        <h3 id="folderModalTitle" data-i18n="folder.createTitle"></h3>
+        <button class="icon-btn" type="button" onclick="closeModal('folderModal')">✕</button>
+      </div>
+      <form class="modal-body" onsubmit="submitFolderModal(event)">
+        <label class="field">
+          <span id="folderModalLabel" data-i18n="folder.createLabel"></span>
+          <input id="folderModalInput" class="input mono" required />
+        </label>
+        <div class="modal-footer">
+          <button class="btn btn-default" type="button" onclick="closeModal('folderModal')" data-i18n="common.cancel">Cancel</button>
+          <button id="folderModalSubmit" class="btn btn-primary" type="submit" data-i18n="common.create">Create</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Profile Duplicate / Move Modal -->
+  <div id="transferProfileModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'transferProfileModal')">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-head">
+        <h3 id="transferModalTitle" data-i18n="transfer.titleMove"></h3>
+        <button class="icon-btn" type="button" onclick="closeModal('transferProfileModal')">✕</button>
+      </div>
+      <form class="modal-body" onsubmit="submitTransferProfileModal(event)">
+        <p id="transferSourceHint" class="muted small mono" style="margin:0 0 12px;"></p>
+        <div class="stack-list">
+          <label class="field">
+            <span data-i18n="transfer.folder"></span>
+            <select id="transferFolderSelect" class="input mono"></select>
+          </label>
+          <label class="field">
+            <span data-i18n="transfer.newId"></span>
+            <input id="transferNewId" class="input mono" required />
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-default" type="button" onclick="closeModal('transferProfileModal')" data-i18n="common.cancel">Cancel</button>
+          <button id="transferModalSubmit" class="btn btn-primary" type="submit" data-i18n="transfer.move"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div id="confirmModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'confirmModal')">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-head">
+        <h3 id="confirmModalTitle" data-i18n="confirm.title"></h3>
+        <button class="icon-btn" type="button" onclick="closeModal('confirmModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="confirmModalMessage" class="confirm-message"></div>
+        <div class="modal-footer">
+          <button class="btn btn-default" type="button" onclick="cancelConfirmModal()" data-i18n="common.cancel">Cancel</button>
+          <button id="confirmModalAltBtn" class="btn btn-default hidden" type="button" onclick="executeConfirmModal(true)"></button>
+          <button id="confirmModalOkBtn" class="btn btn-danger" type="button" onclick="executeConfirmModal()" data-i18n="confirm.delete">Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/i18n.js"></script>
+  <script>applyI18n();</script>
+  <script src="/app.js"></script>
+</body>
+</html>

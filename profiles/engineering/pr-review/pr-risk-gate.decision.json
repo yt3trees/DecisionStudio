@@ -1,0 +1,96 @@
+{
+  "id": "pr-risk-gate",
+  "name": "PR Risk Gate",
+  "description": "Looks at a pull request's change type and blast radius to decide how much review it needs before merging.",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.pr-risk-gate",
+  "contextKind": "text",
+  "primaryQuestion": "needsSeniorReview",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "needsSeniorReview",
+      "instructions": "Does this change require a senior review (for example, a database migration, authentication, or production configuration change)?",
+      "whenTrue": "It includes a database migration, authentication or security changes, production configuration changes, or an irreversible schema change.",
+      "whenFalse": "Its impact is limited; it only touches documentation or tests."
+    },
+    {
+      "kind": "choice",
+      "name": "changeType",
+      "instructions": "Choose the category that best describes the main change in this PR.",
+      "options": [
+        {
+          "value": "schema-migration",
+          "description": "Database schema changes, EF Core migrations, or data migrations"
+        },
+        {
+          "value": "auth-security",
+          "description": "Changes to authentication, authorization, secrets, or other security concerns"
+        },
+        {
+          "value": "business-logic",
+          "description": "Changes to business rules, validation, or ordinary application logic"
+        },
+        {
+          "value": "docs-test",
+          "description": "Changes to documentation, comments, or test code only"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "blastRadius",
+      "instructions": "If this change introduced a defect, how widely would it affect users, services, and data?",
+      "levels": [
+        {
+          "label": "Small",
+          "description": "Localized, low impact, and easy to roll back"
+        },
+        {
+          "label": "Medium",
+          "description": "Affects specific features or some users; a normal review is needed"
+        },
+        {
+          "label": "Large",
+          "description": "Could broadly affect all of production, critical data, or the authentication platform"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "block",
+      "label": "SENIOR REVIEW (required)",
+      "color": "danger",
+      "description": "Block the merge until a senior reviewer approves.",
+      "condition": {
+        "question": "needsSeniorReview",
+        "operator": "gte",
+        "useProfileThreshold": true
+      }
+    },
+    {
+      "id": "review",
+      "label": "PEER REVIEW",
+      "color": "warn",
+      "description": "Have a peer review the change and its impact.",
+      "condition": {
+        "question": "needsSeniorReview",
+        "operator": "gte",
+        "useProfileWarnThreshold": true
+      }
+    },
+    {
+      "id": "auto",
+      "label": "FAST-TRACK",
+      "color": "success",
+      "description": "Low risk: merge after a lightweight check.",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

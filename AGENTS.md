@@ -1,0 +1,105 @@
+# Decision Studio — AI 協働プロファイル作成ガイド
+
+このディレクトリには Decision Studio の業務判定プロファイル (`profiles/**/*.decision.json`) と単体テスト (`*.tests.json`) が格納されています。
+Claude Code や GitHub Copilot からユーザーと対話しながらプロファイルを新規作成・改善・検証する際は、このガイドに従ってください。
+
+## 協働ワークフロー (推奨)
+
+1. 既存構成の確認: MCP ツール `list_decision_profiles` / `get_decision_profile` または `profiles/` 配下のファイルを読む
+2. 業務要件の整理: ユーザーと「判定対象 (入力)」「設問 (boolean / choice / score)」「分岐ルート (優先順)」「Gate しきい値」を決める
+3. 保存: MCP ツール `save_decision_profile` (または `profiles/<folder>/<id>.decision.json` と `.tests.json` の直接保存)
+4. 単体テスト検証: MCP ツール `run_decision_tests` (または `dotnet run --project src/Decision.Cli -- test <profileKey> --mode mock`) で PASS を確認
+5. 実データ検証: 必要に応じて MCP ツール `run_decision_folder` (`dryRun: true` で対象確認 → `dryRun: false` で一括判定)
+6. GUI 確認: ユーザーは Web GUI (`http://localhost:5000`) のツリー更新 (`↻`) でフロー図と結果を即確認できる
+
+## 利用可能な MCP ツール (`decision-studio`)
+
+- `list_decision_profiles`: フォルダ・プロファイル一覧取得
+- `get_decision_profile`: 指定プロファイルの設定 JSON と単体テスト取得
+- `save_decision_profile`: プロファイル & 単体テストの作成・更新
+- `run_decision_profile`: 単発テキスト / JSON の判定実行
+- `run_decision_tests`: 単体テストスイートの実行 (PASS / WARN / FAIL)
+- `run_decision_folder`: ローカルフォルダ配下のファイルを条件フィルタ付きで一括ループ判定 (`dryRun` 対応)
+- `ask_decision_adhoc`: 未登録の臨時設問を直接実行
+
+## プロファイル JSON スキーマ (`*.decision.json`)
+
+```json
+{
+  "id": "invoice-risk-check",
+  "name": "請求書リスクチェック",
+  "description": "請求書テキストから支払保留・要確認・自動承認を判定する",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.invoice-risk-check",
+  "contextKind": "text",
+  "primaryQuestion": "hasRisk",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "hasRisk",
+      "instructions": "不正・重複・記載不備のリスクがありますか？",
+      "whenTrue": "金額不整合、未登録口座、重複請求、必須項目欠落のいずれかがある",
+      "whenFalse": "記載が整合しており通常の支払処理に進めてよい"
+    },
+    {
+      "kind": "choice",
+      "name": "category",
+      "instructions": "請求内容の区分を選んでください。",
+      "options": [
+        { "value": "urgent", "description": "至急確認が必要" },
+        { "value": "standard", "description": "通常請求" }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "severity",
+      "instructions": "確認優先度を3段階で評価してください。",
+      "levels": [
+        { "label": "Low", "description": "低" },
+        { "label": "Medium", "description": "中" },
+        { "label": "High", "description": "高" }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "hold",
+      "label": "HOLD (支払保留)",
+      "color": "danger",
+      "description": "しきい値超過: 経理責任者へエスカレーション",
+      "condition": { "question": "hasRisk", "operator": "gte", "useProfileThreshold": true }
+    },
+    {
+      "id": "review",
+      "label": "REVIEW (要確認)",
+      "color": "warn",
+      "description": "境界付近: 担当者による目視確認",
+      "condition": { "question": "hasRisk", "operator": "gte", "useProfileWarnThreshold": true }
+    },
+    {
+      "id": "approve",
+      "label": "APPROVE (自動承認)",
+      "color": "success",
+      "description": "低リスク: 自動承認フローへ進行",
+      "condition": { "isDefault": true }
+    }
+  ]
+}
+```
+
+### ルート条件 (`condition`) の書き方
+
+ルートは上から優先評価され、最初に一致したものが採用されます。末尾には `{ "isDefault": true }` を置いてください。
+
+- 主要しきい値以上: `{ "question": "hasRisk", "operator": "gte", "useProfileThreshold": true }`
+- 境界注意しきい値以上 (`threshold - warnBand`): `{ "question": "hasRisk", "operator": "gte", "useProfileWarnThreshold": true }`
+- 数値比較 (`boolean` 確率 / `score` 数値): `{ "question": "severity", "operator": "gte", "value": 2.5 }` (`operator`: `gte`, `gt`, `lte`, `lt`, `eq`, `neq`)
+- 文字列一致 (`choice` 値 / `score` レベル名): `{ "question": "category", "operator": "eq", "stringValue": "urgent" }` (`operator`: `eq`, `neq`)
+- デフォルト: `{ "isDefault": true }`
+
+### 色 (`color`)
+
+`danger` / `warn` / `success` / `info` / `purple` のいずれかを指定してください。

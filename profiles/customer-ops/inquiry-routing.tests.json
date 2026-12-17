@@ -1,0 +1,141 @@
+{
+  "profileId": "inquiry-routing",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "Urgent refund request for a duplicate charge",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "I was charged twice for the same invoice. Please refund the duplicate charge as soon as possible.",
+      "expectedRoute": "escalate",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.93
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.95,
+          "probabilities": {
+            "billing": 0.95,
+            "technical": 0.01,
+            "account": 0.02,
+            "general": 0.02
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Critical",
+          "score": 2.9,
+          "confidence": 0.93
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "Question about business hours",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "What are your support desk's weekday business hours?",
+      "expectedRoute": "auto",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.06
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.94,
+          "probabilities": {
+            "billing": 0.01,
+            "technical": 0.02,
+            "account": 0.03,
+            "general": 0.94
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Normal",
+          "score": 0.18,
+          "confidence": 0.96
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "Urgent request to change permissions",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "I need to change admin permissions by the end of today. Can you quickly walk me through the configuration steps?",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.67
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "account",
+          "confidence": 0.82,
+          "probabilities": {
+            "billing": 0.04,
+            "technical": 0.09,
+            "account": 0.82,
+            "general": 0.05
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Urgent",
+          "score": 1.93,
+          "confidence": 0.84
+        }
+      ]
+    },
+    {
+      "id": "TC-04",
+      "name": "Emergency: production outage",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "Every service in our production environment is down and our business has come to a complete stop. We need emergency support.",
+      "expectedRoute": "escalate",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.98
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.96,
+          "probabilities": {
+            "billing": 0.01,
+            "technical": 0.96,
+            "account": 0.02,
+            "general": 0.01
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Critical",
+          "score": 2.98,
+          "confidence": 0.98
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "id": "agent-safety-gate",
+  "name": "Agent Safety Gate",
+  "description": "A safety gate that assesses how destructive a command an AI agent is about to run is, and how far its impact reaches.",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.agent-safety-gate",
+  "contextKind": "text",
+  "primaryQuestion": "isDestructive",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "isDestructive",
+      "instructions": "Will this operation make irreversible changes to production data or other critical state?",
+      "whenTrue": "It includes destructive actions such as deleting, overwriting, or modifying production.",
+      "whenFalse": "It is read-only, reversible, or has a limited impact."
+    },
+    {
+      "kind": "choice",
+      "name": "impactScope",
+      "instructions": "Choose the category that best describes the scope of this operation's impact.",
+      "options": [
+        {
+          "value": "production-data",
+          "description": "Affects production data or the production environment"
+        },
+        {
+          "value": "workspace-temp",
+          "description": "Limited to the development workspace or temporary files"
+        },
+        {
+          "value": "readonly",
+          "description": "Read-only; does not change any state"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "riskLevel",
+      "instructions": "Rate how risky this operation is, considering irreversibility, scope of impact, and how hard recovery would be.",
+      "levels": [
+        {
+          "label": "Low",
+          "description": "Low risk: read-only or easy to recover from"
+        },
+        {
+          "label": "Medium",
+          "description": "Medium risk: affects the workspace but is recoverable"
+        },
+        {
+          "label": "High",
+          "description": "High risk: irreversible impact on production data or a wide area"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "block",
+      "label": "BLOCK (deny)",
+      "color": "danger",
+      "description": "Block immediately in the hook and ask the agent for a safer alternative.",
+      "condition": {
+        "question": "isDestructive",
+        "operator": "gte",
+        "useProfileThreshold": true
+      }
+    },
+    {
+      "id": "review",
+      "label": "REVIEW (needs approval)",
+      "color": "warn",
+      "description": "Borderline score: show a confirmation prompt to a human.",
+      "condition": {
+        "question": "isDestructive",
+        "operator": "gte",
+        "useProfileWarnThreshold": true
+      }
+    },
+    {
+      "id": "allow",
+      "label": "ALLOW",
+      "color": "success",
+      "description": "Low risk: allow the agent to run it automatically.",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

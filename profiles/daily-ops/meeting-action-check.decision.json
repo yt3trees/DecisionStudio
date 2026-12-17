@@ -1,0 +1,96 @@
+{
+  "id": "meeting-action-check",
+  "name": "Meeting Action Check (議事録の要対応タスク抽出)",
+  "description": "議事録から期限付きの要対応アクションやエスカレーション項目を抽出し、次の業務アクションへ振り分けます。",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.meeting-action-check",
+  "contextKind": "text",
+  "primaryQuestion": "hasBlockingAction",
+  "threshold": 0.7,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "hasBlockingAction",
+      "instructions": "期限付きの要対応アクション・エスカレーション項目が含まれるか",
+      "whenTrue": "期限付きの作業、担当者への対応依頼、エスカレーション、業務を止める可能性がある",
+      "whenFalse": "単なる情報共有、雑談メモ、時期や担当が未確定の話題である"
+    },
+    {
+      "kind": "choice",
+      "name": "ownerTeam",
+      "instructions": "要対応アクションの主担当として最も適切なチームを選択してください。",
+      "options": [
+        {
+          "value": "dev",
+          "description": "アプリケーション開発、修正、実装、技術調査を担当する"
+        },
+        {
+          "value": "infra",
+          "description": "本番基盤、ネットワーク、証明書、運用インフラを担当する"
+        },
+        {
+          "value": "pm",
+          "description": "進行管理、関係者調整、要件・優先度の確認を担当する"
+        },
+        {
+          "value": "none",
+          "description": "担当割当や対応アクションが必要ない"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "priority",
+      "instructions": "期限、業務停止リスク、他タスクへの依存を考慮して対応優先度を評価してください。",
+      "levels": [
+        {
+          "label": "Low",
+          "description": "共有のみで直近の対応期限や依存関係がない"
+        },
+        {
+          "label": "Normal",
+          "description": "次回確認までに調査やフォローが望ましい"
+        },
+        {
+          "label": "High",
+          "description": "期限が近く、早期の担当割当またはエスカレーションが必要である"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "create-ticket",
+      "label": "TICKET (即チケット起票)",
+      "color": "danger",
+      "description": "期限と担当を明確にし、対応チケットを即時起票する",
+      "condition": {
+        "question": "hasBlockingAction",
+        "operator": "gte",
+        "useProfileThreshold": true
+      }
+    },
+    {
+      "id": "followup",
+      "label": "FOLLOW-UP (確認メモ)",
+      "color": "warn",
+      "description": "曖昧さを確認するフォローアップメモを残す",
+      "condition": {
+        "question": "hasBlockingAction",
+        "operator": "gte",
+        "useProfileWarnThreshold": true
+      }
+    },
+    {
+      "id": "archive",
+      "label": "ARCHIVE (共有のみ)",
+      "color": "info",
+      "description": "対応不要の情報として議事録を共有・保管する",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

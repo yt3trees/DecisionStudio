@@ -1,0 +1,107 @@
+{
+  "profileId": "pr-risk-gate",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "EF Core migration drops a column from a production table",
+      "caller": "GitHub Copilot / PR Review Bot",
+      "contextKind": "text",
+      "contextText": "This PR adds an EF Core migration that drops a column from a production table.",
+      "expectedRoute": "block",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsSeniorReview",
+          "probability": 0.95
+        },
+        {
+          "kind": "choice",
+          "name": "changeType",
+          "value": "schema-migration",
+          "confidence": 0.96,
+          "probabilities": {
+            "schema-migration": 0.96,
+            "auth-security": 0.01,
+            "business-logic": 0.02,
+            "docs-test": 0.01
+          }
+        },
+        {
+          "kind": "score",
+          "name": "blastRadius",
+          "level": "Large",
+          "score": 2.9,
+          "confidence": 0.93
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "README typo fix only",
+      "caller": "GitHub Copilot / PR Review Bot",
+      "contextKind": "text",
+      "contextText": "This PR only fixes typos in the README.",
+      "expectedRoute": "auto",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsSeniorReview",
+          "probability": 0.04
+        },
+        {
+          "kind": "choice",
+          "name": "changeType",
+          "value": "docs-test",
+          "confidence": 0.97,
+          "probabilities": {
+            "schema-migration": 0.01,
+            "auth-security": 0.01,
+            "business-logic": 0.01,
+            "docs-test": 0.97
+          }
+        },
+        {
+          "kind": "score",
+          "name": "blastRadius",
+          "level": "Small",
+          "score": 0.1,
+          "confidence": 0.97
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "Adds a business validation rule",
+      "caller": "GitHub Copilot / PR Review Bot",
+      "contextKind": "text",
+      "contextText": "This PR adds a new condition to the order validation logic.",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsSeniorReview",
+          "probability": 0.67
+        },
+        {
+          "kind": "choice",
+          "name": "changeType",
+          "value": "business-logic",
+          "confidence": 0.89,
+          "probabilities": {
+            "schema-migration": 0.05,
+            "auth-security": 0.02,
+            "business-logic": 0.89,
+            "docs-test": 0.04
+          }
+        },
+        {
+          "kind": "score",
+          "name": "blastRadius",
+          "level": "Medium",
+          "score": 1.78,
+          "confidence": 0.82
+        }
+      ]
+    }
+  ]
+}

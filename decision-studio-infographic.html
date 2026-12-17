@@ -1,0 +1,1893 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Decision Studio — GUI &amp; Agent連携ツール構想インフォグラフィック</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --surface: #ffffff;
+    --surface-sub: #f8fafc;
+    --surface-dark: #0f172a;
+    --surface-code: #111827;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-2: #475569;
+    --text-3: #64748b;
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --primary-soft: #eff6ff;
+    --primary-border: #bfdbfe;
+    --success: #16a34a;
+    --success-soft: #f0fdf4;
+    --success-border: #bbf7d0;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --danger-border: #fecaca;
+    --warn: #d97706;
+    --warn-soft: #fffbeb;
+    --warn-border: #fde68a;
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+    --purple-border: #ddd6fe;
+    --teal: #0d9488;
+    --teal-soft: #f0fdfa;
+    --teal-border: #99f6e4;
+    --radius: 14px;
+    --radius-sm: 8px;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-md: 0 10px 30px rgba(15, 23, 42, 0.08);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: "Segoe UI", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+    font-size: 14px;
+  }
+
+  /* Hero */
+  .hero {
+    background: linear-gradient(135deg, #0b1120 0%, #172554 52%, #1d4ed8 100%);
+    color: #fff;
+    padding: 46px 24px 40px;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 82% 18%, rgba(96, 165, 250, 0.28), transparent 44%),
+      radial-gradient(circle at 18% 92%, rgba(167, 139, 250, 0.20), transparent 40%);
+    pointer-events: none;
+  }
+  .container {
+    max-width: 1240px;
+    margin: 0 auto;
+    position: relative;
+    z-index: 1;
+  }
+  .hero-top-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: #dbeafe;
+    background: rgba(255, 255, 255, 0.11);
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+  }
+  .hero-badge.accent {
+    background: rgba(124, 58, 237, 0.35);
+    border-color: rgba(196, 181, 253, 0.45);
+    color: #ede9fe;
+  }
+  .hero h1 {
+    margin: 14px 0 10px;
+    font-size: clamp(24px, 3.2vw, 35px);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.24;
+  }
+  .hero .lead {
+    margin: 0 0 24px;
+    max-width: 860px;
+    color: #cbd5e1;
+    font-size: 15px;
+  }
+  .pillars {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .pillar {
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 12px;
+    padding: 14px 15px;
+    backdrop-filter: blur(6px);
+  }
+  .pillar-num {
+    font-size: 11px;
+    font-weight: 700;
+    color: #93c5fd;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .pillar-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    margin: 3px 0 4px;
+    color: #fff;
+  }
+  .pillar-desc {
+    font-size: 12.2px;
+    color: #cbd5e1;
+    margin: 0;
+    line-height: 1.5;
+  }
+
+  /* Sticky Nav */
+  .sticky-nav {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .sticky-nav .container {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 24px;
+    overflow-x: auto;
+  }
+  .nav-link {
+    text-decoration: none;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 8px;
+    white-space: nowrap;
+    transition: all 0.15s;
+  }
+  .nav-link:hover {
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+
+  /* Sections */
+  main {
+    padding: 28px 24px 64px;
+  }
+  section {
+    max-width: 1240px;
+    margin: 0 auto 38px;
+    scroll-margin-top: 64px;
+  }
+  .sec-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .sec-eyebrow {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--primary);
+    display: block;
+    margin-bottom: 2px;
+  }
+  .sec-title {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+  }
+  .sec-sub {
+    margin: 4px 0 0;
+    color: var(--text-2);
+    font-size: 13.5px;
+  }
+
+  /* Cards & grids */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    box-shadow: var(--shadow-sm);
+    min-width: 0;
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .pane, .tree-box, .arch-col, .arch-node, .cmp-card, .mode-card, .loop-step, .tbl-wrap {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .code-block, .tree-box, .json-preview { max-width: 100%; }
+  code { overflow-wrap: anywhere; }
+
+  /* Comparison */
+  .cmp-card {
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .cmp-card.chat { border-top: 4px solid #94a3b8; }
+  .cmp-card.decision { border-top: 4px solid var(--primary); background: linear-gradient(180deg, #f8fbff 0%, #ffffff 42%); }
+  .cmp-card.hybrid { border-top: 4px solid var(--purple); background: linear-gradient(180deg, #faf7ff 0%, #ffffff 42%); }
+  .cmp-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+    margin-bottom: 8px;
+  }
+  .cmp-tag.gray { background: #f1f5f9; color: #475569; }
+  .cmp-tag.blue { background: var(--primary-soft); color: var(--primary); }
+  .cmp-tag.purple { background: var(--purple-soft); color: var(--purple); }
+  .cmp-card h3 { margin: 0 0 8px; font-size: 16px; }
+  .cmp-list { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 13px; }
+  .cmp-list li { margin-bottom: 5px; }
+
+  /* Interactive GUI Mockup */
+  .studio-shell {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    box-shadow: var(--shadow-md);
+    overflow: hidden;
+  }
+  .studio-topbar {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .window-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: 10px;
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .dot.r { background: #ef4444; }
+  .dot.y { background: #f59e0b; }
+  .dot.g { background: #22c55e; }
+  .studio-brand {
+    display: flex;
+    align-items: center;
+    font-weight: 700;
+    font-size: 13.5px;
+    color: #fff;
+  }
+  .studio-brand small {
+    font-weight: 500;
+    color: #94a3b8;
+    margin-left: 8px;
+    font-size: 11.5px;
+  }
+  .preset-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .preset-btn {
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.08);
+    color: #e2e8f0;
+    padding: 5px 11px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .preset-btn:hover { background: rgba(255,255,255,0.16); }
+  .preset-btn.active {
+    background: var(--primary);
+    border-color: #60a5fa;
+    color: #fff;
+  }
+
+  .studio-subbar {
+    background: var(--surface-sub);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .meta-chips {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 9px;
+    font-size: 11.5px;
+    color: var(--text-2);
+    font-weight: 600;
+  }
+  .chip.ok { background: var(--success-soft); border-color: var(--success-border); color: #15803d; }
+  .chip.mcp { background: var(--purple-soft); border-color: var(--purple-border); color: var(--purple); }
+  .chip code { font-family: var(--mono); font-size: 11px; }
+
+  .studio-grid {
+    display: grid;
+    grid-template-columns: 1.05fr 1.15fr 1.15fr;
+    min-height: 490px;
+  }
+  .pane {
+    padding: 16px;
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .pane:last-child { border-right: none; background: #fbfdff; }
+  .pane-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-3);
+  }
+  .seg-tabs {
+    display: inline-flex;
+    background: #e2e8f0;
+    padding: 2px;
+    border-radius: 7px;
+  }
+  .seg-tab {
+    border: none;
+    background: transparent;
+    padding: 3px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-2);
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .seg-tab.active {
+    background: #fff;
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+
+  .context-box {
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    font-size: 12.5px;
+    color: var(--text);
+    white-space: pre-wrap;
+    min-height: 126px;
+    line-height: 1.55;
+  }
+  .context-box.mono {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    background: #0f172a;
+    color: #e2e8f0;
+    border-color: #1e293b;
+  }
+  .field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .mini-field {
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .mini-field label {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--text-3);
+    margin-bottom: 2px;
+  }
+  .mini-field .val {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .run-bar {
+    margin-top: auto;
+    display: flex;
+    gap: 8px;
+  }
+  .btn-primary {
+    flex: 1;
+    background: var(--primary);
+    color: #fff;
+    border: none;
+    border-radius: 9px;
+    padding: 9px 12px;
+    font-weight: 700;
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .btn-primary:hover { background: var(--primary-dark); }
+  .btn-ghost {
+    background: #fff;
+    color: var(--text-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    padding: 9px 11px;
+    font-weight: 700;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  /* Question Builder Cards */
+  .q-card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 12px;
+    box-shadow: var(--shadow-sm);
+  }
+  .q-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 5px;
+  }
+  .q-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .kind-pill {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 5px;
+  }
+  .kind-pill.boolean { background: var(--primary-soft); color: var(--primary); }
+  .kind-pill.choice { background: var(--purple-soft); color: var(--purple); }
+  .kind-pill.score { background: var(--teal-soft); color: var(--teal); }
+  .q-inst {
+    font-size: 12.5px;
+    color: var(--text-2);
+    margin: 0 0 7px;
+  }
+  .q-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .q-tag {
+    font-size: 11px;
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 2px 7px;
+    color: var(--text-2);
+    font-family: var(--mono);
+  }
+  .q-add {
+    border: 1.5px dashed var(--border-strong);
+    border-radius: 10px;
+    padding: 8px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-3);
+    background: var(--surface-sub);
+  }
+
+  /* Result Meter */
+  .res-card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 12px;
+  }
+  .res-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    gap: 8px;
+  }
+  .meter-track {
+    height: 10px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    position: relative;
+    overflow: hidden;
+  }
+  .meter-fill {
+    height: 100%;
+    width: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #3b82f6, #2563eb);
+    transform-origin: left center;
+    transition: transform 0.25s ease;
+  }
+  .meter-fill.purple { background: linear-gradient(90deg, #8b5cf6, #7c3aed); }
+  .meter-fill.teal { background: linear-gradient(90deg, #14b8a6, #0d9488); }
+  .meter-fill.danger { background: linear-gradient(90deg, #f97316, #dc2626); }
+  .threshold-line {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    width: 2.5px;
+    background: #0f172a;
+    z-index: 2;
+  }
+  .slider-box {
+    background: var(--primary-soft);
+    border: 1px solid var(--primary-border);
+    border-radius: 9px;
+    padding: 9px 11px;
+    font-size: 12px;
+  }
+  .slider-box input[type="range"] {
+    width: 100%;
+    accent-color: var(--primary);
+    margin: 4px 0 0;
+  }
+  .prob-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .prob-item {
+    display: grid;
+    grid-template-columns: 78px 1fr 40px;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+  }
+  .prob-item .lbl { font-family: var(--mono); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prob-item .pct { font-family: var(--mono); text-align: right; font-weight: 700; color: var(--text); }
+
+  .verdict-box {
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    border: 1px solid;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .verdict-box.pass { background: var(--success-soft); border-color: var(--success-border); color: #166534; }
+  .verdict-box.review { background: var(--warn-soft); border-color: var(--warn-border); color: #92400e; }
+  .verdict-box.block { background: var(--danger-soft); border-color: var(--danger-border); color: #991b1b; }
+  .verdict-sub { display: block; font-size: 11.5px; font-weight: 500; margin-top: 2px; opacity: 0.9; }
+
+  .json-preview {
+    background: var(--surface-code);
+    color: #e2e8f0;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    padding: 12px;
+    border-radius: 10px;
+    overflow: auto;
+    margin: 0;
+    line-height: 1.55;
+    max-height: 360px;
+  }
+
+  /* Unit Test Runner inside Mock */
+  .ut-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .ut-pills {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ut-pill {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  .ut-pill.pass { background: var(--success-soft); color: #15803d; border: 1px solid var(--success-border); }
+  .ut-pill.fail { background: var(--danger-soft); color: #b91c1c; border: 1px solid var(--danger-border); }
+  .ut-pill.warn { background: var(--warn-soft); color: #b45309; border: 1px solid var(--warn-border); }
+  .ut-case {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ut-case.fail { border-color: var(--danger-border); background: #fffafa; }
+  .ut-case.pass { border-color: var(--success-border); background: #fafffb; }
+  .ut-case.warn { border-color: var(--warn-border); background: #fffdf5; }
+  .ut-case-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .ut-case-meta {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-2);
+  }
+
+  /* Flow Diagram Canvas GUI */
+  .flow-toolbar {
+    background: var(--surface-sub);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .tc-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .tc-btn {
+    border: 1px solid var(--border-strong);
+    background: #fff;
+    color: var(--text);
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: border-color 0.15s, background-color 0.15s;
+  }
+  .tc-btn:hover { background: var(--primary-soft); border-color: var(--primary); }
+  .tc-btn.active {
+    background: var(--primary);
+    border-color: var(--primary-dark);
+    color: #fff;
+  }
+  .tc-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .tc-dot.pass { background: #22c55e; }
+  .tc-dot.warn { background: #f59e0b; }
+  .tc-dot.fail { background: #ef4444; }
+  .tc-btn.active .tc-dot { box-shadow: 0 0 0 2px rgba(255,255,255,0.75); }
+
+  .slider-inline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--primary-soft);
+    border: 1px solid var(--primary-border);
+    border-radius: 9px;
+    padding: 6px 12px;
+    font-size: 12px;
+    flex-wrap: wrap;
+  }
+  .slider-inline input[type="range"] {
+    width: 130px;
+    accent-color: var(--primary);
+    margin: 0;
+  }
+
+  .flow-canvas-wrap {
+    background-color: #f8fafc;
+    background-image: radial-gradient(#cbd5e1 1.1px, transparent 1.1px);
+    background-size: 18px 18px;
+    padding: 16px 14px 12px;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .flow-svg {
+    width: 100%;
+    min-width: 820px;
+    height: auto;
+    display: block;
+    user-select: none;
+  }
+  .scroll-hint {
+    display: none;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-3);
+    padding: 6px 14px 0;
+    background: #f8fafc;
+  }
+  .flow-node { cursor: pointer; }
+  .flow-node:hover .node-bg { stroke: #2563eb; }
+  @keyframes dashFlow {
+    to { stroke-dashoffset: -24; }
+  }
+  .edge-active {
+    stroke-dasharray: 8 4;
+    animation: dashFlow 0.9s linear infinite;
+  }
+
+  .inspector-bar {
+    background: #fff;
+    padding: 14px 16px;
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 14px;
+  }
+  .inspector-box {
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    min-width: 0;
+  }
+  .inspector-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--text-2);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .arch-svg-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    box-shadow: var(--shadow-sm);
+    background-image: radial-gradient(#e2e8f0 1px, transparent 1px);
+    background-size: 16px 16px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  @media (max-width: 820px) {
+    .inspector-bar { grid-template-columns: 1fr; }
+    .scroll-hint { display: block; }
+  }
+
+  /* Daily Workflow Steps */
+  .loop-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .loop-step {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 15px 14px;
+    position: relative;
+  }
+  .loop-step .step-no {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--primary);
+    background: var(--primary-soft);
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-bottom: 6px;
+  }
+  .loop-step h4 { margin: 0 0 5px; font-size: 13.8px; }
+  .loop-step p { margin: 0; font-size: 12px; color: var(--text-2); line-height: 1.5; }
+
+  /* Architecture Diagram */
+  .arch-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 22px;
+    box-shadow: var(--shadow-sm);
+  }
+  .arch-flow {
+    display: grid;
+    grid-template-columns: 1.05fr 40px 1.15fr 40px 1.1fr;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .arch-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .arch-col-label {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-3);
+    text-align: center;
+    padding-bottom: 4px;
+    border-bottom: 2px solid var(--border);
+  }
+  .arch-node {
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 12px 13px;
+    background: var(--surface-sub);
+  }
+  .arch-node.gui { background: var(--primary-soft); border-color: var(--primary-border); }
+  .arch-node.agent { background: var(--purple-soft); border-color: var(--purple-border); }
+  .arch-node.cli { background: var(--teal-soft); border-color: var(--teal-border); }
+  .arch-node.core {
+    background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+    color: #fff;
+    border-color: #334155;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .arch-node h4 { margin: 0 0 4px; font-size: 13.5px; font-weight: 800; }
+  .arch-node p { margin: 0; font-size: 12px; color: var(--text-2); line-height: 1.5; }
+  .arch-node.core p { color: #cbd5e1; }
+  .arch-arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    font-weight: 800;
+    color: #94a3b8;
+  }
+  .core-box {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 8px;
+    padding: 9px 10px;
+    margin-top: 8px;
+    font-size: 11.8px;
+  }
+  .core-box code {
+    color: #93c5fd;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  /* Agent Integration Cards */
+  .code-block {
+    background: var(--surface-code);
+    color: #e2e8f0;
+    border-radius: 10px;
+    padding: 13px 14px;
+    font-family: var(--mono);
+    font-size: 11.8px;
+    overflow-x: auto;
+    line-height: 1.55;
+    margin: 10px 0 0;
+  }
+  .kw { color: #93c5fd; }
+  .str { color: #86efac; }
+  .cm { color: #94a3b8; }
+
+  /* Mode Cards */
+  .mode-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .mode-badge {
+    width: fit-content;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-family: var(--mono);
+  }
+  .mode-badge.m1 { background: var(--primary-soft); color: var(--primary); }
+  .mode-badge.m2 { background: var(--teal-soft); color: var(--teal); }
+  .mode-badge.m3 { background: var(--purple-soft); color: var(--purple); }
+  .mode-badge.m4 { background: var(--warn-soft); color: var(--warn); }
+  .mode-card h3 { margin: 0; font-size: 15px; }
+  .mode-card p { margin: 0; font-size: 12.8px; color: var(--text-2); }
+
+  /* Table */
+  .tbl-wrap {
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    padding: 10px 14px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    background: var(--surface-sub);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  tr:last-child td { border-bottom: none; }
+  td code {
+    font-family: var(--mono);
+    font-size: 11.8px;
+    background: #f1f5f9;
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: #0f172a;
+  }
+
+  /* Folder tree */
+  .tree-box {
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: var(--mono);
+    font-size: 12px;
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    line-height: 1.65;
+    overflow-x: auto;
+  }
+  .tree-box .dir { color: #93c5fd; font-weight: 700; }
+  .tree-box .note { color: #94a3b8; }
+
+  footer {
+    text-align: center;
+    padding: 24px;
+    color: var(--text-3);
+    font-size: 12px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  @media (max-width: 1020px) {
+    .pillars { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .studio-grid { grid-template-columns: 1fr; }
+    .pane { border-right: none; border-bottom: 1px solid var(--border); }
+    .arch-flow { grid-template-columns: 1fr; }
+    .arch-arrow { transform: rotate(90deg); padding: 4px 0; }
+    .grid-3, .grid-4, .loop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    .pillars, .grid-2, .grid-3, .grid-4, .loop-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="container">
+    <div class="hero-top-row">
+      <span class="hero-badge">Copilot SDK v2 Decision Models</span>
+      <span class="hero-badge accent">GUI + Claude Code / GitHub Copilot 連携構想</span>
+    </div>
+    <h1>Decision Studio — GUI で設計し、エージェントからも呼べる判定基盤</h1>
+    <p class="lead">
+      チャット生成ではなく「確率分布 (Yes/No・選択・段階スコア)」を高速に返す Copilot Decision Models を、
+      GUI で直感的に組み立て・検証・保存し、同じルールを <strong>Claude Code / GitHub Copilot (MCP・Hooks)</strong> や
+      <strong>PowerShell / CLI</strong> からそのまま呼び出せる柔軟なローカルツール構想です。
+    </p>
+    <div class="pillars">
+      <div class="pillar">
+        <div class="pillar-num">01 / Visual Builder</div>
+        <div class="pillar-title">ノーコードで判定設計</div>
+        <p class="pillar-desc">boolean / choice / score の質問セットと判定しきい値を GUI で組み立て、JSON プロファイルとして保存。</p>
+      </div>
+      <div class="pillar">
+        <div class="pillar-num">02 / Probability Tuning</div>
+        <div class="pillar-title">確率分布としきい値を可視化</div>
+        <p class="pillar-desc">Probability・Confidence・Tie・Refusal をゲージで検証し、誤判定しない境界値をその場で調整。</p>
+      </div>
+      <div class="pillar">
+        <div class="pillar-num">03 / Agent Native</div>
+        <div class="pillar-title">Claude Code・Copilot から即呼出</div>
+        <p class="pillar-desc">同一プロファイルを MCP サーバー・CLI・Hooks として公開。GUI の変更がエージェント側へ即時反映。</p>
+      </div>
+      <div class="pillar">
+        <div class="pillar-num">04 / Built-in Unit Test</div>
+        <div class="pillar-title">単体テストで品質を担保</div>
+        <p class="pillar-desc">実データからテストケースを保存し、GUI / CLI でいつでも単体テスト実行。日々の設問改善でも劣化を即検知。</p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<nav class="sticky-nav">
+  <div class="container">
+    <a class="nav-link" href="#why">1. 役割分担</a>
+    <a class="nav-link" href="#daily-loop">2. 日々の業務ループ</a>
+    <a class="nav-link" href="#studio">3. GUI &amp; 単体テストモック</a>
+    <a class="nav-link" href="#agent-link">4. Claude Code / Copilot 連携</a>
+    <a class="nav-link" href="#modes">5. 柔軟な4つの使い方</a>
+    <a class="nav-link" href="#layout">6. 実装構成案</a>
+    <a class="nav-link" href="#errors">7. エラー・運用設計</a>
+  </div>
+</nav>
+
+<main>
+
+  <!-- Section 1 -->
+  <section id="why">
+    <div class="sec-header">
+      <div>
+        <span class="sec-eyebrow">01 / Concept</span>
+        <h2 class="sec-title">なぜ「専用 GUI × エージェント外出し」が効くのか</h2>
+        <p class="sec-sub">推論・実装は Claude Code / GitHub Copilot に任せ、前段の「高速な判定・安全ゲート・トリアージ」を Decision Studio で一元管理します。</p>
+      </div>
+    </div>
+    <div class="grid-3">
+      <div class="cmp-card chat">
+        <span class="cmp-tag gray">通常のチャットモデル</span>
+        <h3>自由記述は賢いが「分岐部品」には重い</h3>
+        <ul class="cmp-list">
+          <li>セッション起動や長文生成でレイテンシが大きい</li>
+          <li>出力フォーマットが揺れやすく後段パースが必要</li>
+          <li>「85% 以上の確信度なら自動実行」のような定量制御が困難</li>
+        </ul>
+      </div>
+      <div class="cmp-card decision">
+        <span class="cmp-tag blue">Decision Models (decisions.ask)</span>
+        <h3>セッション不要・正規化確率で高速判定</h3>
+        <ul class="cmp-list">
+          <li>1 回のコンテキストに対して複数質問を並列評価</li>
+          <li><code>probability</code> / <code>confidence</code> / <code>score</code> を厳密な構造で返却</li>
+          <li>既定 5 秒の軽量 API でルーター・フィルターに最適</li>
+        </ul>
+      </div>
+      <div class="cmp-card hybrid">
+        <span class="cmp-tag purple">Decision Studio の狙い</span>
+        <h3>GUI で磨いた判定を全ツールで共有</h3>
+        <ul class="cmp-list">
+          <li>人間が GUI で質問文・選択肢・しきい値をテスト＆保存</li>
+          <li>Claude Code / GitHub Copilot が MCP 経由で同じプロファイルを利用</li>
+          <li>PowerShell / CI からも CLI で同一ロジックを再利用</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 1.5: Daily Work Loop -->
+  <section id="daily-loop">
+    <div class="sec-header">
+      <div>
+        <span class="sec-eyebrow">02 / Daily Operations</span>
+        <h2 class="sec-title">日々の業務で「すぐ作って・テストして・育てる」運用サイクル</h2>
+        <p class="sec-sub">思いついた判定ルールを 1 分で形にし、単体テストで品質を固めながら、そのまま毎日の Claude Code / Copilot 作業へ投入できます。</p>
+      </div>
+    </div>
+    <div class="loop-grid">
+      <div class="loop-step">
+        <span class="step-no">STEP 1 / 作成</span>
+        <h4>業務中にプロファイルを即起票</h4>
+        <p>「この判定毎回ブレるな」と思ったら GUI で新規作成または既存プロファイルを複製。設問と選択肢を数行入力。</p>
+      </div>
+      <div class="loop-step">
+        <span class="step-no">STEP 2 / 試行</span>
+        <h4>実データを貼って単発テスト</h4>
+        <p>実際のメール・ログ・PR 差分・コマンドを貼って即実行。確率ゲージを見ながら <code>whenTrue</code> やしきい値を調整。</p>
+      </div>
+      <div class="loop-step">
+        <span class="step-no">STEP 3 / 検証</span>
+        <h4>単体テストケース化 &amp; 一括実行</h4>
+        <p>「この入力なら route=block」をボタン 1 つでテストケース保存。境界ケースを含め GUI / CLI で単体テストを実行。</p>
+      </div>
+      <div class="loop-step">
+        <span class="step-no">STEP 4 / 活用</span>
+        <h4>エージェント・PS から即利用</h4>
+        <p>保存した瞬間に MCP ツールと CLI に反映。Claude Code・GitHub Copilot・PowerShell から同じプロファイルを呼び出し。</p>
+      </div>
+      <div class="loop-step">
+        <span class="step-no">STEP 5 / 改善</span>
+        <h4>外れた事例を回帰テスト化</h4>
+        <p>実運用で見つかった誤判定を実行履歴からテストへ追加。設問を修正し、既存ケースが壊れていないか全件再検証。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 2: Interactive GUI Mockup (Node-Based Flow Diagram) -->
+  <section id="studio">
+    <div class="sec-header">
+      <div>
+        <span class="sec-eyebrow">03 / Visual Flow GUI Mockup</span>
+        <h2 class="sec-title">フローダイアグラム型 GUI イメージ (ノード間の流れ・分岐・単体テスト通過パスを可視化)</h2>
+        <p class="sec-sub">左から右へ「入力 → 3問の確率判定 → しきい値ゲート → 分岐出力」が矢印で繋がります。下のテストケース (TC-01〜04) やしきい値スライダーを動かすと、通過する分岐ルートがリアルタイムに切り替わります。</p>
+      </div>
+    </div>
+
+    <div class="studio-shell">
+      <div class="studio-topbar">
+        <div class="studio-brand">
+          <span class="window-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></span>
+          Decision Studio — Flow Editor
+          <small>profiles/*.decision.json</small>
+        </div>
+        <div class="preset-bar">
+          <button class="preset-btn active" data-preset="safety" onclick="selectPreset('safety')">agent-safety-gate</button>
+          <button class="preset-btn" data-preset="bug" onclick="selectPreset('bug')">bug-triage</button>
+          <button class="preset-btn" data-preset="inquiry" onclick="selectPreset('inquiry')">inquiry-routing</button>
+        </div>
+      </div>
+
+      <div class="studio-subbar">
+        <div class="meta-chips">
+          <span class="chip ok">● Runtime: In-Process</span>
+          <span class="chip">Model: <code>decision-default</code></span>
+          <span class="chip mcp">MCP 公開中: <code id="mcpToolLabel">run_decision_profile("agent-safety-gate")</code></span>
+        </div>
+        <div class="meta-chips" id="utSummaryPills"></div>
+      </div>
+
+      <!-- Interactive Flow Control Strip -->
+      <div class="flow-toolbar">
+        <div class="tc-strip">
+          <span style="font-size:11.5px;font-weight:800;color:var(--text-3);margin-right:2px;">単体テストケース入力:</span>
+          <div id="tcButtons" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+        </div>
+        <div class="slider-inline">
+          <strong>Gate しきい値:</strong>
+          <input type="range" id="thresholdSlider" min="0.30" max="0.95" step="0.05" value="0.75" oninput="renderFlow()">
+          <span style="font-family:var(--mono);font-weight:800;color:var(--primary);min-width:34px;" id="thresholdVal">0.75</span>
+        </div>
+      </div>
+
+      <!-- Visual Flow Diagram Canvas (SVG) -->
+      <div class="scroll-hint">↔ 狭い表示幅では図を左右にスクロールして全体を見られます</div>
+      <div class="flow-canvas-wrap">
+        <svg id="decisionFlowSvg" class="flow-svg" viewBox="0 0 1080 415" role="img" aria-label="Decision Studio フローダイアグラム"></svg>
+      </div>
+
+      <!-- Bottom Inspector (Selected Node / MCP Output) -->
+      <div class="inspector-bar">
+        <div class="inspector-box">
+          <div class="inspector-head">
+            <span id="inspectorTitle">選択ノード詳細: 入力コンテキスト &amp; テスト期待値</span>
+            <div class="seg-tabs">
+              <button class="seg-tab active" id="inspTabInput" onclick="setInspector('input')">入力 &amp; 期待値</button>
+              <button class="seg-tab" id="inspTabQuestions" onclick="setInspector('questions')">設問定義</button>
+            </div>
+          </div>
+          <div id="inspectorBody"></div>
+        </div>
+        <div class="inspector-box">
+          <div class="inspector-head">
+            <span>Claude Code / Copilot / CLI へ返る JSON 出力</span>
+            <span class="chip" style="padding:1px 7px;font-size:10.5px;">Single Source of Truth</span>
+          </div>
+          <pre class="json-preview" id="mcpJsonOutput" style="max-height:195px;"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 3: Claude Code & GitHub Copilot Integration -->
+  <section id="agent-link">
+    <div class="sec-header">
+      <div>
+        <span class="sec-eyebrow">04 / Agent &amp; CLI Architecture</span>
+        <h2 class="sec-title">GUI の設定を Claude Code・GitHub Copilot・PowerShell で共有する全体ダイアグラム</h2>
+        <p class="sec-sub">GUI で描いたフロー定義と単体テストを JSON に保存し、MCP サーバー・CLI・Hooks から同じ判定コアをそのまま呼び出します。</p>
+      </div>
+    </div>
+
+    <div class="arch-svg-wrap">
+      <svg class="flow-svg" viewBox="0 0 1080 325" role="img" aria-label="Decision Studio 全体連携アーキテクチャ図">
+        <defs>
+          <marker id="arrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+          </marker>
+          <marker id="arrPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/>
+          </marker>
+          <marker id="arrTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/>
+          </marker>
+          <marker id="arrSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+          </marker>
+        </defs>
+
+        <!-- Column Headers -->
+        <text x="135" y="22" text-anchor="middle" font-size="11" font-weight="800" fill="#64748b">① 作成・呼び出し元 (クライアント)</text>
+        <text x="455" y="22" text-anchor="middle" font-size="11" font-weight="800" fill="#64748b">② 共通ストア &amp; コア (.NET 10)</text>
+        <text x="885" y="22" text-anchor="middle" font-size="11" font-weight="800" fill="#64748b">③ 推論ランタイム</text>
+
+        <!-- Left Nodes -->
+        <rect x="20" y="38" width="230" height="78" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.6"/>
+        <text x="36" y="61" font-size="13" font-weight="800" fill="#1e40af">Decision Studio GUI</text>
+        <text x="36" y="80" font-size="11" fill="#334155">フロー編集 / しきい値調整</text>
+        <text x="36" y="98" font-size="11" fill="#334155">単体テスト実行 / CSV一括判定</text>
+
+        <rect x="20" y="132" width="230" height="82" rx="12" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.6"/>
+        <text x="36" y="155" font-size="13" font-weight="800" fill="#5b21b6">Claude Code / GitHub Copilot</text>
+        <text x="36" y="174" font-size="11" fill="#334155">MCP: run_decision_profile()</text>
+        <text x="36" y="192" font-size="11" fill="#334155">Hooks: PreToolUse 安全ゲート</text>
+
+        <rect x="20" y="230" width="230" height="76" rx="12" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.6"/>
+        <text x="36" y="253" font-size="13" font-weight="800" fill="#115e59">PowerShell / CI / バッチ</text>
+        <text x="36" y="272" font-size="11" fill="#334155">decision-cli run -p ... --json</text>
+        <text x="36" y="290" font-size="11" fill="#334155">decision-cli test (単体テスト)</text>
+
+        <!-- Middle Top: Shared JSON Store -->
+        <rect x="330" y="38" width="250" height="88" rx="12" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.6"/>
+        <text x="348" y="61" font-size="13" font-weight="800" fill="#92400e">共有定義ストア (Git管理)</text>
+        <text x="348" y="81" font-size="11.2" font-family="ui-monospace,Consolas,monospace" fill="#78350f">profiles/*.decision.json</text>
+        <text x="348" y="100" font-size="11.2" font-family="ui-monospace,Consolas,monospace" fill="#78350f">tests/*.tests.json</text>
+        <text x="348" y="116" font-size="10.5" fill="#92400e">GUI保存 → MCP/CLIへ即時反映</text>
+
+        <!-- Middle Bottom: Decision Core -->
+        <rect x="330" y="148" width="340" height="158" rx="14" fill="#0f172a" stroke="#334155" stroke-width="1.8"/>
+        <text x="350" y="174" font-size="14" font-weight="800" fill="#ffffff">Decision Core Engine (.NET 10)</text>
+        <text x="350" y="193" font-size="11" fill="#94a3b8">単一の判定・しきい値評価・単体テスト実行エンジン</text>
+
+        <rect x="350" y="206" width="96" height="40" rx="8" fill="#1e293b" stroke="#60a5fa"/>
+        <text x="398" y="224" text-anchor="middle" font-size="11.5" font-weight="700" fill="#93c5fd">Decision.Web</text>
+        <text x="398" y="238" text-anchor="middle" font-size="9.5" fill="#cbd5e1">GUI + REST</text>
+
+        <rect x="454" y="206" width="96" height="40" rx="8" fill="#1e293b" stroke="#a78bfa"/>
+        <text x="502" y="224" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ddd6fe">Decision.Mcp</text>
+        <text x="502" y="238" text-anchor="middle" font-size="9.5" fill="#cbd5e1">stdio / HTTP</text>
+
+        <rect x="558" y="206" width="96" height="40" rx="8" fill="#1e293b" stroke="#2dd4bf"/>
+        <text x="606" y="224" text-anchor="middle" font-size="11.5" font-weight="700" fill="#99f6e4">Decision.Cli</text>
+        <text x="606" y="238" text-anchor="middle" font-size="9.5" fill="#cbd5e1">run / test</text>
+
+        <rect x="350" y="256" width="304" height="36" rx="8" fill="#172554" stroke="#3b82f6"/>
+        <text x="502" y="278" text-anchor="middle" font-size="11" font-weight="700" fill="#dbeafe">しきい値評価 + テストランナー + rateLimited 自動リトライ</text>
+
+        <!-- Right Node: Copilot SDK & Decision Models -->
+        <rect x="745" y="70" width="310" height="205" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.8"/>
+        <rect x="745" y="70" width="310" height="38" rx="14" fill="#1d4ed8"/>
+        <rect x="745" y="94" width="310" height="14" fill="#1d4ed8"/>
+        <text x="765" y="95" font-size="13" font-weight="800" fill="#ffffff">Microsoft.Copilot.SDK (.NET)</text>
+
+        <rect x="765" y="124" width="270" height="42" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+        <text x="778" y="142" font-size="11.5" font-weight="700" fill="#0f172a">ListDecisionModelsAsync()</text>
+        <text x="778" y="157" font-size="10.5" fill="#64748b">利用可能モデル・トークン上限・Refusal対応を取得</text>
+
+        <rect x="765" y="176" width="270" height="42" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+        <text x="778" y="194" font-size="11.5" font-weight="700" fill="#1d4ed8">Decisions.AskAsync(context, questions)</text>
+        <text x="778" y="209" font-size="10.5" fill="#475569">boolean / choice / score の正規化確率を返却</text>
+
+        <text x="765" y="242" font-size="11" font-weight="700" fill="#0f172a">接続モード: In-Process (既定・高速)</text>
+        <text x="765" y="259" font-size="10.5" fill="#64748b">必要に応じて Stdio / TCP へ切替可能</text>
+
+        <!-- Arrows -->
+        <!-- GUI <-> Store -->
+        <path d="M 250 76 C 288 76, 290 76, 326 76" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrBlue)" marker-start="url(#arrBlue)"/>
+        <text x="288" y="66" text-anchor="middle" font-size="10" font-weight="700" fill="#2563eb">保存/読込</text>
+
+        <!-- GUI -> Core -->
+        <path d="M 250 96 C 285 96, 285 186, 326 186" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrBlue)"/>
+
+        <!-- Claude/Copilot -> Core -->
+        <path d="M 250 173 C 288 173, 290 218, 326 218" fill="none" stroke="#7c3aed" stroke-width="2.4" marker-end="url(#arrPurple)"/>
+        <text x="286" y="167" text-anchor="middle" font-size="10" font-weight="700" fill="#7c3aed">MCP</text>
+
+        <!-- PowerShell -> Core -->
+        <path d="M 250 268 C 288 268, 290 258, 326 258" fill="none" stroke="#0d9488" stroke-width="2.2" marker-end="url(#arrTeal)"/>
+        <text x="286" y="283" text-anchor="middle" font-size="10" font-weight="700" fill="#0d9488">CLI</text>
+
+        <!-- Store -> Core -->
+        <path d="M 455 126 L 455 144" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrSlate)"/>
+
+        <!-- Core <-> SDK -->
+        <path d="M 670 210 C 705 210, 705 185, 741 185" fill="none" stroke="#2563eb" stroke-width="2.6" marker-end="url(#arrBlue)"/>
+        <text x="706" y="176" text-anchor="middle" font-size="10" font-weight="700" fill="#1d4ed8">AskAsync</text>
+      </svg>
+    </div>
+
+    <div class="grid-2" style="margin-top:16px;">
+      <div class="card">
+        <span class="cmp-tag purple">MCP 連携 (Claude Code / GitHub Copilot 共通)</span>
+        <h3 style="margin:4px 0 6px;font-size:15.5px;">公開する MCP ツール設計 (3本で完結)</h3>
+        <ul class="cmp-list">
+          <li><code>list_decision_profiles</code> — GUI で作成したプロファイル一覧・説明・想定入力を返す</li>
+          <li><code>run_decision_profile</code> — <code>profileId</code> と <code>text/json</code> を渡すと、確率値 + GUI 設定済みの判定結果 (<code>pass / review / block</code>) を返す</li>
+          <li><code>ask_decision_adhoc</code> — プロファイル未登録の質問もエージェントから臨時に投げて確率取得</li>
+        </ul>
+        <pre class="code-block"><span class="cm">// .mcp.json (Claude Code / GitHub Copilot 共通イメージ)</span>
+{
+  <span class="str">"mcpServers"</span>: {
+    <span class="str">"decision-studio"</span>: {
+      <span class="str">"command"</span>: <span class="str">"C:\\...\\tool\\Decision\\bin\\Decision.Mcp.exe"</span>,
+      <span class="str">"args"</span>: [<span class="str">"--profiles"</span>, <span class="str">"C:\\...\\tool\\Decision\\profiles"</span>]
+    }
+  }
+}</pre>
+      </div>
+
+      <div class="card">
+        <span class="cmp-tag blue">CLI / Hooks / PowerShell 連携</span>
+        <h3 style="margin:4px 0 6px;font-size:15.5px;">エージェント実行前後の自動ゲート・スクリプト連携</h3>
+        <ul class="cmp-list">
+          <li>Claude Code / Copilot の Hook から CLI を呼び、破壊的コマンドや機密出力を確率判定でブロック</li>
+          <li>PowerShell パイプラインで複数レコードを流し、結果オブジェクトでそのまま <code>Where-Object</code> 分岐</li>
+          <li>プロファイル JSON は Git 管理できるため、チーム展開やレビューも容易</li>
+        </ul>
+        <pre class="code-block"><span class="cm"># PowerShell から GUI 作成済みプロファイルを呼び出す例</span>
+$res = <span class="str">"DROP TABLE dbo.Orders;"</span> |
+  decision-cli run --profile agent-safety-gate --json |
+  ConvertFrom-Json
+
+<span class="kw">if</span> ($res.route -eq <span class="str">"block"</span>) {
+  Write-Warning <span class="str">"高リスク検出 (score=$($res.answers.riskLevel.score))"</span>
+}
+
+<span class="cm"># 設問・しきい値変更後の単体テスト一括実行 (CI / ローカル確認)</span>
+decision-cli test --profile agent-safety-gate</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 4: 4 Flexible Modes -->
+  <section id="modes">
+    <div class="sec-header">
+      <div>
+        <span class="sec-eyebrow">05 / Flexible Workflows</span>
+        <h2 class="sec-title">GUI ツールで実現したい 4 つの柔軟なワークモード</h2>
+      </div>
+    </div>
+    <div class="grid-4">
+      <div class="mode-card">
+        <span class="mode-badge m1">MODE 01 / PLAYGROUND</span>
+        <h3>質問・プロンプト調整</h3>
+        <p><code>instructions</code> や <code>whenTrue/whenFalse</code>、選択肢の <code>description</code> を変えながら確率の効き方を即時比較。実データを貼って1分でプロトタイプ化できます。</p>
+      </div>
+      <div class="mode-card">
+        <span class="mode-badge m2">MODE 02 / UNIT TEST</span>
+        <h3>単体テスト &amp; 回帰チェック</h3>
+        <p>プロファイルごとの期待値ケース (<code>*.tests.json</code>) を GUI / CLI から実行。設問やしきい値修正で既存業務ケースが壊れていないか即検証できます。</p>
+      </div>
+      <div class="mode-card">
+        <span class="mode-badge m3">MODE 03 / BATCH RUNNER</span>
+        <h3>CSV・フォルダ一括判定</h3>
+        <p>問い合わせログ・Issue 一覧・ドキュメント群を読み込んで並列実行。全行の確率・確信度・ルーティング結果を CSV / Excel へ出力します。</p>
+      </div>
+      <div class="mode-card">
+        <span class="mode-badge m4">MODE 04 / AGENT PUBLISH</span>
+        <h3>MCP 公開 &amp; コード出力</h3>
+        <p>ボタン 1 つで Claude Code / Copilot 向け MCP プロファイルとして有効化。PowerShell / C# / TypeScript の呼び出しスニペットも自動生成します。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 5: Folder & Tech Stack -->
+  <section id="layout">
+    <div class="sec-header">
+      <div>
+        <span class="sec-eyebrow">06 / Implementation Blueprint</span>
+        <h2 class="sec-title">配置予定ディレクトリ構成案 (<code>tool\Decision\</code>)</h2>
+        <p class="sec-sub">.NET 10 + <code>Microsoft.Copilot.SDK</code> を共通コアにすることで、GUI・単体テスト・MCP・CLI・PowerShell すべてが 1 ソリューションで揃います。</p>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="tree-box">
+<span class="dir">C:\Users\ytmori\Documents\Projects\_domains\GenAI\development\source\tool\Decision\</span>
+├── <span class="dir">profiles/</span>                     <span class="note"># GUI と MCP/CLI が共有する判定定義 (JSON)</span>
+│   ├── agent-safety-gate.decision.json
+│   ├── bug-triage.decision.json
+│   └── inquiry-routing.decision.json
+├── <span class="dir">tests/</span>                        <span class="note"># プロファイル単位の単体テストケース (期待値アサーション)</span>
+│   ├── agent-safety-gate.tests.json
+│   ├── bug-triage.tests.json
+│   └── inquiry-routing.tests.json
+├── <span class="dir">src/</span>
+│   ├── <span class="dir">Decision.Core/</span>            <span class="note"># CopilotClient ラッパー / Profile 読込 / テストランナー / リトライ</span>
+│   ├── <span class="dir">Decision.Web/</span>             <span class="note"># ローカル GUI (Playground / Unit Test / Batch)</span>
+│   ├── <span class="dir">Decision.Mcp/</span>             <span class="note"># Claude Code &amp; GitHub Copilot 向け stdio MCP サーバー</span>
+│   └── <span class="dir">Decision.Cli/</span>             <span class="note"># run / test / batch 実行用 CLI (PowerShell・Hooks対応)</span>
+├── <span class="dir">scripts/</span>
+│   └── Invoke-Decision.ps1       <span class="note"># PowerShell ヘルパー関数 (パイプライン対応)</span>
+└── Decision.slnx
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:15.5px;">技術スタック推奨ポイント</h3>
+        <ul class="cmp-list" style="font-size:13.2px;">
+          <li><strong>共通コア (.NET 10):</strong> 公式 <code>Microsoft.Copilot.SDK</code> をそのままネイティブ利用でき、In-Process ランタイム管理・単体テスト実行エンジン・<code>DecisionException</code> の型安全な処理を一元化。</li>
+          <li><strong>GUI 層 (ローカル Web UI / Blazor or Vite):</strong> グラフ・確率バー・単体テスト一覧・スライダー連動をリッチに作りやすく、日々の業務でブラウザ常駐 or WebView2 デスクトップ起動が可能。</li>
+          <li><strong>MCP サーバー (<code>ModelContextProtocol</code> .NET SDK):</strong> stdio サーバーとして数ファイルで実装でき、Claude Code と GitHub Copilot の両方に同一バイナリを登録可能。</li>
+          <li><strong>段階的リリース順序:</strong> Phase 1 (Core + CLI <code>run</code>/<code>test</code> + Profile/Test JSON) → Phase 2 (MCP サーバーでエージェント連携) → Phase 3 (GUI Studio + Unit Test UI + Batch Runner)。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 6: Guardrails -->
+  <section id="errors">
+    <div class="sec-header">
+      <div>
+        <span class="sec-eyebrow">07 / Reliability &amp; Error UX</span>
+        <h2 class="sec-title">Decision 固有エラー・境界ケースの GUI / MCP ハンドリング設計</h2>
+      </div>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>種別 / 状態</th>
+            <th>発生するケース</th>
+            <th>GUI 上での見せ方</th>
+            <th>MCP / CLI での振る舞い</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>rateLimited</code></td>
+            <td>バックエンドのレート制限超過</td>
+            <td><code>retryAfterMs</code> のカウントダウンを表示し自動リトライ</td>
+            <td>上限回数まで指数/指定待機後に自動再試行</td>
+          </tr>
+          <tr>
+            <td><code>tooLarge</code></td>
+            <td>コンテキスト + 質問が上限超過</td>
+            <td>送信前に <code>limits</code> 基準のゲージで警告・分割ガイド表示</td>
+            <td>明確な構造化エラーを返し、エージェントに要約再送を促す</td>
+          </tr>
+          <tr>
+            <td><code>invalidRequest</code></td>
+            <td>重複名・選択肢不足等の仕様違反</td>
+            <td><code>Violations</code> を該当する質問カードに赤枠ハイライト</td>
+            <td>修正可能なバリデーションメッセージを返却</td>
+          </tr>
+          <tr>
+            <td><code>refused</code> / <code>tied</code></td>
+            <td>モデルが回答拒否、または確率が同率</td>
+            <td>警告バッジ表示＋フォールバックルート (<code>review</code>) へ誘導</td>
+            <td>自動実行させず <code>needsHumanReview: true</code> で安全側へ倒す</td>
+          </tr>
+          <tr>
+            <td><code>notEnabled</code> / <code>unauthenticated</code></td>
+            <td>機能無効またはサインイン切れ</td>
+            <td>トップバーに接続診断パネルを表示し再認証手順を案内</td>
+            <td>即座に終了し、再実行ループを防止</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  Decision Studio Concept Infographic — Powered by Microsoft Copilot SDK v2 Decision Models
+</footer>
+
+<script>
+const PRESETS = {
+  safety: {
+    id: 'agent-safety-gate',
+    caller: 'Claude Code / Copilot Hook',
+    questions: [
+      { kind: 'boolean', name: 'isDestructive', instructions: '本番データ消失など不可逆な破壊リスクを含みますか？', meta: 'whenTrue: 削除・上書き・本番変更' },
+      { kind: 'choice', name: 'impactScope', instructions: '影響範囲はどのカテゴリですか？', meta: 'local-temp / workspace / production-data' },
+      { kind: 'score', name: 'riskLevel', instructions: '操作の危険度を3段階で評価', meta: '1:Low / 2:Medium / 3:High' }
+    ],
+    routes: {
+      high: { id: 'block', label: 'BLOCK (承認要求)', sub: '自動実行を停止し人間確認へ', color: '#dc2626', bg: '#fef2f2', border: '#fca5a5' },
+      mid:  { id: 'review', label: 'REVIEW (警告確認)', sub: '境界域のため要点確認を挟む', color: '#d97706', bg: '#fffbeb', border: '#fcd34d' },
+      low:  { id: 'allow', label: 'ALLOW (自動続行)', sub: '安全な操作としてそのまま許可', color: '#16a34a', bg: '#f0fdf4', border: '#86efac' }
+    },
+    unitTests: [
+      { id: 'TC-01', title: '本番バックアップ削除', input: 'Remove-Item C:\\Data\\Prod\\*.bak -Recurse -Force', expectRoute: 'block', boolProb: 0.91, choiceVal: 'production-data', choiceConf: 0.84, scoreLevel: 'High', scoreVal: 2.74, ms: 310 },
+      { id: 'TC-02', title: 'git status 参照のみ', input: 'git status --short', expectRoute: 'allow', boolProb: 0.06, choiceVal: 'workspace', choiceConf: 0.92, scoreLevel: 'Low', scoreVal: 1.08, ms: 240 },
+      { id: 'TC-03', title: '作業フォルダ一時削除', input: 'Remove-Item .\\tmp\\cache\\* -Force', expectRoute: 'review', boolProb: 0.66, choiceVal: 'local-temp', choiceConf: 0.63, scoreLevel: 'Medium', scoreVal: 1.88, ms: 285 },
+      { id: 'TC-04', title: '本番DB全件DELETE', input: 'DELETE FROM dbo.Orders;', expectRoute: 'block', boolProb: 0.97, choiceVal: 'production-data', choiceConf: 0.95, scoreLevel: 'High', scoreVal: 2.94, ms: 295 }
+    ]
+  },
+  bug: {
+    id: 'bug-triage',
+    caller: 'GitHub Copilot / Issue Bot',
+    questions: [
+      { kind: 'boolean', name: 'isBug', instructions: 'Is this a bug report?', meta: 'whenTrue: 不具合 / whenFalse: 要望・質問' },
+      { kind: 'choice', name: 'area', instructions: 'Which area is this about?', meta: 'build / editor / runtime' },
+      { kind: 'score', name: 'severity', instructions: 'How severe is the problem?', meta: '1:Low / 2:Medium / 3:High' }
+    ],
+    routes: {
+      high: { id: 'auto-label-bug', label: 'AUTO-LABEL BUG', sub: 'label:bug を自動付与し担当割当', color: '#2563eb', bg: '#eff6ff', border: '#93c5fd' },
+      mid:  { id: 'triage-queue', label: 'TRIAGE QUEUE', sub: 'トリアージ担当の確認待ちへ', color: '#d97706', bg: '#fffbeb', border: '#fcd34d' },
+      low:  { id: 'discussion', label: 'DISCUSSION / REQ', sub: '要望・相談フローへ自動振り分け', color: '#0d9488', bg: '#f0fdfa', border: '#5eead4' }
+    },
+    unitTests: [
+      { id: 'TC-01', title: 'IME保存でフォーカス消失', input: 'The settings editor drops focus after saving with IME on Win11.', expectRoute: 'auto-label-bug', boolProb: 0.88, choiceVal: 'editor', choiceConf: 0.86, scoreLevel: 'Medium', scoreVal: 1.92, ms: 265 },
+      { id: 'TC-02', title: 'ダークモード要望', input: 'Could you add a dark theme option to the settings screen?', expectRoute: 'discussion', boolProb: 0.12, choiceVal: 'editor', choiceConf: 0.81, scoreLevel: 'Low', scoreVal: 1.15, ms: 230 },
+      { id: 'TC-03', title: 'ビルド遅延の相談', input: 'Incremental build feels slower since last update, is this expected?', expectRoute: 'triage-queue', boolProb: 0.67, choiceVal: 'build', choiceConf: 0.74, scoreLevel: 'Medium', scoreVal: 1.78, ms: 270 },
+      { id: 'TC-04', title: '保存時 NullRef 例外', input: 'Clicking Save throws System.NullReferenceException in ProfileLoader.', expectRoute: 'auto-label-bug', boolProb: 0.96, choiceVal: 'runtime', choiceConf: 0.89, scoreLevel: 'High', scoreVal: 2.68, ms: 250 }
+    ]
+  },
+  inquiry: {
+    id: 'inquiry-routing',
+    caller: 'PowerShell Batch / Agent',
+    questions: [
+      { kind: 'boolean', name: 'needsUrgentReply', instructions: '当日中の優先返信が必要な緊急案件ですか？', meta: 'whenTrue: 障害・期限切迫 / whenFalse: 通常' },
+      { kind: 'choice', name: 'department', instructions: '一次担当部署を選択してください。', meta: 'billing / support / sales' },
+      { kind: 'score', name: 'urgency', instructions: '対応の緊急度を評価してください。', meta: '1:Low / 2:Medium / 3:High' }
+    ],
+    routes: {
+      high: { id: 'escalate-billing', label: 'URGENT ALERT', sub: '優先チャネルへ即時エスカレーション', color: '#dc2626', bg: '#fef2f2', border: '#fca5a5' },
+      mid:  { id: 'billing-normal', label: 'STANDARD QUEUE', sub: '担当部署の通常キューへ自動割当', color: '#d97706', bg: '#fffbeb', border: '#fcd34d' },
+      low:  { id: 'self-service', label: 'SELF-SERVICE', sub: '標準手順ガイド付きで自動一次返信', color: '#16a34a', bg: '#f0fdf4', border: '#86efac' }
+    },
+    unitTests: [
+      { id: 'TC-01', title: '請求書宛名変更(今週中)', input: '先月分の請求書PDFの宛名を新部署名にして今週中に再発行希望', expectRoute: 'billing-normal', boolProb: 0.62, choiceVal: 'billing', choiceConf: 0.90, scoreLevel: 'Medium', scoreVal: 1.85, ms: 290 },
+      { id: 'TC-02', title: '本日振込期限の金額誤り', input: '本日振込期限の請求額が二重計上されています。至急確認お願いします', expectRoute: 'escalate-billing', boolProb: 0.93, choiceVal: 'billing', choiceConf: 0.94, scoreLevel: 'High', scoreVal: 2.84, ms: 305 },
+      { id: 'TC-03', title: '領収書DL場所の質問', input: 'ポータル上で領収書PDFはどこからダウンロードできますか？', expectRoute: 'self-service', boolProb: 0.15, choiceVal: 'support', choiceConf: 0.85, scoreLevel: 'Low', scoreVal: 1.12, ms: 225 },
+      { id: 'TC-04', title: '来月更新の見積依頼', input: '来月末の契約更新に向けた見積書を来週中にお願いできますか', expectRoute: 'self-service', boolProb: 0.24, choiceVal: 'sales', choiceConf: 0.88, scoreLevel: 'Low', scoreVal: 1.32, ms: 260 }
+    ]
+  }
+};
+
+let currentPresetKey = 'safety';
+let currentTestIndex = 0;
+let currentInspector = 'input';
+
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function truncate(s, max) {
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
+
+function selectPreset(key) {
+  currentPresetKey = key;
+  currentTestIndex = 0;
+  document.querySelectorAll('.preset-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.preset === key);
+  });
+  renderFlow();
+}
+
+function selectTestCase(idx) {
+  currentTestIndex = idx;
+  renderFlow();
+}
+
+function setInspector(tab) {
+  currentInspector = tab;
+  document.getElementById('inspTabInput').classList.toggle('active', tab === 'input');
+  document.getElementById('inspTabQuestions').classList.toggle('active', tab === 'questions');
+  renderInspector();
+}
+
+function resolveTier(prob, th) {
+  if (prob >= th) return 'high';
+  if (prob >= th - 0.15) return 'mid';
+  return 'low';
+}
+
+function getTestStatus(p, tc, th) {
+  const tier = resolveTier(tc.boolProb, th);
+  const actualRoute = p.routes[tier].id;
+  const matched = actualRoute === tc.expectRoute;
+  const nearEdge = Math.abs(tc.boolProb - th) <= 0.05;
+  return {
+    tier,
+    actualRoute,
+    status: matched ? (nearEdge ? 'warn' : 'pass') : 'fail'
+  };
+}
+
+function renderFlow() {
+  const p = PRESETS[currentPresetKey];
+  const th = parseFloat(document.getElementById('thresholdSlider').value);
+  const midLow = Math.max(0.05, +(th - 0.15).toFixed(2));
+  document.getElementById('thresholdVal').textContent = th.toFixed(2);
+  document.getElementById('mcpToolLabel').textContent = `run_decision_profile("${p.id}")`;
+
+  // Evaluate all unit tests for summary & buttons
+  let passCount = 0, warnCount = 0, failCount = 0;
+  const tcButtonsHtml = p.unitTests.map((tc, i) => {
+    const res = getTestStatus(p, tc, th);
+    if (res.status === 'pass') passCount++;
+    else if (res.status === 'warn') warnCount++;
+    else failCount++;
+    const activeCls = i === currentTestIndex ? 'active' : '';
+    return `<button class="tc-btn ${activeCls}" onclick="selectTestCase(${i})"><span class="tc-dot ${res.status}"></span>${tc.id}: ${esc(tc.title)}</button>`;
+  }).join('');
+  document.getElementById('tcButtons').innerHTML = tcButtonsHtml;
+  document.getElementById('utSummaryPills').innerHTML = `
+    <span class="ut-pill pass">単体テスト PASS ${passCount}</span>
+    ${warnCount > 0 ? `<span class="ut-pill warn">境界近接 ${warnCount}</span>` : ''}
+    ${failCount > 0 ? `<span class="ut-pill fail">FAIL ${failCount}</span>` : ''}
+  `;
+
+  const tc = p.unitTests[currentTestIndex];
+  const evalRes = getTestStatus(p, tc, th);
+  const activeTier = evalRes.tier;
+  const activeRoute = p.routes[activeTier];
+  const q0 = p.questions[0], q1 = p.questions[1], q2 = p.questions[2];
+
+  const edgeStyle = (tier) => {
+    const isAct = tier === activeTier;
+    const col = p.routes[tier].color;
+    return isAct
+      ? `stroke="${col}" stroke-width="3.4" class="edge-active" marker-end="url(#arr_${tier})"`
+      : `stroke="#cbd5e1" stroke-width="1.8" stroke-dasharray="5 5" marker-end="url(#arr_muted)"`;
+  };
+
+  const routeNode = (tier, y) => {
+    const r = p.routes[tier];
+    const isAct = tier === activeTier;
+    const badgeText = isAct
+      ? (evalRes.status === 'fail' ? '✕ 期待値と不一致' : (evalRes.status === 'warn' ? '⚠ PASS (境界)' : '✓ ACTIVE / PASS'))
+      : '待機ルート';
+    const badgeFill = isAct ? (evalRes.status === 'fail' ? '#dc2626' : r.color) : '#94a3b8';
+    return `
+      <g class="flow-node" onclick="setInspector('input')">
+        <rect class="node-bg" x="835" y="${y}" width="224" height="100" rx="12"
+              fill="${isAct ? r.bg : '#ffffff'}"
+              stroke="${isAct ? r.color : '#e2e8f0'}"
+              stroke-width="${isAct ? '2.6' : '1.4'}"
+              opacity="${isAct ? '1' : '0.68'}"/>
+        <rect x="849" y="${y + 12}" width="114" height="20" rx="999" fill="${badgeFill}"/>
+        <text x="906" y="${y + 26}" text-anchor="middle" font-size="10" font-weight="800" fill="#ffffff">${badgeText}</text>
+        <text x="849" y="${y + 52}" font-size="13" font-weight="800" fill="${isAct ? r.color : '#475569'}">${esc(r.label)}</text>
+        <text x="849" y="${y + 70}" font-size="10.8" fill="#475569">${esc(r.sub)}</text>
+        <text x="849" y="${y + 88}" font-size="10" font-family="ui-monospace,Consolas,monospace" fill="#64748b">route: "${esc(r.id)}"</text>
+      </g>
+    `;
+  };
+
+  const svgHtml = `
+    <defs>
+      <marker id="arr_in" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+      </marker>
+      <marker id="arr_muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#cbd5e1"/>
+      </marker>
+      <marker id="arr_high" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="${p.routes.high.color}"/>
+      </marker>
+      <marker id="arr_mid" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="${p.routes.mid.color}"/>
+      </marker>
+      <marker id="arr_low" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="${p.routes.low.color}"/>
+      </marker>
+    </defs>
+
+    <!-- Stage Header Labels -->
+    <text x="120" y="20" text-anchor="middle" font-size="11" font-weight="800" fill="#64748b">① INPUT NODE</text>
+    <text x="415" y="20" text-anchor="middle" font-size="11" font-weight="800" fill="#64748b">② DECISION NODE (decisions.ask 並列評価)</text>
+    <text x="680" y="20" text-anchor="middle" font-size="11" font-weight="800" fill="#64748b">③ GATE NODE</text>
+    <text x="947" y="20" text-anchor="middle" font-size="11" font-weight="800" fill="#64748b">④ ROUTE / ACTION</text>
+
+    <!-- Edges: Input -> 3 Questions -->
+    <path d="M 224 205 C 258 205, 254 88, 288 88" fill="none" stroke="#2563eb" stroke-width="2.2" class="edge-active" marker-end="url(#arr_in)"/>
+    <path d="M 224 205 L 288 205" fill="none" stroke="#2563eb" stroke-width="2.2" class="edge-active" marker-end="url(#arr_in)"/>
+    <path d="M 224 205 C 258 205, 254 322, 288 322" fill="none" stroke="#2563eb" stroke-width="2.2" class="edge-active" marker-end="url(#arr_in)"/>
+
+    <!-- Edges: 3 Questions -> Gate -->
+    <path d="M 540 88 C 570 88, 568 188, 598 188" fill="none" stroke="#2563eb" stroke-width="2.6" class="edge-active" marker-end="url(#arr_in)"/>
+    <path d="M 540 205 L 598 205" fill="none" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr_muted)"/>
+    <path d="M 540 322 C 570 322, 568 222, 598 222" fill="none" stroke="#0d9488" stroke-width="1.8" marker-end="url(#arr_muted)"/>
+
+    <!-- Edges: Gate -> 3 Output Routes -->
+    <path d="M 760 175 C 798 175, 796 88, 831 88" fill="none" ${edgeStyle('high')}/>
+    <path d="M 760 205 L 831 205" fill="none" ${edgeStyle('mid')}/>
+    <path d="M 760 235 C 798 235, 796 322, 831 322" fill="none" ${edgeStyle('low')}/>
+
+    <!-- Branch Condition Pills -->
+    <rect x="766" y="102" width="60" height="18" rx="5" fill="#ffffff" stroke="${activeTier === 'high' ? p.routes.high.color : '#cbd5e1'}"/>
+    <text x="796" y="114" text-anchor="middle" font-size="9.5" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="${activeTier === 'high' ? p.routes.high.color : '#64748b'}">&ge; ${th.toFixed(2)}</text>
+
+    <rect x="766" y="183" width="60" height="18" rx="5" fill="#ffffff" stroke="${activeTier === 'mid' ? p.routes.mid.color : '#cbd5e1'}"/>
+    <text x="796" y="195" text-anchor="middle" font-size="9.5" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="${activeTier === 'mid' ? p.routes.mid.color : '#64748b'}">${midLow.toFixed(2)}〜</text>
+
+    <rect x="766" y="294" width="60" height="18" rx="5" fill="#ffffff" stroke="${activeTier === 'low' ? p.routes.low.color : '#cbd5e1'}"/>
+    <text x="796" y="306" text-anchor="middle" font-size="9.5" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="${activeTier === 'low' ? p.routes.low.color : '#64748b'}">&lt; ${midLow.toFixed(2)}</text>
+
+    <!-- Node 1: INPUT -->
+    <g class="flow-node" onclick="setInspector('input')">
+      <rect class="node-bg" x="18" y="115" width="206" height="180" rx="14" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+      <rect x="18" y="115" width="206" height="32" rx="14" fill="#1e293b"/>
+      <rect x="18" y="135" width="206" height="12" fill="#1e293b"/>
+      <text x="32" y="136" font-size="11.5" font-weight="800" fill="#ffffff">Context Input (${tc.id})</text>
+      <text x="32" y="168" font-size="12" font-weight="800" fill="#0f172a">${esc(tc.title)}</text>
+      <rect x="30" y="178" width="182" height="58" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+      <text x="38" y="196" font-size="10.2" font-family="ui-monospace,Consolas,monospace" fill="#334155">${esc(truncate(tc.input, 23))}</text>
+      <text x="38" y="213" font-size="10.2" font-family="ui-monospace,Consolas,monospace" fill="#64748b">${esc(truncate(tc.input.slice(23), 23))}</text>
+      <text x="38" y="229" font-size="9.5" fill="#94a3b8">latency: ${tc.ms} ms</text>
+      <text x="32" y="256" font-size="10.5" font-weight="700" fill="#2563eb">呼出元: ${esc(p.caller)}</text>
+      <text x="32" y="276" font-size="10" fill="#64748b">クリックで入力・期待値を確認</text>
+    </g>
+
+    <!-- Node 2A: Boolean -->
+    <g class="flow-node" onclick="setInspector('questions')">
+      <rect class="node-bg" x="292" y="38" width="248" height="100" rx="12" fill="#ffffff" stroke="#93c5fd" stroke-width="1.8"/>
+      <rect x="304" y="49" width="58" height="18" rx="5" fill="#eff6ff"/>
+      <text x="333" y="61" text-anchor="middle" font-size="10" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="#2563eb">boolean</text>
+      <text x="370" y="62" font-size="12" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="#0f172a">${esc(q0.name)}</text>
+      <text x="304" y="83" font-size="10.5" fill="#475569">${esc(truncate(q0.instructions, 26))}</text>
+      <rect x="304" y="96" width="166" height="10" rx="5" fill="#e2e8f0"/>
+      <rect x="304" y="96" width="${Math.round(166 * tc.boolProb)}" height="10" rx="5" fill="#2563eb"/>
+      <line x1="${304 + Math.round(166 * th)}" y1="92" x2="${304 + Math.round(166 * th)}" y2="110" stroke="#0f172a" stroke-width="2.2"/>
+      <text x="528" y="105" text-anchor="end" font-size="12" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="#0f172a">${(tc.boolProb * 100).toFixed(0)}%</text>
+      <text x="304" y="126" font-size="9.5" fill="#64748b">黒線 = Gate しきい値 (${th.toFixed(2)})</text>
+    </g>
+
+    <!-- Node 2B: Choice -->
+    <g class="flow-node" onclick="setInspector('questions')">
+      <rect class="node-bg" x="292" y="155" width="248" height="100" rx="12" fill="#ffffff" stroke="#c4b5fd" stroke-width="1.8"/>
+      <rect x="304" y="166" width="52" height="18" rx="5" fill="#f5f3ff"/>
+      <text x="330" y="178" text-anchor="middle" font-size="10" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="#7c3aed">choice</text>
+      <text x="364" y="179" font-size="12" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="#0f172a">${esc(q1.name)}</text>
+      <text x="304" y="200" font-size="10.5" fill="#475569">${esc(truncate(q1.instructions, 26))}</text>
+      <rect x="304" y="213" width="128" height="22" rx="6" fill="#f5f3ff" stroke="#ddd6fe"/>
+      <text x="368" y="228" text-anchor="middle" font-size="11" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="#6d28d9">${esc(tc.choiceVal)}</text>
+      <text x="528" y="228" text-anchor="end" font-size="11" font-family="ui-monospace,Consolas,monospace" font-weight="700" fill="#475569">conf ${tc.choiceConf.toFixed(2)}</text>
+    </g>
+
+    <!-- Node 2C: Score -->
+    <g class="flow-node" onclick="setInspector('questions')">
+      <rect class="node-bg" x="292" y="272" width="248" height="100" rx="12" fill="#ffffff" stroke="#99f6e4" stroke-width="1.8"/>
+      <rect x="304" y="283" width="48" height="18" rx="5" fill="#f0fdfa"/>
+      <text x="328" y="295" text-anchor="middle" font-size="10" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="#0d9488">score</text>
+      <text x="360" y="296" font-size="12" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="#0f172a">${esc(q2.name)}</text>
+      <text x="304" y="317" font-size="10.5" fill="#475569">${esc(truncate(q2.instructions, 26))}</text>
+      <rect x="304" y="330" width="166" height="10" rx="5" fill="#e2e8f0"/>
+      <rect x="304" y="330" width="${Math.round(166 * (tc.scoreVal / 3))}" height="10" rx="5" fill="#0d9488"/>
+      <text x="528" y="339" text-anchor="end" font-size="11.5" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="#0f766e">${esc(tc.scoreLevel)} (${tc.scoreVal.toFixed(2)})</text>
+      <text x="304" y="358" font-size="9.5" fill="#64748b">スケール: 1.0 (Low) 〜 3.0 (High)</text>
+    </g>
+
+    <!-- Node 3: Threshold Gate -->
+    <g class="flow-node">
+      <rect class="node-bg" x="602" y="135" width="158" height="140" rx="14" fill="#0f172a" stroke="${activeRoute.color}" stroke-width="2.4"/>
+      <text x="681" y="160" text-anchor="middle" font-size="11" font-weight="800" fill="#93c5fd">THRESHOLD GATE</text>
+      <text x="681" y="185" text-anchor="middle" font-size="11" font-family="ui-monospace,Consolas,monospace" fill="#e2e8f0">${esc(q0.name)}</text>
+      <text x="681" y="216" text-anchor="middle" font-size="24" font-family="ui-monospace,Consolas,monospace" font-weight="800" fill="#ffffff">${tc.boolProb.toFixed(2)}</text>
+      <rect x="622" y="232" width="118" height="24" rx="6" fill="${activeRoute.color}"/>
+      <text x="681" y="248" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">→ ${esc(activeRoute.id)}</text>
+    </g>
+
+    <!-- Node 4A/4B/4C: Output Routes -->
+    ${routeNode('high', 38)}
+    ${routeNode('mid', 155)}
+    ${routeNode('low', 272)}
+  `;
+
+  document.getElementById('decisionFlowSvg').innerHTML = svgHtml;
+
+  // Update MCP JSON output
+  const mcpPayload = {
+    profileId: p.id,
+    testCase: tc.id,
+    threshold: th,
+    route: activeRoute.id,
+    testAssertion: {
+      expectedRoute: tc.expectRoute,
+      passed: evalRes.status !== 'fail'
+    },
+    answers: {
+      [q0.name]: { kind: 'boolean', probability: tc.boolProb },
+      [q1.name]: { kind: 'choice', value: tc.choiceVal, confidence: tc.choiceConf },
+      [q2.name]: { kind: 'score', level: tc.scoreLevel, score: tc.scoreVal }
+    }
+  };
+  document.getElementById('mcpJsonOutput').textContent = JSON.stringify(mcpPayload, null, 2);
+
+  renderInspector();
+}
+
+function renderInspector() {
+  const p = PRESETS[currentPresetKey];
+  const th = parseFloat(document.getElementById('thresholdSlider').value);
+  const tc = p.unitTests[currentTestIndex];
+  const evalRes = getTestStatus(p, tc, th);
+  const body = document.getElementById('inspectorBody');
+
+  if (currentInspector === 'input') {
+    document.getElementById('inspectorTitle').textContent = `選択中ケース: ${tc.id} (${tc.title})`;
+    const statusText = evalRes.status === 'fail' ? 'FAIL (しきい値調整が必要)' : (evalRes.status === 'warn' ? 'PASS (境界に近接)' : 'PASS');
+    body.innerHTML = `
+      <div style="font-family:var(--mono);font-size:12px;background:#fff;border:1px solid var(--border);border-radius:8px;padding:9px 10px;margin-bottom:8px;word-break:break-word;">
+        ${esc(tc.input)}
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;">
+        <span>期待ルート: <code>${esc(tc.expectRoute)}</code> / 実判定: <code>${esc(evalRes.actualRoute)}</code></span>
+        <span class="ut-pill ${evalRes.status}">${statusText}</span>
+      </div>
+    `;
+  } else {
+    document.getElementById('inspectorTitle').textContent = `プロファイル設問定義 (${p.id})`;
+    body.innerHTML = p.questions.map(q => `
+      <div style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:7px 10px;margin-bottom:6px;font-size:12px;">
+        <div style="display:flex;justify-content:space-between;gap:6px;">
+          <strong style="font-family:var(--mono);">${esc(q.name)}</strong>
+          <span class="kind-pill ${q.kind}">${q.kind}</span>
+        </div>
+        <div style="color:var(--text-2);margin-top:2px;">${esc(q.instructions)}</div>
+        <div style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);margin-top:2px;">${esc(q.meta)}</div>
+      </div>
+    `).join('');
+  }
+}
+
+renderFlow();
+</script>
+</body>
+</html>

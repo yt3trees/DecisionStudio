@@ -1,0 +1,452 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Decision.Web;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace Decision.Desktop;
+
+internal sealed class MainForm : Form
+{
+    private const string AppTitle = "Decision Studio";
+    private const int MaxBatchFiles = 500;
+    private const long MaxFileBytes = 5 * 1024 * 1024;
+
+    private readonly string[] _args;
+    private readonly WebView2 _webView;
+    private readonly Label _statusLabel;
+    private readonly MenuStrip _menu;
+    private readonly WindowPlacement? _savedState;
+    private WebApplication? _webApp;
+    private string? _baseUrl;
+
+
+    public MainForm(string[] args)
+    {
+        _args = args;
+        _savedState = WindowPlacement.Load();
+        Text = AppTitle;
+        MinimumSize = new Size(960, 600);
+        BackColor = Theme.Shell;
+        ForeColor = Theme.Text;
+        Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? Application.ExecutablePath);
+        RestoreWindowPlacement();
+
+        _statusLabel = new Label
+        {
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter,
+            ForeColor = Theme.Muted,
+            Font = new Font("Segoe UI", 12f),
+            Text = Strings.Starting
+        };
+        _webView = new WebView2
+        {
+            Dock = DockStyle.Fill,
+            DefaultBackgroundColor = Theme.Shell,
+            Visible = false
+        };
+        _menu = BuildMenu();
+
+        Controls.Add(_webView);
+        Controls.Add(_statusLabel);
+        Controls.Add(_menu);
+        MainMenuStrip = _menu;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        NativeMethods.ApplyDarkTitleBar(Handle, Theme.Shell, Theme.Text);
+    }
+
+    protected override async void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        try
+        {
+            _baseUrl = await StartWebServerAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowFatal($"{Strings.ServerStartFailed}\n\n{ex.Message}");
+            return;
+        }
+
+        try
+        {
+            var userDataFolder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "DecisionStudio",
+                "WebView2");
+            var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder);
+            await _webView.EnsureCoreWebView2Async(environment);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            var open = MessageBox.Show(
+                this,
+                Strings.WebViewMissing,
+                AppTitle,
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+            if (open == DialogResult.Yes)
+            {
+                OpenExternal(_baseUrl);
+                _statusLabel.Text = Strings.ShowingInBrowser(_baseUrl);
+            }
+            else
+            {
+                Close();
+            }
+
+            return;
+        }
+        catch (Exception ex)
+        {
+            ShowFatal($"{Strings.WebViewInitFailed}\n\n{ex.Message}");
+            return;
+        }
+
+        var core = _webView.CoreWebView2;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.Settings.AreDevToolsEnabled = Debugger.IsAttached || _args.Contains("--devtools");
+        core.DocumentTitleChanged += (_, _) =>
+        {
+            var title = core.DocumentTitle;
+            Text = string.IsNullOrWhiteSpace(title) || title.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? AppTitle : title;
+        };
+        core.NewWindowRequested += (_, args) =>
+        {
+            args.Handled = true;
+            OpenExternal(args.Uri);
+        };
+        core.NavigationStarting += (_, args) =>
+        {
+            if (!IsAppUrl(args.Uri))
+            {
+                args.Cancel = true;
+                OpenExternal(args.Uri);
+            }
+        };
+        core.WebMessageReceived += OnWebMessageReceived;
+
+        if (_savedState is { Zoom: > 0.4 and < 3 } saved)
+        {
+            _webView.ZoomFactor = saved.Zoom;
+        }
+
+        _webView.Source = new Uri(_baseUrl);
+        _webView.Visible = true;
+        _statusLabel.Visible = false;
+    }
+
+    protected override async void OnFormClosing(FormClosingEventArgs e)
+    {
+        SaveWindowPlacement();
+        base.OnFormClosing(e);
+        if (_webApp is null)
+        {
+            return;
+        }
+
+        var app = _webApp;
+        _webApp = null;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await app.StopAsync(cts.Token);
+            await app.DisposeAsync();
+        }
+        catch
+        {
+            // Shutting down; nothing more to do.
+        }
+    }
+
+    private void RestoreWindowPlacement()
+    {
+        if (_savedState is not null && _savedState.IsVisibleOnAnyScreen())
+        {
+            StartPosition = FormStartPosition.Manual;
+            Bounds = _savedState.Bounds;
+            if (_savedState.Maximized)
+            {
+                WindowState = System.Windows.Forms.FormWindowState.Maximized;
+            }
+
+            return;
+        }
+
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1600, 960);
+        Size = new Size(Math.Min(1600, area.Width - 40), Math.Min(980, area.Height - 40));
+        StartPosition = FormStartPosition.CenterScreen;
+    }
+
+    private void SaveWindowPlacement()
+    {
+        var bounds = WindowState == System.Windows.Forms.FormWindowState.Normal ? Bounds : RestoreBounds;
+        new WindowPlacement
+        {
+            X = bounds.X,
+            Y = bounds.Y,
+            Width = bounds.Width,
+            Height = bounds.Height,
+            Maximized = WindowState == System.Windows.Forms.FormWindowState.Maximized,
+            Zoom = _webView.CoreWebView2 is null ? _savedState?.Zoom ?? 1.0 : _webView.ZoomFactor
+        }.Save();
+    }
+
+    private MenuStrip BuildMenu()
+    {
+        var menu = new MenuStrip
+        {
+            Renderer = new DarkMenuRenderer(),
+            BackColor = Theme.Shell,
+            ForeColor = Theme.Text,
+            Font = new Font("Segoe UI", 9.5f),
+            Padding = new Padding(6, 3, 0, 3)
+        };
+
+        ToolStripMenuItem Item(string text, string? shortcut, Action onClick)
+        {
+            var item = new ToolStripMenuItem(text) { ShortcutKeyDisplayString = shortcut, ForeColor = Theme.Text };
+            item.Click += (_, _) => onClick();
+            return item;
+        }
+
+        ToolStripMenuItem Cmd(string text, string? shortcut, string command) => Item(text, shortcut, () => SendCommand(command));
+
+        ToolStripMenuItem Root(string text, params ToolStripItem[] items)
+        {
+            var root = new ToolStripMenuItem(text) { ForeColor = Theme.Text };
+            root.DropDown.BackColor = Theme.Panel;
+            root.DropDownItems.AddRange(items);
+            return root;
+        }
+
+
+        menu.Items.AddRange(
+        [
+            Root(Strings.MenuFile,
+                Cmd(Strings.NewProfile, "Ctrl+N", "new-profile"),
+                Cmd(Strings.NewFolder, null, "new-folder"),
+                Cmd(Strings.OpenInputFile, "Ctrl+O", "open-file"),
+                new ToolStripSeparator(),
+                Cmd(Strings.Save, "Ctrl+S", "save"),
+                new ToolStripSeparator(),
+                Item(Strings.OpenProfilesFolder, null, OpenProfilesFolder),
+                new ToolStripSeparator(),
+                Item(Strings.Exit, "Alt+F4", Close)),
+            Root(Strings.MenuRun,
+                Cmd(Strings.RunDecision, "Ctrl+Enter", "run"),
+                Cmd(Strings.RunTests, "Ctrl+Shift+Enter", "run-tests"),
+                Cmd(Strings.RunAllSuites, null, "run-all"),
+                new ToolStripSeparator(),
+                Cmd(Strings.MockMode, null, "mode-mock"),
+                Cmd(Strings.LiveMode, null, "mode-live")),
+            Root(Strings.MenuView,
+                Cmd(Strings.Sidebar, "Ctrl+B", "toggle-sidebar"),
+                Cmd(Strings.SearchProfiles, "Ctrl+K", "search"),
+                Cmd(Strings.History, "Ctrl+H", "history"),
+                new ToolStripSeparator(),
+                Cmd(Strings.UnitTestsTab, "Ctrl+1", "tab-1"),
+                Cmd(Strings.QuestionsRoutesTab, "Ctrl+2", "tab-2"),
+                Cmd(Strings.BatchTab, "Ctrl+3", "tab-3"),
+                Cmd("JSON", "Ctrl+4", "tab-4"),
+                new ToolStripSeparator(),
+                Item(Strings.ZoomIn, Strings.ZoomInShortcut, () => SetZoom(_webView.ZoomFactor + 0.1)),
+                Item(Strings.ZoomOut, Strings.ZoomOutShortcut, () => SetZoom(_webView.ZoomFactor - 0.1)),
+                Item("100%", "Ctrl+0", () => SetZoom(1.0)),
+                new ToolStripSeparator(),
+                Cmd(Strings.Reload, "F5", "reload")),
+            Root(Strings.MenuHelp,
+                Cmd(Strings.Manual, "F1", "manual"),
+                Cmd(Strings.McpCli, null, "mcp"),
+                new ToolStripSeparator(),
+                Item(Strings.About, null, ShowAbout))
+        ]);
+        return menu;
+    }
+
+    private void SetZoom(double zoom)
+    {
+        if (_webView.CoreWebView2 is not null)
+        {
+            _webView.ZoomFactor = Math.Clamp(Math.Round(zoom, 2), 0.5, 2.0);
+        }
+    }
+
+    private void SendCommand(string command)
+    {
+        if (_webView.CoreWebView2 is null)
+        {
+            return;
+        }
+
+        _webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { command }));
+        _webView.Focus();
+    }
+
+    private void OpenProfilesFolder()
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "profiles");
+        OpenExternal(Directory.Exists(dir) ? dir : AppContext.BaseDirectory);
+    }
+
+    private void ShowAbout()
+    {
+        var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
+        MessageBox.Show(this, $"Decision Studio\n{Strings.AboutVersion(version.Split('+')[0])}\n\n{AppContext.BaseDirectory}", AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        JsonNode? request;
+        try
+        {
+            request = JsonNode.Parse(e.WebMessageAsJson);
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+
+        var id = request?["id"]?.GetValue<int>() ?? 0;
+        var type = request?["type"]?.GetValue<string>();
+        try
+        {
+            object? result = type switch
+            {
+                "openFiles" => OpenFiles(request?["multiple"]?.GetValue<bool>() ?? false),
+                "pickFolder" => PickFolder(request?["initial"]?.GetValue<string>()),
+                _ => throw new InvalidOperationException($"Unknown request: {type}")
+            };
+            Reply(new { id, result });
+        }
+        catch (Exception ex)
+        {
+            Reply(new { id, error = ex.Message });
+        }
+
+    }
+
+    private void Reply(object payload) =>
+        _webView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
+
+    private List<object>? OpenFiles(bool multiple)
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = multiple ? Strings.SelectFilesToEvaluate : Strings.OpenInputFile.TrimEnd('…'),
+            Multiselect = multiple,
+            Filter = Strings.FileFilter,
+            RestoreDirectory = true
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return null;
+        }
+
+        if (dialog.FileNames.Length > MaxBatchFiles)
+        {
+            throw new InvalidOperationException(Strings.TooManyFiles(MaxBatchFiles));
+        }
+
+        var results = new List<object>();
+        foreach (var path in dialog.FileNames)
+        {
+            var info = new FileInfo(path);
+            var text = info.Length > MaxFileBytes
+                ? ReadPrefix(path, MaxFileBytes)
+                : File.ReadAllText(path);
+            results.Add(new
+            {
+                name = info.Name,
+                text,
+                lastModified = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds()
+            });
+        }
+
+        return results;
+    }
+
+    private static string ReadPrefix(string path, long maxBytes)
+    {
+        using var reader = new StreamReader(path);
+        var buffer = new char[maxBytes];
+        var read = reader.ReadBlock(buffer, 0, buffer.Length);
+        return new string(buffer, 0, read);
+    }
+
+    private string? PickFolder(string? initial)
+    {
+        using var dialog = new FolderBrowserDialog
+        {
+            Description = Strings.SelectFolderToEvaluate,
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = false
+        };
+        if (!string.IsNullOrWhiteSpace(initial) && Directory.Exists(initial))
+        {
+            dialog.InitialDirectory = initial;
+        }
+
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
+    }
+
+    private async Task<string> StartWebServerAsync()
+    {
+        var baseDir = AppContext.BaseDirectory;
+        _webApp = DecisionWebApp.Create(_args.Where(a => a != "--devtools").ToArray(), new DecisionWebAppOptions
+        {
+            ContentRootPath = baseDir,
+            WebRootPath = Path.Combine(baseDir, "wwwroot"),
+            Urls = ["http://127.0.0.1:0"]
+        });
+        await _webApp.StartAsync();
+        var address = DecisionWebApp.GetListeningAddress(_webApp)
+            ?? throw new InvalidOperationException("Listening address is unavailable.");
+        return address.TrimEnd('/') + "/";
+    }
+
+    private bool IsAppUrl(string uri)
+    {
+        if (_baseUrl is null)
+        {
+            return true;
+        }
+
+        return uri.StartsWith(_baseUrl, StringComparison.OrdinalIgnoreCase)
+            || uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)
+            || uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+            || uri.StartsWith("blob:", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void OpenExternal(string? uri)
+    {
+        if (string.IsNullOrWhiteSpace(uri))
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+        }
+        catch
+        {
+            // Ignore failures to launch the external browser.
+        }
+    }
+
+    private void ShowFatal(string message)
+    {
+        MessageBox.Show(this, message, AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        Close();
+    }
+}

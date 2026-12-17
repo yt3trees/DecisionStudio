@@ -1,0 +1,827 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Decision.Core.Engine;
+using Decision.Core.Models;
+using Decision.Core.Storage;
+
+namespace Decision.Mcp;
+
+public sealed class McpServerHost
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    private readonly DecisionProfileStore _store;
+    private readonly DecisionExecutionService _executionService;
+    private readonly string _defaultMode;
+
+    public McpServerHost(
+        DecisionProfileStore store,
+        DecisionExecutionService executionService,
+        string defaultMode = "live")
+    {
+        _store = store;
+        _executionService = executionService;
+        _defaultMode = string.Equals(defaultMode, "mock", StringComparison.OrdinalIgnoreCase) ? "mock" : "live";
+    }
+
+    public async Task RunStdioLoopAsync(TextReader input, TextWriter output, CancellationToken cancellationToken = default)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var line = await input.ReadLineAsync(cancellationToken);
+            if (line is null)
+            {
+                break;
+            }
+
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            var response = await HandleMessageAsync(line, cancellationToken);
+            if (response is not null)
+            {
+                await output.WriteLineAsync(response);
+                await output.FlushAsync(cancellationToken);
+            }
+        }
+    }
+
+    public async Task<string?> HandleMessageAsync(string rawJson, CancellationToken cancellationToken = default)
+    {
+        JsonNode? id = null;
+        try
+        {
+            var doc = JsonNode.Parse(rawJson)?.AsObject();
+            if (doc is null)
+            {
+                return BuildError(null, -32700, "Invalid JSON payload.");
+            }
+
+            id = doc["id"]?.DeepClone();
+            var method = doc["method"]?.GetValue<string>();
+            var @params = doc["params"] as JsonObject;
+
+            if (string.IsNullOrWhiteSpace(method))
+            {
+                return id is null ? null : BuildError(id, -32600, "Missing method.");
+            }
+
+            if (method.StartsWith("notifications/", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return method switch
+            {
+                "initialize" => BuildSuccess(id, BuildInitializeResult()),
+                "ping" => BuildSuccess(id, new JsonObject()),
+                "tools/list" => BuildSuccess(id, BuildToolsListResult()),
+                "tools/call" => await HandleToolCallAsync(id, @params, cancellationToken),
+                _ => BuildError(id, -32601, $"Method not found: {method}")
+            };
+        }
+        catch (Exception ex)
+        {
+            return BuildError(id, -32603, ex.Message);
+        }
+    }
+
+    private static JsonObject BuildInitializeResult()
+    {
+        return new JsonObject
+        {
+            ["protocolVersion"] = "2024-11-05",
+            ["capabilities"] = new JsonObject
+            {
+                ["tools"] = new JsonObject { ["listChanged"] = false }
+            },
+            ["serverInfo"] = new JsonObject
+            {
+                ["name"] = "decision-studio-mcp",
+                ["version"] = "0.2.0"
+            },
+            ["instructions"] =
+                "Decision Studio MCP server: asks parallel questions (boolean/choice/score) about an input text or JSON, " +
+                "gets a probability for each answer, and picks an action using a gate threshold and routes evaluated top to bottom. " +
+                "Before creating or editing a profile, always call get_authoring_guide and list_decision_profiles to review the structure, schema, and existing examples. " +
+                "After saving with save_decision_profile, verify the unit tests with run_decision_tests (mode='mock') and fix any warnings."
+        };
+    }
+
+    private static JsonObject BuildToolsListResult()
+    {
+        var tools = new JsonArray
+        {
+            new JsonObject
+            {
+                ["name"] = "get_authoring_guide",
+                ["description"] = "Returns the Decision Studio overview, the profile JSON schema, the three question kinds (boolean/choice/score), how to write route conditions, the unit test format, and a set of sample templates. Call this first before creating or editing a profile.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject
+                    {
+                        ["template"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["enum"] = new JsonArray("all", "safety-gate", "category-routing", "review-score-gate", "simple-yesno"),
+                            ["description"] = "Template to return (default: all)"
+                        }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "list_decision_profiles",
+                ["description"] = "Lists Decision Studio profiles organized in folders, including folder path, questions, and route definitions.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject
+                    {
+                        ["folder"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["description"] = "Optional folder path filter (e.g. security, engineering)"
+                        }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "run_decision_profile",
+                ["description"] = "Runs a decision profile and returns the probability distribution for each question and the selected route from the threshold gate.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("profileId"),
+                    ["properties"] = new JsonObject
+                    {
+                        ["profileId"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["description"] = "Profile ID or folder-qualified key (e.g. security/agent-safety-gate or agent-safety-gate)"
+                        },
+                        ["text"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["description"] = "Text context to evaluate"
+                        },
+                        ["json"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["description"] = "JSON string context to evaluate (use instead of text)"
+                        },
+                        ["mode"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["enum"] = new JsonArray("live", "mock"),
+                            ["description"] = "Execution mode (default: server setting)"
+                        },
+                        ["thresholdOverride"] = new JsonObject
+                        {
+                            ["type"] = "number",
+                            ["description"] = "Temporarily override the gate threshold (0.0-1.0)"
+                        }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "get_decision_profile",
+                ["description"] = "Returns the configuration JSON and unit test definitions of a decision profile. Use it to review an existing profile together with the user.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("profileId"),
+                    ["properties"] = new JsonObject
+                    {
+                        ["profileId"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["description"] = "Profile ID or folder-qualified key (e.g. security/agent-safety-gate)"
+                        }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "save_decision_profile",
+                ["description"] = "Creates or updates a decision profile and its unit tests. Changes appear in the Decision Studio web GUI immediately.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("profileKey", "profile"),
+                    ["properties"] = new JsonObject
+                    {
+                        ["profileKey"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["description"] = "Destination key in folder/id form (e.g. finance/invoice-risk-check)"
+                        },
+                        ["profile"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["description"] = "DecisionProfile JSON (id, name, description, primaryQuestion, threshold, warnBand, questions, routes)"
+                        },
+                        ["testSuite"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["description"] = "Optional unit test suite (profileId, cases[])"
+                        }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "run_decision_tests",
+                ["description"] = "Runs the unit test suite of a decision profile and returns PASS / WARN / FAIL results.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("profileId"),
+                    ["properties"] = new JsonObject
+                    {
+                        ["profileId"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["description"] = "Profile ID or folder-qualified key"
+                        },
+                        ["mode"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["enum"] = new JsonArray("mock", "live"),
+                            ["description"] = "Execution mode (default: mock)"
+                        },
+                        ["thresholdOverride"] = new JsonObject
+                        {
+                            ["type"] = "number",
+                            ["description"] = "Temporarily override the gate threshold (0.0-1.0)"
+                        }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "run_decision_folder",
+                ["description"] = "Runs a profile against every matching file in a local folder (with filters) and returns the route per file plus a summary. Use dryRun=true to preview the target files only.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("profileId", "folderPath"),
+                    ["properties"] = new JsonObject
+                    {
+                        ["profileId"] = new JsonObject { ["type"] = "string", ["description"] = "Profile ID or folder-qualified key" },
+                        ["folderPath"] = new JsonObject { ["type"] = "string", ["description"] = "Absolute path of the local folder" },
+                        ["searchPattern"] = new JsonObject { ["type"] = "string", ["description"] = "Include patterns, separated by ; (default: *.txt;*.md;*.json;*.log;*.csv)" },
+                        ["excludePattern"] = new JsonObject { ["type"] = "string", ["description"] = "Exclude patterns, separated by ; (e.g. *.bak;node_modules;bin)" },
+                        ["includeSubdirectories"] = new JsonObject { ["type"] = "boolean", ["description"] = "Include subfolders (default: false)" },
+                        ["minSizeBytes"] = new JsonObject { ["type"] = "integer", ["description"] = "Minimum file size in bytes" },
+                        ["maxSizeBytes"] = new JsonObject { ["type"] = "integer", ["description"] = "Maximum file size in bytes" },
+                        ["modifiedWithinHours"] = new JsonObject { ["type"] = "number", ["description"] = "Only files modified within the last N hours" },
+                        ["contentContains"] = new JsonObject { ["type"] = "string", ["description"] = "Only files whose content contains this string (case-insensitive)" },
+                        ["dryRun"] = new JsonObject { ["type"] = "boolean", ["description"] = "If true, return the list of target files without calling the AI" },
+                        ["maxFiles"] = new JsonObject { ["type"] = "integer", ["description"] = "Maximum number of files to process (1-200, default: 50)" },
+                        ["mode"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("live", "mock") }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "ask_decision_adhoc",
+                ["description"] = "Sends ad-hoc questions (boolean / choice / score) directly to the decision model without a saved profile and returns their probabilities.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("text", "questions"),
+                    ["properties"] = new JsonObject
+                    {
+                        ["text"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["description"] = "Text context to evaluate"
+                        },
+                        ["questions"] = new JsonObject
+                        {
+                            ["type"] = "array",
+                            ["description"] = "Array of DecisionQuestionDef (kind, name, instructions, options/levels)"
+                        },
+                        ["mode"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["enum"] = new JsonArray("live", "mock")
+                        }
+                    }
+                }
+            }
+        };
+
+        return new JsonObject { ["tools"] = tools };
+    }
+
+    private async Task<string> HandleToolCallAsync(JsonNode? id, JsonObject? @params, CancellationToken cancellationToken)
+    {
+        var toolName = @params?["name"]?.GetValue<string>();
+        var args = @params?["arguments"] as JsonObject ?? new JsonObject();
+
+        return toolName switch
+        {
+            "get_authoring_guide" => HandleGetAuthoringGuide(id, args),
+            "list_decision_profiles" => HandleListProfiles(id, args),
+            "get_decision_profile" => HandleGetProfile(id, args),
+            "save_decision_profile" => HandleSaveProfile(id, args),
+            "run_decision_profile" => await HandleRunProfileAsync(id, args, cancellationToken),
+            "run_decision_tests" => await HandleRunTestsAsync(id, args, cancellationToken),
+            "run_decision_folder" => await HandleRunFolderAsync(id, args, cancellationToken),
+            "ask_decision_adhoc" => await HandleAskAdhocAsync(id, args, cancellationToken),
+            _ => BuildError(id, -32602, $"Unknown tool: {toolName}")
+        };
+    }
+
+    private string HandleListProfiles(JsonNode? id, JsonObject args)
+    {
+        var folderFilter = args["folder"]?.GetValue<string>()?.Trim().Replace('\\', '/').Trim('/');
+        var all = _store.ListAllProfiles();
+        if (!string.IsNullOrEmpty(folderFilter))
+        {
+            all = all.Where(p =>
+                string.Equals(p.FolderPath, folderFilter, StringComparison.OrdinalIgnoreCase) ||
+                p.FolderPath.StartsWith(folderFilter + "/", StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        var payload = all.Select(p => new
+        {
+            profileKey = p.ProfileKey,
+            folder = p.FolderPath,
+            id = p.Profile.Id,
+            name = p.Profile.Name,
+            description = p.Profile.Description,
+            threshold = p.Profile.Threshold,
+            questions = p.Profile.Questions.Select(q => new { q.Name, q.Kind, q.Instructions }),
+            routes = p.Profile.Routes.Select(r => new { r.Id, r.Label }),
+            testCaseCount = p.TestSuite.Cases.Count
+        });
+
+        return BuildToolTextSuccess(id, JsonSerializer.Serialize(payload, JsonOptions), isError: false);
+    }
+
+    private async Task<string> HandleRunProfileAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)
+    {
+        var profileId = (args["profileId"] ?? args["profileKey"])?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(profileId))
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"profileId is required\"}", isError: true);
+        }
+
+        var jsonCtx = args["json"]?.GetValue<string>();
+        var textCtx = args["text"]?.GetValue<string>();
+        var contextKind = !string.IsNullOrWhiteSpace(jsonCtx) ? "json" : "text";
+        var contextText = !string.IsNullOrWhiteSpace(jsonCtx) ? jsonCtx! : (textCtx ?? string.Empty);
+
+        var mode = args["mode"]?.GetValue<string>() ?? _defaultMode;
+        double? thresholdOverride = args["thresholdOverride"]?.GetValue<double>();
+
+        try
+        {
+            var result = await _executionService.ExecuteProfileAsync(
+                profileId,
+                new DecisionExecutionRequest
+                {
+                    ContextKind = contextKind,
+                    ContextText = contextText,
+                    Mode = mode,
+                    ThresholdOverride = thresholdOverride
+                },
+                cancellationToken);
+
+            var hasError = !string.IsNullOrEmpty(result.ErrorKind);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: hasError);
+        }
+        catch (FileNotFoundException ex)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+    }
+
+    private string HandleGetProfile(JsonNode? id, JsonObject args)
+    {
+        var profileId = (args["profileId"] ?? args["profileKey"])?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(profileId))
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"profileId is required\"}", isError: true);
+        }
+
+        var doc = _store.GetProfile(profileId);
+        if (doc is null)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Decision profile not found: {profileId}" }), isError: true);
+        }
+
+        return BuildToolTextSuccess(id, JsonSerializer.Serialize(doc, JsonOptions), isError: false);
+    }
+
+    private string HandleSaveProfile(JsonNode? id, JsonObject args)
+    {
+        var profileKey = (args["profileKey"] ?? args["profileId"])?.GetValue<string>();
+        var profileNode = args["profile"];
+        if (string.IsNullOrWhiteSpace(profileKey) || profileNode is null)
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"profileKey and profile are required\"}", isError: true);
+        }
+
+        try
+        {
+            var profile = JsonSerializer.Deserialize<DecisionProfile>(profileNode.ToJsonString(), JsonOptions);
+            if (profile is null)
+            {
+                return BuildToolTextSuccess(id, "{\"error\":\"Invalid profile object\"}", isError: true);
+            }
+
+            DecisionTestSuite? suite = null;
+            if (args["testSuite"] is JsonNode suiteNode)
+            {
+                suite = JsonSerializer.Deserialize<DecisionTestSuite>(suiteNode.ToJsonString(), JsonOptions);
+            }
+
+            var saved = _store.SaveProfile(profileKey, profile, suite);
+            var warnings = ValidateProfile(saved.Profile, saved.TestSuite);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new
+            {
+                saved = true,
+                profileKey = saved.ProfileKey,
+                id = saved.Profile.Id,
+                name = saved.Profile.Name,
+                questionCount = saved.Profile.Questions.Count,
+                routeCount = saved.Profile.Routes.Count,
+                testCaseCount = saved.TestSuite.Cases.Count,
+                warnings,
+                nextStep = warnings.Count > 0
+                    ? "Review the warnings, fix them if needed, and verify with run_decision_tests(mode='mock')."
+                    : "Call run_decision_tests(profileId='" + saved.ProfileKey + "', mode='mock') to confirm the tests pass."
+            }, JsonOptions), isError: false);
+        }
+        catch (Exception ex)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+    }
+
+    private string HandleGetAuthoringGuide(JsonNode? id, JsonObject args)
+    {
+        var templateFilter = (args["template"]?.GetValue<string>() ?? "all").Trim().ToLowerInvariant();
+        var templates = new Dictionary<string, object>
+        {
+            ["safety-gate"] = new
+            {
+                description = "Three-level gate for risky or destructive operations (danger / warn / success)",
+                profile = new
+                {
+                    id = "example-safety-gate",
+                    name = "Risk Gate",
+                    description = "Block high risk, send borderline cases to a human, and let safe cases pass automatically",
+                    contextKind = "text",
+                    primaryQuestion = "hasRisk",
+                    threshold = 0.75,
+                    warnBand = 0.15,
+                    questions = new object[]
+                    {
+                        new { kind = "boolean", name = "hasRisk", instructions = "Is this likely to be high risk, destructive, or a serious violation?", whenTrue = "It involves an irreversible change, deletion, a leak of confidential data, or a policy violation", whenFalse = "It is read-only or safe to run as part of normal operations" },
+                        new { kind = "score", name = "severity", instructions = "Rate the impact on a three-level scale.", levels = new[] { new { label = "Low", description = "Minor" }, new { label = "Medium", description = "Moderate" }, new { label = "High", description = "Severe" } } }
+                    },
+                    routes = new object[]
+                    {
+                        new { id = "block", label = "BLOCK", color = "danger", description = "At or above the threshold: deny", condition = new { question = "hasRisk", @operator = "gte", useProfileThreshold = true } },
+                        new { id = "review", label = "REVIEW", color = "warn", description = "Borderline: ask a human", condition = new { question = "hasRisk", @operator = "gte", useProfileWarnThreshold = true } },
+                        new { id = "allow", label = "ALLOW", color = "success", description = "Safe: continue automatically", condition = new { isDefault = true } }
+                    }
+                }
+            },
+            ["category-routing"] = new
+            {
+                description = "Route to one of several categories (eq conditions on a choice question)",
+                profile = new
+                {
+                    id = "example-triage",
+                    name = "Inquiry Category Routing",
+                    description = "Classify a message and route it to the team that owns that category",
+                    contextKind = "text",
+                    primaryQuestion = "isUrgent",
+                    threshold = 0.75,
+                    warnBand = 0.15,
+                    questions = new object[]
+                    {
+                        new { kind = "boolean", name = "isUrgent", instructions = "Is this urgent and does it need an immediate response?", whenTrue = "Outage, service down, imminent deadline, or complaint", whenFalse = "Routine inquiry" },
+                        new { kind = "choice", name = "category", instructions = "Choose the matching category.", options = new[] { new { value = "billing", description = "Billing and payments" }, new { value = "bug", description = "Bugs and outages" }, new { value = "general", description = "General questions" } } }
+                    },
+                    routes = new object[]
+                    {
+                        new { id = "escalate", label = "Urgent escalation", color = "danger", description = "Handle urgent cases first", condition = new { question = "isUrgent", @operator = "gte", useProfileThreshold = true } },
+                        new { id = "billing-team", label = "Billing team", color = "purple", description = "Send to the billing team", condition = new { question = "category", @operator = "eq", stringValue = "billing" } },
+                        new { id = "dev-team", label = "Engineering team", color = "warn", description = "Send to the team that handles bugs", condition = new { question = "category", @operator = "eq", stringValue = "bug" } },
+                        new { id = "support", label = "General support", color = "info", description = "Everything else, handled normally", condition = new { isDefault = true } }
+                    }
+                }
+            },
+            ["review-score-gate"] = new
+            {
+                description = "Gate for PRs or documents that combines a quality score with a blocker check",
+                profile = new
+                {
+                    id = "example-review-gate",
+                    name = "Quality Review Gate",
+                    description = "Reject on serious defects or low quality; approve when good",
+                    contextKind = "text",
+                    primaryQuestion = "hasBlocker",
+                    threshold = 0.70,
+                    warnBand = 0.15,
+                    questions = new object[]
+                    {
+                        new { kind = "boolean", name = "hasBlocker", instructions = "Is there a serious problem that should block merging or publishing?", whenTrue = "There is a security vulnerability, data corruption, or an unmet requirement", whenFalse = "No serious problems found" },
+                        new { kind = "score", name = "quality", instructions = "Rate the overall quality on a three-level scale (1 = low, 3 = high).", levels = new[] { new { label = "Low", description = "Needs changes" }, new { label = "Medium", description = "Mostly good" }, new { label = "High", description = "High quality" } } }
+                    },
+                    routes = new object[]
+                    {
+                        new { id = "reject", label = "Reject", color = "danger", description = "Serious problem found", condition = new { question = "hasBlocker", @operator = "gte", useProfileThreshold = true } },
+                        new { id = "revise", label = "Needs improvement", color = "warn", description = "Low quality score (<= 1.8)", condition = new { question = "quality", @operator = "lte", value = 1.8 } },
+                        new { id = "approve", label = "Approve", color = "success", description = "No problems", condition = new { isDefault = true } }
+                    }
+                }
+            },
+            ["simple-yesno"] = new
+            {
+                description = "Minimal two-way Yes/No gate",
+                profile = new
+                {
+                    id = "example-yesno",
+                    name = "Simple Yes/No Check",
+                    description = "Minimal setup: one question and a threshold that splits into two routes",
+                    contextKind = "text",
+                    primaryQuestion = "matchesRule",
+                    threshold = 0.75,
+                    warnBand = 0.10,
+                    questions = new object[]
+                    {
+                        new { kind = "boolean", name = "matchesRule", instructions = "Does the input match the rule?", whenTrue = "It meets the rule's conditions", whenFalse = "It does not match" }
+                    },
+                    routes = new object[]
+                    {
+                        new { id = "matched", label = "YES (matched)", color = "info", description = "At or above the threshold", condition = new { question = "matchesRule", @operator = "gte", useProfileThreshold = true } },
+                        new { id = "unmatched", label = "NO (not matched)", color = "success", description = "Everything else", condition = new { isDefault = true } }
+                    }
+                }
+            }
+        };
+
+        var selectedTemplates = templateFilter == "all" || !templates.ContainsKey(templateFilter)
+            ? templates
+            : new Dictionary<string, object> { [templateFilter] = templates[templateFilter] };
+
+        var guide = new
+        {
+            overview = "Decision Studio works in four stages: (1) Input (text/json) -> (2) Decision Questions (boolean/choice/score, evaluated in parallel) -> (3) Gate (threshold / warnBand) -> (4) Routes (evaluated top to bottom; the first match wins). Names, descriptions, and question instructions can be written in any language; the model answers in the same structured format regardless.",
+            profilesDirectory = _store.RootDirectory,
+            recommendedWorkflow = new[]
+            {
+                "1. Ask the user about the business rules, what is being evaluated, and the actions for each route",
+                "2. Check the existing folder structure (e.g. security, engineering, daily-ops) with list_decision_profiles",
+                "3. Save the profile and its unit tests (testSuite: at least 2-3 cases) with save_decision_profile",
+                "4. Confirm the unit tests PASS with run_decision_tests(profileId, mode='mock')",
+                "5. To try real files in a local folder, check the target files with run_decision_folder(dryRun=true), then run again with dryRun=false"
+            },
+            questionKinds = new
+            {
+                boolean = "Returns the probability of YES (0.0-1.0). Specific whenTrue and whenFalse descriptions improve accuracy.",
+                choice = "Picks one of options[] and returns value and confidence. Each option is { value, description }.",
+                score = "Rates on levels[] (ordered low to high) and returns level and score (1.0-N.0). Each level is { label, description }."
+            },
+            routeConditions = new
+            {
+                evaluationOrder = "routes[] are evaluated from the top and the first match wins. Put { \"isDefault\": true } last.",
+                threshold = "{ \"question\": \"<qName>\", \"operator\": \"gte\", \"useProfileThreshold\": true }",
+                warn = "{ \"question\": \"<qName>\", \"operator\": \"gte\", \"useProfileWarnThreshold\": true }",
+                numericCustom = "{ \"question\": \"<qName>\", \"operator\": \"gte|gt|lte|lt|eq|neq\", \"value\": 0.8 }",
+                stringCustom = "{ \"question\": \"<choiceOrScoreQName>\", \"operator\": \"eq|neq\", \"stringValue\": \"billing\" }",
+                defaultRoute = "{ \"isDefault\": true }",
+                colors = new[] { "danger", "warn", "success", "info", "purple" }
+            },
+            testSuiteSchema = new
+            {
+                profileId = "<profile.id>",
+                cases = new[]
+                {
+                    new
+                    {
+                        id = "TC-01",
+                        name = "Test case name",
+                        contextKind = "text",
+                        contextText = "Input text to evaluate",
+                        expectedRoute = "<route.id>",
+                        mockAnswers = "Optional. Omit to rely on the mock backend's keyword heuristics, or provide DecisionAnswerDto[] for deterministic tests."
+                    }
+                }
+            },
+            templates = selectedTemplates
+        };
+
+        return BuildToolTextSuccess(id, JsonSerializer.Serialize(guide, JsonOptions), isError: false);
+    }
+
+    private static List<string> ValidateProfile(DecisionProfile profile, DecisionTestSuite suite)
+    {
+        var warnings = new List<string>();
+        var qNames = new HashSet<string>(
+            profile.Questions.Select(q => q.Name).Where(n => !string.IsNullOrWhiteSpace(n)),
+            StringComparer.OrdinalIgnoreCase);
+
+        if (profile.Questions.Count == 0)
+        {
+            warnings.Add("questions is empty. Define at least one question.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(profile.PrimaryQuestion) && !qNames.Contains(profile.PrimaryQuestion))
+        {
+            warnings.Add($"primaryQuestion '{profile.PrimaryQuestion}' does not exist in questions.");
+        }
+
+        foreach (var q in profile.Questions)
+        {
+            var kind = (q.Kind ?? string.Empty).ToLowerInvariant();
+            if (kind == "choice" && (q.Options is null || q.Options.Count < 2))
+            {
+                warnings.Add($"Choice question '{q.Name}' needs at least two options.");
+            }
+            if (kind == "score" && (q.Levels is null || q.Levels.Count < 2))
+            {
+                warnings.Add($"Score question '{q.Name}' needs at least two levels.");
+            }
+        }
+
+        if (profile.Routes.Count == 0)
+        {
+            warnings.Add("routes is empty. Define at least one route.");
+        }
+        else
+        {
+            if (!profile.Routes[^1].Condition.IsDefault)
+            {
+                warnings.Add("Add a fallback route with isDefault=true at the end of routes.");
+            }
+
+            foreach (var r in profile.Routes)
+            {
+                if (!r.Condition.IsDefault && !string.IsNullOrWhiteSpace(r.Condition.Question) && !qNames.Contains(r.Condition.Question))
+                {
+                    warnings.Add($"Route '{r.Id}' references an undefined question '{r.Condition.Question}'.");
+                }
+            }
+        }
+
+        var routeIds = new HashSet<string>(profile.Routes.Select(r => r.Id), StringComparer.OrdinalIgnoreCase);
+        foreach (var tc in suite.Cases)
+        {
+            if (!string.IsNullOrWhiteSpace(tc.ExpectedRoute) && !routeIds.Contains(tc.ExpectedRoute))
+            {
+                warnings.Add($"Test case '{tc.Id}' has expectedRoute '{tc.ExpectedRoute}', which does not exist in routes.");
+            }
+        }
+
+        return warnings;
+    }
+
+    private async Task<string> HandleRunTestsAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)
+    {
+        var profileId = (args["profileId"] ?? args["profileKey"])?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(profileId))
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"profileId is required\"}", isError: true);
+        }
+
+        var mode = args["mode"]?.GetValue<string>() ?? "mock";
+        double? thresholdOverride = args["thresholdOverride"]?.GetValue<double>();
+
+        try
+        {
+            var result = await _executionService.RunTestSuiteAsync(profileId, mode, thresholdOverride, cancellationToken);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: false);
+        }
+        catch (FileNotFoundException ex)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+    }
+
+    private async Task<string> HandleRunFolderAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)
+    {
+        var profileId = (args["profileId"] ?? args["profileKey"])?.GetValue<string>();
+        var folderPath = args["folderPath"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(profileId) || string.IsNullOrWhiteSpace(folderPath))
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"profileId and folderPath are required\"}", isError: true);
+        }
+
+        var doc = _store.GetProfile(profileId);
+        if (doc is null)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Decision profile not found: {profileId}" }), isError: true);
+        }
+
+        try
+        {
+            var batchRequest = new FolderBatchRequest
+            {
+                FolderPath = folderPath,
+                SearchPattern = args["searchPattern"]?.GetValue<string>() ?? "*.txt;*.md;*.json;*.log;*.csv",
+                ExcludePattern = args["excludePattern"]?.GetValue<string>(),
+                IncludeSubdirectories = args["includeSubdirectories"]?.GetValue<bool>() ?? false,
+                MinSizeBytes = args["minSizeBytes"]?.GetValue<long>(),
+                MaxSizeBytes = args["maxSizeBytes"]?.GetValue<long>(),
+                ModifiedWithinHours = args["modifiedWithinHours"]?.GetValue<double>(),
+                ContentContains = args["contentContains"]?.GetValue<string>(),
+                DryRun = args["dryRun"]?.GetValue<bool>() ?? false,
+                MaxFiles = args["maxFiles"]?.GetValue<int>() ?? 50,
+                Mode = args["mode"]?.GetValue<string>() ?? _defaultMode
+            };
+
+            var result = await _executionService.ExecuteFolderForDraftAsync(
+                doc.ProfileKey,
+                doc.Profile,
+                batchRequest,
+                cancellationToken);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: false);
+        }
+        catch (Exception ex)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+    }
+
+    private async Task<string> HandleAskAdhocAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)
+    {
+        var text = args["text"]?.GetValue<string>() ?? string.Empty;
+        var mode = args["mode"]?.GetValue<string>() ?? _defaultMode;
+        var questionsNode = args["questions"];
+        if (questionsNode is null)
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"questions array is required\"}", isError: true);
+        }
+
+        var questions = JsonSerializer.Deserialize<List<DecisionQuestionDef>>(questionsNode.ToJsonString(), JsonOptions);
+        if (questions is null || questions.Count == 0)
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"questions must contain at least one question\"}", isError: true);
+        }
+
+        var result = await _executionService.ExecuteAdhocAsync("text", text, questions, mode, cancellationToken: cancellationToken);
+        return BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: false);
+    }
+
+    private static string BuildToolTextSuccess(JsonNode? id, string text, bool isError)
+    {
+        var result = new JsonObject
+        {
+            ["content"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["type"] = "text",
+                    ["text"] = text
+                }
+            },
+            ["isError"] = isError
+        };
+        return BuildSuccess(id, result);
+    }
+
+    private static string BuildSuccess(JsonNode? id, JsonNode result)
+    {
+        var envelope = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = id?.DeepClone(),
+            ["result"] = result
+        };
+        return envelope.ToJsonString();
+    }
+
+    private static string BuildError(JsonNode? id, int code, string message)
+    {
+        var envelope = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = id?.DeepClone(),
+            ["error"] = new JsonObject
+            {
+                ["code"] = code,
+                ["message"] = message
+            }
+        };
+        return envelope.ToJsonString();
+    }
+}

@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Decision.Core/Decision.Core.csproj" />
+    <Project Path="src/Decision.Web/Decision.Web.csproj" />
+    <Project Path="src/Decision.Desktop/Decision.Desktop.csproj" />
+    <Project Path="src/Decision.Mcp/Decision.Mcp.csproj" />
+    <Project Path="src/Decision.Cli/Decision.Cli.csproj" />
+    <Project Path="src/Decision.Tests/Decision.Tests.csproj" />
+  </Folder>
+</Solution>

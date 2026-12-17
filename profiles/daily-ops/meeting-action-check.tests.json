@@ -1,0 +1,107 @@
+{
+  "profileId": "meeting-action-check",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "金曜までに本番SSL証明書更新が必須",
+      "caller": "GitHub Copilot / Meeting Notes Bot",
+      "contextKind": "text",
+      "contextText": "金曜までに本番SSL証明書更新が必須です。",
+      "expectedRoute": "create-ticket",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasBlockingAction",
+          "probability": 0.92
+        },
+        {
+          "kind": "choice",
+          "name": "ownerTeam",
+          "value": "infra",
+          "confidence": 0.95,
+          "probabilities": {
+            "dev": 0.02,
+            "infra": 0.95,
+            "pm": 0.02,
+            "none": 0.01
+          }
+        },
+        {
+          "kind": "score",
+          "name": "priority",
+          "level": "High",
+          "score": 2.86,
+          "confidence": 0.94
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "来月の勉強会テーマの雑談メモ",
+      "caller": "GitHub Copilot / Meeting Notes Bot",
+      "contextKind": "text",
+      "contextText": "来月の勉強会テーマについて話した雑談メモです。",
+      "expectedRoute": "archive",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasBlockingAction",
+          "probability": 0.08
+        },
+        {
+          "kind": "choice",
+          "name": "ownerTeam",
+          "value": "none",
+          "confidence": 0.94,
+          "probabilities": {
+            "dev": 0.02,
+            "infra": 0.01,
+            "pm": 0.03,
+            "none": 0.94
+          }
+        },
+        {
+          "kind": "score",
+          "name": "priority",
+          "level": "Low",
+          "score": 0.18,
+          "confidence": 0.95
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "次回までに調査候補を少し調べる話",
+      "caller": "GitHub Copilot / Meeting Notes Bot",
+      "contextKind": "text",
+      "contextText": "次回までに調査候補を少し調べる話です。",
+      "expectedRoute": "followup",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasBlockingAction",
+          "probability": 0.62
+        },
+        {
+          "kind": "choice",
+          "name": "ownerTeam",
+          "value": "dev",
+          "confidence": 0.66,
+          "probabilities": {
+            "dev": 0.66,
+            "infra": 0.04,
+            "pm": 0.22,
+            "none": 0.08
+          }
+        },
+        {
+          "kind": "score",
+          "name": "priority",
+          "level": "Normal",
+          "score": 1.72,
+          "confidence": 0.68
+        }
+      ]
+    }
+  ]
+}

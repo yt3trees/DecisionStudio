@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "decision-studio": {
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "<path-to-repo>/src/Decision.Mcp",
+        "--",
+        "--profiles",
+        "<path-to-repo>/profiles"
+      ],
+      "env": {
+        "DECISION_MODE": "live"
+      }
+    }
+  }
+}

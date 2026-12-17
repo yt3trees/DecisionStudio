@@ -1,0 +1,28 @@
+# .NET build output
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+.vs/
+TestResults/
+
+# Publish output (scripts\Publish-Desktop.ps1)
+dist/
+
+# Runtime data
+history/
+
+# Local MCP config (template: .mcp.json.example)
+.mcp.json
+
+# AI work files / tooling
+_ai-work/
+.playwright-mcp/
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+
+
+.impeccable/

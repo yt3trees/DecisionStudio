@@ -1,0 +1,294 @@
+using System.Text.Json.Serialization;
+
+namespace Decision.Core.Models;
+
+public sealed class DecisionAnswerDto
+{
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("probability")]
+    public double? Probability { get; set; }
+
+    [JsonPropertyName("value")]
+    public string? Value { get; set; }
+
+    [JsonPropertyName("level")]
+    public string? Level { get; set; }
+
+    [JsonPropertyName("score")]
+    public double? Score { get; set; }
+
+    [JsonPropertyName("confidence")]
+    public double? Confidence { get; set; }
+
+    [JsonPropertyName("tied")]
+    public bool Tied { get; set; }
+
+    [JsonPropertyName("probabilities")]
+    public Dictionary<string, double>? Probabilities { get; set; }
+
+    [JsonPropertyName("reason")]
+    public string? Reason { get; set; }
+}
+
+public sealed class DecisionExecutionRequest
+{
+    [JsonPropertyName("contextKind")]
+    public string ContextKind { get; set; } = "text";
+
+    [JsonPropertyName("contextText")]
+    public string ContextText { get; set; } = string.Empty;
+
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "live";
+
+    [JsonPropertyName("thresholdOverride")]
+    public double? ThresholdOverride { get; set; }
+
+    [JsonPropertyName("modelOverride")]
+    public string? ModelOverride { get; set; }
+
+    [JsonPropertyName("mockAnswers")]
+    public List<DecisionAnswerDto>? MockAnswers { get; set; }
+}
+
+public sealed class DecisionExecutionResult
+{
+    [JsonPropertyName("profileKey")]
+    public string ProfileKey { get; set; } = string.Empty;
+
+    [JsonPropertyName("profileId")]
+    public string ProfileId { get; set; } = string.Empty;
+
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "live";
+
+    [JsonPropertyName("model")]
+    public string? Model { get; set; }
+
+    [JsonPropertyName("latencyMs")]
+    public long LatencyMs { get; set; }
+
+    [JsonPropertyName("route")]
+    public string Route { get; set; } = string.Empty;
+
+    [JsonPropertyName("routeLabel")]
+    public string RouteLabel { get; set; } = string.Empty;
+
+    [JsonPropertyName("routeColor")]
+    public string RouteColor { get; set; } = "info";
+
+    [JsonPropertyName("primaryQuestion")]
+    public string? PrimaryQuestion { get; set; }
+
+    [JsonPropertyName("primaryProbability")]
+    public double? PrimaryProbability { get; set; }
+
+    [JsonPropertyName("threshold")]
+    public double Threshold { get; set; }
+
+    [JsonPropertyName("warnThreshold")]
+    public double WarnThreshold { get; set; }
+
+    [JsonPropertyName("answers")]
+    public List<DecisionAnswerDto> Answers { get; set; } = [];
+
+    [JsonPropertyName("errorKind")]
+    public string? ErrorKind { get; set; }
+
+    [JsonPropertyName("errorMessage")]
+    public string? ErrorMessage { get; set; }
+
+    [JsonPropertyName("retryAfterMs")]
+    public int? RetryAfterMs { get; set; }
+}
+
+public sealed class DecisionTestCaseResult
+{
+    [JsonPropertyName("caseId")]
+    public string CaseId { get; set; } = string.Empty;
+
+    [JsonPropertyName("caseName")]
+    public string CaseName { get; set; } = string.Empty;
+
+    [JsonPropertyName("expectedRoute")]
+    public string ExpectedRoute { get; set; } = string.Empty;
+
+    [JsonPropertyName("actualRoute")]
+    public string ActualRoute { get; set; } = string.Empty;
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "pass";
+
+    [JsonPropertyName("message")]
+    public string Message { get; set; } = string.Empty;
+
+    [JsonPropertyName("execution")]
+    public DecisionExecutionResult Execution { get; set; } = new();
+}
+
+public sealed class DecisionTestSuiteResult
+{
+    [JsonPropertyName("profileKey")]
+    public string ProfileKey { get; set; } = string.Empty;
+
+    [JsonPropertyName("profileId")]
+    public string ProfileId { get; set; } = string.Empty;
+
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "mock";
+
+    [JsonPropertyName("threshold")]
+    public double Threshold { get; set; }
+
+    [JsonPropertyName("passed")]
+    public int Passed { get; set; }
+
+    [JsonPropertyName("warned")]
+    public int Warned { get; set; }
+
+    [JsonPropertyName("failed")]
+    public int Failed { get; set; }
+
+    [JsonPropertyName("errors")]
+    public int Errors { get; set; }
+
+    [JsonPropertyName("cases")]
+    public List<DecisionTestCaseResult> Cases { get; set; } = [];
+}
+
+public sealed class FolderBatchRequest
+{
+    [JsonPropertyName("folderPath")]
+    public string FolderPath { get; set; } = string.Empty;
+
+    [JsonPropertyName("searchPattern")]
+    public string SearchPattern { get; set; } = "*.txt;*.md;*.json;*.log;*.csv";
+
+    [JsonPropertyName("excludePattern")]
+    public string? ExcludePattern { get; set; } = "*.bak;*.tmp;node_modules;bin;obj;.git";
+
+    [JsonPropertyName("includeSubdirectories")]
+    public bool IncludeSubdirectories { get; set; }
+
+    [JsonPropertyName("minSizeBytes")]
+    public long? MinSizeBytes { get; set; }
+
+    [JsonPropertyName("maxSizeBytes")]
+    public long? MaxSizeBytes { get; set; }
+
+    [JsonPropertyName("modifiedWithinHours")]
+    public double? ModifiedWithinHours { get; set; }
+
+    [JsonPropertyName("contentContains")]
+    public string? ContentContains { get; set; }
+
+    [JsonPropertyName("dryRun")]
+    public bool DryRun { get; set; }
+
+    [JsonPropertyName("maxFiles")]
+    public int MaxFiles { get; set; } = 50;
+
+    [JsonPropertyName("maxCharsPerFile")]
+    public int MaxCharsPerFile { get; set; } = 32000;
+
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "mock";
+
+    [JsonPropertyName("thresholdOverride")]
+    public double? ThresholdOverride { get; set; }
+}
+
+public sealed class FolderBatchItemResult
+{
+    [JsonPropertyName("relativePath")]
+    public string RelativePath { get; set; } = string.Empty;
+
+    [JsonPropertyName("fullPath")]
+    public string FullPath { get; set; } = string.Empty;
+
+    [JsonPropertyName("sizeBytes")]
+    public long SizeBytes { get; set; }
+
+    [JsonPropertyName("lastModifiedUtc")]
+    public DateTimeOffset? LastModifiedUtc { get; set; }
+
+    [JsonPropertyName("contextKind")]
+    public string ContextKind { get; set; } = "text";
+
+    [JsonPropertyName("contextPreview")]
+    public string ContextPreview { get; set; } = string.Empty;
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "ok";
+
+    [JsonPropertyName("truncated")]
+    public bool Truncated { get; set; }
+
+    [JsonPropertyName("skipReason")]
+    public string? SkipReason { get; set; }
+
+    [JsonPropertyName("execution")]
+    public DecisionExecutionResult? Execution { get; set; }
+}
+
+public sealed class FolderBatchResult
+{
+    [JsonPropertyName("profileKey")]
+    public string ProfileKey { get; set; } = string.Empty;
+
+    [JsonPropertyName("profileId")]
+    public string ProfileId { get; set; } = string.Empty;
+
+    [JsonPropertyName("folderPath")]
+    public string FolderPath { get; set; } = string.Empty;
+
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "mock";
+
+    [JsonPropertyName("dryRun")]
+    public bool DryRun { get; set; }
+
+    [JsonPropertyName("threshold")]
+    public double Threshold { get; set; }
+
+    [JsonPropertyName("totalMatchedFiles")]
+    public int TotalMatchedFiles { get; set; }
+
+    [JsonPropertyName("filteredOutCount")]
+    public int FilteredOutCount { get; set; }
+
+    [JsonPropertyName("processedCount")]
+    public int ProcessedCount { get; set; }
+
+    [JsonPropertyName("skippedCount")]
+    public int SkippedCount { get; set; }
+
+    [JsonPropertyName("errorCount")]
+    public int ErrorCount { get; set; }
+
+    [JsonPropertyName("routeCounts")]
+    public Dictionary<string, int> RouteCounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    [JsonPropertyName("items")]
+    public List<FolderBatchItemResult> Items { get; set; } = [];
+}
+
+public sealed class DecisionModelSummary
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("isDefault")]
+    public bool IsDefault { get; set; }
+
+    [JsonPropertyName("supportsRefusals")]
+    public bool SupportsRefusals { get; set; }
+}
