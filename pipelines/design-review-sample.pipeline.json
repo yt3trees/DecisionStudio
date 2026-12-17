@@ -1,0 +1,61 @@
+{
+  "id": "design-review-sample",
+  "name": "設計書品質チェック (サンプル)",
+  "description": "フォルダ配下のExcel設計書から機能一覧を抽出し、機能単位で設計品質チェックを実行するパイプライン例",
+  "profileKey": "engineering/pr-review/pr-risk-gate-ja",
+  "input": {
+    "sourceType": "folder",
+    "folderPath": "",
+    "searchPattern": "*.xlsx",
+    "excludePattern": "~$*;*.bak;*.tmp",
+    "includeSubdirectories": false,
+    "expandStructuredFiles": true,
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "powershell",
+    "script": "Get-ChildItem $InputFolder -Filter *.xlsx | ForEach-Object {\n    $file = $_\n    Import-Excel $file.FullName -WorksheetName \"機能一覧\" | ForEach-Object {\n        [PSCustomObject]@{\n            source  = $file.Name\n            id      = $_.機能ID\n            name    = $_.機能名\n            summary = $_.処理概要\n            error   = $_.例外処理\n        }\n    }\n}",
+    "timeoutSec": 60,
+    "contextKind": "text",
+    "contextTemplate": "以下の機能設計について判定してください。\n\n設計書   : {{source}}\n機能ID   : {{id}}\n機能名   : {{name}}\n処理概要 : {{summary}}\n例外処理 : {{error}}"
+  },
+  "postActions": [
+    {
+      "id": "chain-security",
+      "trigger": "route",
+      "routeId": "revise",
+      "actionType": "profile",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "targetProfileKey": "security/agent-safety-gate-ja",
+      "contextTemplate": "要確認案件の詳細チェック:\n機能名: {{name}}\n処理概要: {{summary}}\n例外処理: {{error}}",
+      "description": "要確認を詳細安全性チェックへ連携"
+    },
+    {
+      "id": "export-defects",
+      "trigger": "route",
+      "routeId": "reject",
+      "actionType": "script",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "scriptEngine": "powershell",
+      "script": "$outPath = Join-Path (Get-Location) 'defect-summary.csv'\n$Records | Select-Object source, id, name, _routeLabel, _primaryProbability | Export-Csv -Path $outPath -NoTypeInformation -Encoding UTF8\nWrite-Output \"Exported $($Records.Count) defect record(s) to $outPath\"",
+      "timeoutSec": 60,
+      "description": "不備ありレコードを指摘一覧CSVに出力"
+    }
+  ],
+  "tableConfig": {
+    "hiddenColumns": [],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}

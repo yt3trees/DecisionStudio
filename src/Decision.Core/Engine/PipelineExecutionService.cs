@@ -1,0 +1,1493 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Decision.Core.Models;
+using Decision.Core.Storage;
+
+namespace Decision.Core.Engine;
+
+public sealed class PipelineExecutionService
+{
+    public const int MaxChainDepth = 5;
+
+    private static readonly HashSet<string> BinaryExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".dll", ".pdb", ".bin", ".zip", ".7z", ".gz", ".tar",
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp",
+        ".pdf", ".docx", ".xlsx", ".pptx", ".mp3", ".mp4", ".wav", ".avi"
+    };
+
+    private readonly DecisionProfileStore _profileStore;
+    private readonly DecisionExecutionService _decisionService;
+    private readonly PipelineStore _pipelineStore;
+    private readonly PipelineRunStore _runStore;
+    private readonly ScriptExecutionService _scriptService;
+    private readonly ExecutionHistoryStore? _historyStore;
+
+    public PipelineExecutionService(
+        DecisionProfileStore profileStore,
+        DecisionExecutionService decisionService,
+        PipelineStore pipelineStore,
+        PipelineRunStore runStore,
+        ScriptExecutionService scriptService,
+        ExecutionHistoryStore? historyStore = null)
+    {
+        _profileStore = profileStore;
+        _decisionService = decisionService;
+        _pipelineStore = pipelineStore;
+        _runStore = runStore;
+        _scriptService = scriptService;
+        _historyStore = historyStore;
+    }
+
+    public async Task<PipelinePreprocessResult> PreprocessAsync(
+        PipelineDefinition pipeline,
+        IReadOnlyList<PipelineInlineFile>? inlineFiles = null,
+        CancellationToken cancellationToken = default)
+    {
+        var sw = Stopwatch.StartNew();
+        var logs = new List<PipelineLogEntry>();
+        var input = pipeline.Input ?? new PipelineInputConfig();
+        var pre = pipeline.Preprocess ?? new PipelinePreprocessConfig();
+        var maxRecords = Math.Clamp(input.MaxRecords <= 0 ? 500 : input.MaxRecords, 1, 5000);
+        var maxChars = Math.Clamp(input.MaxCharsPerRecord <= 0 ? 32000 : input.MaxCharsPerRecord, 500, 200000);
+        var sourceType = (input.SourceType ?? "folder").Trim().ToLowerInvariant();
+        var filteredOut = 0;
+        var skipped = 0;
+
+        try
+        {
+            var rawRecords = new List<Dictionary<string, object?>>();
+
+            if (sourceType == "script")
+            {
+                var scriptContent = ResolveScriptText(pre.Script, pre.ScriptFile);
+                if (string.IsNullOrWhiteSpace(scriptContent))
+                {
+                    return FailPreprocess(sw, logs, "Preprocess script is empty.");
+                }
+
+                logs.Add(Log("info", "preprocess", $"Running {pre.Engine} generator script..."));
+                var scriptOut = await _scriptService.RunPreprocessAsync(
+                    pre.Engine,
+                    scriptContent,
+                    string.IsNullOrWhiteSpace(input.FolderPath) ? null : NormalizeFolderPath(input.FolderPath),
+                    input.FilePaths,
+                    null,
+                    pre.TimeoutSec,
+                    cancellationToken);
+
+                AppendScriptLogs(logs, "preprocess", scriptOut.Logs);
+                if (!scriptOut.Success)
+                {
+                    return FailPreprocess(sw, logs, scriptOut.ErrorMessage ?? "Preprocess script failed.");
+                }
+
+                rawRecords = scriptOut.Records;
+            }
+            else if (sourceType == "previous-run")
+            {
+                if (string.IsNullOrWhiteSpace(input.PreviousRunId))
+                {
+                    return FailPreprocess(sw, logs, "PreviousRunId is required for previous-run source.");
+                }
+
+                var prevRun = _runStore.GetRun(input.PreviousRunId)
+                    ?? throw new FileNotFoundException($"Previous pipeline run not found: {input.PreviousRunId}");
+
+                var routeFilter = string.IsNullOrWhiteSpace(input.PreviousRouteFilter)
+                    ? null
+                    : input.PreviousRouteFilter.Trim();
+
+                foreach (var item in prevRun.Records)
+                {
+                    if (routeFilter is not null &&
+                        !string.Equals(item.Execution?.Route, routeFilter, StringComparison.OrdinalIgnoreCase))
+                    {
+                        filteredOut++;
+                        continue;
+                    }
+
+                    var dict = new Dictionary<string, object?>(item.Fields, StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["_prevRoute"] = item.Execution?.Route ?? string.Empty,
+                        ["_prevRouteLabel"] = item.Execution?.RouteLabel ?? string.Empty,
+                        ["_prevProbability"] = item.Execution?.PrimaryProbability,
+                        ["_prevProfileKey"] = prevRun.ProfileKey
+                    };
+                    if (!dict.ContainsKey("source"))
+                    {
+                        dict["source"] = item.Source;
+                    }
+
+                    rawRecords.Add(dict);
+                }
+
+                logs.Add(Log("info", "input", $"Loaded {rawRecords.Count} record(s) from run {prevRun.RunId}" +
+                    (routeFilter is null ? string.Empty : $" (route={routeFilter})")));
+
+                if (pre.Enabled)
+                {
+                    var scriptContent = ResolveScriptText(pre.Script, pre.ScriptFile);
+                    if (!string.IsNullOrWhiteSpace(scriptContent))
+                    {
+                        var scriptOut = await _scriptService.RunPreprocessAsync(
+                            pre.Engine,
+                            scriptContent,
+                            null,
+                            null,
+                            rawRecords,
+                            pre.TimeoutSec,
+                            cancellationToken);
+                        AppendScriptLogs(logs, "preprocess", scriptOut.Logs);
+                        if (!scriptOut.Success)
+                        {
+                            return FailPreprocess(sw, logs, scriptOut.ErrorMessage ?? "Preprocess script failed.");
+                        }
+
+                        rawRecords = scriptOut.Records;
+                    }
+                }
+            }
+            else if (sourceType == "files")
+            {
+                var diskPaths = (input.FilePaths ?? [])
+                    .Where(p => !string.IsNullOrWhiteSpace(p))
+                    .Select(p => Path.GetFullPath(p.Trim().Trim('"')))
+                    .ToList();
+
+                if (pre.Enabled)
+                {
+                    var scriptContent = ResolveScriptText(pre.Script, pre.ScriptFile);
+                    if (string.IsNullOrWhiteSpace(scriptContent))
+                    {
+                        return FailPreprocess(sw, logs, "Preprocess is enabled, but the script is empty.");
+                    }
+
+                    var scriptInputRecords = inlineFiles is { Count: > 0 }
+                        ? inlineFiles.Select(f => new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            ["source"] = string.IsNullOrWhiteSpace(f.RelativePath) ? f.Name : f.RelativePath,
+                            ["name"] = f.Name,
+                            ["content"] = f.Text
+                        }).ToList()
+                        : null;
+
+                    var scriptOut = await _scriptService.RunPreprocessAsync(
+                        pre.Engine,
+                        scriptContent,
+                        null,
+                        diskPaths,
+                        scriptInputRecords,
+                        pre.TimeoutSec,
+                        cancellationToken);
+
+                    AppendScriptLogs(logs, "preprocess", scriptOut.Logs);
+                    if (!scriptOut.Success)
+                    {
+                        return FailPreprocess(sw, logs, scriptOut.ErrorMessage ?? "Preprocess script failed.");
+                    }
+
+                    rawRecords = scriptOut.Records;
+                }
+                else
+                {
+                    if (inlineFiles is { Count: > 0 })
+                    {
+                        foreach (var f in inlineFiles)
+                        {
+                            var rel = string.IsNullOrWhiteSpace(f.RelativePath) ? f.Name : f.RelativePath;
+                            var ext = Path.GetExtension(f.Name);
+                            AppendTextContentRecords(rawRecords, rel, f.Name, ext, f.SizeBytes, f.Text, input.ExpandStructuredFiles);
+                        }
+                    }
+
+                    foreach (var filePath in diskPaths)
+                    {
+                        if (!File.Exists(filePath))
+                        {
+                            skipped++;
+                            logs.Add(Log("warn", "input", $"File not found: {filePath}"));
+                            continue;
+                        }
+
+                        var info = new FileInfo(filePath);
+                        if (BinaryExtensions.Contains(info.Extension) || await HasNulByteAsync(filePath, info.Length, cancellationToken))
+                        {
+                            skipped++;
+                            logs.Add(Log("warn", "input", $"Skipped binary file: {info.Name}"));
+                            continue;
+                        }
+
+                        var text = await File.ReadAllTextAsync(filePath, cancellationToken);
+                        AppendTextContentRecords(rawRecords, info.Name, info.Name, info.Extension, info.Length, text, input.ExpandStructuredFiles);
+                    }
+                }
+            }
+            else
+            {
+                // Default: folder
+                if (string.IsNullOrWhiteSpace(input.FolderPath) && (inlineFiles is null || inlineFiles.Count == 0))
+                {
+                    return FailPreprocess(sw, logs, "Input folder path is required.");
+                }
+
+                if (inlineFiles is { Count: > 0 } && string.IsNullOrWhiteSpace(input.FolderPath))
+                {
+                    foreach (var f in inlineFiles)
+                    {
+                        var rel = string.IsNullOrWhiteSpace(f.RelativePath) ? f.Name : f.RelativePath;
+                        var ext = Path.GetExtension(f.Name);
+                        AppendTextContentRecords(rawRecords, rel, f.Name, ext, f.SizeBytes, f.Text, input.ExpandStructuredFiles);
+                    }
+                }
+                else
+                {
+                    var fullFolder = NormalizeFolderPath(input.FolderPath);
+                    if (!Directory.Exists(fullFolder))
+                    {
+                        return FailPreprocess(sw, logs, $"Folder not found: {fullFolder}");
+                    }
+
+                    var matchedFiles = EnumerateFilteredFiles(fullFolder, input, cancellationToken, out filteredOut);
+                    logs.Add(Log("info", "input", $"Matched {matchedFiles.Count} file(s) in {fullFolder} (filtered out: {filteredOut})."));
+
+                    if (pre.Enabled)
+                    {
+                        var scriptContent = ResolveScriptText(pre.Script, pre.ScriptFile);
+                        if (string.IsNullOrWhiteSpace(scriptContent))
+                        {
+                            return FailPreprocess(sw, logs, "Preprocess is enabled, but the script is empty.");
+                        }
+
+                        logs.Add(Log("info", "preprocess", $"Running {pre.Engine} preprocess script..."));
+                        var scriptOut = await _scriptService.RunPreprocessAsync(
+                            pre.Engine,
+                            scriptContent,
+                            fullFolder,
+                            matchedFiles,
+                            null,
+                            pre.TimeoutSec,
+                            cancellationToken);
+
+                        AppendScriptLogs(logs, "preprocess", scriptOut.Logs);
+                        if (!scriptOut.Success)
+                        {
+                            return FailPreprocess(sw, logs, scriptOut.ErrorMessage ?? "Preprocess script failed.");
+                        }
+
+                        rawRecords = scriptOut.Records;
+                    }
+                    else
+                    {
+                        var maxSize = input.MaxSizeBytes is > 0 ? input.MaxSizeBytes.Value : 5L * 1024 * 1024;
+                        var keyword = string.IsNullOrWhiteSpace(input.ContentContains) ? null : input.ContentContains.Trim();
+
+                        foreach (var filePath in matchedFiles)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            if (rawRecords.Count >= maxRecords)
+                            {
+                                break;
+                            }
+
+                            var relPath = Path.GetRelativePath(fullFolder, filePath).Replace('\\', '/');
+                            var info = new FileInfo(filePath);
+                            if (BinaryExtensions.Contains(info.Extension))
+                            {
+                                skipped++;
+                                logs.Add(Log("warn", "input", $"Skipped binary extension: {relPath}"));
+                                continue;
+                            }
+
+                            if (info.Length > maxSize)
+                            {
+                                skipped++;
+                                logs.Add(Log("warn", "input", $"Skipped size limit: {relPath} ({info.Length:N0} bytes)"));
+                                continue;
+                            }
+
+                            if (await HasNulByteAsync(filePath, info.Length, cancellationToken))
+                            {
+                                skipped++;
+                                logs.Add(Log("warn", "input", $"Skipped binary NUL bytes: {relPath}"));
+                                continue;
+                            }
+
+                            var rawText = await File.ReadAllTextAsync(filePath, cancellationToken);
+                            if (keyword is not null && !rawText.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                            {
+                                filteredOut++;
+                                continue;
+                            }
+
+                            AppendTextContentRecords(rawRecords, relPath, info.Name, info.Extension, info.Length, rawText, input.ExpandStructuredFiles);
+                        }
+                    }
+                }
+            }
+
+            if (rawRecords.Count > maxRecords)
+            {
+                logs.Add(Log("warn", "preprocess", $"Trimmed {rawRecords.Count} records to maxRecords={maxRecords}."));
+                rawRecords = rawRecords.Take(maxRecords).ToList();
+            }
+
+            var contextKind = string.Equals(pre.ContextKind, "json", StringComparison.OrdinalIgnoreCase) ? "json" : "text";
+            var template = pre.ContextTemplate;
+            var pipelineRecords = new List<PipelineRecord>(rawRecords.Count);
+
+            for (var i = 0; i < rawRecords.Count; i++)
+            {
+                var fields = rawRecords[i];
+                var source = ExtractSourceLabel(fields, i);
+                var pRecord = new PipelineRecord
+                {
+                    RecordId = ExtractRecordId(fields, i),
+                    Index = i + 1,
+                    Source = source,
+                    Fields = fields,
+                    ContextKind = contextKind
+                };
+
+                var rendered = RecordTemplateRenderer.Render(template, pRecord, contextKind);
+                if (rendered.Length > maxChars)
+                {
+                    rendered = rendered[..maxChars];
+                    pRecord.Truncated = true;
+                }
+
+                pRecord.ContextText = rendered;
+                pRecord.ContextPreview = rendered.Length > 400 ? rendered[..400] : rendered;
+                pipelineRecords.Add(pRecord);
+            }
+
+            var columns = RecordTemplateRenderer.ExtractOrderedColumns(pipelineRecords);
+            sw.Stop();
+            logs.Add(Log("info", "preprocess", $"Prepared {pipelineRecords.Count} record(s) with {columns.Count} field(s) in {sw.ElapsedMilliseconds} ms."));
+
+            return new PipelinePreprocessResult
+            {
+                Success = true,
+                RecordCount = pipelineRecords.Count,
+                Columns = columns,
+                Records = pipelineRecords,
+                Logs = logs,
+                DurationMs = sw.ElapsedMilliseconds,
+                FilteredOutCount = filteredOut,
+                SkippedCount = skipped
+            };
+        }
+        catch (Exception ex)
+        {
+            return FailPreprocess(sw, logs, ex.Message);
+        }
+    }
+
+    public async Task<PipelineRunResult> ExecutePipelineAsync(
+        PipelineRunRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var sw = Stopwatch.StartNew();
+        var logs = new List<PipelineLogEntry>();
+
+        var storedPipeline = !string.IsNullOrWhiteSpace(request.PipelineKey)
+            ? _pipelineStore.GetPipeline(request.PipelineKey)
+            : null;
+
+        var pipeline = request.Pipeline ?? storedPipeline?.Pipeline
+            ?? throw new FileNotFoundException($"Pipeline not found: {request.PipelineKey}");
+
+        var pipelineKey = !string.IsNullOrWhiteSpace(request.PipelineKey)
+            ? request.PipelineKey
+            : (storedPipeline?.PipelineKey ?? pipeline.Id);
+
+        StoredProfileDocument? storedProfile = null;
+        if (!string.IsNullOrWhiteSpace(pipeline.ProfileKey))
+        {
+            storedProfile = _profileStore.GetProfile(pipeline.ProfileKey);
+        }
+
+        var profile = request.Profile ?? storedProfile?.Profile
+            ?? throw new FileNotFoundException($"Decision profile not found: {pipeline.ProfileKey}");
+
+        var profileKey = !string.IsNullOrWhiteSpace(pipeline.ProfileKey)
+            ? (storedProfile?.ProfileKey ?? pipeline.ProfileKey)
+            : profile.Id;
+
+        var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
+        var effectiveThreshold = Math.Clamp(request.ThresholdOverride ?? profile.Threshold, 0.0, 1.0);
+        var runId = $"{DateTimeOffset.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
+
+        List<PipelineRecord> inputRecords;
+        List<string> columns;
+        var filteredOutCount = 0;
+        var skippedCount = 0;
+
+        if (request.PreloadedRecords is { Count: > 0 })
+        {
+            inputRecords = request.PreloadedRecords;
+            columns = RecordTemplateRenderer.ExtractOrderedColumns(inputRecords);
+            logs.Add(Log("info", "input", $"Using {inputRecords.Count} preloaded record(s) from preview."));
+        }
+        else
+        {
+            var preResult = await PreprocessAsync(pipeline, request.InlineFiles, cancellationToken);
+            logs.AddRange(preResult.Logs);
+            filteredOutCount = preResult.FilteredOutCount;
+            skippedCount = preResult.SkippedCount;
+
+            if (!preResult.Success)
+            {
+                sw.Stop();
+                return new PipelineRunResult
+                {
+                    RunId = runId,
+                    Timestamp = DateTimeOffset.Now,
+                    PipelineKey = pipelineKey,
+                    PipelineName = pipeline.Name,
+                    ProfileKey = profileKey,
+                    ProfileId = profile.Id,
+                    ProfileName = profile.Name,
+                    Mode = mode,
+                    DryRun = request.DryRun,
+                    Threshold = effectiveThreshold,
+                    DurationMs = sw.ElapsedMilliseconds,
+                    FilteredOutCount = filteredOutCount,
+                    SkippedCount = skippedCount,
+                    Logs = logs,
+                    ErrorMessage = preResult.ErrorMessage
+                };
+            }
+
+            inputRecords = preResult.Records;
+            columns = preResult.Columns;
+        }
+
+        if (request.SelectedRecordIds is { Count: > 0 })
+        {
+            var selectedSet = new HashSet<string>(request.SelectedRecordIds, StringComparer.OrdinalIgnoreCase);
+            inputRecords = inputRecords.Where(r => selectedSet.Contains(r.RecordId)).ToList();
+        }
+
+        var result = new PipelineRunResult
+        {
+            RunId = runId,
+            Timestamp = DateTimeOffset.Now,
+            PipelineKey = pipelineKey,
+            PipelineName = string.IsNullOrWhiteSpace(pipeline.Name) ? pipeline.Id : pipeline.Name,
+            ProfileKey = profileKey,
+            ProfileId = profile.Id,
+            ProfileName = string.IsNullOrWhiteSpace(profile.Name) ? profile.Id : profile.Name,
+            Mode = mode,
+            DryRun = request.DryRun,
+            Threshold = effectiveThreshold,
+            Columns = columns,
+            QuestionColumns = profile.Questions.Select(q => new PipelineQuestionColumn
+            {
+                Name = q.Name,
+                Kind = q.Kind,
+                Instructions = q.Instructions
+            }).ToList(),
+            TotalRecords = inputRecords.Count,
+            FilteredOutCount = filteredOutCount,
+            SkippedCount = skippedCount,
+            Logs = logs
+        };
+
+        if (request.DryRun)
+        {
+            foreach (var rec in inputRecords)
+            {
+                result.ProcessedCount++;
+                result.Records.Add(new PipelineRecordResult
+                {
+                    RecordId = rec.RecordId,
+                    Index = rec.Index,
+                    Source = rec.Source,
+                    Fields = rec.Fields,
+                    ContextKind = rec.ContextKind,
+                    ContextText = rec.ContextText,
+                    ContextPreview = rec.ContextPreview,
+                    Truncated = rec.Truncated,
+                    Status = "ready"
+                });
+            }
+
+            sw.Stop();
+            result.DurationMs = sw.ElapsedMilliseconds;
+            return result;
+        }
+
+        logs.Add(Log("info", "decision", $"Evaluating {inputRecords.Count} record(s) with profile '{profileKey}' ({mode})..."));
+
+        foreach (var rec in inputRecords)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var exec = await _decisionService.ExecuteLoadedProfileAsync(
+                    profileKey,
+                    profile,
+                    new DecisionExecutionRequest
+                    {
+                        ContextKind = rec.ContextKind,
+                        ContextText = rec.ContextText,
+                        Mode = mode,
+                        ThresholdOverride = request.ThresholdOverride
+                    },
+                    cancellationToken);
+
+                TryRecordHistory(exec, rec.ContextKind, rec.ContextText, rec.Source, profile.Name);
+
+                if (!string.IsNullOrEmpty(exec.ErrorKind))
+                {
+                    result.ErrorCount++;
+                    result.Records.Add(new PipelineRecordResult
+                    {
+                        RecordId = rec.RecordId,
+                        Index = rec.Index,
+                        Source = rec.Source,
+                        Fields = rec.Fields,
+                        ContextKind = rec.ContextKind,
+                        ContextText = rec.ContextText,
+                        ContextPreview = rec.ContextPreview,
+                        Truncated = rec.Truncated,
+                        Status = "error",
+                        Note = $"{exec.ErrorKind}: {exec.ErrorMessage}",
+                        Execution = exec
+                    });
+                }
+                else
+                {
+                    result.ProcessedCount++;
+                    result.RouteCounts[exec.Route] = result.RouteCounts.GetValueOrDefault(exec.Route) + 1;
+                    result.Records.Add(new PipelineRecordResult
+                    {
+                        RecordId = rec.RecordId,
+                        Index = rec.Index,
+                        Source = rec.Source,
+                        Fields = rec.Fields,
+                        ContextKind = rec.ContextKind,
+                        ContextText = rec.ContextText,
+                        ContextPreview = rec.ContextPreview,
+                        Truncated = rec.Truncated,
+                        Status = "ok",
+                        Execution = exec
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                result.ErrorCount++;
+                result.Records.Add(new PipelineRecordResult
+                {
+                    RecordId = rec.RecordId,
+                    Index = rec.Index,
+                    Source = rec.Source,
+                    Fields = rec.Fields,
+                    ContextKind = rec.ContextKind,
+                    ContextText = rec.ContextText,
+                    ContextPreview = rec.ContextPreview,
+                    Truncated = rec.Truncated,
+                    Status = "error",
+                    Note = ex.Message
+                });
+            }
+        }
+
+        if (request.AutoRunPostActions && pipeline.PostActions is { Count: > 0 })
+        {
+            var approvedSet = new HashSet<string>(request.ApprovedActionIds ?? [], StringComparer.OrdinalIgnoreCase);
+            var visitedProfiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { profileKey };
+
+            foreach (var action in pipeline.PostActions.Where(a => a.Enabled && !string.Equals(a.ActionType, "none", StringComparison.OrdinalIgnoreCase)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var matching = SelectMatchingRecords(action, result.Records);
+                if (matching.Count == 0)
+                {
+                    result.PostActionResults.Add(new PipelinePostActionRunResult
+                    {
+                        ActionId = action.Id,
+                        Description = action.Description,
+                        Trigger = action.Trigger,
+                        RouteId = action.RouteId,
+                        ActionType = action.ActionType,
+                        ExecutionMode = action.ExecutionMode,
+                        TargetRecordCount = 0,
+                        Status = "skipped",
+                        OutputPreview = "0 matching records."
+                    });
+                    continue;
+                }
+
+                var actionRes = await RunSinglePostActionInternalAsync(
+                    action,
+                    matching,
+                    mode,
+                    request.ThresholdOverride,
+                    allowUnconfirmedScript: request.AllowAutoScripts || approvedSet.Contains(action.Id),
+                    visitedProfiles,
+                    chainDepth: 1,
+                    logs,
+                    cancellationToken);
+
+                result.PostActionResults.Add(actionRes);
+            }
+        }
+
+        sw.Stop();
+        result.DurationMs = sw.ElapsedMilliseconds;
+        logs.Add(Log("info", "decision", $"Pipeline completed in {result.DurationMs} ms (processed={result.ProcessedCount}, errors={result.ErrorCount})."));
+
+        try
+        {
+            _runStore.SaveRun(result);
+        }
+        catch
+        {
+            // Run persistence is best-effort.
+        }
+
+        return result;
+    }
+
+    public async Task<(PipelinePostActionRunResult ActionResult, List<PipelineRecordResult> UpdatedRecords)> ExecutePostActionAsync(
+        PipelinePostActionExecuteRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var logs = new List<PipelineLogEntry>();
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var matching = SelectMatchingRecords(request.Action, request.Records);
+        if (matching.Count == 0 && request.Records.Count > 0 && string.Equals(request.Action.Trigger, "complete", StringComparison.OrdinalIgnoreCase))
+        {
+            matching = request.Records;
+        }
+
+        // For manual/ad-hoc execution on explicitly passed records, if route filter had 0 matches because caller passed pre-selected rows:
+        if (matching.Count == 0 && request.Records.Count > 0 && string.IsNullOrWhiteSpace(request.Action.RouteId))
+        {
+            matching = request.Records;
+        }
+
+        var actionResult = await RunSinglePostActionInternalAsync(
+            request.Action,
+            matching,
+            string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock",
+            request.ThresholdOverride,
+            allowUnconfirmedScript: true,
+            visited,
+            chainDepth: 1,
+            logs,
+            cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(request.RunId))
+        {
+            var savedRun = _runStore.GetRun(request.RunId);
+            if (savedRun is not null)
+            {
+                var updatedMap = matching.ToDictionary(r => r.RecordId, StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < savedRun.Records.Count; i++)
+                {
+                    if (updatedMap.TryGetValue(savedRun.Records[i].RecordId, out var upd))
+                    {
+                        savedRun.Records[i] = upd;
+                    }
+                }
+
+                var existingIdx = savedRun.PostActionResults.FindIndex(p => string.Equals(p.ActionId, actionResult.ActionId, StringComparison.OrdinalIgnoreCase));
+                if (existingIdx >= 0)
+                {
+                    savedRun.PostActionResults[existingIdx] = actionResult;
+                }
+                else
+                {
+                    savedRun.PostActionResults.Add(actionResult);
+                }
+
+                _runStore.SaveRun(savedRun);
+            }
+        }
+
+        return (actionResult, request.Records);
+    }
+
+    public async Task<List<PipelineRecordResult>> RerunRecordsAsync(
+        PipelineRecordRerunRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var doc = !string.IsNullOrWhiteSpace(request.ProfileKey)
+            ? _profileStore.GetProfile(request.ProfileKey)
+            : null;
+        var profile = request.Profile ?? doc?.Profile
+            ?? throw new FileNotFoundException($"Decision profile not found: {request.ProfileKey}");
+        var profileKey = doc?.ProfileKey ?? (!string.IsNullOrWhiteSpace(request.ProfileKey) ? request.ProfileKey : profile.Id);
+        var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
+        var contextKind = string.IsNullOrWhiteSpace(request.ContextKind) ? profile.ContextKind : request.ContextKind;
+
+        var results = new List<PipelineRecordResult>(request.Records.Count);
+        foreach (var rec in request.Records)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var contextText = !string.IsNullOrWhiteSpace(request.ContextTemplate)
+                ? RecordTemplateRenderer.Render(request.ContextTemplate, rec, contextKind)
+                : rec.ContextText;
+
+            var exec = await _decisionService.ExecuteLoadedProfileAsync(
+                profileKey,
+                profile,
+                new DecisionExecutionRequest
+                {
+                    ContextKind = contextKind,
+                    ContextText = contextText,
+                    Mode = mode,
+                    ThresholdOverride = request.ThresholdOverride
+                },
+                cancellationToken);
+
+            TryRecordHistory(exec, contextKind, contextText, rec.Source, profile.Name);
+
+            results.Add(new PipelineRecordResult
+            {
+                RecordId = rec.RecordId,
+                Index = rec.Index,
+                Source = rec.Source,
+                Fields = rec.Fields,
+                ContextKind = contextKind,
+                ContextText = contextText,
+                ContextPreview = contextText.Length > 400 ? contextText[..400] : contextText,
+                Truncated = rec.Truncated,
+                Status = string.IsNullOrEmpty(exec.ErrorKind) ? "ok" : "error",
+                Note = string.IsNullOrEmpty(exec.ErrorKind) ? null : $"{exec.ErrorKind}: {exec.ErrorMessage}",
+                Execution = exec
+            });
+        }
+
+        return results;
+    }
+
+    public List<string> ValidatePipeline(PipelineDefinition pipeline)
+    {
+        var warnings = new List<string>();
+        if (string.IsNullOrWhiteSpace(pipeline.Id))
+        {
+            warnings.Add("Pipeline id is empty.");
+        }
+
+        if (string.IsNullOrWhiteSpace(pipeline.ProfileKey))
+        {
+            warnings.Add("profileKey is empty. Select a target decision profile.");
+        }
+        else if (_profileStore.GetProfile(pipeline.ProfileKey) is null)
+        {
+            warnings.Add($"Target decision profile '{pipeline.ProfileKey}' does not exist.");
+        }
+
+        var sourceType = (pipeline.Input?.SourceType ?? "folder").Trim().ToLowerInvariant();
+        if (sourceType is "script" || (pipeline.Preprocess?.Enabled ?? false))
+        {
+            var script = ResolveScriptText(pipeline.Preprocess?.Script, pipeline.Preprocess?.ScriptFile);
+            if (string.IsNullOrWhiteSpace(script))
+            {
+                warnings.Add("Preprocess script is enabled (or sourceType is 'script') but no script is provided.");
+            }
+        }
+
+        if (sourceType == "folder" && string.IsNullOrWhiteSpace(pipeline.Input?.FolderPath))
+        {
+            warnings.Add("input.folderPath is empty.");
+        }
+
+        var profileDoc = string.IsNullOrWhiteSpace(pipeline.ProfileKey) ? null : _profileStore.GetProfile(pipeline.ProfileKey);
+        var routeIds = profileDoc is not null
+            ? new HashSet<string>(profileDoc.Profile.Routes.Select(r => r.Id), StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        foreach (var act in pipeline.PostActions ?? [])
+        {
+            if (!act.Enabled || string.Equals(act.ActionType, "none", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (string.Equals(act.Trigger, "route", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrWhiteSpace(act.RouteId))
+                {
+                    warnings.Add($"Post-action '{act.Id}' has trigger='route' but routeId is empty.");
+                }
+                else if (routeIds is not null && !routeIds.Contains(act.RouteId))
+                {
+                    warnings.Add($"Post-action '{act.Id}' references unknown routeId '{act.RouteId}'.");
+                }
+            }
+
+            if (string.Equals(act.ActionType, "profile", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrWhiteSpace(act.TargetProfileKey))
+                {
+                    warnings.Add($"Post-action '{act.Id}' has actionType='profile' but targetProfileKey is empty.");
+                }
+                else if (_profileStore.GetProfile(act.TargetProfileKey) is null)
+                {
+                    warnings.Add($"Post-action '{act.Id}' references unknown targetProfileKey '{act.TargetProfileKey}'.");
+                }
+            }
+            else if (string.Equals(act.ActionType, "script", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrWhiteSpace(ResolveScriptText(act.Script, act.ScriptFile)))
+                {
+                    warnings.Add($"Post-action '{act.Id}' has actionType='script' but script is empty.");
+                }
+            }
+        }
+
+        return warnings;
+    }
+
+    private async Task<PipelinePostActionRunResult> RunSinglePostActionInternalAsync(
+        PipelinePostActionDef action,
+        List<PipelineRecordResult> matchingRecords,
+        string mode,
+        double? thresholdOverride,
+        bool allowUnconfirmedScript,
+        HashSet<string> visitedProfiles,
+        int chainDepth,
+        List<PipelineLogEntry> logs,
+        CancellationToken cancellationToken)
+    {
+        var sw = Stopwatch.StartNew();
+        var targetIds = matchingRecords.Select(r => r.RecordId).ToList();
+        var actionType = (action.ActionType ?? "none").Trim().ToLowerInvariant();
+
+        if (actionType == "profile")
+        {
+            if (chainDepth > MaxChainDepth)
+            {
+                sw.Stop();
+                return new PipelinePostActionRunResult
+                {
+                    ActionId = action.Id,
+                    Description = action.Description,
+                    Trigger = action.Trigger,
+                    RouteId = action.RouteId,
+                    ActionType = actionType,
+                    ExecutionMode = action.ExecutionMode,
+                    TargetRecordCount = matchingRecords.Count,
+                    TargetRecordIds = targetIds,
+                    TargetProfileKey = action.TargetProfileKey,
+                    Status = "error",
+                    ErrorMessage = $"Profile chaining exceeded maximum depth of {MaxChainDepth}.",
+                    DurationMs = sw.ElapsedMilliseconds
+                };
+            }
+
+            if (string.IsNullOrWhiteSpace(action.TargetProfileKey))
+            {
+                sw.Stop();
+                return new PipelinePostActionRunResult
+                {
+                    ActionId = action.Id,
+                    Description = action.Description,
+                    Trigger = action.Trigger,
+                    RouteId = action.RouteId,
+                    ActionType = actionType,
+                    ExecutionMode = action.ExecutionMode,
+                    TargetRecordCount = matchingRecords.Count,
+                    TargetRecordIds = targetIds,
+                    Status = "error",
+                    ErrorMessage = "Target profile key is empty.",
+                    DurationMs = sw.ElapsedMilliseconds
+                };
+            }
+
+            var targetDoc = _profileStore.GetProfile(action.TargetProfileKey);
+            if (targetDoc is null)
+            {
+                sw.Stop();
+                return new PipelinePostActionRunResult
+                {
+                    ActionId = action.Id,
+                    Description = action.Description,
+                    Trigger = action.Trigger,
+                    RouteId = action.RouteId,
+                    ActionType = actionType,
+                    ExecutionMode = action.ExecutionMode,
+                    TargetRecordCount = matchingRecords.Count,
+                    TargetRecordIds = targetIds,
+                    TargetProfileKey = action.TargetProfileKey,
+                    Status = "error",
+                    ErrorMessage = $"Target profile not found: {action.TargetProfileKey}",
+                    DurationMs = sw.ElapsedMilliseconds
+                };
+            }
+
+            if (!visitedProfiles.Add(targetDoc.ProfileKey))
+            {
+                sw.Stop();
+                return new PipelinePostActionRunResult
+                {
+                    ActionId = action.Id,
+                    Description = action.Description,
+                    Trigger = action.Trigger,
+                    RouteId = action.RouteId,
+                    ActionType = actionType,
+                    ExecutionMode = action.ExecutionMode,
+                    TargetRecordCount = matchingRecords.Count,
+                    TargetRecordIds = targetIds,
+                    TargetProfileKey = targetDoc.ProfileKey,
+                    Status = "error",
+                    ErrorMessage = $"Cycle detected: profile '{targetDoc.ProfileKey}' was already executed in this chain.",
+                    DurationMs = sw.ElapsedMilliseconds
+                };
+            }
+
+            var chainedCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var rec in matchingRecords)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var pRec = new PipelineRecord
+                {
+                    RecordId = rec.RecordId,
+                    Index = rec.Index,
+                    Source = rec.Source,
+                    Fields = new Dictionary<string, object?>(rec.Fields, StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["_prevRoute"] = rec.Execution?.Route ?? string.Empty,
+                        ["_prevRouteLabel"] = rec.Execution?.RouteLabel ?? string.Empty,
+                        ["_prevProbability"] = rec.Execution?.PrimaryProbability
+                    }
+                };
+                var contextText = !string.IsNullOrWhiteSpace(action.ContextTemplate)
+                    ? RecordTemplateRenderer.Render(action.ContextTemplate, pRec, targetDoc.Profile.ContextKind)
+                    : rec.ContextText;
+
+                var exec = await _decisionService.ExecuteLoadedProfileAsync(
+                    targetDoc.ProfileKey,
+                    targetDoc.Profile,
+                    new DecisionExecutionRequest
+                    {
+                        ContextKind = targetDoc.Profile.ContextKind,
+                        ContextText = contextText,
+                        Mode = mode,
+                        ThresholdOverride = thresholdOverride
+                    },
+                    cancellationToken);
+
+                TryRecordHistory(exec, targetDoc.Profile.ContextKind, contextText, rec.Source, targetDoc.Profile.Name);
+
+                rec.ChainedResults.Add(new PipelineChainedResult
+                {
+                    ActionId = action.Id,
+                    TargetProfileKey = targetDoc.ProfileKey,
+                    TargetProfileName = targetDoc.Profile.Name,
+                    Execution = exec
+                });
+
+                chainedCounts[exec.Route] = chainedCounts.GetValueOrDefault(exec.Route) + 1;
+            }
+
+            sw.Stop();
+            var summaryText = string.Join(", ", chainedCounts.Select(kv => $"{kv.Key}: {kv.Value}"));
+            logs.Add(Log("info", "post-action", $"Chained profile '{targetDoc.ProfileKey}' on {matchingRecords.Count} record(s): {summaryText}"));
+
+            return new PipelinePostActionRunResult
+            {
+                ActionId = action.Id,
+                Description = action.Description,
+                Trigger = action.Trigger,
+                RouteId = action.RouteId,
+                ActionType = actionType,
+                ExecutionMode = action.ExecutionMode,
+                TargetRecordCount = matchingRecords.Count,
+                TargetRecordIds = targetIds,
+                TargetProfileKey = targetDoc.ProfileKey,
+                Status = "ok",
+                DurationMs = sw.ElapsedMilliseconds,
+                OutputPreview = summaryText
+            };
+        }
+
+        if (actionType == "script")
+        {
+            var scriptText = ResolveScriptText(action.Script, action.ScriptFile);
+            if (string.IsNullOrWhiteSpace(scriptText))
+            {
+                sw.Stop();
+                return new PipelinePostActionRunResult
+                {
+                    ActionId = action.Id,
+                    Description = action.Description,
+                    Trigger = action.Trigger,
+                    RouteId = action.RouteId,
+                    ActionType = actionType,
+                    ExecutionMode = action.ExecutionMode,
+                    TargetRecordCount = matchingRecords.Count,
+                    TargetRecordIds = targetIds,
+                    Status = "error",
+                    ErrorMessage = "Post-action script is empty.",
+                    DurationMs = sw.ElapsedMilliseconds
+                };
+            }
+
+            if (action.RequireConfirmation && !allowUnconfirmedScript)
+            {
+                sw.Stop();
+                logs.Add(Log("info", "post-action", $"Post-action '{action.Id}' requires user confirmation ({matchingRecords.Count} record(s))."));
+                return new PipelinePostActionRunResult
+                {
+                    ActionId = action.Id,
+                    Description = action.Description,
+                    Trigger = action.Trigger,
+                    RouteId = action.RouteId,
+                    ActionType = actionType,
+                    ExecutionMode = action.ExecutionMode,
+                    TargetRecordCount = matchingRecords.Count,
+                    TargetRecordIds = targetIds,
+                    Status = "pending_approval",
+                    ScriptPreview = scriptText,
+                    DurationMs = sw.ElapsedMilliseconds,
+                    OutputPreview = $"Awaiting confirmation for {matchingRecords.Count} record(s)."
+                };
+            }
+
+            var payloadList = matchingRecords.Select(ToScriptRecordPayload).ToList();
+            var isPerItem = string.Equals(action.ExecutionMode, "per-item", StringComparison.OrdinalIgnoreCase);
+            var combinedLogs = new List<string>();
+            var lastExit = 0;
+
+            if (isPerItem)
+            {
+                foreach (var itemPayload in payloadList)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var outRes = await _scriptService.RunPostActionAsync(
+                        action.ScriptEngine,
+                        scriptText,
+                        [itemPayload],
+                        action.TimeoutSec,
+                        cancellationToken);
+                    combinedLogs.AddRange(outRes.Logs);
+                    lastExit = outRes.ExitCode;
+                    if (!outRes.Success)
+                    {
+                        sw.Stop();
+                        AppendScriptLogs(logs, "post-action", outRes.Logs);
+                        return new PipelinePostActionRunResult
+                        {
+                            ActionId = action.Id,
+                            Description = action.Description,
+                            Trigger = action.Trigger,
+                            RouteId = action.RouteId,
+                            ActionType = actionType,
+                            ExecutionMode = action.ExecutionMode,
+                            TargetRecordCount = matchingRecords.Count,
+                            TargetRecordIds = targetIds,
+                            Status = "error",
+                            ExitCode = outRes.ExitCode,
+                            DurationMs = sw.ElapsedMilliseconds,
+                            ScriptPreview = scriptText,
+                            ErrorMessage = outRes.ErrorMessage,
+                            Logs = combinedLogs
+                        };
+                    }
+                }
+            }
+            else
+            {
+                var outRes = await _scriptService.RunPostActionAsync(
+                    action.ScriptEngine,
+                    scriptText,
+                    payloadList,
+                    action.TimeoutSec,
+                    cancellationToken);
+                combinedLogs.AddRange(outRes.Logs);
+                lastExit = outRes.ExitCode;
+                if (!outRes.Success)
+                {
+                    sw.Stop();
+                    AppendScriptLogs(logs, "post-action", outRes.Logs);
+                    return new PipelinePostActionRunResult
+                    {
+                        ActionId = action.Id,
+                        Description = action.Description,
+                        Trigger = action.Trigger,
+                        RouteId = action.RouteId,
+                        ActionType = actionType,
+                        ExecutionMode = action.ExecutionMode,
+                        TargetRecordCount = matchingRecords.Count,
+                        TargetRecordIds = targetIds,
+                        Status = "error",
+                        ExitCode = outRes.ExitCode,
+                        DurationMs = sw.ElapsedMilliseconds,
+                        ScriptPreview = scriptText,
+                        ErrorMessage = outRes.ErrorMessage,
+                        Logs = combinedLogs
+                    };
+                }
+            }
+
+            sw.Stop();
+            AppendScriptLogs(logs, "post-action", combinedLogs);
+            var preview = combinedLogs.Count > 0
+                ? string.Join(Environment.NewLine, combinedLogs.Take(10))
+                : $"Executed on {matchingRecords.Count} record(s).";
+
+            return new PipelinePostActionRunResult
+            {
+                ActionId = action.Id,
+                Description = action.Description,
+                Trigger = action.Trigger,
+                RouteId = action.RouteId,
+                ActionType = actionType,
+                ExecutionMode = action.ExecutionMode,
+                TargetRecordCount = matchingRecords.Count,
+                TargetRecordIds = targetIds,
+                Status = "ok",
+                ExitCode = lastExit,
+                DurationMs = sw.ElapsedMilliseconds,
+                ScriptPreview = scriptText,
+                OutputPreview = preview,
+                Logs = combinedLogs
+            };
+        }
+
+        sw.Stop();
+        return new PipelinePostActionRunResult
+        {
+            ActionId = action.Id,
+            Description = action.Description,
+            Trigger = action.Trigger,
+            RouteId = action.RouteId,
+            ActionType = actionType,
+            ExecutionMode = action.ExecutionMode,
+            TargetRecordCount = matchingRecords.Count,
+            TargetRecordIds = targetIds,
+            Status = "skipped",
+            DurationMs = sw.ElapsedMilliseconds
+        };
+    }
+
+    private static List<PipelineRecordResult> SelectMatchingRecords(
+        PipelinePostActionDef action,
+        List<PipelineRecordResult> records)
+    {
+        if (string.Equals(action.Trigger, "complete", StringComparison.OrdinalIgnoreCase))
+        {
+            return records.Where(r => r.Execution is not null && string.IsNullOrEmpty(r.Execution.ErrorKind)).ToList();
+        }
+
+        if (string.IsNullOrWhiteSpace(action.RouteId))
+        {
+            return [];
+        }
+
+        return records
+            .Where(r => r.Execution is not null &&
+                        string.IsNullOrEmpty(r.Execution.ErrorKind) &&
+                        string.Equals(r.Execution.Route, action.RouteId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    private static Dictionary<string, object?> ToScriptRecordPayload(PipelineRecordResult rec)
+    {
+        var dict = new Dictionary<string, object?>(rec.Fields, StringComparer.OrdinalIgnoreCase)
+        {
+            ["_recordId"] = rec.RecordId,
+            ["_index"] = rec.Index,
+            ["_source"] = rec.Source,
+            ["_status"] = rec.Status,
+            ["_route"] = rec.Execution?.Route,
+            ["_routeLabel"] = rec.Execution?.RouteLabel,
+            ["_primaryProbability"] = rec.Execution?.PrimaryProbability,
+            ["_answers"] = rec.Execution?.Answers
+        };
+        if (rec.ChainedResults.Count > 0)
+        {
+            dict["_chained"] = rec.ChainedResults.Select(c => new
+            {
+                c.ActionId,
+                c.TargetProfileKey,
+                route = c.Execution.Route,
+                routeLabel = c.Execution.RouteLabel,
+                primaryProbability = c.Execution.PrimaryProbability
+            }).ToList();
+        }
+
+        return dict;
+    }
+
+    private static void AppendTextContentRecords(
+        List<Dictionary<string, object?>> target,
+        string relativePath,
+        string fileName,
+        string extension,
+        long sizeBytes,
+        string rawText,
+        bool expandStructured)
+    {
+        if (expandStructured && string.Equals(extension, ".csv", StringComparison.OrdinalIgnoreCase))
+        {
+            var csvRows = SimpleCsvParser.ParseToRecords(rawText, relativePath);
+            foreach (var row in csvRows)
+            {
+                target.Add(row);
+            }
+
+            return;
+        }
+
+        if (expandStructured && string.Equals(extension, ".json", StringComparison.OrdinalIgnoreCase))
+        {
+            var trimmed = rawText.TrimStart();
+            if (trimmed.StartsWith('['))
+            {
+                try
+                {
+                    var items = ScriptExecutionService.ParseRecordsFromJson(trimmed);
+                    foreach (var item in items)
+                    {
+                        if (!item.ContainsKey("source"))
+                        {
+                            item["source"] = relativePath;
+                        }
+
+                        target.Add(item);
+                    }
+
+                    return;
+                }
+                catch
+                {
+                    // Fall back to single record if JSON parse fails.
+                }
+            }
+            else if (trimmed.StartsWith('{'))
+            {
+                try
+                {
+                    var items = ScriptExecutionService.ParseRecordsFromJson(trimmed);
+                    if (items.Count == 1)
+                    {
+                        if (!items[0].ContainsKey("source"))
+                        {
+                            items[0]["source"] = relativePath;
+                        }
+
+                        target.Add(items[0]);
+                        return;
+                    }
+                }
+                catch
+                {
+                    // Fall back to single record.
+                }
+            }
+        }
+
+        target.Add(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["source"] = relativePath,
+            ["fileName"] = fileName,
+            ["sizeBytes"] = sizeBytes,
+            ["content"] = rawText
+        });
+    }
+
+    private static List<string> EnumerateFilteredFiles(
+        string fullFolder,
+        PipelineInputConfig input,
+        CancellationToken cancellationToken,
+        out int filteredOutCount)
+    {
+        var patterns = (input.SearchPattern ?? "*")
+            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (patterns.Length == 0)
+        {
+            patterns = ["*"];
+        }
+
+        var searchOption = input.IncludeSubdirectories
+            ? SearchOption.AllDirectories
+            : SearchOption.TopDirectoryOnly;
+
+        var matchedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pattern in patterns)
+        {
+            foreach (var file in Directory.EnumerateFiles(fullFolder, pattern, searchOption))
+            {
+                matchedSet.Add(file);
+            }
+        }
+
+        var excludeTokens = (input.ExcludePattern ?? string.Empty)
+            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var minSize = input.MinSizeBytes is > 0 ? input.MinSizeBytes.Value : 0L;
+        var modCutoff = input.ModifiedWithinHours is > 0
+            ? DateTimeOffset.UtcNow.AddHours(-input.ModifiedWithinHours.Value)
+            : (DateTimeOffset?)null;
+
+        filteredOutCount = 0;
+        var results = new List<string>();
+        foreach (var filePath in matchedSet.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var relPath = Path.GetRelativePath(fullFolder, filePath).Replace('\\', '/');
+            var info = new FileInfo(filePath);
+            var lastModUtc = new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero);
+
+            if (MatchesExclude(relPath, info.Name, excludeTokens) ||
+                info.Length < minSize ||
+                (modCutoff.HasValue && lastModUtc < modCutoff.Value))
+            {
+                filteredOutCount++;
+                continue;
+            }
+
+            results.Add(filePath);
+        }
+
+        return results;
+    }
+
+    private static bool MatchesExclude(string relativePath, string fileName, string[] excludeTokens)
+    {
+        if (excludeTokens.Length == 0)
+        {
+            return false;
+        }
+
+        var segments = relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var token in excludeTokens)
+        {
+            if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(token, fileName, ignoreCase: true) ||
+                System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(token, relativePath, ignoreCase: true) ||
+                segments.Any(seg => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(token, seg, ignoreCase: true)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static async Task<bool> HasNulByteAsync(string filePath, long length, CancellationToken cancellationToken)
+    {
+        var probeLen = (int)Math.Min(4096, length);
+        if (probeLen <= 0)
+        {
+            return false;
+        }
+
+        var probe = new byte[probeLen];
+        await using var fs = File.OpenRead(filePath);
+        var read = await fs.ReadAsync(probe.AsMemory(0, probeLen), cancellationToken);
+        return probe.AsSpan(0, read).IndexOf((byte)0) >= 0;
+    }
+
+    private static string NormalizeFolderPath(string path) =>
+        Path.GetFullPath(path.Trim().Trim('"'));
+
+    private static string? ResolveScriptText(string? inlineScript, string? scriptFile)
+    {
+        if (!string.IsNullOrWhiteSpace(inlineScript))
+        {
+            return inlineScript;
+        }
+
+        if (!string.IsNullOrWhiteSpace(scriptFile))
+        {
+            var full = Path.GetFullPath(scriptFile.Trim().Trim('"'));
+            if (File.Exists(full))
+            {
+                return File.ReadAllText(full, Encoding.UTF8);
+            }
+        }
+
+        return null;
+    }
+
+    private static string ExtractSourceLabel(Dictionary<string, object?> fields, int index)
+    {
+        foreach (var key in new[] { "source", "file", "fileName", "path", "name", "id" })
+        {
+            if (fields.TryGetValue(key, out var val) && val is not null)
+            {
+                var str = RecordTemplateRenderer.FormatValue(val);
+                if (!string.IsNullOrWhiteSpace(str))
+                {
+                    return str;
+                }
+            }
+        }
+
+        return $"record-{index + 1}";
+    }
+
+    private static string ExtractRecordId(Dictionary<string, object?> fields, int index)
+    {
+        if (fields.TryGetValue("id", out var idVal) && idVal is not null)
+        {
+            var idStr = RecordTemplateRenderer.FormatValue(idVal);
+            if (!string.IsNullOrWhiteSpace(idStr))
+            {
+                return $"{index + 1}:{idStr}";
+            }
+        }
+
+        return $"rec-{index + 1}";
+    }
+
+    private void TryRecordHistory(
+        DecisionExecutionResult exec,
+        string contextKind,
+        string contextText,
+        string sourceName,
+        string? profileName)
+    {
+        if (_historyStore is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _historyStore.Record(exec, contextKind, contextText, "pipeline", sourceName, profileName);
+        }
+        catch
+        {
+            // History is best-effort.
+        }
+    }
+
+    private static void AppendScriptLogs(List<PipelineLogEntry> logs, string stage, IEnumerable<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            var level = line.StartsWith("[stderr]", StringComparison.Ordinal) ? "warn" : "info";
+            logs.Add(Log(level, stage, line));
+        }
+    }
+
+    private static PipelineLogEntry Log(string level, string stage, string message) => new()
+    {
+        Timestamp = DateTimeOffset.Now,
+        Level = level,
+        Stage = stage,
+        Message = message
+    };
+
+    private static PipelinePreprocessResult FailPreprocess(Stopwatch sw, List<PipelineLogEntry> logs, string error)
+    {
+        sw.Stop();
+        logs.Add(Log("error", "preprocess", error));
+        return new PipelinePreprocessResult
+        {
+            Success = false,
+            ErrorMessage = error,
+            Logs = logs,
+            DurationMs = sw.ElapsedMilliseconds
+        };
+    }
+}

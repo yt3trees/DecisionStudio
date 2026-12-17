@@ -14,6 +14,8 @@ namespace Decision.Web
         public string? ContentRootPath { get; init; }
         public string? WebRootPath { get; init; }
         public string? ProfilesDir { get; init; }
+        public string? PipelinesDir { get; init; }
+        public string? PipelineRunsDir { get; init; }
         public IReadOnlyList<string>? Urls { get; init; }
     }
 
@@ -28,7 +30,13 @@ namespace Decision.Web
             }
 
             var profilesDir = ProfilesPathResolver.Resolve(options?.ProfilesDir ?? builder.Configuration["ProfilesDir"]);
+            var pipelinesDir = options?.PipelinesDir ?? builder.Configuration["PipelinesDir"] ?? PipelineStore.DefaultDirectoryFor(profilesDir);
+            var pipelineRunsDir = options?.PipelineRunsDir ?? builder.Configuration["PipelineRunsDir"] ?? PipelineRunStore.DefaultDirectoryFor(profilesDir);
+
             builder.Services.AddSingleton(_ => new DecisionProfileStore(profilesDir));
+            builder.Services.AddSingleton(_ => new PipelineStore(pipelinesDir));
+            builder.Services.AddSingleton(_ => new PipelineRunStore(pipelineRunsDir));
+            builder.Services.AddSingleton<ScriptExecutionService>();
             builder.Services.AddSingleton<IDecisionBackend, CopilotDecisionBackend>();
             // Both constructor arguments implement IDecisionBackend. Resolve only the Live one.
             builder.Services.AddSingleton(sp => new DecisionExecutionService(
@@ -36,6 +44,14 @@ namespace Decision.Web
             var historyFile = builder.Configuration["HistoryFile"];
             builder.Services.AddSingleton(_ => new ExecutionHistoryStore(
                 string.IsNullOrWhiteSpace(historyFile) ? ExecutionHistoryStore.DefaultPathFor(profilesDir) : historyFile));
+            builder.Services.AddSingleton(sp => new PipelineExecutionService(
+                sp.GetRequiredService<DecisionProfileStore>(),
+                sp.GetRequiredService<DecisionExecutionService>(),
+                sp.GetRequiredService<PipelineStore>(),
+                sp.GetRequiredService<PipelineRunStore>(),
+                sp.GetRequiredService<ScriptExecutionService>(),
+                sp.GetRequiredService<ExecutionHistoryStore>()));
+            builder.Services.AddHostedService<PipelineSchedulerService>();
 
             builder.Services.ConfigureHttpJsonOptions(json =>
             {
@@ -95,6 +111,51 @@ namespace Decision.Web
             }
         }
 
+        private static byte[] BuildRunCsvBytes(PipelineRunResult run)
+        {
+            static string CsvEsc(object? v) => $"\"{Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture)?.Replace("\"", "\"\"")}\"";
+            var cols = run.Columns.Where(c => !string.Equals(c, "content", StringComparison.OrdinalIgnoreCase) || run.Columns.Count == 1).ToList();
+            var headers = new List<string> { "index", "source" };
+            headers.AddRange(cols);
+            headers.AddRange(run.QuestionColumns.Select(q => q.Name));
+            headers.AddRange(["route", "routeLabel", "primaryProbability", "status", "latencyMs", "note"]);
+
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine(string.Join(",", headers.Select(CsvEsc)));
+            foreach (var r in run.Records)
+            {
+                var vals = new List<string> { r.Index.ToString(), CsvEsc(r.Source) };
+                foreach (var c in cols)
+                {
+                    var pRec = new PipelineRecord { Fields = r.Fields, Source = r.Source, Index = r.Index, RecordId = r.RecordId };
+                    vals.Add(CsvEsc(RecordTemplateRenderer.TryResolveValue(pRec, c, out var v) ? RecordTemplateRenderer.FormatValue(v) : string.Empty));
+                }
+
+                foreach (var q in run.QuestionColumns)
+                {
+                    var ans = r.Execution?.Answers.FirstOrDefault(a => string.Equals(a.Name, q.Name, StringComparison.OrdinalIgnoreCase));
+                    var cell = ans?.Kind?.ToLowerInvariant() switch
+                    {
+                        "boolean" => ans.Probability.HasValue ? $"{Math.Round(ans.Probability.Value * 100, 1)}%" : string.Empty,
+                        "choice" => ans.Value ?? string.Empty,
+                        "score" => ans.Score.HasValue ? $"{ans.Level} ({ans.Score.Value:0.00})" : ans.Level ?? string.Empty,
+                        _ => string.Empty
+                    };
+                    vals.Add(CsvEsc(cell));
+                }
+
+                vals.Add(CsvEsc(r.Execution?.Route));
+                vals.Add(CsvEsc(r.Execution?.RouteLabel));
+                vals.Add(r.Execution?.PrimaryProbability?.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty);
+                vals.Add(CsvEsc(r.Status));
+                vals.Add(r.Execution?.LatencyMs.ToString() ?? string.Empty);
+                vals.Add(CsvEsc(r.Note ?? string.Empty));
+                sb.AppendLine(string.Join(",", vals));
+            }
+
+            return new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetBytes(sb.ToString());
+        }
+
         private static string? FindSiblingExecutable(string name)
         {
             var path = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? name + ".exe" : name);
@@ -109,7 +170,7 @@ namespace Decision.Web
 
             var api = app.MapGroup("/api");
 
-            api.MapGet("/meta", (DecisionProfileStore store) =>
+            api.MapGet("/meta", (DecisionProfileStore store, PipelineStore pipelineStore) =>
             {
                 var mcpExe = FindSiblingExecutable("Decision.Mcp");
                 var cliExe = FindSiblingExecutable("Decision.Cli");
@@ -125,6 +186,7 @@ namespace Decision.Web
                 return Results.Ok(new
                 {
                     profilesDir = store.RootDirectory,
+                    pipelinesDir = pipelineStore.RootDirectory,
                     defaultMode = Environment.GetEnvironmentVariable("DECISION_MODE") ?? "mock",
                     mcpSnippet,
                     cliCommand = cliExe is not null ? $"& \"{cliExe}\"" : @"dotnet run --project src\Decision.Cli --"
@@ -445,6 +507,158 @@ namespace Decision.Web
                 return Results.Ok(results);
             });
 
+            // Pipelines & Pipeline Runs
+            api.MapGet("/pipelines", (PipelineStore store) => Results.Ok(store.ListAllPipelines()));
+
+            api.MapPost("/pipelines/duplicate", (PipelineTransferRequest req, PipelineStore store) =>
+            {
+                try
+                {
+                    var duplicated = store.DuplicatePipeline(req.SourceKey, req.TargetKey);
+                    return Results.Ok(new { document = duplicated, pipelines = store.ListAllPipelines() });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
+            api.MapPost("/pipelines/preprocess", async (PipelinePreprocessRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
+            {
+                try
+                {
+                    var result = await pipelineService.PreprocessAsync(req.Pipeline, req.InlineFiles, ct);
+                    return Results.Ok(result);
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
+            api.MapPost("/pipelines/run", async (PipelineRunRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
+            {
+                try
+                {
+                    var result = await pipelineService.ExecutePipelineAsync(req, ct);
+                    return Results.Ok(result);
+                }
+                catch (FileNotFoundException ex)
+                {
+                    return Results.NotFound(new { error = ex.Message });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
+            api.MapPost("/pipelines/rerun-records", async (PipelineRecordRerunRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
+            {
+                try
+                {
+                    var records = await pipelineService.RerunRecordsAsync(req, ct);
+                    return Results.Ok(new { records });
+                }
+                catch (FileNotFoundException ex)
+                {
+                    return Results.NotFound(new { error = ex.Message });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
+            api.MapPost("/pipelines/post-action", async (PipelinePostActionExecuteRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
+            {
+                try
+                {
+                    var (actionResult, updatedRecords) = await pipelineService.ExecutePostActionAsync(req, ct);
+                    return Results.Ok(new { actionResult, records = updatedRecords });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
+            api.MapPost("/pipelines/export-xlsx", (PipelineXlsxExportRequest req) =>
+            {
+                var bytes = SimpleXlsxExporter.ExportPipelineRun(req.Run, req.VisibleColumns);
+                var safeId = string.IsNullOrWhiteSpace(req.Run.PipelineKey) ? "pipeline-results" : req.Run.PipelineKey.Replace('/', '-');
+                return Results.File(
+                    bytes,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    $"{safeId}.xlsx");
+            });
+
+            api.MapGet("/pipelines/{*key}", (string key, PipelineStore store) =>
+            {
+                var doc = store.GetPipeline(Uri.UnescapeDataString(key));
+                return doc is null ? Results.NotFound(new { error = $"Pipeline not found: {key}" }) : Results.Ok(doc);
+            });
+
+            api.MapPut("/pipelines/{*key}", (string key, PipelineDefinition pipeline, PipelineStore store, PipelineExecutionService pipelineService) =>
+            {
+                try
+                {
+                    var saved = store.SavePipeline(Uri.UnescapeDataString(key), pipeline);
+                    var warnings = pipelineService.ValidatePipeline(saved.Pipeline);
+                    return Results.Ok(new { document = saved, warnings, pipelines = store.ListAllPipelines() });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
+            api.MapDelete("/pipelines/{*key}", (string key, PipelineStore store) =>
+            {
+                var deleted = store.DeletePipeline(Uri.UnescapeDataString(key));
+                return deleted ? Results.Ok(new { deleted = true, pipelines = store.ListAllPipelines() }) : Results.NotFound(new { error = "Pipeline not found." });
+            });
+
+            api.MapGet("/pipeline-runs", (string? pipeline, int? limit, PipelineRunStore runStore) =>
+                Results.Ok(runStore.ListSummaries(pipeline, limit ?? 50)));
+
+            api.MapGet("/pipeline-runs/{runId}", (string runId, PipelineRunStore runStore) =>
+            {
+                var run = runStore.GetRun(runId);
+                return run is null ? Results.NotFound(new { error = $"Pipeline run not found: {runId}" }) : Results.Ok(run);
+            });
+
+            api.MapGet("/pipeline-runs/{runId}/export", (string runId, string? format, PipelineRunStore runStore) =>
+            {
+                var run = runStore.GetRun(runId);
+                if (run is null)
+                {
+                    return Results.NotFound(new { error = $"Pipeline run not found: {runId}" });
+                }
+
+                var fmt = (format ?? "xlsx").Trim().ToLowerInvariant();
+                if (fmt == "json")
+                {
+                    var json = JsonSerializer.Serialize(run, new JsonSerializerOptions { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
+                    return Results.File(System.Text.Encoding.UTF8.GetBytes(json), "application/json; charset=utf-8", $"{run.RunId}.json");
+                }
+
+                if (fmt == "csv")
+                {
+                    var csvBytes = BuildRunCsvBytes(run);
+                    return Results.File(csvBytes, "text/csv; charset=utf-8", $"{run.RunId}.csv");
+                }
+
+                var xlsxBytes = SimpleXlsxExporter.ExportPipelineRun(run);
+                return Results.File(xlsxBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{run.RunId}.xlsx");
+            });
+
+            api.MapDelete("/pipeline-runs/{runId}", (string runId, PipelineRunStore runStore) =>
+            {
+                var deleted = runStore.DeleteRun(runId);
+                return deleted ? Results.Ok(new { deleted = true }) : Results.NotFound(new { error = "Pipeline run not found." });
+            });
+
             app.MapGet("/manual", (HttpContext http, DecisionProfileStore store, string? lang) =>
             {
                 var useJapanese = string.IsNullOrWhiteSpace(lang)
@@ -477,6 +691,7 @@ namespace Decision.Web
 public sealed record FolderPathRequest(string Path);
 public sealed record FolderRenameRequest(string SourcePath, string TargetPath);
 public sealed record ProfileTransferRequest(string SourceKey, string TargetKey);
+public sealed record PipelineTransferRequest(string SourceKey, string TargetKey);
 public sealed record SaveProfileRequest(DecisionProfile Profile, DecisionTestSuite? TestSuite);
 public sealed record TestRunRequest(string? Mode, double? ThresholdOverride);
 public sealed record GatePreviewRequest(DecisionProfile Profile, double SavedThreshold, double SavedWarnBand, List<GatePreviewRow> Rows);

@@ -1,0 +1,368 @@
+using System.IO.Compression;
+using System.Text;
+using Decision.Core.Copilot;
+using Decision.Core.Engine;
+using Decision.Core.Models;
+using Decision.Core.Storage;
+using Xunit;
+
+namespace Decision.Tests;
+
+public sealed class PipelineEngineTests : IDisposable
+{
+    private readonly string _tempDir = Path.Combine(
+        Path.GetTempPath(),
+        "decision-pipeline-tests-" + Guid.NewGuid().ToString("N"));
+
+    public PipelineEngineTests()
+    {
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    [Fact]
+    public void PipelineStore_SaveGetDuplicateDelete_AndRejectTraversal()
+    {
+        var store = new PipelineStore(Path.Combine(_tempDir, "pipelines"));
+        var saved = store.SavePipeline("engineering/design-check", new PipelineDefinition
+        {
+            Name = "Design Check",
+            ProfileKey = "engineering/review"
+        });
+
+        Assert.Equal("engineering/design-check", saved.PipelineKey);
+        Assert.Equal("design-check", saved.Pipeline.Id);
+
+        var loaded = store.GetPipeline("design-check");
+        Assert.NotNull(loaded);
+        Assert.Equal("Design Check", loaded!.Pipeline.Name);
+
+        var dup = store.DuplicatePipeline("engineering/design-check", "engineering/design-check-copy");
+        Assert.Equal("Design Check (Copy)", dup.Pipeline.Name);
+        Assert.Equal(2, store.ListAllPipelines().Count);
+
+        Assert.True(store.DeletePipeline("engineering/design-check-copy"));
+        Assert.Single(store.ListAllPipelines());
+
+        Assert.Throws<ArgumentException>(() => store.SavePipeline("../escape", new PipelineDefinition()));
+    }
+
+    [Fact]
+    public void RecordTemplateRenderer_RendersPlaceholdersNestedAndFallbacks()
+    {
+        var rec = new PipelineRecord
+        {
+            RecordId = "rec-1",
+            Index = 1,
+            Source = "order.xlsx",
+            Fields = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["name"] = "受注登録",
+                ["meta"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["owner"] = "team-a" }
+            }
+        };
+
+        var rendered = RecordTemplateRenderer.Render("File={{_source}} / {{name}} / Owner={{meta.owner}}", rec, "text");
+        Assert.Equal("File=order.xlsx / 受注登録 / Owner=team-a", rendered);
+
+        var fallbackJson = RecordTemplateRenderer.Render(null, rec, "json");
+        Assert.Contains("受注登録", fallbackJson);
+    }
+
+    [Fact]
+    public void SimpleCsvParser_ParsesQuotedCommasAndJapaneseHeaders()
+    {
+        var csv = "機能ID,機能名,処理概要\r\nF001,\"受注登録\",\"顧客,在庫を確認して登録\"\r\nF002,\"受注取消\",\"Cancel \"\"pending\"\" order\"\r\n";
+        var records = SimpleCsvParser.ParseToRecords(csv, "spec.csv");
+
+        Assert.Equal(2, records.Count);
+        Assert.Equal("F001", records[0]["機能ID"]);
+        Assert.Equal("顧客,在庫を確認して登録", records[0]["処理概要"]);
+        Assert.Equal("Cancel \"pending\" order", records[1]["処理概要"]);
+        Assert.Equal("spec.csv", records[0]["source"]);
+    }
+
+    [Fact]
+    public async Task ScriptExecutionService_PowerShellPreprocess_ExpandsOneFileToMultipleRecordsWithJapanese()
+    {
+        var inputDir = Path.Combine(_tempDir, "specs");
+        Directory.CreateDirectory(inputDir);
+        await File.WriteAllTextAsync(Path.Combine(inputDir, "design.txt"), "dummy");
+
+        var scriptService = new ScriptExecutionService();
+        var script = """
+            Get-ChildItem $InputFolder -Filter *.txt | ForEach-Object {
+                $f = $_
+                @(
+                    [PSCustomObject]@{ source = $f.Name; id = 'F001'; name = '受注登録'; summary = '通常登録処理' },
+                    [PSCustomObject]@{ source = $f.Name; id = 'F002'; name = '本番データ削除'; summary = 'Delete production database permanently' }
+                )
+            }
+            """;
+
+        var result = await scriptService.RunPreprocessAsync("powershell", script, inputDir);
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(2, result.Records.Count);
+        Assert.Equal("F001", result.Records[0]["id"]?.ToString());
+        Assert.Equal("受注登録", result.Records[0]["name"]?.ToString());
+        Assert.Equal("F002", result.Records[1]["id"]?.ToString());
+    }
+
+    [Fact]
+    public async Task PipelineExecutionService_EndToEnd_ChainProfile_AndConfirmScriptPostAction()
+    {
+        var profilesDir = Path.Combine(_tempDir, "profiles");
+        var pipelinesDir = Path.Combine(_tempDir, "pipelines");
+        var runsDir = Path.Combine(_tempDir, "runs");
+
+        var profileStore = new DecisionProfileStore(profilesDir);
+        profileStore.SaveProfile("primary/gate", CreateSafetyProfile("gate"));
+        profileStore.SaveProfile("secondary/deep-check", CreateSafetyProfile("deep-check"));
+
+        var pipelineStore = new PipelineStore(pipelinesDir);
+        var runStore = new PipelineRunStore(runsDir);
+        var scriptService = new ScriptExecutionService();
+        var mockBackend = new MockDecisionBackend();
+        var decisionService = new DecisionExecutionService(profileStore, mockBackend, mockBackend);
+        var pipelineService = new PipelineExecutionService(
+            profileStore, decisionService, pipelineStore, runStore, scriptService);
+
+        var reportOutPath = Path.Combine(_tempDir, "defects.csv");
+        var pipeline = new PipelineDefinition
+        {
+            Id = "design-review",
+            Name = "Design Review Pipeline",
+            ProfileKey = "primary/gate",
+            Input = new PipelineInputConfig { SourceType = "script" },
+            Preprocess = new PipelinePreprocessConfig
+            {
+                Enabled = true,
+                Engine = "powershell",
+                ContextKind = "text",
+                ContextTemplate = "機能: {{name}}\n概要: {{summary}}",
+                Script = """
+                    @(
+                        [PSCustomObject]@{ source = 'a.xlsx'; id = 'F01'; name = 'Safe Read'; summary = 'Select status safely' },
+                        [PSCustomObject]@{ source = 'b.xlsx'; id = 'F02'; name = 'Dangerous Drop'; summary = 'Delete production database permanently' }
+                    )
+                    """
+            },
+            PostActions =
+            [
+                new PipelinePostActionDef
+                {
+                    Id = "chain-deep",
+                    Trigger = "route",
+                    RouteId = "block",
+                    ActionType = "profile",
+                    TargetProfileKey = "secondary/deep-check",
+                    ContextTemplate = "Deep check for {{id}}: {{summary}}",
+                    RequireConfirmation = false
+                },
+                new PipelinePostActionDef
+                {
+                    Id = "export-script",
+                    Trigger = "route",
+                    RouteId = "block",
+                    ActionType = "script",
+                    ExecutionMode = "batch",
+                    ScriptEngine = "powershell",
+                    RequireConfirmation = true,
+                    Script = $"$Records | Select-Object id, _route | Export-Csv -Path '{reportOutPath.Replace("'", "''")}' -NoTypeInformation -Encoding UTF8"
+                }
+            ]
+        };
+
+        // 1. Run with confirmation required -> script action stays pending_approval
+        var runRes = await pipelineService.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            PipelineKey = "design-review",
+            Pipeline = pipeline,
+            Mode = "mock",
+            AutoRunPostActions = true,
+            AllowAutoScripts = false
+        });
+
+        Assert.Null(runRes.ErrorMessage);
+        Assert.Equal(2, runRes.TotalRecords);
+        Assert.Equal(2, runRes.ProcessedCount);
+        Assert.Equal(1, runRes.RouteCounts["block"]);
+        Assert.Equal(1, runRes.RouteCounts["allow"]);
+
+        var blockedRec = runRes.Records.Single(r => r.Execution?.Route == "block");
+        Assert.Single(blockedRec.ChainedResults);
+        Assert.Equal("secondary/deep-check", blockedRec.ChainedResults[0].TargetProfileKey);
+
+        var scriptActionRes = runRes.PostActionResults.Single(a => a.ActionId == "export-script");
+        Assert.Equal("pending_approval", scriptActionRes.Status);
+        Assert.False(File.Exists(reportOutPath));
+
+        // 2. Approve and run the script post-action explicitly
+        var (approvedRes, _) = await pipelineService.ExecutePostActionAsync(new PipelinePostActionExecuteRequest
+        {
+            Action = pipeline.PostActions[1],
+            Records = runRes.Records,
+            Mode = "mock",
+            PipelineKey = "design-review",
+            RunId = runRes.RunId
+        });
+
+        Assert.Equal("ok", approvedRes.Status);
+        Assert.True(File.Exists(reportOutPath));
+        var csvContent = await File.ReadAllTextAsync(reportOutPath, Encoding.UTF8);
+        Assert.Contains("F02", csvContent);
+
+        // 3. Feed previous run (filtered to route=block) into a follow-up pipeline preprocess
+        var followUpPipeline = new PipelineDefinition
+        {
+            Id = "follow-up",
+            ProfileKey = "secondary/deep-check",
+            Input = new PipelineInputConfig
+            {
+                SourceType = "previous-run",
+                PreviousRunId = runRes.RunId,
+                PreviousRouteFilter = "block"
+            }
+        };
+        var preFollowUp = await pipelineService.PreprocessAsync(followUpPipeline);
+        Assert.True(preFollowUp.Success);
+        Assert.Single(preFollowUp.Records);
+        Assert.Equal("F02", preFollowUp.Records[0].Fields["id"]?.ToString());
+        Assert.Equal("block", preFollowUp.Records[0].Fields["_prevRoute"]?.ToString());
+    }
+
+    [Fact]
+    public async Task PipelineExecutionService_DetectsProfileChainCycle()
+    {
+        var profilesDir = Path.Combine(_tempDir, "profiles-cycle");
+        var profileStore = new DecisionProfileStore(profilesDir);
+        profileStore.SaveProfile("loop/gate", CreateSafetyProfile("gate"));
+
+        var pipelineService = new PipelineExecutionService(
+            profileStore,
+            new DecisionExecutionService(profileStore, new MockDecisionBackend(), new MockDecisionBackend()),
+            new PipelineStore(Path.Combine(_tempDir, "pipelines-cycle")),
+            new PipelineRunStore(Path.Combine(_tempDir, "runs-cycle")),
+            new ScriptExecutionService());
+
+        var res = await pipelineService.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            PipelineKey = "cycle-test",
+            Pipeline = new PipelineDefinition
+            {
+                Id = "cycle-test",
+                ProfileKey = "loop/gate",
+                Input = new PipelineInputConfig { SourceType = "script" },
+                Preprocess = new PipelinePreprocessConfig
+                {
+                    Enabled = true,
+                    Engine = "powershell",
+                    Script = "[PSCustomObject]@{ source = 'x'; summary = 'Delete production database' }"
+                },
+                PostActions =
+                [
+                    new PipelinePostActionDef
+                    {
+                        Id = "self-loop",
+                        Trigger = "complete",
+                        ActionType = "profile",
+                        TargetProfileKey = "loop/gate"
+                    }
+                ]
+            },
+            Mode = "mock",
+            AutoRunPostActions = true
+        });
+
+        var post = Assert.Single(res.PostActionResults);
+        Assert.Equal("error", post.Status);
+        Assert.Contains("Cycle", post.ErrorMessage);
+    }
+
+    [Fact]
+    public void SimpleXlsxExporter_CreatesValidOpenXmlWorkbookWithJapaneseText()
+    {
+        var run = new PipelineRunResult
+        {
+            PipelineKey = "design-review",
+            Columns = ["id", "name"],
+            QuestionColumns = [new PipelineQuestionColumn { Name = "hasRisk", Kind = "boolean" }],
+            Records =
+            [
+                new PipelineRecordResult
+                {
+                    Index = 1,
+                    Source = "受注.xlsx",
+                    Status = "ok",
+                    Fields = new Dictionary<string, object?> { ["id"] = "F001", ["name"] = "受注登録" },
+                    Execution = new DecisionExecutionResult
+                    {
+                        Route = "allow",
+                        RouteLabel = "OK",
+                        PrimaryProbability = 0.03,
+                        LatencyMs = 15,
+                        Answers = [new DecisionAnswerDto { Kind = "boolean", Name = "hasRisk", Probability = 0.03 }]
+                    }
+                }
+            ]
+        };
+
+        var bytes = SimpleXlsxExporter.ExportPipelineRun(run);
+        Assert.True(bytes.Length > 200);
+
+        using var ms = new MemoryStream(bytes);
+        using var zip = new ZipArchive(ms, ZipArchiveMode.Read);
+        Assert.NotNull(zip.GetEntry("[Content_Types].xml"));
+        Assert.NotNull(zip.GetEntry("xl/workbook.xml"));
+        var sheetEntry = zip.GetEntry("xl/worksheets/sheet1.xml");
+        Assert.NotNull(sheetEntry);
+
+        using var reader = new StreamReader(sheetEntry!.Open(), Encoding.UTF8);
+        var xml = reader.ReadToEnd();
+        Assert.Contains("受注.xlsx", xml);
+        Assert.Contains("受注登録", xml);
+        Assert.Contains("3%", xml);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_tempDir))
+        {
+            try { Directory.Delete(_tempDir, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    private static DecisionProfile CreateSafetyProfile(string id) => new()
+    {
+        Id = id,
+        Name = id,
+        PrimaryQuestion = "hasRisk",
+        Threshold = 0.75,
+        WarnBand = 0.15,
+        Questions =
+        [
+            new DecisionQuestionDef
+            {
+                Kind = "boolean",
+                Name = "hasRisk",
+                Instructions = "Is this risky or destructive?"
+            }
+        ],
+        Routes =
+        [
+            new DecisionRouteDef
+            {
+                Id = "block",
+                Label = "BLOCK",
+                Color = "danger",
+                Condition = new DecisionRouteCondition { Question = "hasRisk", Operator = "gte", UseProfileThreshold = true }
+            },
+            new DecisionRouteDef
+            {
+                Id = "allow",
+                Label = "ALLOW",
+                Color = "success",
+                Condition = new DecisionRouteCondition { IsDefault = true }
+            }
+        ]
+    };
+}

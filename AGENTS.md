@@ -103,3 +103,14 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 ### 色 (`color`)
 
 `danger` / `warn` / `success` / `info` / `purple` のいずれかを指定してください。
+
+## パイプライン定義 (`pipelines/*.pipeline.json`)
+
+判定ロジック (`.decision.json`) と前後処理 (`.pipeline.json`) は分離して管理します。
+
+- `list_decision_pipelines`: 保存済みパイプライン一覧を取得
+- `get_decision_pipeline`: パイプライン定義 JSON を取得
+- `save_decision_pipeline`: 前処理スクリプト・テンプレート・対象プロファイル・後続処理を保存
+- `run_decision_pipeline`: パイプラインを実行 (`dryRun: true` で前処理プレビューのみ)
+- `list_pipeline_runs`: 保存されたパイプライン実行履歴を取得
+

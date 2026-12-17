@@ -52,8 +52,11 @@ foreach ($project in $projects) {
 # Desktop は Decision.Web.dll をライブラリとして内包するため、参照経由で入る Web 単体起動用ファイルは除去する
 Get-ChildItem $out -Filter 'Decision.Web.*' | Where-Object { $_.Name -ne 'Decision.Web.dll' } | Remove-Item -Force
 
-Write-Host '==> copy profiles / docs' -ForegroundColor Cyan
+Write-Host '==> copy profiles / pipelines / docs' -ForegroundColor Cyan
 Copy-Item (Join-Path $root 'profiles') (Join-Path $out 'profiles') -Recurse
+if (Test-Path (Join-Path $root 'pipelines')) {
+    Copy-Item (Join-Path $root 'pipelines') (Join-Path $out 'pipelines') -Recurse
+}
 if (Test-Path (Join-Path $root 'docs')) {
     Copy-Item (Join-Path $root 'docs') (Join-Path $out 'docs') -Recurse
 }

@@ -28,7 +28,7 @@ Test cases that pass only barely are reported as `WARN`, so you notice decisions
 - Mock and Live modes: Mock runs offline, for free, in milliseconds, so you can design questions and routes and run tests in CI. Switch to Live to check real model accuracy
 - Visible flow: input, questions, gate and route are drawn as a graph. Drag the threshold slider to see which route each test case would take
 - Build it with your agent: over MCP an agent can read the authoring guide, save profiles and run tests, so "create a decision for this requirement and fix it until all tests pass" just works
-- Batch runs: judge every file under a folder, filtered by pattern, modified time or keyword, and export to CSV
+- Batch & pipelines: generate records from folders, files, PowerShell / Python preprocessing scripts, or previous runs; review in a dynamic table; chain profiles or post-action scripts; and export to CSV, Excel (`.xlsx`), or JSON
 - Desktop app: runs as a WebView2 window app and can be published self-contained
 - You can write instructions in any language. The sample profiles include English and Japanese examples.
 
@@ -122,6 +122,7 @@ Run every profile's unit tests with `dotnet run --project src/Decision.Cli -- te
 | `run_decision_folder` | Judge every file under a folder (supports `dryRun`) |
 | `get_authoring_guide` / `get_decision_profile` / `save_decision_profile` | Read and write profiles |
 | `list_decision_profiles` / `ask_decision_adhoc` | List profiles, ask unregistered questions directly |
+| `list_decision_pipelines` / `get_decision_pipeline` / `save_decision_pipeline` / `run_decision_pipeline` / `list_pipeline_runs` | Read, write, run, and inspect saved pipelines and runs |
 
 An example instruction for your agent:
 
@@ -142,17 +143,20 @@ src/
   Decision.Web/       web GUI (ASP.NET Core minimal API + plain HTML/CSS/JS, no build step)
   Decision.Desktop/   WinForms + WebView2 desktop shell
   Decision.Mcp/       stdio MCP server
-  Decision.Cli/       list / models / run / test
+  Decision.Cli/       list / models / run / test / pipelines / pipeline-run
   Decision.Tests/     xUnit tests
 profiles/             sample profiles and tests
+pipelines/            sample pipelines (*.pipeline.json)
 docs/manual/          user manual (also opens with F1 in the app)
+publish.cmd           one-click self-contained (.exe) publish wrapper
 ```
 
 ## Development
 
 ```powershell
 dotnet test DecisionStudio.slnx
-.\scripts\Publish-Desktop.ps1 -Zip   # publish the self-contained desktop app to dist/
+.\publish.cmd -Zip                   # publish self-contained .exe bundle to dist/ (or .\publish.cmd)
+.\scripts\Publish-Desktop.ps1 -Zip   # invoke the PowerShell publish script directly
 ```
 
 Point the app at another profile folder with the `DECISION_PROFILES_DIR` environment variable or the `--profiles` argument. See the [manual](docs/manual/index.en.html) for a full UI walkthrough.

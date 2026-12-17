@@ -17,16 +17,30 @@ public sealed class McpServerHost
 
     private readonly DecisionProfileStore _store;
     private readonly DecisionExecutionService _executionService;
+    private readonly PipelineStore _pipelineStore;
+    private readonly PipelineRunStore _pipelineRunStore;
+    private readonly PipelineExecutionService _pipelineService;
     private readonly string _defaultMode;
 
     public McpServerHost(
         DecisionProfileStore store,
         DecisionExecutionService executionService,
-        string defaultMode = "live")
+        string defaultMode = "live",
+        PipelineStore? pipelineStore = null,
+        PipelineExecutionService? pipelineService = null,
+        PipelineRunStore? pipelineRunStore = null)
     {
         _store = store;
         _executionService = executionService;
         _defaultMode = string.Equals(defaultMode, "mock", StringComparison.OrdinalIgnoreCase) ? "mock" : "live";
+        _pipelineStore = pipelineStore ?? new PipelineStore(PipelineStore.DefaultDirectoryFor(store.RootDirectory));
+        _pipelineRunStore = pipelineRunStore ?? new PipelineRunStore(PipelineRunStore.DefaultDirectoryFor(store.RootDirectory));
+        _pipelineService = pipelineService ?? new PipelineExecutionService(
+            _store,
+            _executionService,
+            _pipelineStore,
+            _pipelineRunStore,
+            new ScriptExecutionService());
     }
 
     public async Task RunStdioLoopAsync(TextReader input, TextWriter output, CancellationToken cancellationToken = default)
@@ -320,6 +334,76 @@ public sealed class McpServerHost
                         }
                     }
                 }
+            },
+            new JsonObject
+            {
+                ["name"] = "list_decision_pipelines",
+                ["description"] = "Lists saved Decision Studio pipelines (*.pipeline.json), including input source, preprocess settings, target profile, and post-actions.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject()
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "get_decision_pipeline",
+                ["description"] = "Returns the full JSON definition of a saved pipeline.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("pipelineKey"),
+                    ["properties"] = new JsonObject
+                    {
+                        ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Pipeline key or ID" }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "save_decision_pipeline",
+                ["description"] = "Creates or updates a pipeline (.pipeline.json) with input source, PowerShell/Python preprocess script, {{field}} prompt template, target profileKey, and postActions.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("pipelineKey", "pipeline"),
+                    ["properties"] = new JsonObject
+                    {
+                        ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Pipeline key (e.g. design-review)" },
+                        ["pipeline"] = new JsonObject { ["type"] = "object", ["description"] = "PipelineDefinition JSON" }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "run_decision_pipeline",
+                ["description"] = "Runs a saved pipeline (preprocess -> decision -> postActions). Use dryRun=true to preview extracted records without calling the AI.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("pipelineKey"),
+                    ["properties"] = new JsonObject
+                    {
+                        ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Pipeline key or ID" },
+                        ["dryRun"] = new JsonObject { ["type"] = "boolean", ["description"] = "Preview preprocessed records only (default: false)" },
+                        ["mode"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("live", "mock") },
+                        ["allowScripts"] = new JsonObject { ["type"] = "boolean", ["description"] = "Allow post-action scripts to run automatically (default: false)" }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "list_pipeline_runs",
+                ["description"] = "Lists recent saved pipeline run summaries.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject
+                    {
+                        ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Optional pipeline key filter" },
+                        ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "Maximum entries to return (default: 20)" }
+                    }
+                }
             }
         };
 
@@ -341,6 +425,11 @@ public sealed class McpServerHost
             "run_decision_tests" => await HandleRunTestsAsync(id, args, cancellationToken),
             "run_decision_folder" => await HandleRunFolderAsync(id, args, cancellationToken),
             "ask_decision_adhoc" => await HandleAskAdhocAsync(id, args, cancellationToken),
+            "list_decision_pipelines" => HandleListPipelines(id),
+            "get_decision_pipeline" => HandleGetPipeline(id, args),
+            "save_decision_pipeline" => HandleSavePipeline(id, args),
+            "run_decision_pipeline" => await HandleRunPipelineAsync(id, args, cancellationToken),
+            "list_pipeline_runs" => HandleListPipelineRuns(id, args),
             _ => BuildError(id, -32602, $"Unknown tool: {toolName}")
         };
     }
@@ -627,6 +716,36 @@ public sealed class McpServerHost
                     }
                 }
             },
+            pipelineSchema = new
+            {
+                overview = "Pipelines (.pipeline.json) separate data extraction/post-processing from decision logic (.decision.json). A single file can expand into N records via PowerShell/Python preprocessing or CSV/JSON expansion.",
+                pipelinesDirectory = _pipelineStore.RootDirectory,
+                preprocessConventions = new
+                {
+                    variables = "$InputFolder, $InputFiles, $InputRecords (Python: InputFolder, InputFiles, InputRecords, assign output_records = [...])",
+                    output = "Emit PSCustomObject / dict objects. Use {{fieldName}} placeholders in preprocess.contextTemplate so only minimal fields are sent to the AI.",
+                    postActions = "trigger: 'route' | 'complete', actionType: 'none' | 'profile' | 'script', executionMode: 'batch' | 'per-item'. Scripts default to requireConfirmation=true."
+                },
+                samplePipeline = new
+                {
+                    id = "design-review",
+                    name = "Design Spec Review",
+                    profileKey = "engineering/pr-review/pr-risk-gate-ja",
+                    input = new { sourceType = "folder", folderPath = "C:\\Design", searchPattern = "*.xlsx", maxRecords = 500 },
+                    preprocess = new
+                    {
+                        enabled = true,
+                        engine = "powershell",
+                        script = "Get-ChildItem $InputFolder -Filter *.xlsx | ForEach-Object { $f = $_; Import-Excel $f.FullName -WorksheetName '機能一覧' | ForEach-Object { [PSCustomObject]@{ source=$f.Name; id=$_.機能ID; name=$_.機能名; summary=$_.処理概要; error=$_.例外処理 } } }",
+                        contextKind = "text",
+                        contextTemplate = "機能名: {{name}}\n処理概要: {{summary}}\n例外処理: {{error}}"
+                    },
+                    postActions = new object[]
+                    {
+                        new { id = "act-1", trigger = "route", routeId = "review", actionType = "profile", targetProfileKey = "security/agent-safety-gate-ja" }
+                    }
+                }
+            },
             templates = selectedTemplates
         };
 
@@ -780,6 +899,112 @@ public sealed class McpServerHost
 
         var result = await _executionService.ExecuteAdhocAsync("text", text, questions, mode, cancellationToken: cancellationToken);
         return BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: false);
+    }
+
+    private string HandleListPipelines(JsonNode? id)
+    {
+        var payload = _pipelineStore.ListAllPipelines().Select(d => new
+        {
+            pipelineKey = d.PipelineKey,
+            id = d.Pipeline.Id,
+            name = d.Pipeline.Name,
+            description = d.Pipeline.Description,
+            profileKey = d.Pipeline.ProfileKey,
+            sourceType = d.Pipeline.Input.SourceType,
+            preprocessEnabled = d.Pipeline.Preprocess.Enabled,
+            postActionCount = d.Pipeline.PostActions.Count
+        });
+        return BuildToolTextSuccess(id, JsonSerializer.Serialize(payload, JsonOptions), isError: false);
+    }
+
+    private string HandleGetPipeline(JsonNode? id, JsonObject args)
+    {
+        var key = (args["pipelineKey"] ?? args["id"])?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"pipelineKey is required\"}", isError: true);
+        }
+
+        var doc = _pipelineStore.GetPipeline(key);
+        if (doc is null)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Pipeline not found: {key}" }), isError: true);
+        }
+
+        return BuildToolTextSuccess(id, JsonSerializer.Serialize(doc, JsonOptions), isError: false);
+    }
+
+    private string HandleSavePipeline(JsonNode? id, JsonObject args)
+    {
+        var key = (args["pipelineKey"] ?? args["id"])?.GetValue<string>();
+        var node = args["pipeline"];
+        if (string.IsNullOrWhiteSpace(key) || node is null)
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"pipelineKey and pipeline are required\"}", isError: true);
+        }
+
+        try
+        {
+            var pipeline = JsonSerializer.Deserialize<PipelineDefinition>(node.ToJsonString(), JsonOptions);
+            if (pipeline is null)
+            {
+                return BuildToolTextSuccess(id, "{\"error\":\"Invalid pipeline object\"}", isError: true);
+            }
+
+            var saved = _pipelineStore.SavePipeline(key, pipeline);
+            var warnings = _pipelineService.ValidatePipeline(saved.Pipeline);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new
+            {
+                saved = true,
+                pipelineKey = saved.PipelineKey,
+                id = saved.Pipeline.Id,
+                name = saved.Pipeline.Name,
+                profileKey = saved.Pipeline.ProfileKey,
+                warnings
+            }, JsonOptions), isError: false);
+        }
+        catch (Exception ex)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+    }
+
+    private async Task<string> HandleRunPipelineAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)
+    {
+        var key = (args["pipelineKey"] ?? args["id"])?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"pipelineKey is required\"}", isError: true);
+        }
+
+        try
+        {
+            var result = await _pipelineService.ExecutePipelineAsync(
+                new PipelineRunRequest
+                {
+                    PipelineKey = key,
+                    DryRun = args["dryRun"]?.GetValue<bool>() ?? false,
+                    Mode = args["mode"]?.GetValue<string>() ?? _defaultMode,
+                    AutoRunPostActions = !(args["dryRun"]?.GetValue<bool>() ?? false),
+                    AllowAutoScripts = args["allowScripts"]?.GetValue<bool>() ?? false
+                },
+                cancellationToken);
+
+            var hasErr = !string.IsNullOrEmpty(result.ErrorMessage);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: hasErr);
+        }
+        catch (Exception ex)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+    }
+
+    private string HandleListPipelineRuns(JsonNode? id, JsonObject args)
+    {
+        var key = args["pipelineKey"]?.GetValue<string>();
+        var limit = args["limit"]?.GetValue<int>() ?? 20;
+        var summaries = _pipelineRunStore.ListSummaries(key, limit);
+        return BuildToolTextSuccess(id, JsonSerializer.Serialize(summaries, JsonOptions), isError: false);
     }
 
     private static string BuildToolTextSuccess(JsonNode? id, string text, bool isError)

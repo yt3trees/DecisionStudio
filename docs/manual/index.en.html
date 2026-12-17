@@ -659,7 +659,7 @@
         <li><a href="#samples"><span class="toc-num">07</span>Sample profiles (5)</a></li>
         <li><a href="#mcp"><span class="toc-num">08</span>Claude Code / Copilot</a></li>
         <li><a href="#cli-ps"><span class="toc-num">09</span>CLI / PowerShell</a></li>
-        <li><a href="#batch-history"><span class="toc-num">10</span>Batch &amp; history</a></li>
+        <li><a href="#batch-history"><span class="toc-num">10</span>Pipelines &amp; history</a></li>
         <li><a href="#desktop"><span class="toc-num">11</span>Desktop app &amp; shortcuts</a></li>
         <li><a href="#faq"><span class="toc-num">12</span>FAQ &amp; troubleshooting</a></li>
       </ul>
@@ -816,8 +816,8 @@
             <text x="42" y="150" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
             <circle cx="186" cy="146" r="3" fill="#3fb950"/>
             <text x="28" y="186" font-size="11" font-weight="700" fill="#8b949e">Tools</text>
-            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">Execution history / Test all</text>
-            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">MCP / CLI integration / Manual</text>
+            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">Pipelines / Execution history</text>
+            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">Test all / MCP / Manual</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
             <text x="112" y="300" text-anchor="middle" font-size="10.5" fill="#8b949e">Auto | Light | Dark</text>
 
@@ -846,8 +846,8 @@
             <!-- Tabs -->
             <rect x="224" y="238" width="440" height="82" rx="10" fill="#161b22" stroke="#3fb950" stroke-opacity="0.6"/>
             <text x="238" y="260" font-size="12" font-weight="700" fill="#56d364">[D] Editor tabs (Ctrl+1–4)</text>
-            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">Unit tests | Questions &amp; routes | Batch | JSON</text>
-            <text x="238" y="304" font-size="10" fill="#8b949e">Failed only, rerun failures / drag to reorder, warnings / diff</text>
+            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">Unit tests | Questions &amp; routes | Pipeline | JSON</text>
+            <text x="238" y="304" font-size="10" fill="#8b949e">Preprocess, dynamic table, post-actions / drag to reorder / diff</text>
 
             <!-- Inspector -->
             <rect x="676" y="10" width="232" height="310" rx="10" fill="#161b22" stroke="#e3b341" stroke-opacity="0.6"/>
@@ -1151,7 +1151,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr><td><code>get_authoring_guide</code></td><td>Get the profile JSON schema, route condition conventions, and templates (read this first before authoring)</td><td>-</td></tr>
+              <tr><td><code>get_authoring_guide</code></td><td>Get profile &amp; pipeline JSON schemas, route conventions, preprocess conventions, and templates (read this first)</td><td><code>template</code> (optional)</td></tr>
               <tr><td><code>list_decision_profiles</code></td><td>List folders and profiles</td><td><code>folder</code> (optional)</td></tr>
               <tr><td><code>get_decision_profile</code></td><td>Get a profile's JSON and its unit tests</td><td><code>profileKey</code></td></tr>
               <tr><td><code>save_decision_profile</code></td><td>Create or update a profile and its unit tests (reload the GUI to see changes)</td><td><code>profileKey</code>, <code>profile</code>, <code>testSuite</code></td></tr>
@@ -1159,11 +1159,16 @@
               <tr><td><code>run_decision_tests</code></td><td>Run a unit test suite and return PASS / WARN / FAIL</td><td><code>profileKey</code>, <code>mode</code></td></tr>
               <tr><td><code>run_decision_folder</code></td><td>Batch-decide files in a local folder with filters (<code>dryRun</code> only lists targets)</td><td><code>folderPath</code>, <code>pattern</code>, <code>dryRun</code>, etc.</td></tr>
               <tr><td><code>ask_decision_adhoc</code></td><td>Run ad-hoc questions that are not saved in a profile</td><td><code>text</code>, <code>questions</code>, <code>mode</code></td></tr>
+              <tr><td><code>list_decision_pipelines</code></td><td>List saved pipelines (<code>*.pipeline.json</code>)</td><td>-</td></tr>
+              <tr><td><code>get_decision_pipeline</code></td><td>Get a pipeline's JSON definition</td><td><code>pipelineKey</code></td></tr>
+              <tr><td><code>save_decision_pipeline</code></td><td>Create or update a pipeline with input config, preprocess script, <code>{{field}}</code> template, and post-actions</td><td><code>pipelineKey</code>, <code>pipeline</code></td></tr>
+              <tr><td><code>run_decision_pipeline</code></td><td>Run a pipeline (<code>dryRun=true</code> previews preprocessed records only)</td><td><code>pipelineKey</code>, <code>dryRun</code>, <code>mode</code>, <code>allowScripts</code></td></tr>
+              <tr><td><code>list_pipeline_runs</code></td><td>List summaries of saved pipeline runs</td><td><code>pipelineKey</code>, <code>limit</code></td></tr>
             </tbody>
           </table>
         </div>
 
-        <p>The "MCP / CLI integration" dialog also includes prompts for creating and improving profiles together with Claude Code / GitHub Copilot. Copy one and paste it into your agent.</p>
+        <p>The "MCP / CLI integration" dialog and the Pipeline tab's "AI / Schedule" modal provide ready-to-paste prompts for co-authoring profiles, extraction scripts, and pipelines with Claude Code / GitHub Copilot.</p>
 
         <div class="callout callout-success">
           <span class="callout-title">Example agent instruction (useful in AGENTS.md / custom instructions)</span>
@@ -1217,28 +1222,44 @@ dotnet run --project src\Decision.Cli -- test security/agent-safety-gate --mode 
 # Unit tests for all folders (omit the profile; non-zero exit code on failure)
 dotnet run --project src\Decision.Cli -- test --mode mock
 
+# Saved pipelines: list, preview preprocessing, run, export Excel, or print schedule snippet
+dotnet run --project src\Decision.Cli -- pipelines
+dotnet run --project src\Decision.Cli -- pipeline-preprocess log-triage-sample
+dotnet run --project src\Decision.Cli -- pipeline-run log-triage-sample --mode mock --output .\out\result.xlsx
+dotnet run --project src\Decision.Cli -- pipeline-schedule log-triage-sample --mode mock
+
 # Run all .NET tests in the solution
 dotnet test DecisionStudio.slnx</pre>
         </div>
       </section>
 
-      <!-- 10 Batch & History -->
+      <!-- 10 Pipelines & History -->
       <section id="batch-history" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">10</span>
-          <h2>Batch runs and execution history</h2>
+          <h2>Pipelines and execution history</h2>
         </div>
 
-        <h3>Running a folder / multiple files ("Batch" tab)</h3>
+        <p>Decision rules (<code>profiles/*.decision.json</code>) and pre/post data processing (<code>pipelines/*.pipeline.json</code>) are managed separately. Instead of being limited to one decision per file, you can expand Excel sheets/rows, CSV rows, Markdown sections, or previous run results into multiple records and evaluate them together.</p>
+
+        <h3>Four-step pipeline workflow ("Pipeline" tab / Ctrl+3)</h3>
         <ul>
-          <li>Enter a folder path and click "Run batch", or pick items in Explorer with "Choose files and run" / "Choose folder and run". Files are decided one at a time.</li>
-          <li>"Preview targets" lists the target files without calling the AI.</li>
-          <li>"Filters" (exclude patterns, content keywords, modified date, size, max characters) is collapsed by default. Active filters appear as chips next to the heading.</li>
-          <li>Click a result row to show it in the flow and the Run panel. "Add to tests" turns it into a unit test, and "Export CSV" saves the results. Click "Stop" to interrupt a running batch.</li>
+          <li><strong>STEP 1 Input source</strong>: Choose Folder, Files, Script, or Previous result. CSV rows and JSON arrays can expand automatically into individual records. Supports exclude patterns, content keyword, modified time, size, and max record filters.</li>
+          <li><strong>STEP 2 Preprocess script &amp; AI input template</strong>: Generate record arrays with PowerShell, PowerShell 7 (<code>pwsh</code>), or Python (includes built-in templates for ImportExcel, Excel COM, CSV, Markdown sections, and log blocks). Insert detected fields via <code>{{field}}</code> chips so only essential context reaches the AI. Click <strong>"Preview input (preprocess only)"</strong> to verify extracted records before calling the AI.</li>
+          <li><strong>STEP 3 Decision profile &amp; execution</strong>: Pick the target profile and run all records in Mock or Live mode. The live Pipeline flow SVG diagram summarizes record counts per route and downstream actions.</li>
+          <li><strong>STEP 4 Post-actions</strong>: Configure actions per route or on completion: chain to another decision profile (with cycle and depth guards) or run a PowerShell / Python script (batch <code>$Records</code> or per-item <code>$Record</code>). Scripts default to "Confirm before run" and pause as <code>pending_approval</code> until explicitly approved.</li>
         </ul>
 
-        <h3>Execution history (Ctrl+H)</h3>
-        <p>"Execution history" in the Sidebar lists, searches, and exports to CSV the history of single runs, batch runs, and API calls (time, route, probability, duration, input). Up to 10,000 entries are stored in <code>history\execution-history.jsonl</code>, next to <code>profiles</code>. Unit test runs are not recorded.</p>
+        <h3>Dynamic result table, re-runs, and exports</h3>
+        <ul>
+          <li>Displays extracted input fields, per-question answers, primary routes, and chained routes side by side. Toggle visible columns with "Columns" and filter by clicking route badges or typing keywords.</li>
+          <li>Select rows via checkboxes to Re-run, Run with other profile, Run script, or Use as next input.</li>
+          <li>Click any row to inspect it in the Decision flow diagram and Run panel, turn it into a unit test with "+ Test", or export as CSV, Excel (<code>.xlsx</code>), or JSON.</li>
+          <li>Click "AI / Schedule" to copy AI authoring prompts or configure built-in interval schedules and Windows Task Scheduler commands.</li>
+        </ul>
+
+        <h3>Execution history (Ctrl+H / <code>history\pipeline-runs\</code>)</h3>
+        <p>"Execution history" in the Sidebar lists, searches, and exports to CSV the history of single runs, batch runs, pipeline runs, and API calls (up to 10,000 entries in <code>history\execution-history.jsonl</code>). Full pipeline run snapshots (up to 100) are stored in <code>history\pipeline-runs\</code> and can be reloaded from the "Runs" dropdown or fed into another pipeline as a "Previous result" source.</p>
       </section>
 
       <!-- 11 Desktop & Shortcuts -->
@@ -1247,7 +1268,7 @@ dotnet test DecisionStudio.slnx</pre>
           <span class="sec-num">11</span>
           <h2>Desktop app, keyboard shortcuts, and display settings</h2>
         </div>
-        <p>With <code>desktop-run.cmd</code> (during development) or the published <code>DecisionStudio.exe</code>, you can use it as a window app without a browser. No port setting is needed, and file selection uses the standard Windows dialogs. Publish with <code>.\scripts\Publish-Desktop.ps1</code> (<code>-Zip</code> also creates a distributable zip).</p>
+        <p>With <code>desktop-run.cmd</code> (during development) or the published <code>DecisionStudio.exe</code>, you can use it as a window app without a browser. No port setting is needed, and file selection uses the standard Windows dialogs. To build the self-contained <code>.exe</code> bundle (<code>DecisionStudio.exe</code>, <code>Decision.Cli.exe</code>, <code>Decision.Mcp.exe</code>) into <code>dist\DecisionStudio\</code>, run <code>publish.cmd</code> in the repository root (pass <code>publish.cmd -Zip</code> to also create a zip archive, or run <code>.\scripts\Publish-Desktop.ps1</code>).</p>
 
         <div class="table-wrap">
           <table>
@@ -1262,7 +1283,7 @@ dotnet test DecisionStudio.slnx</pre>
               <tr><td><code>Ctrl+H</code></td><td>Execution history</td></tr>
               <tr><td><code>Ctrl+N</code></td><td>New profile</td></tr>
               <tr><td><code>Ctrl+O</code></td><td>Open an input file</td></tr>
-              <tr><td><code>Ctrl+1</code>–<code>4</code></td><td>Unit tests / Questions &amp; routes / Batch / JSON tabs</td></tr>
+              <tr><td><code>Ctrl+1</code>–<code>4</code></td><td>Unit tests / Questions &amp; routes / Pipeline / JSON tabs</td></tr>
               <tr><td><code>F1</code> / <code>F5</code></td><td>Manual / reload (desktop app)</td></tr>
             </tbody>
           </table>
@@ -1320,6 +1341,13 @@ dotnet test DecisionStudio.slnx</pre>
           <summary>Q. I might open another profile without saving</summary>
           <div class="faq-body">
             When there are unsaved changes, selecting another profile asks "Save and switch / Discard and switch / Cancel". Closing or reloading the browser tab also shows a warning.
+          </div>
+        </details>
+
+        <details class="faq">
+          <summary>Q. A pipeline post-action script stays "Awaiting approval" instead of running automatically</summary>
+          <div class="faq-body">
+            For safety, post-action scripts have "Confirm before run" enabled by default. Open the "Post-actions" sub-tab and click "Approve &amp; Run" to inspect the script and target count before executing. To allow unattended execution, uncheck "Confirm before run" on the action, pass <code>--allow-scripts</code> to the CLI, or enable automatic script approval in the pipeline's schedule settings.
           </div>
         </details>
       </section>

@@ -74,7 +74,7 @@ public sealed class McpServerHostTests : IDisposable
             .Select(tool => tool.GetProperty("name").GetString())
             .ToList();
 
-        Assert.Equal(8, names.Count);
+        Assert.Equal(13, names.Count);
         Assert.Contains("get_authoring_guide", names);
         Assert.Contains("list_decision_profiles", names);
         Assert.Contains("get_decision_profile", names);
@@ -83,6 +83,11 @@ public sealed class McpServerHostTests : IDisposable
         Assert.Contains("run_decision_tests", names);
         Assert.Contains("run_decision_folder", names);
         Assert.Contains("ask_decision_adhoc", names);
+        Assert.Contains("list_decision_pipelines", names);
+        Assert.Contains("get_decision_pipeline", names);
+        Assert.Contains("save_decision_pipeline", names);
+        Assert.Contains("run_decision_pipeline", names);
+        Assert.Contains("list_pipeline_runs", names);
     }
 
     [Fact]
@@ -315,6 +320,60 @@ public sealed class McpServerHostTests : IDisposable
 
         Assert.True(result.GetProperty("isError").GetBoolean());
         Assert.Contains("missing-profile", error.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task SaveGetAndRunPipeline_WorksEndToEnd()
+    {
+        var saveRes = await CallToolAsync("save_decision_pipeline", new
+        {
+            pipelineKey = "ops/mcp-sample",
+            pipeline = new
+            {
+                id = "mcp-sample",
+                name = "MCP Sample Pipeline",
+                profileKey = "security/agent-safety-gate",
+                input = new { sourceType = "script" },
+                preprocess = new
+                {
+                    enabled = true,
+                    engine = "powershell",
+                    script = "@([PSCustomObject]@{ source='s1'; summary='Delete production data' }, [PSCustomObject]@{ source='s2'; summary='Select top 5 rows' })",
+                    contextKind = "text",
+                    contextTemplate = "{{summary}}"
+                }
+            }
+        });
+        var savePayload = ParseToolPayload(saveRes);
+        Assert.True(savePayload.GetProperty("saved").GetBoolean());
+        Assert.Equal(0, savePayload.GetProperty("warnings").GetArrayLength());
+
+        var listRes = await CallToolAsync("list_decision_pipelines", new { });
+        var listPayload = ParseToolPayload(listRes);
+        Assert.Single(listPayload.EnumerateArray());
+
+        var dryRunRes = await CallToolAsync("run_decision_pipeline", new
+        {
+            pipelineKey = "ops/mcp-sample",
+            dryRun = true,
+            mode = "mock"
+        });
+        var dryPayload = ParseToolPayload(dryRunRes);
+        Assert.True(dryPayload.GetProperty("dryRun").GetBoolean());
+        Assert.Equal(2, dryPayload.GetProperty("totalRecords").GetInt32());
+
+        var runRes = await CallToolAsync("run_decision_pipeline", new
+        {
+            pipelineKey = "ops/mcp-sample",
+            dryRun = false,
+            mode = "mock"
+        });
+        var runPayload = ParseToolPayload(runRes);
+        Assert.Equal(2, runPayload.GetProperty("processedCount").GetInt32());
+
+        var runsRes = await CallToolAsync("list_pipeline_runs", new { pipelineKey = "ops/mcp-sample" });
+        var runsPayload = ParseToolPayload(runsRes);
+        Assert.Single(runsPayload.EnumerateArray());
     }
 
     public void Dispose()

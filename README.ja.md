@@ -28,7 +28,7 @@ AI の「判断」を、プロンプトではなくテストできる設定フ�
 - Mock / Live の 2 モード: Mock はオフライン・無料・数ミリ秒で動くので、設問やルートの設計とテストに使えます。Live で実モデルの精度を確かめます
 - フローが見える: 入力から設問・ゲート・ルートまでを図で表示します。しきい値をスライダーで動かすと、どのルートに切り替わるかをその場で試せます
 - エージェントと一緒に作れる: MCP 経由でプロファイルの作成・保存・テスト実行までできます。Claude Code に「この要件で判定を作って、テストが全部通るまで直して」と頼めます
-- 一括判定: フォルダ配下のファイルをパターン・更新日時・キーワードで絞り込んで順に判定し、CSV に出力できます
+- 一括判定・パイプライン: フォルダ・複数ファイル・PowerShell / Python 前処理・前回結果からレコードを生成して一括判定し、動的結果テーブル・別プロファイル連携・後続スクリプト・CSV / Excel (`.xlsx`) / JSON 出力に対応します
 - デスクトップ版: WebView2 でウィンドウアプリとしても動きます。自己完結型で発行できます
 
 ## クイックスタート
@@ -131,6 +131,7 @@ dotnet run --project src/Decision.Cli -- run security/agent-safety-gate-ja `
 | `run_decision_folder` | フォルダ配下を一括判定する (`dryRun` 対応) |
 | `get_authoring_guide` / `get_decision_profile` / `save_decision_profile` | プロファイルを読み書きする |
 | `list_decision_profiles` / `ask_decision_adhoc` | 一覧取得、未登録の設問を直接実行 |
+| `list_decision_pipelines` / `get_decision_pipeline` / `save_decision_pipeline` / `run_decision_pipeline` / `list_pipeline_runs` | パイプライン定義の読み書き・実行・履歴参照 |
 
 エージェントへの指示例です。
 
@@ -151,17 +152,20 @@ src/
   Decision.Web/       Web GUI (ASP.NET Core minimal API + 素の HTML/CSS/JS、ビルド工程なし)
   Decision.Desktop/   WinForms + WebView2 のデスクトップシェル
   Decision.Mcp/       stdio MCP サーバー
-  Decision.Cli/       list / models / run / test
+  Decision.Cli/       list / models / run / test / pipelines / pipeline-run
   Decision.Tests/     xUnit テスト
 profiles/             サンプルプロファイルとテスト
+pipelines/            サンプルパイプライン (*.pipeline.json)
 docs/manual/          使い方マニュアル (GUI の F1 からも開けます)
+publish.cmd           自己完結型 (.exe) ビルド用コマンド
 ```
 
 ## 開発
 
 ```powershell
 dotnet test DecisionStudio.slnx
-.\scripts\Publish-Desktop.ps1 -Zip   # 自己完結型デスクトップ版を dist/ に発行
+.\publish.cmd -Zip                   # 自己完結型 .exe 一式を dist/ に発行 (publish.cmd 単体でフォルダ出力)
+.\scripts\Publish-Desktop.ps1 -Zip   # PowerShell から直接発行する場合
 ```
 
 プロファイルの置き場所は `DECISION_PROFILES_DIR` 環境変数か `--profiles` 引数で変えられます。画面の詳しい使い方は [マニュアル](docs/manual/index.html) を参照してください。

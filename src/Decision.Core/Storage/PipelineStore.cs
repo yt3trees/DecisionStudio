@@ -1,0 +1,285 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Decision.Core.Models;
+
+namespace Decision.Core.Storage;
+
+public sealed class PipelineStore
+{
+    public const string PipelineSuffix = ".pipeline.json";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    public string RootDirectory { get; }
+
+    public PipelineStore(string rootDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(rootDirectory))
+        {
+            throw new ArgumentException("Root directory must not be empty.", nameof(rootDirectory));
+        }
+
+        RootDirectory = Path.GetFullPath(rootDirectory);
+        Directory.CreateDirectory(RootDirectory);
+    }
+
+    public static string DefaultDirectoryFor(string profilesDir)
+    {
+        var full = Path.GetFullPath(profilesDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var leaf = Path.GetFileName(full);
+        if (string.Equals(leaf, "profiles", StringComparison.OrdinalIgnoreCase))
+        {
+            var parent = Path.GetDirectoryName(full) ?? full;
+            return Path.Combine(parent, "pipelines");
+        }
+
+        return Path.Combine(full, ".pipelines");
+    }
+
+    public List<StoredPipelineDocument> ListAllPipelines()
+    {
+        Directory.CreateDirectory(RootDirectory);
+        var results = new List<StoredPipelineDocument>();
+
+        foreach (var file in Directory.EnumerateFiles(RootDirectory, $"*{PipelineSuffix}", SearchOption.AllDirectories)
+                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            var key = FilePathToPipelineKey(file);
+            var doc = LoadDocumentByKey(key);
+            if (doc is not null)
+            {
+                results.Add(doc);
+            }
+        }
+
+        return results;
+    }
+
+    public string? ResolvePipelineKey(string idOrKey)
+    {
+        if (string.IsNullOrWhiteSpace(idOrKey))
+        {
+            return null;
+        }
+
+        var normalized = NormalizeKey(idOrKey);
+        if (TryGetPipelineFilePath(normalized, out var directPath) && File.Exists(directPath))
+        {
+            return normalized;
+        }
+
+        var all = ListAllPipelines();
+        var match = all.FirstOrDefault(p =>
+            string.Equals(p.Pipeline.Id, idOrKey.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Path.GetFileName(p.PipelineKey), normalized, StringComparison.OrdinalIgnoreCase));
+
+        return match?.PipelineKey;
+    }
+
+    public StoredPipelineDocument? GetPipeline(string idOrKey)
+    {
+        var key = ResolvePipelineKey(idOrKey);
+        return key is null ? null : LoadDocumentByKey(key);
+    }
+
+    public StoredPipelineDocument SavePipeline(string pipelineKey, PipelineDefinition pipeline)
+    {
+        var normalizedKey = ValidateAndNormalizeKey(pipelineKey);
+        var filePath = GetSafeAbsolutePath(normalizedKey + PipelineSuffix);
+        Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+
+        var fileNameId = normalizedKey.Split('/').Last();
+        if (string.IsNullOrWhiteSpace(pipeline.Id))
+        {
+            pipeline.Id = fileNameId;
+        }
+
+        if (string.IsNullOrWhiteSpace(pipeline.Name))
+        {
+            pipeline.Name = pipeline.Id;
+        }
+
+        pipeline.Input ??= new PipelineInputConfig();
+        pipeline.Preprocess ??= new PipelinePreprocessConfig();
+        pipeline.PostActions ??= [];
+        pipeline.TableConfig ??= new PipelineTableConfig();
+        pipeline.Schedule ??= new PipelineScheduleConfig();
+
+        WriteJsonAtomic(filePath, pipeline);
+        return LoadDocumentByKey(normalizedKey)!;
+    }
+
+    public bool DeletePipeline(string idOrKey)
+    {
+        var key = ResolvePipelineKey(idOrKey);
+        if (key is null)
+        {
+            return false;
+        }
+
+        var filePath = GetSafeAbsolutePath(key + PipelineSuffix);
+        if (!File.Exists(filePath))
+        {
+            return false;
+        }
+
+        File.Delete(filePath);
+        return true;
+    }
+
+    public StoredPipelineDocument DuplicatePipeline(string sourceIdOrKey, string targetKey)
+    {
+        var source = GetPipeline(sourceIdOrKey)
+            ?? throw new FileNotFoundException($"Pipeline not found: {sourceIdOrKey}");
+
+        var normalizedTarget = ValidateAndNormalizeKey(targetKey);
+        var targetPath = GetSafeAbsolutePath(normalizedTarget + PipelineSuffix);
+        if (File.Exists(targetPath))
+        {
+            throw new InvalidOperationException($"Target pipeline already exists: {normalizedTarget}");
+        }
+
+        var clone = DeepClone(source.Pipeline);
+        clone.Id = normalizedTarget.Split('/').Last();
+        clone.Name = $"{source.Pipeline.Name} (Copy)";
+        return SavePipeline(normalizedTarget, clone);
+    }
+
+    private StoredPipelineDocument? LoadDocumentByKey(string normalizedKey)
+    {
+        if (!TryGetPipelineFilePath(normalizedKey, out var filePath) || !File.Exists(filePath))
+        {
+            return null;
+        }
+
+        var json = File.ReadAllText(filePath, Encoding.UTF8);
+        var pipeline = JsonSerializer.Deserialize<PipelineDefinition>(json, JsonOptions);
+        if (pipeline is null)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(pipeline.Id))
+        {
+            pipeline.Id = normalizedKey.Split('/').Last();
+        }
+
+        pipeline.Input ??= new PipelineInputConfig();
+        pipeline.Preprocess ??= new PipelinePreprocessConfig();
+        pipeline.PostActions ??= [];
+        pipeline.TableConfig ??= new PipelineTableConfig();
+        pipeline.Schedule ??= new PipelineScheduleConfig();
+
+        var lastSlash = normalizedKey.LastIndexOf('/');
+        var folderPath = lastSlash >= 0 ? normalizedKey[..lastSlash] : string.Empty;
+
+        return new StoredPipelineDocument
+        {
+            PipelineKey = normalizedKey,
+            FolderPath = folderPath,
+            Pipeline = pipeline
+        };
+    }
+
+    private string FilePathToPipelineKey(string absoluteFilePath)
+    {
+        var relative = Path.GetRelativePath(RootDirectory, absoluteFilePath).Replace('\\', '/');
+        if (relative.EndsWith(PipelineSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            relative = relative[..^PipelineSuffix.Length];
+        }
+
+        return relative;
+    }
+
+    private bool TryGetPipelineFilePath(string normalizedKey, out string fullPath)
+    {
+        try
+        {
+            var validated = ValidateAndNormalizeKey(normalizedKey);
+            fullPath = GetSafeAbsolutePath(validated + PipelineSuffix);
+            return true;
+        }
+        catch
+        {
+            fullPath = string.Empty;
+            return false;
+        }
+    }
+
+    private string GetSafeAbsolutePath(string normalizedRelativePath)
+    {
+        var combined = Path.GetFullPath(Path.Combine(RootDirectory, normalizedRelativePath.Replace('/', Path.DirectorySeparatorChar)));
+        var rootWithSep = RootDirectory.EndsWith(Path.DirectorySeparatorChar)
+            ? RootDirectory
+            : RootDirectory + Path.DirectorySeparatorChar;
+
+        if (!combined.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Path escapes root directory: {normalizedRelativePath}");
+        }
+
+        return combined;
+    }
+
+    private static string NormalizeKey(string raw)
+    {
+        var key = raw.Trim().Replace('\\', '/').Trim('/');
+        if (key.EndsWith(PipelineSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            key = key[..^PipelineSuffix.Length];
+        }
+
+        return key;
+    }
+
+    public static string ValidateAndNormalizeKey(string raw)
+    {
+        var key = NormalizeKey(raw);
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            throw new ArgumentException("Pipeline path must not be empty.", nameof(raw));
+        }
+
+        var segments = key.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+        {
+            throw new ArgumentException("Pipeline path must contain at least one segment.", nameof(raw));
+        }
+
+        foreach (var seg in segments)
+        {
+            if (seg is "." or ".." || seg.Contains("..", StringComparison.Ordinal))
+            {
+                throw new ArgumentException($"Invalid pipeline path segment: {seg}", nameof(raw));
+            }
+
+            if (seg.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || seg.Contains(':'))
+            {
+                throw new ArgumentException($"Pipeline path segment contains invalid characters: {seg}", nameof(raw));
+            }
+        }
+
+        return string.Join('/', segments);
+    }
+
+    private static void WriteJsonAtomic<T>(string path, T value)
+    {
+        var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var json = JsonSerializer.Serialize(value, JsonOptions);
+        File.WriteAllText(tempPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.Move(tempPath, path, overwrite: true);
+    }
+
+    private static T DeepClone<T>(T value)
+    {
+        var json = JsonSerializer.Serialize(value, JsonOptions);
+        return JsonSerializer.Deserialize<T>(json, JsonOptions)!;
+    }
+}

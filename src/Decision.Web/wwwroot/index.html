@@ -63,6 +63,10 @@
 
       <nav class="sidebar-nav" aria-label="Tools" data-i18n-aria-label="tools.heading">
         <div class="sidebar-section-head"><span data-i18n="tools.heading">Tools</span></div>
+        <button id="pipelinesNavBtn" class="nav-item" type="button" onclick="openPipelinesTab()">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="4.5" height="4" rx="1"></rect><rect x="8" y="8" width="4.5" height="4" rx="1"></rect><rect x="13" y="12" width="4.5" height="4" rx="1"></rect><path d="M7 6h2.5v2M12.5 10H15v2"></path></svg>
+          <span data-i18n="tools.pipelines">Pipelines</span><kbd>Ctrl 3</kbd>
+        </button>
         <button id="historyModalBtn" class="nav-item" type="button" onclick="openHistoryModal()">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"></circle><path d="M10 6v4.2l2.8 1.8"></path></svg>
           <span data-i18n="tools.history">Run history</span><kbd>Ctrl H</kbd>
@@ -395,94 +399,346 @@
         </section>
 
         <section id="tab-batch" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-batch">
-          <div class="panel-card">
-            <div class="panel-head">
-              <span data-i18n="batch.heading">Batch run over a folder / multiple files</span>
-              <div class="panel-head-actions">
-                <button id="batchPickFilesBtn" class="btn btn-default btn-sm" type="button" title="" data-i18n-title="batch.pickFilesTitle" onclick="pickBatchFiles()" data-i18n="batch.pickFiles">Pick files &amp; run</button>
-                <button id="batchPickDirBtn" class="btn btn-default btn-sm" type="button" title="" data-i18n-title="batch.pickDirTitle" onclick="pickBatchFolder()" data-i18n="batch.pickDir">Pick folder &amp; run</button>
-                <input id="batchFilesInput" type="file" multiple class="hidden" onchange="runBrowserBatchFiles(this.files, this)" />
-                <input id="batchDirInput" type="file" webkitdirectory directory multiple class="hidden" onchange="runBrowserBatchFiles(this.files, this)" />
-                <button id="batchCancelBtn" class="btn btn-danger btn-sm hidden" type="button" onclick="cancelBrowserBatch()" data-i18n="batch.stop">Stop</button>
-                <button id="batchExportCsvBtn" class="btn btn-default btn-sm hidden" type="button" onclick="exportBatchCsv()" data-i18n="common.exportCsv">Export CSV</button>
+          <div class="pipeline-shell">
+            <!-- Pipeline Toolbar -->
+            <div class="panel-card pipeline-toolbar-card">
+              <div class="pipeline-bar">
+                <div class="pipeline-bar-left">
+                  <label class="pipeline-select-wrap">
+                    <span class="muted small" data-i18n="pipe.label">Pipeline</span>
+                    <select id="pipelineSelect" class="input input-sm mono" onchange="onPipelineSelectChanged(this.value)"></select>
+                  </label>
+                  <button id="pipelineNewBtn" class="btn btn-default btn-sm" type="button" onclick="createNewPipelineDraft()" data-i18n="pipe.new">+ New</button>
+                  <button id="pipelineSaveBtn" class="btn btn-primary btn-sm" type="button" onclick="saveCurrentPipeline()" data-i18n="common.save">Save</button>
+                  <button id="pipelineDupBtn" class="btn btn-default btn-sm" type="button" onclick="duplicateCurrentPipeline()" data-i18n="common.duplicate">Duplicate</button>
+                  <button id="pipelineDelBtn" class="btn btn-ghost btn-sm" type="button" onclick="deleteCurrentPipeline()" data-i18n="common.delete">Delete</button>
+                </div>
+                <div class="pipeline-bar-right">
+                  <label class="pipeline-select-wrap">
+                    <span class="muted small" data-i18n="pipe.runHistory">Runs</span>
+                    <select id="pipelineRunHistorySelect" class="input input-sm mono" onchange="loadSavedPipelineRun(this.value)">
+                      <option value="" data-i18n="pipe.latestSession">(Current session)</option>
+                    </select>
+                  </label>
+                  <button id="pipelineFlowToggleBtn" class="btn btn-default btn-sm" type="button" aria-pressed="true" onclick="togglePipelineFlowCard()" data-i18n="pipe.flowBtn">Flow</button>
+                  <button id="pipelineAiBtn" class="btn btn-default btn-sm" type="button" onclick="openPipelineAiModal()" data-i18n="pipe.aiScheduleBtn">AI / Schedule</button>
+                </div>
+              </div>
+
+              <!-- Pipeline Metadata (collapsible compact strip) -->
+              <div class="pipeline-meta-row">
+                <input id="pipelineNameInput" class="input input-sm" placeholder="Pipeline name" data-i18n-placeholder="pipe.namePh" oninput="syncPipelineFromForm()" />
+                <input id="pipelineKeyInput" class="input input-sm mono" placeholder="pipeline-id" data-i18n-placeholder="pipe.idPh" oninput="syncPipelineFromForm()" />
+                <input id="pipelineDescInput" class="input input-sm" placeholder="Description" data-i18n-placeholder="pipe.descPh" oninput="syncPipelineFromForm()" />
+              </div>
+
+              <!-- 4-Step Stepper -->
+              <div class="pipeline-stepper" role="navigation" aria-label="Pipeline stages">
+                <button type="button" class="pipe-step is-active" data-step="input" onclick="scrollToPipelineStep('pipeStepInput')">
+                  <span class="pipe-step-num" id="pipeStepBadgeInput">①</span>
+                  <span data-i18n="pipe.step1">Input</span>
+                </button>
+                <span class="pipe-step-line"></span>
+                <button type="button" class="pipe-step" data-step="preprocess" onclick="scrollToPipelineStep('pipeStepPreprocess')">
+                  <span class="pipe-step-num" id="pipeStepBadgePre">②</span>
+                  <span data-i18n="pipe.step2">Preprocess</span>
+                </button>
+                <span class="pipe-step-line"></span>
+                <button type="button" class="pipe-step" data-step="decision" onclick="scrollToPipelineStep('pipeStepDecision')">
+                  <span class="pipe-step-num" id="pipeStepBadgeDec">③</span>
+                  <span data-i18n="pipe.step3">Decision</span>
+                </button>
+                <span class="pipe-step-line"></span>
+                <button type="button" class="pipe-step" data-step="post" onclick="scrollToPipelineStep('pipeStepPost')">
+                  <span class="pipe-step-num" id="pipeStepBadgePost">④</span>
+                  <span data-i18n="pipe.step4">Post-process</span>
+                </button>
               </div>
             </div>
-            <p class="step-hint" data-i18n="batch.hint"></p>
 
-            <div class="batch-path-form">
-              <label class="field">
-                <span data-i18n="batch.folderPath">Local folder path (read directly on the server)</span>
-                <span class="input-with-btn"><input id="batchFolderPath" class="input mono" placeholder="" data-i18n-placeholder="batch.folderPathPh" /><button id="batchBrowseBtn" class="btn btn-default btn-sm desktop-only" type="button" onclick="browseBatchFolder()" data-i18n="batch.browse">Browse…</button></span>
-              </label>
-              <label class="field">
-                <span data-i18n="batch.pattern">Include patterns (wildcards, ;-separated)</span>
-                <input id="batchPattern" class="input mono" value="*.txt;*.md;*.json;*.log;*.csv" placeholder="*.txt;*.md;*.json" />
-              </label>
-              <label class="field">
-                <span data-i18n="batch.maxFiles">Max files</span>
-                <input id="batchMaxFiles" type="number" min="1" max="200" value="50" class="input mono" />
-              </label>
-              <div class="batch-path-actions">
-                <label class="checkbox-inline">
-                  <input id="batchRecursive" type="checkbox" />
-                  <span data-i18n="batch.recursive">Include subfolders</span>
-                </label>
-                <button id="previewFolderBatchBtn" class="btn btn-default btn-sm" type="button" title="" data-i18n-title="batch.previewTitle" onclick="runServerFolderBatch(true)" data-i18n="batch.preview">Preview targets</button>
-                <button id="runFolderBatchBtn" class="btn btn-primary btn-sm" type="button" onclick="runServerFolderBatch(false)" data-i18n="batch.run">Run batch</button>
+            <!-- Pipeline Flow Diagram -->
+            <div id="pipelineFlowCard" class="panel-card pipeline-flow-card">
+              <div class="panel-head">
+                <span data-i18n="pipe.flowTitle">Pipeline flow</span>
+                <span id="pipelineFlowSummary" class="muted small mono"></span>
+              </div>
+              <div class="flow-canvas-scroll">
+                <svg id="pipelineFlowSvg" class="pipeline-flow-svg" viewBox="0 0 960 220" role="img" aria-label="Pipeline flow diagram"></svg>
               </div>
             </div>
 
-            <details class="batch-filters-details">
-              <summary class="batch-filters-summary"><span data-i18n="batch.filters">Filters</span><span class="muted small" data-i18n="batch.filtersNote"></span><span id="batchFilterChips" class="filter-chips"></span></summary>
-              <div class="batch-filters-grid" oninput="renderBatchFilterChips()" onchange="renderBatchFilterChips()">
-                <label class="field">
-                  <span data-i18n="batch.exclude"></span>
-                  <input id="batchExclude" class="input mono" value="*.bak;*.tmp;node_modules;bin;obj;.git" placeholder="" data-i18n-placeholder="batch.excludePh" />
+            <!-- Step 1: Input -->
+            <div id="pipeStepInput" class="panel-card pipeline-step-card">
+              <div class="panel-head">
+                <span class="step-heading"><span class="step-pill">STEP 1</span> <span data-i18n="pipe.inputHeading">Input source</span></span>
+                <div class="pipe-source-tabs" role="tablist">
+                  <button type="button" class="pipe-src-btn active" data-src="folder" onclick="setPipelineSourceType('folder')" data-i18n="pipe.srcFolder">Folder</button>
+                  <button type="button" class="pipe-src-btn" data-src="files" onclick="setPipelineSourceType('files')" data-i18n="pipe.srcFiles">Files</button>
+                  <button type="button" class="pipe-src-btn" data-src="script" onclick="setPipelineSourceType('script')" data-i18n="pipe.srcScript">Script</button>
+                  <button type="button" class="pipe-src-btn" data-src="previous-run" onclick="setPipelineSourceType('previous-run')" data-i18n="pipe.srcPrev">Previous result</button>
+                </div>
+              </div>
+
+              <!-- Folder Source -->
+              <div id="pipeSrcPanel-folder" class="pipe-src-panel">
+                <div class="batch-path-form">
+                  <label class="field">
+                    <span data-i18n="batch.folderPath">Local folder path (read directly on the server)</span>
+                    <span class="input-with-btn">
+                      <input id="batchFolderPath" class="input mono" placeholder="" data-i18n-placeholder="batch.folderPathPh" oninput="syncPipelineFromForm()" />
+                      <button id="batchBrowseBtn" class="btn btn-default btn-sm desktop-only" type="button" onclick="browsePipelineFolder()" data-i18n="batch.browse">Browse…</button>
+                    </span>
+                  </label>
+                  <label class="field">
+                    <span data-i18n="batch.pattern">Include patterns (wildcards, ;-separated)</span>
+                    <input id="batchPattern" class="input mono" value="*.txt;*.md;*.json;*.log;*.csv" placeholder="*.txt;*.md;*.json" oninput="syncPipelineFromForm()" />
+                  </label>
+                  <label class="field">
+                    <span data-i18n="pipe.maxRecords">Max records</span>
+                    <input id="batchMaxFiles" type="number" min="1" max="5000" value="500" class="input mono" oninput="syncPipelineFromForm()" />
+                  </label>
+                  <div class="batch-path-actions">
+                    <label class="checkbox-inline">
+                      <input id="batchRecursive" type="checkbox" onchange="syncPipelineFromForm()" />
+                      <span data-i18n="batch.recursive">Include subfolders</span>
+                    </label>
+                    <label class="checkbox-inline">
+                      <input id="pipeExpandStructured" type="checkbox" checked onchange="syncPipelineFromForm()" />
+                      <span data-i18n="pipe.expandStructured">Expand CSV rows / JSON arrays</span>
+                    </label>
+                    <button id="batchPickDirBtn" class="btn btn-default btn-sm" type="button" onclick="pickPipelineBrowserFolder()" data-i18n="pipe.pickDir">Pick folder (browser)</button>
+                    <input id="batchDirInput" type="file" webkitdirectory directory multiple class="hidden" onchange="onPipelineBrowserFilesPicked(this.files, this)" />
+                  </div>
+                </div>
+
+                <details class="batch-filters-details">
+                  <summary class="batch-filters-summary"><span data-i18n="batch.filters">Filters</span><span class="muted small" data-i18n="batch.filtersNote"></span><span id="batchFilterChips" class="filter-chips"></span></summary>
+                  <div class="batch-filters-grid" oninput="renderBatchFilterChips(); syncPipelineFromForm()" onchange="renderBatchFilterChips(); syncPipelineFromForm()">
+                    <label class="field">
+                      <span data-i18n="batch.exclude"></span>
+                      <input id="batchExclude" class="input mono" value="*.bak;*.tmp;node_modules;bin;obj;.git" placeholder="" data-i18n-placeholder="batch.excludePh" />
+                    </label>
+                    <label class="field">
+                      <span data-i18n="batch.contains"></span>
+                      <input id="batchContains" class="input" placeholder="" data-i18n-placeholder="batch.containsPh" />
+                    </label>
+                    <label class="field">
+                      <span data-i18n="batch.modified">Modified time filter</span>
+                      <select id="batchModifiedHours" class="input">
+                        <option value="" data-i18n="batch.modAny">Any time (all)</option>
+                        <option value="1" data-i18n="batch.mod1">Within 1 hour</option>
+                        <option value="24" data-i18n="batch.mod24">Within 24 hours</option>
+                        <option value="168" data-i18n="batch.mod168">Within 7 days</option>
+                        <option value="720" data-i18n="batch.mod720">Within 30 days</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span data-i18n="batch.minSize">Min size (KB)</span>
+                      <input id="batchMinSizeKb" type="number" min="0" step="1" placeholder="" data-i18n-placeholder="batch.minSizePh" class="input mono" />
+                    </label>
+                    <label class="field">
+                      <span data-i18n="batch.maxSize">Max size (KB)</span>
+                      <input id="batchMaxSizeKb" type="number" min="1" step="64" value="5120" class="input mono" />
+                    </label>
+                    <label class="field">
+                      <span data-i18n="pipe.maxChars">Max characters per record</span>
+                      <input id="batchMaxChars" type="number" min="500" max="200000" step="1000" value="32000" class="input mono" />
+                    </label>
+                  </div>
+                </details>
+              </div>
+
+              <!-- Files Source -->
+              <div id="pipeSrcPanel-files" class="pipe-src-panel hidden">
+                <div class="pipe-files-bar">
+                  <button id="batchPickFilesBtn" class="btn btn-default btn-sm" type="button" onclick="pickPipelineBrowserFiles()" data-i18n="pipe.pickFiles">Pick files…</button>
+                  <button class="btn btn-ghost btn-sm" type="button" onclick="clearPipelineBrowserFiles()" data-i18n="pipe.clearFiles">Clear uploaded</button>
+                  <span id="pipeBrowserFilesHint" class="muted small mono"></span>
+                  <input id="batchFilesInput" type="file" multiple class="hidden" onchange="onPipelineBrowserFilesPicked(this.files, this)" />
+                </div>
+                <label class="field" style="margin-top:8px;">
+                  <span data-i18n="pipe.filePathsLabel">Or enter server file paths (one per line)</span>
+                  <textarea id="pipeFilePathsInput" class="code-textarea" rows="3" placeholder="C:\Design\order.xlsx&#10;C:\Design\inventory.csv" oninput="syncPipelineFromForm()"></textarea>
                 </label>
-                <label class="field">
-                  <span data-i18n="batch.contains"></span>
-                  <input id="batchContains" class="input" placeholder="" data-i18n-placeholder="batch.containsPh" />
-                </label>
-                <label class="field">
-                  <span data-i18n="batch.modified">Modified time filter</span>
-                  <select id="batchModifiedHours" class="input">
-                    <option value="" data-i18n="batch.modAny">Any time (all)</option>
-                    <option value="1" data-i18n="batch.mod1">Within 1 hour</option>
-                    <option value="24" data-i18n="batch.mod24">Within 24 hours</option>
-                    <option value="168" data-i18n="batch.mod168">Within 7 days</option>
-                    <option value="720" data-i18n="batch.mod720">Within 30 days</option>
+              </div>
+
+              <!-- Script-only Source -->
+              <div id="pipeSrcPanel-script" class="pipe-src-panel hidden">
+                <p class="step-hint" style="margin:0;" data-i18n="pipe.scriptSourceHint">Records are generated directly by the Step 2 script (e.g. querying a database, Excel files, or API).</p>
+              </div>
+
+              <!-- Previous Run Source -->
+              <div id="pipeSrcPanel-previous-run" class="pipe-src-panel hidden">
+                <div class="form-grid-2">
+                  <label class="field">
+                    <span data-i18n="pipe.prevRunSelect">Saved pipeline run</span>
+                    <select id="pipePrevRunId" class="input mono" onchange="syncPipelineFromForm()"></select>
+                  </label>
+                  <label class="field">
+                    <span data-i18n="pipe.prevRouteFilter">Filter by route (blank = all)</span>
+                    <input id="pipePrevRouteFilter" class="input mono" placeholder="e.g. review" oninput="syncPipelineFromForm()" />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 2: Preprocess & Template -->
+            <div id="pipeStepPreprocess" class="panel-card pipeline-step-card">
+              <div class="panel-head">
+                <span class="step-heading"><span class="step-pill">STEP 2</span> <span data-i18n="pipe.preHeading">Preprocess script &amp; AI input template</span></span>
+                <div class="panel-head-actions">
+                  <label class="checkbox-inline">
+                    <input id="pipePreEnabled" type="checkbox" onchange="onPreprocessEnabledChanged()" />
+                    <span data-i18n="pipe.preEnable">Use preprocess script</span>
+                  </label>
+                  <select id="pipePreEngine" class="input input-sm mono" onchange="syncPipelineFromForm()">
+                    <option value="powershell">PowerShell</option>
+                    <option value="pwsh">PowerShell 7 (pwsh)</option>
+                    <option value="python">Python</option>
                   </select>
-                </label>
-                <label class="field">
-                  <span data-i18n="batch.minSize">Min size (KB)</span>
-                  <input id="batchMinSizeKb" type="number" min="0" step="1" placeholder="" data-i18n-placeholder="batch.minSizePh" class="input mono" />
-                </label>
-                <label class="field">
-                  <span data-i18n="batch.maxSize">Max size (KB)</span>
-                  <input id="batchMaxSizeKb" type="number" min="1" step="64" value="5120" class="input mono" />
-                </label>
-                <label class="field">
-                  <span data-i18n="batch.maxChars">Max characters per file</span>
-                  <input id="batchMaxChars" type="number" min="500" max="200000" step="1000" value="32000" class="input mono" />
-                </label>
+                  <select id="pipePreTemplateSelect" class="input input-sm" onchange="applyPreprocessScriptTemplate(this.value); this.value=''">
+                    <option value="" data-i18n="pipe.scriptTemplates">Templates…</option>
+                    <option value="excel-importexcel" data-i18n="pipe.tplImportExcel">Excel (ImportExcel module)</option>
+                    <option value="excel-com" data-i18n="pipe.tplExcelCom">Excel (COM / no module)</option>
+                    <option value="csv-ps" data-i18n="pipe.tplCsv">CSV rows (PowerShell)</option>
+                    <option value="markdown-sections" data-i18n="pipe.tplMdSections">Markdown sections</option>
+                    <option value="log-blocks" data-i18n="pipe.tplLogBlocks">Log error blocks</option>
+                    <option value="python-csv" data-i18n="pipe.tplPyCsv">CSV / JSON (Python)</option>
+                  </select>
+                  <button class="btn btn-default btn-sm" type="button" onclick="pickScriptFile('preprocess')" data-i18n="pipe.loadScriptFile">Load file</button>
+                  <input id="pipeScriptFilePicker" type="file" accept=".ps1,.py,.txt" class="hidden" onchange="onScriptFileLoaded(this)" />
+                  <button class="btn btn-default btn-sm" type="button" onclick="openPipelineAiModal('preprocess')" data-i18n="pipe.aiCreateScript">Create with AI</button>
+                </div>
               </div>
-            </details>
 
-            <div id="batchSummaryBar" class="batch-summary-bar hidden"></div>
-            <div id="batchResultsWrap" class="table-wrap hidden" style="margin-top:10px;">
-              <table class="gh-table">
-                <thead>
-                  <tr>
-                    <th data-i18n="batch.colFile">File</th>
-                    <th style="width:140px;" data-i18n="batch.colRoute">Route</th>
-                    <th style="width:86px;" data-i18n="tile.primary">Primary prob.</th>
-                    <th style="width:86px;" data-i18n="batch.colTime">Time</th>
-                    <th style="width:92px;" data-i18n="batch.colStatus">Status</th>
-                    <th style="width:155px;" data-i18n="tests.colActions">Actions</th>
-                  </tr>
-                </thead>
-                <tbody id="batchResultsTbody"></tbody>
-              </table>
+              <div id="pipePreScriptBox" class="pipe-pre-script-box hidden">
+                <p class="step-hint" style="margin-bottom:6px;" data-i18n="pipe.preScriptHint">Variables available: $InputFolder, $InputFiles, $InputRecords (Python: InputFolder, InputFiles, InputRecords, assign output_records = [...]). Output objects become records.</p>
+                <textarea id="pipePreScript" class="code-textarea pipe-script-textarea" rows="8" spellcheck="false" placeholder="" oninput="syncPipelineFromForm()"></textarea>
+              </div>
+
+              <div class="pipe-template-box">
+                <div class="pipe-template-head">
+                  <span class="small" data-i18n="pipe.templateHeading">AI prompt template per record ({{field}} placeholders; blank = auto)</span>
+                  <select id="pipeContextKind" class="input input-sm" onchange="syncPipelineFromForm()">
+                    <option value="text">text</option>
+                    <option value="json">json</option>
+                  </select>
+                </div>
+                <div id="pipeFieldChips" class="pipe-field-chips"></div>
+                <textarea id="pipeContextTemplate" class="code-textarea" rows="4" placeholder="" data-i18n-placeholder="pipe.templatePh" oninput="syncPipelineFromForm()"></textarea>
+              </div>
+
+              <div class="pipe-step-foot">
+                <span id="pipePreStatusHint" class="muted small mono"></span>
+                <div class="panel-head-actions">
+                  <button id="pipelinePreprocessBtn" class="btn btn-default btn-sm" type="button" onclick="runPipelinePreprocessOnly()" data-i18n="pipe.runPreOnly">▷ Preview input (preprocess only)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 3: Decision Profile & Run -->
+            <div id="pipeStepDecision" class="panel-card pipeline-step-card">
+              <div class="panel-head">
+                <span class="step-heading"><span class="step-pill">STEP 3</span> <span data-i18n="pipe.decHeading">Decision profile &amp; execution</span></span>
+                <div class="panel-head-actions">
+                  <span id="pipeModeBadge" class="badge">mock</span>
+                  <label class="checkbox-inline">
+                    <input id="pipeAutoPostActions" type="checkbox" checked />
+                    <span data-i18n="pipe.autoPostActions">Run post-actions</span>
+                  </label>
+                  <button id="pipelineCancelBtn" class="btn btn-danger btn-sm hidden" type="button" onclick="cancelPipelineRun()" data-i18n="batch.stop">Stop</button>
+                  <button id="pipelineRunBtn" class="btn btn-primary btn-sm" type="button" onclick="runFullPipeline()" data-i18n="pipe.runAll">▷ Run pipeline</button>
+                </div>
+              </div>
+              <div class="form-grid-2">
+                <label class="field">
+                  <span data-i18n="pipe.targetProfile">Decision profile</span>
+                  <select id="pipeProfileSelect" class="input mono" onchange="syncPipelineFromForm(); renderPipelineFlowDiagram()"></select>
+                </label>
+                <div class="field">
+                  <span data-i18n="pipe.activeNote">Using active mode (Mock / Live) from the Run inspector</span>
+                  <div class="pipe-profile-summary muted small" id="pipeProfileSummary">-</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 4: Post-processing -->
+            <div id="pipeStepPost" class="panel-card pipeline-step-card">
+              <div class="panel-head">
+                <span class="step-heading"><span class="step-pill">STEP 4</span> <span data-i18n="pipe.postHeading">Post-actions (per route / on complete)</span></span>
+                <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostAction()" data-i18n="pipe.addPostAction">+ Add post-action</button>
+              </div>
+              <p class="step-hint" data-i18n="pipe.postHint">Route matching records to another decision profile or run a PowerShell / Python script. Scripts with "Confirm before run" pause for approval before executing.</p>
+              <div id="pipePostActionsList" class="stack-list"></div>
+            </div>
+
+            <!-- Results Sub-Tabs -->
+            <div class="panel-card pipeline-results-card">
+              <div class="pipe-subtabs-head">
+                <div class="pipe-subtabs" role="tablist">
+                  <button type="button" class="pipe-subtab-btn active" data-subtab="preview" onclick="switchPipelineSubTab('preview')"><span data-i18n="pipe.subPreview">Input preview</span> <span id="pipePreviewCount" class="counter">0</span></button>
+                  <button type="button" class="pipe-subtab-btn" data-subtab="results" onclick="switchPipelineSubTab('results')"><span data-i18n="pipe.subResults">Results</span> <span id="pipeResultCount" class="counter">0</span></button>
+                  <button type="button" class="pipe-subtab-btn" data-subtab="post" onclick="switchPipelineSubTab('post')"><span data-i18n="pipe.subPost">Post-actions</span> <span id="pipePostCount" class="counter">0</span></button>
+                  <button type="button" class="pipe-subtab-btn" data-subtab="logs" onclick="switchPipelineSubTab('logs')"><span data-i18n="pipe.subLogs">Logs</span> <span id="pipeLogCount" class="counter">0</span></button>
+                </div>
+                <div class="panel-head-actions">
+                  <button id="pipeExportCsvBtn" class="btn btn-default btn-sm hidden" type="button" onclick="exportPipelineCsv()">CSV</button>
+                  <button id="pipeExportXlsxBtn" class="btn btn-default btn-sm hidden" type="button" onclick="exportPipelineXlsx()">Excel</button>
+                  <button id="pipeExportJsonBtn" class="btn btn-default btn-sm hidden" type="button" onclick="exportPipelineJson()">JSON</button>
+                </div>
+              </div>
+
+              <!-- Subtab: Input Preview -->
+              <div id="pipeSubPanel-preview" class="pipe-subpanel">
+                <div id="pipePreviewEmpty" class="muted small" style="padding:18px 0;" data-i18n="pipe.previewEmpty">Run "Preview input" in Step 2 to inspect extracted records before calling the AI.</div>
+                <div id="pipePreviewWrap" class="table-wrap hidden">
+                  <table class="gh-table pipe-table">
+                    <thead id="pipePreviewThead"></thead>
+                    <tbody id="pipePreviewTbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Subtab: Results Table -->
+              <div id="pipeSubPanel-results" class="pipe-subpanel hidden">
+                <div id="batchSummaryBar" class="batch-summary-bar hidden"></div>
+                <div id="pipeResultsToolbar" class="pipe-results-toolbar hidden">
+                  <select id="pipeRouteFilterSelect" class="input input-sm" onchange="renderPipelineResultsTable()">
+                    <option value="" data-i18n="pipe.allRoutes">All routes</option>
+                  </select>
+                  <input id="pipeResultSearchInput" class="input input-sm" type="search" placeholder="" data-i18n-placeholder="pipe.searchResultsPh" oninput="renderPipelineResultsTable()" />
+                  <div class="pipe-col-picker-wrap">
+                    <button id="pipeColumnsBtn" class="btn btn-default btn-sm" type="button" onclick="toggleColumnPickerPopover()" data-i18n="pipe.columnsBtn">Columns</button>
+                    <div id="pipeColumnsPopover" class="pipe-col-popover hidden"></div>
+                  </div>
+                </div>
+                <div id="pipeSelectionBar" class="pipe-selection-bar hidden">
+                  <span id="pipeSelectionCount" class="mono small"></span>
+                  <div class="panel-head-actions">
+                    <button class="btn btn-default btn-sm" type="button" onclick="rerunSelectedPipelineRecords()" data-i18n="pipe.rerunSelected">Re-run</button>
+                    <button class="btn btn-default btn-sm" type="button" onclick="openChainProfileModal()" data-i18n="pipe.chainSelected">Run with other profile</button>
+                    <button class="btn btn-default btn-sm" type="button" onclick="openAdhocScriptModal()" data-i18n="pipe.scriptSelected">Run script</button>
+                    <button class="btn btn-default btn-sm" type="button" onclick="useSelectedAsNextInput()" data-i18n="pipe.useAsInput">Use as next input</button>
+                  </div>
+                </div>
+                <div id="pipeResultsEmpty" class="muted small" style="padding:18px 0;" data-i18n="pipe.resultsEmpty">No decision results yet. Click "Run pipeline" in Step 3.</div>
+                <div id="batchResultsWrap" class="table-wrap hidden">
+                  <table class="gh-table pipe-table">
+                    <thead id="pipeResultsThead"></thead>
+                    <tbody id="batchResultsTbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Subtab: Post-actions -->
+              <div id="pipeSubPanel-post" class="pipe-subpanel hidden">
+                <div id="pipePostResultsList" class="stack-list"></div>
+              </div>
+
+              <!-- Subtab: Logs -->
+              <div id="pipeSubPanel-logs" class="pipe-subpanel hidden">
+                <div id="pipeLogsList" class="pipe-logs-list"></div>
+              </div>
             </div>
           </div>
         </section>
@@ -546,6 +802,7 @@
           <option value="playground" data-i18n="source.playground">Single run</option>
           <option value="file-batch" data-i18n="source.fileBatch">Multiple files</option>
           <option value="folder-batch" data-i18n="source.folderBatch">Folder batch</option>
+          <option value="pipeline" data-i18n="source.pipeline">Pipeline</option>
           <option value="api">API</option>
         </select>
         <input id="historyKeyword" class="input-sm history-search" type="search" placeholder="" data-i18n-placeholder="history.searchPh" oninput="scheduleHistoryReload()" />
@@ -702,10 +959,136 @@
     </div>
   </div>
 
+  <!-- Script Confirmation Modal -->
+  <div id="scriptConfirmModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'scriptConfirmModal')">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3 data-i18n="pipe.confirmScriptTitle">Confirm local script execution</h3>
+        <button class="icon-btn" type="button" onclick="closeModal('scriptConfirmModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="scriptConfirmMeta" class="muted small"></p>
+        <pre id="scriptConfirmCode" class="code-pre" style="max-height:280px;"></pre>
+        <div class="modal-footer">
+          <button class="btn btn-default" type="button" onclick="closeModal('scriptConfirmModal')" data-i18n="common.cancel">Cancel</button>
+          <button id="scriptConfirmRunBtn" class="btn btn-primary" type="button" onclick="executeConfirmedScriptAction()" data-i18n="pipe.approveAndRun">Approve &amp; Run</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chain Other Profile Modal -->
+  <div id="chainProfileModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'chainProfileModal')">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-head">
+        <h3 data-i18n="pipe.chainModalTitle">Run selected records with another profile</h3>
+        <button class="icon-btn" type="button" onclick="closeModal('chainProfileModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="stack-list">
+          <label class="field">
+            <span data-i18n="pipe.targetProfile">Decision profile</span>
+            <select id="chainModalProfileSelect" class="input mono"></select>
+          </label>
+          <label class="field">
+            <span data-i18n="pipe.chainTemplate">Optional context template (blank = reuse)</span>
+            <textarea id="chainModalTemplate" class="code-textarea" rows="3" placeholder="{{name}} / {{_prevRoute}}"></textarea>
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-default" type="button" onclick="closeModal('chainProfileModal')" data-i18n="common.cancel">Cancel</button>
+          <button class="btn btn-primary" type="button" onclick="submitChainProfileModal()" data-i18n="pipe.runSelected">Run</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Adhoc Script Modal for Selected Rows -->
+  <div id="adhocScriptModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'adhocScriptModal')">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3 data-i18n="pipe.adhocScriptTitle">Run script on selected records</h3>
+        <button class="icon-btn" type="button" onclick="closeModal('adhocScriptModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid-2" style="margin-bottom:10px;">
+          <label class="field">
+            <span>Engine</span>
+            <select id="adhocScriptEngine" class="input mono">
+              <option value="powershell">PowerShell</option>
+              <option value="pwsh">PowerShell 7 (pwsh)</option>
+              <option value="python">Python</option>
+            </select>
+          </label>
+          <label class="field">
+            <span data-i18n="pipe.execMode">Execution mode</span>
+            <select id="adhocScriptMode" class="input">
+              <option value="batch" data-i18n="pipe.modeBatch">Batch ($Records)</option>
+              <option value="per-item" data-i18n="pipe.modePerItem">Per item ($Record)</option>
+            </select>
+          </label>
+        </div>
+        <textarea id="adhocScriptCode" class="code-textarea pipe-script-textarea" rows="8">$Records | Select-Object source, _route, _primaryProbability | Format-Table -AutoSize</textarea>
+        <div class="modal-footer">
+          <button class="btn btn-default" type="button" onclick="closeModal('adhocScriptModal')" data-i18n="common.cancel">Cancel</button>
+          <button class="btn btn-primary" type="button" onclick="submitAdhocScriptModal()" data-i18n="pipe.runScriptNow">Run script</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Script Helper & Schedule Modal -->
+  <div id="pipelineAiModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'pipelineAiModal')">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3 data-i18n="pipe.aiModalTitle">AI authoring helper &amp; scheduled execution</h3>
+        <button class="icon-btn" type="button" onclick="closeModal('pipelineAiModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="panel-head">
+          <span data-i18n="pipe.aiPromptHeading">Prompt for Claude Code / GitHub Copilot / Codex</span>
+          <button class="btn btn-primary btn-sm" type="button" onclick="copyTextById('pipeAiPromptPre')" data-i18n="common.copy">Copy</button>
+        </div>
+        <pre id="pipeAiPromptPre" class="code-pre" style="max-height:190px;"></pre>
+
+        <div class="panel-head" style="margin-top:14px;">
+          <span data-i18n="pipe.scheduleHeading">Interval schedule (built-in &amp; Windows Task Scheduler)</span>
+        </div>
+        <div class="form-grid-2" style="margin-bottom:8px;">
+          <label class="checkbox-inline">
+            <input id="pipeSchedEnabled" type="checkbox" onchange="syncPipelineFromForm()" />
+            <span data-i18n="pipe.schedEnable">Enable built-in server schedule</span>
+          </label>
+          <label class="checkbox-inline">
+            <input id="pipeSchedAllowScripts" type="checkbox" onchange="syncPipelineFromForm()" />
+            <span data-i18n="pipe.schedAllowScripts">Allow post-action scripts automatically</span>
+          </label>
+          <label class="field">
+            <span data-i18n="pipe.schedInterval">Interval (minutes)</span>
+            <input id="pipeSchedInterval" type="number" min="1" max="10080" value="60" class="input mono" oninput="syncPipelineFromForm()" />
+          </label>
+          <label class="field">
+            <span data-i18n="pipe.schedMode">Execution mode</span>
+            <select id="pipeSchedMode" class="input" onchange="syncPipelineFromForm()">
+              <option value="mock">mock</option>
+              <option value="live">live</option>
+            </select>
+          </label>
+        </div>
+        <div class="panel-head" style="margin-top:10px;">
+          <span data-i18n="pipe.cliSchedHeading">CLI / Windows Task Scheduler snippet</span>
+          <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('pipeCliSnippetPre')" data-i18n="common.copy">Copy</button>
+        </div>
+        <pre id="pipeCliSnippetPre" class="code-pre" style="max-height:140px;"></pre>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/i18n.js"></script>
   <script>applyI18n();</script>
   <script src="/app.js"></script>
+  <script src="/pipeline.js"></script>
 </body>
 </html>

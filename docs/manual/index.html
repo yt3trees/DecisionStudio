@@ -659,7 +659,7 @@
         <li><a href="#samples"><span class="toc-num">07</span>サンプル一覧 (5件)</a></li>
         <li><a href="#mcp"><span class="toc-num">08</span>Claude Code / Copilot 連携</a></li>
         <li><a href="#cli-ps"><span class="toc-num">09</span>CLI / PowerShell 連携</a></li>
-        <li><a href="#batch-history"><span class="toc-num">10</span>一括実行と実行履歴</a></li>
+        <li><a href="#batch-history"><span class="toc-num">10</span>パイプラインと実行履歴</a></li>
         <li><a href="#desktop"><span class="toc-num">11</span>デスクトップ版・操作</a></li>
         <li><a href="#faq"><span class="toc-num">12</span>FAQ・トラブル対策</a></li>
       </ul>
@@ -816,8 +816,8 @@
             <text x="42" y="150" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
             <circle cx="186" cy="146" r="3" fill="#3fb950"/>
             <text x="28" y="186" font-size="11" font-weight="700" fill="#8b949e">ツール</text>
-            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">実行履歴 / 全スイートをテスト</text>
-            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">MCP / CLI 連携 / マニュアル</text>
+            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">パイプライン / 実行履歴</text>
+            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">全スイート / MCP / マニュアル</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
             <text x="112" y="300" text-anchor="middle" font-size="10.5" fill="#8b949e">自動 | ライト | ダーク</text>
 
@@ -846,8 +846,8 @@
             <!-- Tabs -->
             <rect x="224" y="238" width="440" height="82" rx="10" fill="#161b22" stroke="#3fb950" stroke-opacity="0.6"/>
             <text x="238" y="260" font-size="12" font-weight="700" fill="#56d364">[D] 編集タブ (Ctrl+1〜4)</text>
-            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">単体テスト ｜ 設問とルート ｜ 一括実行 ｜ JSON</text>
-            <text x="238" y="304" font-size="10" fill="#8b949e">FAIL 絞り込み・失敗のみ再実行 / ドラッグで並べ替え・警告 / 差分確認</text>
+            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">単体テスト ｜ 設問とルート ｜ パイプライン ｜ JSON</text>
+            <text x="238" y="304" font-size="10" fill="#8b949e">前処理・動的結果テーブル・後続処理 / ドラッグ並べ替え / 差分確認</text>
 
             <!-- Inspector -->
             <rect x="676" y="10" width="232" height="310" rx="10" fill="#161b22" stroke="#e3b341" stroke-opacity="0.6"/>
@@ -1150,7 +1150,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr><td><code>get_authoring_guide</code></td><td>プロファイル JSON のスキーマ・分岐条件の規約・テンプレートを取得 (作成前に最初に読む)</td><td>-</td></tr>
+              <tr><td><code>get_authoring_guide</code></td><td>プロファイル・パイプライン JSON のスキーマ・分岐条件・前処理規約・テンプレートを取得 (作成前に最初に読む)</td><td><code>template</code> (任意)</td></tr>
               <tr><td><code>list_decision_profiles</code></td><td>フォルダ・プロファイル一覧を取得</td><td><code>folder</code> (任意)</td></tr>
               <tr><td><code>get_decision_profile</code></td><td>指定プロファイルの設定 JSON と単体テストを取得</td><td><code>profileKey</code></td></tr>
               <tr><td><code>save_decision_profile</code></td><td>プロファイルと単体テストを作成・更新 (保存後は GUI の再読み込みで反映)</td><td><code>profileKey</code>, <code>profile</code>, <code>testSuite</code></td></tr>
@@ -1158,11 +1158,16 @@
               <tr><td><code>run_decision_tests</code></td><td>単体テストスイートを実行し PASS / WARN / FAIL を返す</td><td><code>profileKey</code>, <code>mode</code></td></tr>
               <tr><td><code>run_decision_folder</code></td><td>ローカルフォルダ配下のファイルを条件付きで一括判定 (<code>dryRun</code> で対象確認のみ)</td><td><code>folderPath</code>, <code>pattern</code>, <code>dryRun</code> ほか</td></tr>
               <tr><td><code>ask_decision_adhoc</code></td><td>未登録の臨時設問を直接実行</td><td><code>text</code>, <code>questions</code>, <code>mode</code></td></tr>
+              <tr><td><code>list_decision_pipelines</code></td><td>保存済みパイプライン (<code>*.pipeline.json</code>) 一覧を取得</td><td>-</td></tr>
+              <tr><td><code>get_decision_pipeline</code></td><td>指定パイプラインの定義 JSON を取得</td><td><code>pipelineKey</code></td></tr>
+              <tr><td><code>save_decision_pipeline</code></td><td>入力・前処理スクリプト・<code>{{field}}</code> テンプレート・後続処理を含むパイプラインを保存</td><td><code>pipelineKey</code>, <code>pipeline</code></td></tr>
+              <tr><td><code>run_decision_pipeline</code></td><td>パイプラインを実行 (<code>dryRun=true</code> で前処理プレビューのみ)</td><td><code>pipelineKey</code>, <code>dryRun</code>, <code>mode</code>, <code>allowScripts</code></td></tr>
+              <tr><td><code>list_pipeline_runs</code></td><td>保存されたパイプライン実行履歴のサマリー一覧を取得</td><td><code>pipelineKey</code>, <code>limit</code></td></tr>
             </tbody>
           </table>
         </div>
 
-        <p>「MCP / CLI 連携」ダイアログには、Claude Code / GitHub Copilot と一緒にプロファイルを新規作成・改善するためのプロンプトも用意されています。コピーしてエージェントに貼り付けてください。</p>
+        <p>「MCP / CLI 連携」ダイアログおよびパイプライン画面の「AI作成 / 定期実行」モーダルには、Claude Code / GitHub Copilot と一緒にプロファイル・抽出スクリプト・パイプラインを作成・改善するためのプロンプトが用意されています。</p>
 
         <div class="callout callout-success">
           <span class="callout-title">エージェントへの指示例 (AGENTS.md / カスタム指示に書くと便利)</span>
@@ -1216,28 +1221,44 @@ dotnet run --project src\Decision.Cli -- test security/agent-safety-gate --mode 
 # 全フォルダの単体テスト一括実行 (プロファイル省略、失敗があれば終了コード非0)
 dotnet run --project src\Decision.Cli -- test --mode mock
 
+# 保存済みパイプラインの一覧・前処理プレビュー・実行・Excel 出力
+dotnet run --project src\Decision.Cli -- pipelines
+dotnet run --project src\Decision.Cli -- pipeline-preprocess log-triage-sample
+dotnet run --project src\Decision.Cli -- pipeline-run log-triage-sample --mode mock --output .\out\result.xlsx
+dotnet run --project src\Decision.Cli -- pipeline-schedule log-triage-sample --mode mock
+
 # ソリューション全体の .NET テスト実行
 dotnet test DecisionStudio.slnx</pre>
         </div>
       </section>
 
-      <!-- 10 Batch & History -->
+      <!-- 10 Pipeline & History -->
       <section id="batch-history" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">10</span>
-          <h2>一括実行と実行履歴</h2>
+          <h2>パイプラインと実行履歴</h2>
         </div>
 
-        <h3>フォルダ / 複数ファイルの一括実行 (「一括実行」タブ)</h3>
+        <p>判定ロジック (<code>profiles/*.decision.json</code>) と前後のデータ処理 (<code>pipelines/*.pipeline.json</code>) を分離して管理します。「1ファイル＝1判定」に限らず、Excel の複数シート/行・CSV の各行・Markdown 見出し・前回実行結果から複数レコードを生成して一括判定できます。</p>
+
+        <h3>4ステップのパイプライン実行 (「パイプライン」タブ / Ctrl+3)</h3>
         <ul>
-          <li>フォルダパスを指定して「一括実行」するか、「ファイルを選んで実行」「フォルダを選んで実行」でエクスプローラーから選びます。1 ファイルずつ順に判定されます。</li>
-          <li>「対象をプレビュー」で AI を呼ばずに対象ファイルだけ確認できます。</li>
-          <li>「絞り込み条件」(除外パターン・本文キーワード・更新日時・サイズ・最大文字数) は初期状態で閉じています。設定中の条件は見出しの横にチップで表示されます。</li>
-          <li>結果の行をクリックするとフロー図と実行パネルに反映されます。「テストに追加」で単体テスト化、「CSV 出力」で結果を保存できます。実行中は「停止」で中断できます。</li>
+          <li><strong>STEP 1 入力ソース</strong>: 「フォルダ」「ファイル」「スクリプト」「前回結果」から選びます。CSV 行や JSON 配列は自動的に個別レコードへ展開できます。絞り込み条件 (除外パターン・本文キーワード・更新日時・サイズ・最大レコード数) にも対応します。</li>
+          <li><strong>STEP 2 前処理スクリプト &amp; AI入力テンプレート</strong>: PowerShell / PowerShell 7 (<code>pwsh</code>) / Python でレコード配列を生成できます (ImportExcel・Excel COM・CSV・Markdown・ログ抽出などのテンプレート付き)。抽出フィールドは <code>{{name}}</code> のようにテンプレートへ埋め込めるため、AI には判定に必要な最小限の情報だけを渡せます。<strong>「前処理のみ実行 (入力プレビュー)」</strong> で AI 呼び出し前にレコード表を確認できます。</li>
+          <li><strong>STEP 3 判定プロファイル &amp; 実行</strong>: 対象プロファイルを選び、現在の Mock / Live モードでレコードを一括判定します。上部の「パイプライン全体フロー」SVG 図で入力からルート別の件数・後続処理まで一覧できます。</li>
+          <li><strong>STEP 4 後続処理</strong>: 判定ルートごと、または全件完了時に「別プロファイルへ連携 (循環・深さ制限あり)」「ローカルスクリプト実行 (まとめて / 1件ずつ)」を設定できます。スクリプトは既定で「実行前に確認する」が有効になっており、自動実行時は <code>pending_approval</code> として内容確認モーダルを経て実行されます。</li>
         </ul>
 
-        <h3>実行履歴 (Ctrl+H)</h3>
-        <p>サイドバーの「実行履歴」で、単発実行・一括実行・API 呼び出しの履歴 (日時・ルート・確率・判定時間・入力) を一覧・検索・CSV 出力できます。履歴は <code>profiles</code> と同じ階層の <code>history\execution-history.jsonl</code> に最大 10,000 件保存されます。単体テストの実行は記録されません。</p>
+        <h3>動的結果テーブル・再実行・エクスポート</h3>
+        <ul>
+          <li>結果テーブルには入力フィールド・設問ごとの判定結果・主判定ルート・連携プロファイル結果が並びます。「列の表示設定」で表示列を切り替え、ルートバッジのクリックやキーワードで絞り込めます。</li>
+          <li>行をチェック選択すると「再判定」「別プロファイルで判定」「スクリプト実行」「次の入力にする」が実行できます。</li>
+          <li>行クリックで上部の判定フロー図と実行パネルへ詳細を反映でき、「+ テスト」で単体テスト化、「CSV」「Excel (.xlsx)」「JSON」で結果を保存できます。</li>
+          <li>上部の「AI作成 / 定期実行」から、Claude Code / GitHub Copilot 向けのパイプライン作成プロンプト取得や、サーバー組み込み間隔スケジュール・Windows タスクスケジューラ登録コマンドを生成できます。</li>
+        </ul>
+
+        <h3>実行履歴 (Ctrl+H / <code>history\pipeline-runs\</code>)</h3>
+        <p>サイドバーの「実行履歴」で、単発実行・一括実行・パイプライン・API 呼び出しの履歴 (日時・ルート・確率・判定時間・入力) を一覧・検索・CSV 出力できます。履歴は <code>profiles</code> と同じ階層の <code>history\execution-history.jsonl</code> に最大 10,000 件保存されます。また、パイプラインの実行スナップショットは <code>history\pipeline-runs\</code> に最大 100 件保存され、タブ上部の「実行履歴」セレクタから再表示や「前回結果」入力として再利用できます。</p>
       </section>
 
       <!-- 11 Desktop & Shortcuts -->
@@ -1246,7 +1267,7 @@ dotnet test DecisionStudio.slnx</pre>
           <span class="sec-num">11</span>
           <h2>デスクトップ版・キーボード操作・表示設定</h2>
         </div>
-        <p><code>desktop-run.cmd</code> (開発時) または発行版の <code>DecisionStudio.exe</code> で、ブラウザなしのウィンドウアプリとして使えます。ポート指定は不要で、ファイル選択には Windows 標準のダイアログを使います。発行は <code>.\scripts\Publish-Desktop.ps1</code> (<code>-Zip</code> で配布用 zip も作成) です。</p>
+        <p><code>desktop-run.cmd</code> (開発時) または発行版の <code>DecisionStudio.exe</code> で、ブラウザなしのウィンドウアプリとして使えます。ポート指定は不要で、ファイル選択には Windows 標準のダイアログを使います。自己完結型 (<code>--self-contained</code>) の <code>.exe</code> 一式 (<code>DecisionStudio.exe</code> / <code>Decision.Cli.exe</code> / <code>Decision.Mcp.exe</code>) を <code>dist\DecisionStudio\</code> に出力するには、リポジトリルートの <code>publish.cmd</code> (配布用 zip も作る場合は <code>publish.cmd -Zip</code>、または <code>.\scripts\Publish-Desktop.ps1</code>) を実行してください。</p>
 
         <div class="table-wrap">
           <table>
@@ -1261,7 +1282,7 @@ dotnet test DecisionStudio.slnx</pre>
               <tr><td><code>Ctrl+H</code></td><td>実行履歴</td></tr>
               <tr><td><code>Ctrl+N</code></td><td>新規プロファイル</td></tr>
               <tr><td><code>Ctrl+O</code></td><td>入力ファイルを開く</td></tr>
-              <tr><td><code>Ctrl+1</code>〜<code>4</code></td><td>単体テスト / 設問とルート / 一括実行 / JSON タブ</td></tr>
+              <tr><td><code>Ctrl+1</code>〜<code>4</code></td><td>単体テスト / 設問とルート / パイプライン / JSON タブ</td></tr>
               <tr><td><code>F1</code> / <code>F5</code></td><td>マニュアル / 再読み込み (デスクトップ版)</td></tr>
             </tbody>
           </table>
@@ -1319,6 +1340,13 @@ dotnet test DecisionStudio.slnx</pre>
           <summary>Q. 保存し忘れたまま別のプロファイルを開いてしまいそう</summary>
           <div class="faq-body">
             未保存の変更があるときは、別のプロファイルを選ぶと「保存して移動 / 破棄して移動 / キャンセル」を確認します。ブラウザのタブを閉じる・再読み込みするときも警告が出ます。
+          </div>
+        </details>
+
+        <details class="faq">
+          <summary>Q. パイプラインの後続スクリプトが実行されず「実行確認待ち」になる場合は？</summary>
+          <div class="faq-body">
+            安全のため、後続スクリプトは既定で「実行前に確認する」がオンになっています。パイプライン実行後に「後続処理」サブタブへ移動し、「確認して実行」ボタンを押すとスクリプト内容と対象件数を確認した上で実行できます。無人・定期実行で自動実行したい場合は、後続処理の「実行前に確認する」を外すか、CLI の <code>--allow-scripts</code> / 定期実行設定の自動許可オプションを有効にしてください。
           </div>
         </details>
       </section>

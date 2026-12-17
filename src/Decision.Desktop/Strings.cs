@@ -42,7 +42,7 @@ internal static class Strings
     public static string History => L("Run History", "実行履歴");
     public static string UnitTestsTab => L("Unit Tests", "単体テスト");
     public static string QuestionsRoutesTab => L("Questions & Routes", "設問とルート");
-    public static string BatchTab => L("Batch Run", "一括実行");
+    public static string BatchTab => L("Pipeline", "パイプライン");
     public static string ZoomIn => L("Zoom In", "拡大");
     public static string ZoomInShortcut => L("Ctrl+Plus", "Ctrl+プラス");
     public static string ZoomOut => L("Zoom Out", "縮小");

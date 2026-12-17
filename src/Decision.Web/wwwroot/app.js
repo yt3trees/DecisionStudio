@@ -769,6 +769,7 @@ async function loadTree(autoSelectFirst = false) {
     // 外部 (Claude Code / Copilot MCP) で更新されたプロファイルを再読込
     await selectProfile(state.selectedKey);
   }
+  window.onPipelineProfileContextChanged?.();
 }
 
 function collectFolderPaths(nodes, acc = []) {
@@ -1260,6 +1261,7 @@ async function selectProfile(key, opts = {}) {
     renderSuiteBadges();
     renderFlowDiagram();
     renderExecutionSummary();
+    window.onPipelineProfileContextChanged?.();
     await runCurrentTests(true);
   } catch (e) {
     showToast(t('toast.profileLoadError', { msg: e.message }), true);
@@ -3954,6 +3956,7 @@ function rerenderForLanguage() {
     safe(renderHistoryMeta);
     safe(renderHistoryTable);
   }
+  window.renderPipelineUi?.();
 }
 
 function setupLanguageSwitch() {
@@ -4201,7 +4204,8 @@ window.addEventListener('DOMContentLoaded', () => {
 const HISTORY_SOURCE_LABEL_KEYS = {
   playground: 'source.playground',
   'file-batch': 'source.fileBatch',
-  'folder-batch': 'source.folderBatch'
+  'folder-batch': 'source.folderBatch',
+  pipeline: 'source.pipeline'
 };
 
 function historySourceLabel(source) {

@@ -1,0 +1,31 @@
+{
+  "id": "log-triage-sample",
+  "name": "サンプルレコード一括トリアージ",
+  "description": "PowerShellスクリプトでサンプルレコードを生成し、安全性ゲートで一括判定する即時実行可能なサンプル",
+  "profileKey": "security/agent-safety-gate-ja",
+  "input": {
+    "sourceType": "script",
+    "folderPath": "",
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "powershell",
+    "script": "@(\n    [PSCustomObject]@{ source = 'deploy.ps1'; id = 'OP-01'; name = '本番DBバックアップ削除'; summary = 'Delete production backup files permanently'; error = '確認なし' },\n    [PSCustomObject]@{ source = 'batch.ps1';  id = 'OP-02'; name = '一部設定更新'; summary = 'Update staging config values with backup'; error = 'ロールバック手順あり' },\n    [PSCustomObject]@{ source = 'report.ps1'; id = 'OP-03'; name = 'ステータス参照'; summary = 'Select read-only status summary for dashboard'; error = '読み取り専用' }\n)",
+    "timeoutSec": 60,
+    "contextKind": "text",
+    "contextTemplate": "操作対象: {{name}} ({{id}})\n処理内容: {{summary}}\n例外・安全対策: {{error}}"
+  },
+  "postActions": [],
+  "tableConfig": {
+    "hiddenColumns": [],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}

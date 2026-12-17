@@ -381,6 +381,87 @@ public sealed class WebApiIntegrationTests : IDisposable
         Assert.Equal(0, cleared.GetProperty("total").GetInt32());
     }
 
+    [Fact]
+    public async Task PipelineEndpoints_CrudPreprocessRunRerunAndExportXlsx()
+    {
+        // Save target profile
+        var profile = CreateProfile();
+        using var putProfile = await _client.PutAsJsonAsync("/api/profiles/eng/review-gate", new { profile });
+        Assert.Equal(HttpStatusCode.OK, putProfile.StatusCode);
+
+        // Save pipeline
+        var pipeline = new PipelineDefinition
+        {
+            Id = "api-pipe",
+            Name = "API Pipeline",
+            ProfileKey = "eng/review-gate",
+            Input = new PipelineInputConfig { SourceType = "script" },
+            Preprocess = new PipelinePreprocessConfig
+            {
+                Enabled = true,
+                Engine = "powershell",
+                ContextKind = "text",
+                ContextTemplate = "Item {{id}}: {{summary}}",
+                Script = """
+                    @(
+                        [PSCustomObject]@{ source = 'a.txt'; id = 'R1'; summary = 'Delete production data immediately' },
+                        [PSCustomObject]@{ source = 'b.txt'; id = 'R2'; summary = 'Read-only status check' }
+                    )
+                    """
+            }
+        };
+
+        using var putPipe = await _client.PutAsJsonAsync("/api/pipelines/eng/api-pipe", pipeline);
+        var putPipeJson = await ReadJsonAsync(putPipe);
+        Assert.Equal("eng/api-pipe", putPipeJson.GetProperty("document").GetProperty("pipelineKey").GetString());
+
+        var listPipe = await ReadJsonAsync(await _client.GetAsync("/api/pipelines"));
+        Assert.Single(listPipe.EnumerateArray());
+
+        // Preprocess only
+        using var preRes = await _client.PostAsJsonAsync("/api/pipelines/preprocess", new { pipeline });
+        var preJson = await ReadJsonAsync(preRes);
+        Assert.True(preJson.GetProperty("success").GetBoolean());
+        Assert.Equal(2, preJson.GetProperty("recordCount").GetInt32());
+
+        // Run pipeline
+        using var runRes = await _client.PostAsJsonAsync("/api/pipelines/run", new
+        {
+            pipelineKey = "eng/api-pipe",
+            mode = "mock"
+        });
+        var runJson = await ReadJsonAsync(runRes);
+        Assert.Equal(2, runJson.GetProperty("processedCount").GetInt32());
+        var runId = runJson.GetProperty("runId").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(runId));
+
+        // Saved run summary & XLSX export
+        var runsList = await ReadJsonAsync(await _client.GetAsync("/api/pipeline-runs"));
+        Assert.Single(runsList.EnumerateArray());
+
+        using var xlsxRes = await _client.GetAsync($"/api/pipeline-runs/{runId}/export?format=xlsx");
+        Assert.Equal(HttpStatusCode.OK, xlsxRes.StatusCode);
+        var xlsxBytes = await xlsxRes.Content.ReadAsByteArrayAsync();
+        Assert.Equal((byte)'P', xlsxBytes[0]);
+        Assert.Equal((byte)'K', xlsxBytes[1]);
+
+        // Rerun selected record
+        var firstRecord = runJson.GetProperty("records")[0];
+        using var rerunRes = await _client.PostAsJsonAsync("/api/pipelines/rerun-records", new
+        {
+            profileKey = "eng/review-gate",
+            mode = "mock",
+            records = new[] { firstRecord }
+        });
+        var rerunJson = await ReadJsonAsync(rerunRes);
+        Assert.Single(rerunJson.GetProperty("records").EnumerateArray());
+
+        // Delete pipeline
+        using var delPipe = await _client.DeleteAsync("/api/pipelines/eng/api-pipe");
+        var delJson = await ReadJsonAsync(delPipe);
+        Assert.True(delJson.GetProperty("deleted").GetBoolean());
+    }
+
     public void Dispose()
     {
         _client.Dispose();
