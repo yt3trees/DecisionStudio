@@ -19,13 +19,6 @@
   </script>
   <link rel="stylesheet" href="/styles.css" />
 </head>
-<!--
-THESIS: The decision flow is the workspace. The canvas owns the center, a persistent inspector keeps input -> run -> result beside it; we refuse the stacked "header + diagram + tabs below the fold" dashboard.
-OWN-WORLD: Graphite shell (#0c0d10) with soft rounded panels (#15161a, 18px radius), one cobalt accent (#5b63ff) for primary action, current selection and the gate; ember (#ff6b3d) for failures; mono only for keys, numbers and code.
-STORY: The operator picks a profile, edits input, runs, and sees route, timing and change-vs-previous without scrolling; editing tabs sit under the canvas.
-FIRST VIEWPORT: Left nav (tree, tools, Mock/Live switch). Center: large profile title + status pills, flow canvas card with a drenched cobalt gate node. Right: inspector with input, cobalt "Run decision", result tiles.
-FORM: Brief-pinned reference (left nav / canvas / inspector), rendered dark. No concept roll; seed n/a.
--->
 <body>
   <div id="appShell" class="app-shell">
     <!-- Navigation -->
@@ -135,35 +128,35 @@ FORM: Brief-pinned reference (left nav / canvas / inspector), rendered dark. No 
               <h1 id="profileTitle">Loading...</h1>
               <span id="modePill" class="status-pill hidden" title="" data-i18n-title="header.liveTitle"><span class="status-dot"></span><span id="modePillText">Live</span></span>
               <span id="dirtyBadge" class="status-pill is-warn hidden"><span class="status-dot"></span><span data-i18n="header.unsaved">Unsaved</span></span>
-            </div>
-            <p id="profileDesc" class="page-desc"></p>
-            <div class="page-meta">
-              <span id="headerBreadcrumb" class="hidden"></span>
-              <span id="suiteSummaryBadges" class="profile-bar-stats"></span>
-              <details class="meta-menu">
-                <summary class="meta-menu-btn" title="File name and MCP call name" data-i18n-title="meta.title">
-                  <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M10 9v4.5M10 6.4v.1"></path></svg>
-                  <span data-i18n="meta.label">Integration</span>
-                </summary>
-                <div class="meta-menu-pop">
-                  <div class="meta-menu-row">
-                    <span class="meta-menu-label" data-i18n="meta.file">File</span>
-                    <code id="profileKeyChip" class="mono"></code>
-                    <button class="btn btn-ghost btn-sm" type="button" onclick="copyTextById('profileKeyChip')" data-i18n="common.copy">Copy</button>
+              <div class="page-meta">
+                <span id="headerBreadcrumb" class="hidden"></span>
+                <span id="suiteSummaryBadges" class="profile-bar-stats"></span>
+                <details class="meta-menu">
+                  <summary class="meta-menu-btn" title="File name and MCP call name" data-i18n-title="meta.title">
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M10 9v4.5M10 6.4v.1"></path></svg>
+                    <span data-i18n="meta.label">Integration</span>
+                  </summary>
+                  <div class="meta-menu-pop">
+                    <div class="meta-menu-row">
+                      <span class="meta-menu-label" data-i18n="meta.file">File</span>
+                      <code id="profileKeyChip" class="mono"></code>
+                      <button class="btn btn-ghost btn-sm" type="button" onclick="copyTextById('profileKeyChip')" data-i18n="common.copy">Copy</button>
+                    </div>
+                    <div class="meta-menu-row">
+                      <span class="meta-menu-label">MCP</span>
+                      <code id="mcpChip" class="mono"></code>
+                      <button class="btn btn-ghost btn-sm" type="button" onclick="copyTextById('mcpChip')" data-i18n="common.copy">Copy</button>
+                    </div>
                   </div>
-                  <div class="meta-menu-row">
-                    <span class="meta-menu-label">MCP</span>
-                    <code id="mcpChip" class="mono"></code>
-                    <button class="btn btn-ghost btn-sm" type="button" onclick="copyTextById('mcpChip')" data-i18n="common.copy">Copy</button>
-                  </div>
-                </div>
-              </details>
+                </details>
+              </div>
             </div>
           </div>
           <div class="page-actions">
             <button id="runTestsHeaderBtn" class="btn btn-default" type="button" title="" data-i18n-title="header.runTestsTitle" onclick="runCurrentTests()" data-i18n="header.runTests">Run tests</button>
             <button id="saveProfileBtn" class="btn btn-primary" type="button" title="Save changes (Ctrl+S)" data-i18n-title="header.saveTitle" onclick="saveCurrentProfile()" data-i18n="common.save">Save</button>
           </div>
+          <p id="profileDesc" class="page-desc"></p>
         </header>
 
         <section class="canvas-card" aria-label="Decision flow" data-i18n-aria-label="flow.aria">
@@ -172,10 +165,7 @@ FORM: Brief-pinned reference (left nav / canvas / inspector), rendered dark. No 
               <button id="flowCollapseBtn" class="icon-btn flow-collapse-btn" type="button" aria-expanded="true" aria-controls="flowCanvasStage" title="Collapse flow diagram" onclick="toggleFlowCollapsed()">
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
               </button>
-              <div>
-                <h2 data-i18n="flow.heading">Decision flow</h2>
-                <p class="card-sub" data-i18n="flow.sub"></p>
-              </div>
+              <h2 data-i18n="flow.heading">Decision flow</h2>
             </div>
             <div class="threshold-control">
               <label for="thresholdSlider" class="control-label" title="" data-i18n-title="threshold.labelTitle" data-i18n="threshold.label">Threshold (what-if)</label>
@@ -193,9 +183,14 @@ FORM: Brief-pinned reference (left nav / canvas / inspector), rendered dark. No 
             <div class="canvas-toolbar">
               <span class="control-label" data-i18n="canvas.testCases">Test cases</span>
               <div id="tcQuickButtons" class="tc-btn-group"></div>
+              <span id="quickCaseName" class="truncate"></span>
             </div>
             <div class="flow-canvas-scroll">
-              <svg id="flowSvg" class="flow-svg" viewBox="0 0 1000 420" role="img" aria-label="Decision flow diagram" data-i18n-aria-label="flow.svgAria"></svg>
+              <svg id="flowSvg" class="flow-svg" viewBox="0 0 1000 420" role="group" aria-label="Decision flow diagram" data-i18n-aria-label="flow.svgAria"></svg>
+            </div>
+            <div class="flow-detail">
+              <strong id="flowDetailTitle"></strong>
+              <span id="flowDetailText"></span>
             </div>
           </div>
         </section>
@@ -203,10 +198,7 @@ FORM: Brief-pinned reference (left nav / canvas / inspector), rendered dark. No 
         <!-- Run inspector -->
         <aside id="inspector" class="inspector" aria-label="Run and results" data-i18n-aria-label="inspector.aria">
           <div class="inspector-head">
-            <div>
-              <h2 data-i18n="inspector.heading">Run</h2>
-              <p class="card-sub" data-i18n="inspector.sub">Evaluate an input and review the result</p>
-            </div>
+            <h2 data-i18n="inspector.heading">Run</h2>
             <span id="playRouteBadge" class="badge">-</span>
           </div>
 
@@ -219,7 +211,7 @@ FORM: Brief-pinned reference (left nav / canvas / inspector), rendered dark. No 
               <button class="btn btn-ghost btn-sm" type="button" title="" data-i18n-title="inspector.openFileTitle" onclick="pickSingleFile()" data-i18n="inspector.openFile">Open file</button>
               <input id="singleFileInput" type="file" class="hidden" onchange="loadSingleLocalFile(this)" />
             </div>
-            <textarea id="playContextText" class="code-textarea" rows="6" placeholder="" data-i18n-placeholder="inspector.placeholder"></textarea>
+            <textarea id="playContextText" class="code-textarea" rows="5" placeholder="" data-i18n-placeholder="inspector.placeholder"></textarea>
             <div id="runRow" class="run-row">
               <div class="mode-switch run-mode-switch" role="group" aria-label="Run mode" data-i18n-aria-label="inspector.modeAria">
                 <button id="modeMockBtn" class="mode-btn active" type="button" aria-pressed="true" title="" data-i18n-title="mode.mockTitle" onclick="setMode('mock')">Mock</button>
@@ -257,7 +249,7 @@ FORM: Brief-pinned reference (left nav / canvas / inspector), rendered dark. No 
         <section id="tab-tests" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-tests">
           <div class="panel-card">
             <div class="panel-head">
-              <span><span data-i18n="tests.heading">Unit test cases</span> (<span id="testsProfileKey" class="mono"></span>)</span>
+              <span id="testsProfileKey" class="mono"></span>
               <div class="panel-head-actions">
                 <div id="testFilterBar" class="test-filter-bar" aria-label="Test result filter" data-i18n-aria-label="tests.filterAria">
                   <button class="test-filter-btn active" type="button" data-filter="all" onclick="setTestFilter('all')"><span data-i18n="tests.filterAll">All</span> <span id="testFilterAllCount">0</span></button>
@@ -273,14 +265,13 @@ FORM: Brief-pinned reference (left nav / canvas / inspector), rendered dark. No 
               <table class="gh-table">
                 <thead>
                   <tr>
-                    <th style="width:76px;">ID</th>
-                    <th style="width:200px;" data-i18n="tests.colName">Case name</th>
-                    <th data-i18n="tests.colInput">Input context</th>
-                    <th style="width:110px;" data-i18n="tests.colExpected">Expected route</th>
-                    <th style="width:110px;" data-i18n="tests.colActual">Actual route</th>
-                    <th style="width:82px;" data-i18n="tests.colProb">Probability</th>
-                    <th style="width:92px;" data-i18n="tests.colResult">Result</th>
-                    <th style="width:128px;" data-i18n="tests.colActions">Actions</th>
+                    <th class="col-id">ID</th>
+                    <th data-i18n="tests.colName">Case name</th>
+                    <th class="col-route col-expected" data-i18n="tests.colExpected">Expected route</th>
+                    <th class="col-route" data-i18n="tests.colActual">Actual route</th>
+                    <th class="col-prob" data-i18n="tests.colProb">Probability</th>
+                    <th class="col-status" data-i18n="tests.colResult">Result</th>
+                    <th class="col-actions" data-i18n="tests.colActions">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="testCasesTbody"></tbody>

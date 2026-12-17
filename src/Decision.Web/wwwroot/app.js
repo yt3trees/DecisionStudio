@@ -1477,9 +1477,10 @@ function renderStatTiles(exec) {
     ? `${(exec.latencyMs / 1000).toFixed(2)}<small>s</small>`
     : `${exec.latencyMs}<small>ms</small>`;
   el.innerHTML =
-    tile(esc(exec.primaryQuestion || t('tile.primary')), p == null ? '-' : `${(Number(p) * 100).toFixed(1)}<small>%</small>`, `is-${tone}`) +
+    tile(esc(t('tile.primary')), p == null ? '-' : `${(Number(p) * 100).toFixed(1)}<small>%</small>`, `is-${tone}`) +
     tile(esc(t('tile.threshold')), Number(exec.threshold ?? 0).toFixed(2)) +
     tile(esc(t('tile.latency')), latency);
+  el.firstElementChild.title = exec.primaryQuestion || '';
   el.classList.remove('hidden');
 }
 
@@ -1885,9 +1886,7 @@ function selectQuickCase(index) {
     document.getElementById('playContextText').value = tc.contextText || '';
   }
   const caseRes = state.lastSuiteResult?.cases?.[index];
-  if (caseRes?.execution) {
-    state.lastExecution = caseRes.execution;
-  }
+  state.lastExecution = caseRes?.execution || null;
   renderQuickTestButtons();
   renderFlowDiagram();
   renderExecutionSummary();
@@ -1910,6 +1909,8 @@ function renderSuiteBadges() {
 function renderQuickTestButtons() {
   const el = document.getElementById('tcQuickButtons');
   const cases = state.doc?.testSuite?.cases || [];
+  const name = document.getElementById('quickCaseName');
+  name.textContent = name.title = cases[state.selectedCaseIndex]?.name || '';
   if (!cases.length) {
     el.innerHTML = `<span class="muted small">${esc(t('quick.none'))}</span>`;
     return;
@@ -1919,9 +1920,15 @@ function renderQuickTestButtons() {
     const dotClass = res ? `dot-${res.status}` : 'dot-idle';
     const active = i === state.selectedCaseIndex ? 'active' : '';
     return `<button class="tc-pill-btn ${active}" type="button" title="${esc(tc.id)}: ${esc(tc.name)}" aria-pressed="${i === state.selectedCaseIndex}" onclick="selectQuickCase(${i})">
-      <span class="dot ${dotClass}"></span>${esc(tc.id)}: ${esc(tc.name)}
+      <span class="dot ${dotClass}"></span><span class="truncate">${esc(tc.id)}</span>
     </button>`;
   }).join('');
+  const current = el.querySelector('.active');
+  if (current) {
+    const left = current.offsetLeft;
+    if (left < el.scrollLeft) el.scrollLeft = left;
+    else if (left + current.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = left + current.offsetWidth - el.clientWidth;
+  }
 }
 
 function renderExecutionSummary() {
@@ -1999,14 +2006,12 @@ function renderAnswerItem(a) {
     }
     if (a.kind === 'choice') {
       const c = Number(a.confidence ?? 0);
-      const probs = a.probabilities ? Object.entries(a.probabilities).map(([k, v]) => `${k}:${(v * 100).toFixed(0)}%`).join(' / ') : '';
       return `<div class="ans-item">
         <div class="ans-top">
           <span><span class="badge chip-purple">choice</span> <strong class="mono">${esc(a.name)}</strong></span>
           <strong class="mono" style="color:var(--purple-fg);">${esc(a.value)} (${(c * 100).toFixed(0)}%)</strong>
         </div>
         <div class="meter-bg"><div class="meter-bar purple" style="transform:scaleX(${Math.min(1, Math.max(0, c))})"></div></div>
-        <div class="muted mono small" style="margin-top:4px;">${esc(probs)}</div>
       </div>`;
     }
     if (a.kind === 'score') {
@@ -2029,30 +2034,25 @@ function renderAnswerItem(a) {
 function flowPalette() {
   const cs = getComputedStyle(document.documentElement);
   const v = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
-  const tone = (key, stroke, fill, text, badge) => ({
+  const tone = (key, stroke, fill, text) => ({
     stroke: v(`--flow-${key}-stroke`, stroke),
     fill: v(`--flow-${key}-fill`, fill),
-    text: v(`--flow-${key}-text`, text),
-    badge: v(`--flow-${key}-badge`, badge)
+    text: v(`--flow-${key}-text`, text)
   });
   return {
     node: v('--flow-node', '#1c1d22'),
     line: v('--flow-line', '#2c2d34'),
     arrowMuted: v('--flow-arrow-muted', '#3a3b43'),
-    inset: v('--flow-inset', '#0f1014'),
     track: v('--flow-track', '#25262d'),
     text: v('--flow-text', '#ececef'),
     soft: v('--flow-text-soft', '#d4d5db'),
     muted: v('--flow-text-muted', '#a0a1aa'),
-    dim: v('--flow-text-dim', '#8a8b94'),
-    link: v('--flow-link', '#9196ff'),
-    shadow: v('--flow-shadow', '#000000'),
     tones: {
-      danger: tone('danger', '#ff6b3d', '#2a1712', '#ff9670', '#f0592a'),
-      warn: tone('warn', '#e6ad45', '#2a2213', '#f0c46e', '#b9821f'),
-      success: tone('success', '#4cc98a', '#132419', '#6fdaa2', '#2f9e68'),
-      info: tone('info', '#7c83ff', '#181a33', '#a9adff', '#5b63ff'),
-      purple: tone('purple', '#b394ff', '#1f1830', '#cbb5ff', '#8a63f0')
+      danger: tone('danger', '#ff6b3d', '#2a1712', '#ff9670'),
+      warn: tone('warn', '#e6ad45', '#2a2213', '#f0c46e'),
+      success: tone('success', '#4cc98a', '#132419', '#6fdaa2'),
+      info: tone('info', '#7c83ff', '#181a33', '#a9adff'),
+      purple: tone('purple', '#b394ff', '#1f1830', '#cbb5ff')
     }
   };
 }
@@ -2095,101 +2095,92 @@ function renderFlowDiagram() {
   const rCount = Math.max(1, routes.length);
   // Lay out at 1 SVG unit = 1 CSS px so text renders at its real size.
   const host = svg.parentElement;
-  const W = Math.round(Math.min(1400, Math.max(760, (host?.clientWidth || 1000) - 16)));
-  const qH = 96, qGap = 12, rH = 88, rGap = 12;
-  const height = Math.max(340, Math.max(qCount * (qH + qGap), rCount * (rH + rGap)) + 40);
+  const W = Math.min(1400, Math.max(644, host.clientWidth - 24));
+  const rowH = 68, gapY = 16, step = rowH + gapY;
+  const height = Math.max(230, Math.max(qCount, rCount) * step + 48);
   svg.setAttribute('viewBox', `0 0 ${W} ${height}`);
   svg.style.width = `${W}px`;
 
-  const pad = 8, gap = Math.round(W * 0.032);
+  const compact = W < 860;
+  const pad = 6, gap = Math.round(W * (compact ? 0.039 : 0.048));
   const avail = W - pad * 2 - gap * 3;
-  const inW = Math.round(avail * 0.16), qW = Math.round(avail * 0.32), gW = Math.round(avail * 0.16);
+  const inW = Math.round(avail * 0.19), gW = Math.max(132, Math.round(avail * 0.18));
+  const qW = Math.round((avail - inW - gW) * 0.48);
   const rW = avail - inW - qW - gW;
-  const midY = height / 2 + 12;
-  const inX = pad, inH = 160, inY = midY - inH / 2;
-  const qX = inX + inW + gap;
-  const qTotalH = qCount * qH + (qCount - 1) * qGap;
-  const qStartY = midY - qTotalH / 2;
-  const gX = qX + qW + gap, gH = 172, gY = midY - gH / 2;
-  const rX = gX + gW + gap;
-  const rTotalH = rCount * rH + (rCount - 1) * rGap;
-  const rStartY = midY - rTotalH / 2;
-  // Approximate display columns (CJK = 2) that fit in a width at a font size.
-  const cols = (width, size) => Math.max(4, Math.floor(width / (size * 0.56)));
-  const title = text => `<title>${esc(text)}</title>`;
+  const inX = pad, qX = inX + inW + gap, gX = qX + qW + gap, rX = gX + gW + gap;
+  const midY = height / 2 + 14;
+  const center = (idx, count) => midY + (idx - (count - 1) / 2) * step;
+  const primary = p.primaryQuestion || questions[0]?.name;
+  const activeRoute = routes.find(r => r.id === activeRouteId);
+  const questionIndex = name => questions.findIndex(q => q.name === name);
+  const activeQuestion = questionIndex(activeRoute?.condition?.question || primary);
+  const info = colorMap.info;
+  const details = new Map();
 
-  const arrow = (id, color) => `<marker id="${id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="${color}"/></marker>`;
-  let out = `
-    <defs>
-      <linearGradient id="gateFill" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#6870ff"/>
-        <stop offset="1" stop-color="#4b53ea"/>
-      </linearGradient>
-      <filter id="gateShadow" x="-30%" y="-30%" width="160%" height="180%">
-        <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#3a40c8" flood-opacity="0.4"/>
-      </filter>
-      <filter id="nodeShadow" x="-20%" y="-20%" width="140%" height="160%">
-        <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="${fc.shadow}" flood-opacity="0.35"/>
-      </filter>
-      ${arrow('arrActive', colorMap.info.stroke)}
-      ${arrow('arrMuted', fc.arrowMuted)}
-      ${arrow('arrDanger', colorMap.danger.stroke)}
-      ${arrow('arrWarn', colorMap.warn.stroke)}
-      ${arrow('arrSuccess', colorMap.success.stroke)}
-      ${arrow('arrPurple', colorMap.purple.stroke)}
-    </defs>
-    <text x="${inX + inW / 2}" y="20" text-anchor="middle" font-size="12.5" font-weight="600" fill="${fc.dim}">${esc(t('flow.colInput'))}</text>
-    <text x="${qX + qW / 2}" y="20" text-anchor="middle" font-size="12.5" font-weight="600" fill="${fc.dim}">${esc(t('flow.colQuestions'))}${allQuestions.length > questions.length ? esc(t('flow.firstN', { n: questions.length, total: allQuestions.length })) : ''}</text>
-    <text x="${gX + gW / 2}" y="20" text-anchor="middle" font-size="12.5" font-weight="600" fill="${fc.dim}">${esc(t('flow.colGate'))}</text>
-    <text x="${rX + rW / 2}" y="20" text-anchor="middle" font-size="12.5" font-weight="600" fill="${fc.dim}">${esc(t('flow.colRoutes'))}${allRoutes.length > routes.length ? esc(t('flow.firstN', { n: routes.length, total: allRoutes.length })) : ''}</text>
-  `;
-
-  const curve = (x1, y1, x2, y2) => {
-    const cx = (x1 + x2) / 2;
-    return `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2 - 4} ${y2}`;
+  const column = (x, width, key, total, shown) => {
+    const suffix = total > shown ? t('flow.firstN', { n: shown, total }) : '';
+    return `<text x="${x + width / 2}" y="23" text-anchor="middle" font-size="12" font-weight="500" fill="${fc.muted}">${esc(t(key) + suffix)}</text>`;
   };
+  let out = column(inX, inW, 'flow.colInput')
+    + column(qX, qW, 'flow.colQuestions', allQuestions.length, questions.length)
+    + column(gX, gW, 'flow.colGate')
+    + column(rX, rW, 'flow.colRoutes', allRoutes.length, routes.length);
 
-  questions.forEach((_, idx) => {
-    const ty = qStartY + idx * (qH + qGap) + qH / 2;
-    out += `<path d="${curve(inX + inW, midY, qX, ty)}" fill="none" stroke="${colorMap.info.stroke}" stroke-width="2" class="edge-active" marker-end="url(#arrActive)"/>`;
+  const edge = (key, x, from, to, active, color) => {
+    const d = `M ${x} ${from} C ${x + gap * .55} ${from}, ${x + gap * .45} ${to}, ${x + gap} ${to}`;
+    return `<path class="flow-edge${active ? ' is-active' : ''}" data-path="${key}" d="${d}" fill="none" stroke="${active ? color : fc.arrowMuted}"/>`;
+  };
+  questions.forEach((q, i) => {
+    const y = center(i, qCount);
+    const active = i === activeQuestion;
+    out += edge(`q${i}`, inX + inW, midY, y, active, info.stroke);
+    out += edge(`q${i}`, qX + qW, y, midY, active, info.stroke);
   });
+  routes.forEach((r, i) => {
+    const tone = colorMap[r.color] || info;
+    out += edge(`r${i}`, gX + gW, midY, center(i, rCount), r === activeRoute, tone.stroke);
+  });
+
+  const glyphs = {
+    input: 'M4 2h8l4 4v12H4z M12 2v5h4 M7 10h6 M7 14h4',
+    boolean: 'M3 10l5 5 9-10',
+    choice: 'M3 5h2m3 0h9M3 10h2m3 0h9M3 15h2m3 0h9',
+    score: 'M4 16v-4m6 4V4m6 12V8',
+    gate: 'M10 2l8 8-8 8-8-8z M10 7v4m0 2v.2',
+    route: 'M3 10h13m-5-5 5 5-5 5'
+  };
+  const icon = (key, tone) => `<g transform="${compact ? 'translate(9 22) scale(.75)' : 'translate(12 18)'}">
+    <rect width="32" height="32" rx="8" fill="${tone.stroke}" fill-opacity=".12"/>
+    <path transform="translate(6 6)" d="${glyphs[key]}" stroke="${tone.text}" stroke-width="1.65" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>`;
+  const textX = compact ? 40 : 54;
+  const label = (x, y, width, value, color = fc.text, size = 13, weight = 550) =>
+    `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${color}" data-fit="${width}">${esc(value)}</text>`;
+  function node(key, x, y, width, height, action, heading, detail, content, tone) {
+    details.set(key, { heading, detail });
+    return `<g class="svg-node" data-node="${key}" transform="translate(${x} ${y})" role="button" tabindex="0"
+               aria-label="${esc(heading + ' · ' + detail)}" onclick="${action}">
+      <rect class="node-rect" width="${width}" height="${height}" rx="10" fill="${tone?.fill || fc.node}" stroke="${tone?.stroke || fc.line}"/>
+      ${content}
+    </g>`;
+  }
+
+  const inputTitle = activeCase ? activeCase.id : t('flow.inputText');
+  const contextKind = document.getElementById('playContextKind').value;
+  out += node('input', inX, midY - 54, inW, 108, 'focusPlayground()', inputTitle, ctxPreview,
+    icon('input', info)
+    + label(textX, 29, inW - textX - 8, inputTitle)
+    + label(textX, 47, inW - textX - 8, contextKind, fc.muted, 12, 400)
+    + `<foreignObject x="12" y="60" width="${inW - 24}" height="36">
+         <div xmlns="http://www.w3.org/1999/xhtml" class="flow-input-preview">${esc(ctxPreview)}</div>
+       </foreignObject>`);
 
   questions.forEach((q, idx) => {
-    const sy = qStartY + idx * (qH + qGap) + qH / 2;
-    const isPrimary = q.name === (p.primaryQuestion || questions[0]?.name);
-    out += `<path d="${curve(qX + qW, sy, gX, midY)}" fill="none" stroke="${isPrimary ? colorMap.info.stroke : fc.line}" stroke-width="${isPrimary ? 2.2 : 1.5}" class="${isPrimary ? 'edge-active' : ''}" marker-end="url(#${isPrimary ? 'arrActive' : 'arrMuted'})"/>`;
-  });
-
-  routes.forEach((r, idx) => {
-    const ty = rStartY + idx * (rH + rGap) + rH / 2;
-    const active = r.id === activeRouteId;
-    const c = colorMap[r.color] || colorMap.info;
-    const marker = { danger: 'arrDanger', warn: 'arrWarn', success: 'arrSuccess', purple: 'arrPurple' }[r.color] || 'arrActive';
-    out += `<path d="${curve(gX + gW, midY, rX, ty)}" fill="none" stroke="${active ? c.stroke : fc.line}" stroke-width="${active ? 2.8 : 1.5}" class="${active ? 'edge-active' : ''}" marker-end="url(#${active ? marker : 'arrMuted'})"/>`;
-  });
-
-  // Input node
-  const lines = wrapText(ctxPreview, cols(inW - 36, 12.5), 3);
-  const inTitle = activeCase ? `${activeCase.id}: ${activeCase.name}` : t('flow.inputText');
-  out += `
-    <g class="svg-node" onclick="focusPlayground()">
-      ${title(`${inTitle}\n\n${ctxPreview}`)}
-      <rect class="node-rect" x="${inX}" y="${inY}" width="${inW}" height="${inH}" rx="16" fill="${fc.node}" stroke="${fc.line}" stroke-width="1.2" filter="url(#nodeShadow)"/>
-      <text x="${inX + 14}" y="${inY + 24}" font-size="12" fill="${fc.muted}">${esc(p.contextKind === 'json' ? 'Context · json' : 'Context · text')}</text>
-      <text x="${inX + 14}" y="${inY + 46}" font-size="14" font-weight="650" fill="${fc.text}" data-fit="${inW - 28}">${esc(inTitle)}</text>
-      <rect x="${inX + 10}" y="${inY + 58}" width="${inW - 20}" height="66" rx="10" fill="${fc.inset}"/>
-      ${lines.map((ln, i) => `<text x="${inX + 18}" y="${inY + 78 + i * 18}" font-size="12.5" fill="${i === 0 ? fc.soft : fc.muted}">${esc(ln)}</text>`).join('')}
-      <text x="${inX + 14}" y="${inY + 146}" font-size="12.5" fill="${fc.link}">${esc(exec ? `${exec.latencyMs} ms · ${t('flow.editInput')}` : t('flow.editInput'))}</text>
-    </g>
-  `;
-
-  // Question nodes: name gets its own row; value leads the second row so it is never clipped.
-  questions.forEach((q, idx) => {
-    const y = qStartY + idx * (qH + qGap);
+    const y = center(idx, qCount) - rowH / 2;
     const ans = ansMap.get(q.name);
     const kind = (q.kind || 'boolean').toLowerCase();
     const kindStyle = kind === 'boolean' ? colorMap.info : kind === 'choice' ? colorMap.purple : colorMap.success;
-    const isPrimary = q.name === (p.primaryQuestion || questions[0]?.name);
+    const isPrimary = q.name === primary;
 
     let valueText = '';
     let ratio = 0;
@@ -2211,52 +2202,34 @@ function renderFlowDiagram() {
       }
     }
 
-    const barW = qW - 28;
+    const barW = qW - textX - 10;
     const fillW = Math.round(barW * Math.min(1, Math.max(0, ratio)));
-    const thX = qX + 14 + Math.round(barW * th);
-    const badgeW = kind.length * 7.5 + 16;
-        out += `
-      <g class="svg-node" onclick="focusEditorSection('q-card-${idx}')">
-        ${title(`${q.name} (${kind})${valueText ? ` = ${valueText}` : ''}\n${q.instructions || ''}`)}
-        <rect class="node-rect" x="${qX}" y="${y}" width="${qW}" height="${qH}" rx="14" fill="${fc.node}" stroke="${kindStyle.stroke}" stroke-opacity="0.7" stroke-width="1.4"/>
-        <rect x="${qX + 12}" y="${y + 11}" width="${badgeW}" height="20" rx="7" fill="${kindStyle.fill}" stroke="${kindStyle.stroke}" stroke-opacity="0.5"/>
-        <text x="${qX + 12 + badgeW / 2}" y="${y + 25}" text-anchor="middle" font-size="11.5" font-weight="650" fill="${kindStyle.text}">${esc(kind)}</text>
-        <text x="${qX + 20 + badgeW}" y="${y + 26}" font-size="14" font-weight="650" fill="${fc.text}" data-fit="${qW - badgeW - 34}">${esc(q.name)}</text>
-        <text x="${qX + 14}" y="${y + 51}" font-size="14.5" font-weight="700" fill="${ans ? kindStyle.text : fc.dim}" data-fit="${qW - 28}" data-fit-next="12">${esc(valueText || '—')}</text>
-        <text x="${qX + 14}" y="${y + 50}" font-size="12.5" fill="${fc.muted}" data-fit="${qW - 28}">${esc(q.instructions || '')}</text>
-        <rect x="${qX + 14}" y="${y + 62}" width="${barW}" height="7" rx="3.5" fill="${fc.track}"/>
-        <rect x="${qX + 14}" y="${y + 62}" width="${fillW}" height="7" rx="3.5" fill="${kindStyle.stroke}"/>
-        ${showThreshold ? `<line x1="${thX}" y1="${y + 57}" x2="${thX}" y2="${y + 74}" stroke="${fc.text}" stroke-width="2"/>` : ''}
-        <text x="${qX + 14}" y="${y + 87}" font-size="11.5" fill="${fc.dim}">${esc(isPrimary ? t('flow.primaryPrefix') : '')}${esc(showThreshold ? t('flow.thresholdLine', { th: th.toFixed(2) }) : t('flow.clickToEdit'))}</text>
-      </g>
-    `;
+    const thX = textX + barW * th;
+    const heading = `${q.name} (${kind})${valueText ? ' · ' + valueText : ''}`;
+    const detail = (isPrimary ? t('flow.primaryPrefix') : '') + (q.instructions || t('flow.clickToEdit'));
+    out += node(`q${idx}`, qX, y, qW, rowH, `focusEditorSection('q-card-${idx}')`, heading, detail,
+      icon(kind, kindStyle)
+      + label(textX, 23, barW, q.name)
+      + label(textX, 43, barW, valueText || kind, kindStyle.text, 12, 550)
+      + `<rect x="${textX}" y="52" width="${barW}" height="3" rx="1.5" fill="${fc.track}"/>
+         <rect x="${textX}" y="52" width="${fillW}" height="3" rx="1.5" fill="${kindStyle.stroke}"/>`
+      + (showThreshold ? `<path d="M ${thX} 49v9" stroke="${fc.text}" stroke-width="1.5"/>` : ''));
   });
 
-  // Gate node (drenched cobalt)
   const primP = exec?.primaryProbability;
-  const cellW = (gW - 30) / 2;
-  out += `
-    <g class="svg-node" onclick="focusEditorSection('gate-settings-card')">
-      ${title(t('flow.gateTooltip', { th: th.toFixed(2), warn: warnTh.toFixed(2), question: p.primaryQuestion || '-', value: primP != null ? ` = ${Number(primP).toFixed(2)}` : '' }))}
-      <rect class="node-rect" x="${gX}" y="${gY}" width="${gW}" height="${gH}" rx="18" fill="url(#gateFill)" stroke="#7c83ff" stroke-opacity="0.6" stroke-width="1" filter="url(#gateShadow)"/>
-      <text x="${gX + 14}" y="${gY + 27}" font-size="14.5" font-weight="650" fill="#ffffff">${esc(t('flow.gateTitle'))}</text>
-      <rect x="${gX + 10}" y="${gY + 40}" width="${cellW}" height="54" rx="12" fill="#ffffff" fill-opacity="0.14"/>
-      <text x="${gX + 19}" y="${gY + 59}" font-size="11.5" fill="#ffffff" fill-opacity="0.8">${esc(t('tile.threshold'))}</text>
-      <text x="${gX + 19}" y="${gY + 83}" font-size="19" font-weight="700" fill="#ffffff">${th.toFixed(2)}</text>
-      <rect x="${gX + 20 + cellW}" y="${gY + 40}" width="${cellW}" height="54" rx="12" fill="#ffffff" fill-opacity="0.14"/>
-      <text x="${gX + 29 + cellW}" y="${gY + 59}" font-size="11.5" fill="#ffffff" fill-opacity="0.8">warn</text>
-      <text x="${gX + 29 + cellW}" y="${gY + 83}" font-size="19" font-weight="700" fill="#ffffff">${warnTh.toFixed(2)}</text>
-      <rect x="${gX + 10}" y="${gY + 104}" width="${gW - 20}" height="56" rx="12" fill="#ffffff" fill-opacity="0.14"/>
-      <text x="${gX + 19}" y="${gY + 123}" font-size="11.5" fill="#ffffff" fill-opacity="0.8" data-fit="${gW - 38}">${esc(p.primaryQuestion || t('flow.primaryQuestion'))}</text>
-      <text x="${gX + 19}" y="${gY + 148}" font-size="19" font-weight="700" fill="#ffffff">${primP != null ? Number(primP).toFixed(2) : '—'}</text>
-    </g>
-  `;
+  const gateDetail = t('flow.gateTooltip', { th: th.toFixed(2), warn: warnTh.toFixed(2), question: primary || '-', value: primP != null ? ` = ${Number(primP).toFixed(2)}` : '' });
+  out += node('gate', gX, midY - 54, gW, 108, "focusEditorSection('gate-settings-card')",
+    t('flow.gateTitle'), gateDetail,
+    icon('gate', info)
+    + label(textX, 29, gW - textX - 10, t('tile.threshold'), info.text, 12, 500)
+    + label(textX, 51, gW - textX - 10, th.toFixed(2), info.text, 19, 650)
+    + `<path d="M12 66h${gW - 24}" stroke="${info.stroke}" stroke-opacity=".3"/>`
+    + label(14, 90, gW - 28, `warn ≥ ${warnTh.toFixed(2)}`, fc.muted, 12, 450), info);
 
-  // Route nodes: label uses the full width; ACTIVE badge sits on the description row.
   routes.forEach((r, idx) => {
-    const y = rStartY + idx * (rH + rGap);
-    const active = r.id === activeRouteId;
-    const c = colorMap[r.color] || colorMap.info;
+    const y = center(idx, rCount) - rowH / 2;
+    const active = r === activeRoute;
+    const c = colorMap[r.color] || info;
     const condDesc = r.condition?.isDefault
       ? 'else (default)'
       : r.condition?.useProfileThreshold
@@ -2265,36 +2238,71 @@ function renderFlowDiagram() {
           ? `${r.condition.question} ≥ ${warnTh.toFixed(2)}`
           : `${r.condition?.question || ''} ${formatOperatorSymbol(r.condition?.operator || 'gte')} ${r.condition?.value ?? r.condition?.stringValue ?? ''}`;
 
-    out += `
-      <g class="svg-node" onclick="focusEditorSection('r-card-${idx}')">
-        ${title(t('flow.routeTooltip', { n: idx + 1, label: r.label || r.id, id: r.id, cond: condDesc, desc: r.description || '' }))}
-        <rect class="node-rect" x="${rX}" y="${y}" width="${rW}" height="${rH}" rx="14"
-              fill="${active ? c.fill : fc.node}"
-              stroke="${active ? c.stroke : fc.line}"
-              stroke-width="${active ? 2.4 : 1.2}"
-              opacity="${active ? '1' : '0.78'}"/>
-        <text x="${rX + 14}" y="${y + 25}" font-size="14.5" font-weight="700" fill="${active ? c.text : fc.soft}" data-fit="${rW - 28}">${esc(r.label || r.id)}</text>
-        <text x="${rX + 14}" y="${y + 47}" font-size="12" class="mono" fill="${fc.muted}">${esc(truncate(condDesc, cols(rW - 28, 12)))}</text>
-        <text x="${rX + 14}" y="${y + 70}" font-size="12.5" fill="${fc.muted}" data-fit="${rW - 28 - (active ? 68 : 0)}">${esc(r.description || '')}</text>
-        ${active ? `<rect x="${rX + rW - 70}" y="${y + 56}" width="58" height="20" rx="10" fill="${c.badge}"/>
-                    <text x="${rX + rW - 41}" y="${y + 70}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">ACTIVE</text>` : ''}
-      </g>
-    `;
+    const heading = r.label || r.id;
+    const condition = compact && primary && !r.condition?.isDefault && r.condition?.question === primary
+      ? condDesc.slice(primary.length).trim()
+      : condDesc;
+    out += node(`r${idx}`, rX, y, rW, rowH, `focusEditorSection('r-card-${idx}')`,
+      heading, `${condDesc} · ${r.description || r.id}`,
+      icon(active ? 'boolean' : 'route', c)
+      + label(textX, 29, rW - textX - 10, heading, active ? c.text : fc.soft)
+      + label(textX, 48, rW - textX - 10, condition, fc.muted, 12, 400), active ? c : null);
   });
 
   svg.innerHTML = out;
   fitFlowTexts(svg);
+
+  // Preview paths without changing the execution or its checked route.
+  const edges = svg.querySelectorAll('.flow-edge');
+  const nodes = svg.querySelectorAll('.svg-node');
+  const activeKey = activeRoute ? `r${routes.indexOf(activeRoute)}` : '';
+  function preview(target) {
+    const key = target?.dataset.node || '';
+    const route = key.startsWith('r') ? routes[Number(key.slice(1))] : null;
+    const qKey = key.startsWith('q') ? key : `q${route ? questionIndex(route.condition?.question || primary) : activeQuestion}`;
+    const rKey = route ? key : qKey === `q${activeQuestion}` ? activeKey : '';
+    svg.classList.toggle('is-tracing', !!key);
+    edges.forEach(edge => edge.classList.toggle('is-traced', !!key && [qKey, rKey].includes(edge.dataset.path)));
+    const detail = details.get(key);
+    document.getElementById('flowDetailTitle').textContent = detail?.heading || '';
+    document.getElementById('flowDetailText').textContent = detail?.detail || t('flow.sub');
+  }
+  const columns = [
+    [svg.querySelector('[data-node="input"]')],
+    [...svg.querySelectorAll('[data-node^="q"]')],
+    [svg.querySelector('[data-node="gate"]')],
+    [...svg.querySelectorAll('[data-node^="r"]')]
+  ].filter(column => column.length);
+  for (const item of nodes) {
+    item.onpointerenter = item.onfocus = () => preview(item);
+    item.onpointerleave = () => preview(svg.querySelector('.svg-node:focus'));
+    item.onblur = () => preview(svg.querySelector('.svg-node:hover'));
+    item.onkeydown = e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        item.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return;
+      }
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+      e.preventDefault();
+      const col = columns.findIndex(column => column.includes(item));
+      const row = columns[col].indexOf(item);
+      const delta = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1;
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        columns[col][row + delta]?.focus();
+      } else {
+        const next = columns[col + delta];
+        const active = next?.find(el => el.dataset.node === activeKey || el.dataset.node === `q${activeQuestion}`);
+        (active || next?.[0])?.focus();
+      }
+    };
+  }
+  preview(null);
 }
 
-// Truncate SVG text to its real rendered width; data-fit-next shifts the following sibling text after this one.
+// Truncate SVG text to its real rendered width.
 function fitFlowTexts(svg) {
   svg.querySelectorAll('text[data-fit]').forEach(el => {
-    const prev = el.previousElementSibling;
-    if (prev?.dataset?.fitNext) {
-      const shift = prev.getComputedTextLength() + Number(prev.dataset.fitNext);
-      el.setAttribute('x', String(Number(prev.getAttribute('x')) + shift));
-      el.dataset.fit = String(Number(el.dataset.fit) - shift);
-    }
     const max = Number(el.dataset.fit);
     const full = el.textContent;
     if (max <= 12) { el.textContent = ''; return; }
@@ -2340,59 +2348,13 @@ function formatOperatorSymbol(op) {
   }
 }
 
-function charDisplayWidth(ch) {
-  return ch.charCodeAt(0) > 0x7f ? 2 : 1;
-}
-
-function truncate(str, maxCols) {
-  const s = String(str || '');
-  let cols = 0;
-  let res = '';
-  for (const ch of s) {
-    const w = charDisplayWidth(ch);
-    if (cols + w > maxCols) {
-      return res.slice(0, Math.max(0, res.length - 1)) + '…';
-    }
-    cols += w;
-    res += ch;
-  }
-  return res;
-}
-
-function wrapText(str, maxCols, maxLines) {
-  const s = String(str || '').replace(/\s+/g, ' ').trim();
-  const lines = [];
-  let cur = '';
-  let cols = 0;
-  let idx = 0;
-  const chars = [...s];
-  while (idx < chars.length && lines.length < maxLines) {
-    const ch = chars[idx];
-    const w = charDisplayWidth(ch);
-    if (cols + w > maxCols) {
-      if (lines.length === maxLines - 1) {
-        lines.push(cur.slice(0, Math.max(0, cur.length - 1)) + '…');
-        return lines;
-      }
-      lines.push(cur);
-      cur = '';
-      cols = 0;
-      continue;
-    }
-    cur += ch;
-    cols += w;
-    idx++;
-  }
-  if (cur && lines.length < maxLines) lines.push(cur);
-  return lines;
-}
-
 /* Unit Tests Table */
-function routeBadgeHtml(routeId, routes = state.doc?.profile?.routes || []) {
+function routeLabel(routeId, routes) {
+  if (!routeId) return '—';
   const route = routes.find(item => item.id === routeId);
-  if (!routeId) return '<span class="badge">-</span>';
-  if (!route) return `<span class="badge">${esc(t('route.undefined', { id: routeId }))}</span>`;
-  return `<span class="badge badge-${esc(route.color || 'info')}">${esc(route.label || route.id)}</span>`;
+  if (!route) return t('route.undefined', { id: routeId });
+  const name = route.label || route.id;
+  return routes.some(r => r !== route && (r.label || r.id) === name) ? `${name} (${route.id})` : name;
 }
 
 function setTestFilter(filter) {
@@ -2470,7 +2432,7 @@ function renderTestCasesTable() {
   if (warnCountEl) warnCountEl.textContent = warnCount;
   if (rerunButton && !rerunButton.classList.contains('is-busy')) rerunButton.disabled = failCount === 0;
   if (!cases.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="muted">${esc(t('tests.empty'))}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="muted">${esc(t('tests.empty'))}</td></tr>`;
     return;
   }
 
@@ -2483,47 +2445,47 @@ function renderTestCasesTable() {
     if (!matchesFilter) return '';
     const prob = res?.execution?.primaryProbability != null ? Number(res.execution.primaryProbability).toFixed(2) : '-';
     const badgeClass = status === 'pass' ? 'badge-pass' : status === 'warn' ? 'badge-warn' : status === 'idle' ? '' : 'badge-fail';
-    const routeIds = routes.map(r => r.id);
-    const hasCurrent = routeIds.includes(tc.expectedRoute);
+    const actual = routes.find(r => r.id === res?.actualRoute);
+    const actualLabel = esc(routeLabel(res?.actualRoute, routes));
+    const hasCurrent = routes.some(r => r.id === tc.expectedRoute);
     const expanded = state.expandedTestRows.has(i);
     const failed = status === 'fail' || status === 'error';
     const optionsHtml = [
-      ...routes.map(r => `<option value="${esc(r.id)}" ${tc.expectedRoute === r.id ? 'selected' : ''}>${esc(r.label || r.id)} (${esc(r.id)})</option>`),
+      ...routes.map(r => `<option title="${esc(r.id)}" value="${esc(r.id)}" ${tc.expectedRoute === r.id ? 'selected' : ''}>${esc(routeLabel(r.id, routes))}</option>`),
       ...(!hasCurrent && tc.expectedRoute ? [`<option value="${esc(tc.expectedRoute)}" selected>${esc(t('route.undefined', { id: tc.expectedRoute }))}</option>`] : [])
     ].join('');
 
     return `
       <tr class="test-case-row ${expanded ? 'is-expanded' : ''} ${failed ? 'is-failed' : ''}">
-        <td class="mono">${esc(tc.id)}</td>
-        <td><input class="input-sm" style="width:100%;" value="${esc(tc.name)}" onchange="updateTestCase(${i}, 'name', this.value)" /></td>
-        <td class="test-context-cell ${expanded ? 'expanded' : 'collapsed'}">
+        <td class="mono"><div class="truncate" title="${esc(tc.id)}">${esc(tc.id)}</div></td>
+        <td class="test-context-cell">
+          <input class="input-sm test-name" aria-label="${esc(t('tests.colName'))}" title="${esc(tc.name)}" value="${esc(tc.name)}" onchange="this.title = this.value; updateTestCase(${i}, 'name', this.value)" />
           ${expanded
-            ? `<textarea class="tc-textarea mono" rows="4" onchange="updateTestCase(${i}, 'contextText', this.value)">${esc(tc.contextText)}</textarea>`
-            : `<button class="test-context-preview mono" type="button" title="${esc(t('tests.contextEditTitle'))}" onclick="toggleTestRow(${i})"><span aria-hidden="true">▸</span><span>${esc(tc.contextText || t('tests.emptyContext'))}</span></button>`}
+            ? `<textarea class="tc-textarea mono" aria-label="${esc(t('tests.colInput'))}" rows="4" onchange="updateTestCase(${i}, 'contextText', this.value)">${esc(tc.contextText)}</textarea>`
+            : `<button class="test-context-preview" type="button" title="${esc(t('tests.contextEditTitle'))}" onclick="toggleTestRow(${i})"><span aria-hidden="true">▸</span><span>${esc(tc.contextText || t('tests.emptyContext'))}</span></button>`}
           ${expanded ? `<button class="test-context-collapse" type="button" onclick="toggleTestRow(${i})">${esc(t('tests.collapse'))}</button>` : ''}
         </td>
         <td>
-          <div class="test-route-editor">
-            ${routeBadgeHtml(tc.expectedRoute, routes)}
-            <select class="input-sm mono" style="width:100%;" onchange="updateTestCase(${i}, 'expectedRoute', this.value)">
+          <select class="input-sm test-route-editor" aria-label="${esc(t('tests.colExpected'))}" title="${esc(routeLabel(tc.expectedRoute, routes))}" onchange="updateTestCase(${i}, 'expectedRoute', this.value)">
             ${optionsHtml || `<option value="${esc(tc.expectedRoute || '')}">${esc(tc.expectedRoute || '')}</option>`}
-            </select>
-          </div>
+          </select>
         </td>
-        <td class="test-actual-route">${routeBadgeHtml(res?.actualRoute, routes)}</td>
+        <td><span class="test-actual-route truncate badge-${esc(actual?.color || 'idle')}" title="${actualLabel}">${actualLabel}</span></td>
         <td class="mono">${prob}</td>
         <td>
           <span class="badge ${badgeClass}">${esc(status.toUpperCase())}</span>
-          ${failed ? `<div class="test-route-diff">${esc(t('tests.diff', { expected: routes.find(r => r.id === tc.expectedRoute)?.label || t('route.undefined', { id: tc.expectedRoute || '-' }), actual: routes.find(r => r.id === res?.actualRoute)?.label || res?.actualRoute || '-' }))}</div>` : ''}
         </td>
         <td>
-          <button class="btn btn-default btn-sm" type="button" onclick="selectQuickCase(${i});focusPlayground()">${esc(t('tests.show'))}</button>
-          <button class="btn btn-danger btn-sm" type="button" onclick="deleteTestCase(${i})">${esc(t('common.delete'))}</button>
+          <div class="test-actions">
+            <button class="btn btn-ghost btn-sm" type="button" onclick="selectQuickCase(${i});focusPlayground()">${esc(t('tests.show'))}</button>
+            <button class="icon-btn test-delete" type="button" title="${esc(t('common.delete'))}" aria-label="${esc(t('common.delete'))}" onclick="deleteTestCase(${i})">${TREE_ICONS.trash}</button>
+          </div>
         </td>
       </tr>
+      ${failed ? `<tr class="test-route-diff"><td colspan="7">${esc(t('tests.diff', { expected: routeLabel(tc.expectedRoute, routes), actual: routeLabel(res?.actualRoute, routes) }))}</td></tr>` : ''}
     `;
   }).join('');
-  tbody.innerHTML = visibleRows || `<tr><td colspan="8" class="muted">${esc(t('tests.noFilterMatch'))}</td></tr>`;
+  tbody.innerHTML = visibleRows || `<tr><td colspan="7" class="muted">${esc(t('tests.noFilterMatch'))}</td></tr>`;
 }
 
 function updateTestCase(idx, field, val) {
@@ -3491,6 +3453,7 @@ function switchTab(name) {
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
     btn.tabIndex = active ? 0 : -1;
   });
+  updateTabIndicator();
   document.querySelectorAll('.tab-panel').forEach(panel => {
     panel.classList.toggle('active', panel.id === `tab-${name}`);
   });
@@ -3862,9 +3825,18 @@ function setupModalA11y() {
 }
 
 /* Tabs: arrow-key navigation */
+function updateTabIndicator() {
+  const tab = document.querySelector('.underline-nav .nav-tab.active');
+  if (!tab) return;
+  tab.parentElement.style.setProperty('--tab-left', `${tab.offsetLeft}px`);
+  tab.parentElement.style.setProperty('--tab-width', `${tab.offsetWidth}px`);
+}
+
 function setupTabsA11y() {
   const tablist = document.querySelector('.underline-nav[role="tablist"]');
   if (!tablist) return;
+  const observer = new ResizeObserver(updateTabIndicator);
+  tablist.querySelectorAll('.nav-tab').forEach(tab => observer.observe(tab));
   tablist.addEventListener('keydown', e => {
     const tabs = Array.from(tablist.querySelectorAll('.nav-tab'));
     const idx = tabs.indexOf(document.activeElement);
@@ -3921,7 +3893,7 @@ window.addEventListener('DOMContentLoaded', () => {
   let lastWidth = 0;
   new ResizeObserver(entries => {
     const w = Math.round(entries[0].contentRect.width);
-    if (Math.abs(w - lastWidth) < 8) return;
+    if (w === lastWidth) return;
     lastWidth = w;
     if (state.doc) renderFlowDiagram();
   }).observe(host);
