@@ -7,7 +7,14 @@ const state = {
   dirty: false,
   selectedCaseIndex: 0,
   lastExecution: null,
-  nodeEditor: null,
+  flowSelection: null,
+  flowDetailed: false,
+  flowFocused: false,
+  suiteSeq: 0,
+  previewSeq: 0,
+  previewTimer: null,
+  suiteInputs: [],
+  logicKey: null,
   playRunHistory: {},
   playRunStamps: new WeakMap(),
   playRunSeq: 0,
@@ -427,7 +434,29 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
+// Gate values can be replayed. Changed questions or route definitions need fresh results.
+function currentLogic() {
+  const p = state.doc?.profile;
+  return p && JSON.stringify([p.model, p.primaryQuestion, p.questions, p.routes]);
+}
+
 function markDirty(flag = true) {
+  const logic = currentLogic();
+  if (flag && logic !== state.logicKey) {
+    state.suiteSeq++;
+    state.previewSeq++;
+    if (state.lastSuiteResult || state.lastExecution) {
+      state.lastSuiteResult = null;
+      state.lastExecution = null;
+      state.suiteInputs = [];
+      renderExecutionSummary();
+      renderQuickTestButtons();
+      renderSuiteBadges();
+      renderTestCasesTable();
+      renderFlowDiagram();
+    }
+  }
+  state.logicKey = logic;
   state.dirty = flag;
   document.getElementById('dirtyBadge').classList.toggle('hidden', !flag);
   const banner = document.getElementById('editorUnsavedBanner');
@@ -442,23 +471,22 @@ function markDirty(flag = true) {
 function renderThresholdDraftHint() {
   const el = document.getElementById('thresholdDraftHint');
   if (!el) return;
-  const cur = Number(state.doc?.profile?.threshold ?? NaN);
   const saved = Number(state.savedProfile?.threshold ?? NaN);
-  const changed = Number.isFinite(cur) && Number.isFinite(saved) && Math.abs(cur - saved) > 1e-9;
+  const changed = gateChanged();
   el.classList.toggle('hidden', !changed);
   const savedEl = document.getElementById('thresholdSavedValue');
-  if (savedEl && Number.isFinite(saved)) savedEl.textContent = saved.toFixed(2);
+  if (savedEl && Number.isFinite(saved)) savedEl.textContent = saved.toFixed(2) + ' / warn ≥ ' + Math.max(0, saved - state.savedProfile.warnBand).toFixed(2);
 }
 
 function resetThresholdToSaved() {
   const saved = Number(state.savedProfile?.threshold);
   if (!state.doc || !Number.isFinite(saved)) return;
-  const slider = document.getElementById('thresholdSlider');
-  slider.value = saved.toFixed(2);
-  const done = onThresholdInput(saved);
+  state.doc.profile.warnBand = state.savedProfile.warnBand ?? 0.15;
+  document.getElementById('editWarnBand').value = state.doc.profile.warnBand.toFixed(2);
+  document.getElementById('editWarnBandRange').value = state.doc.profile.warnBand.toFixed(2);
+  onThresholdInput(saved);
   if (JSON.stringify(state.doc.profile) === JSON.stringify(state.savedProfile)
     && JSON.stringify(state.doc.testSuite ?? null) === state.savedSuite) markDirty(false);
-  return done;
 }
 
 function askUnsavedChanges() {
@@ -514,6 +542,7 @@ function runShortcut(e) {
 }
 
 function handleCommand(cmd) {
+  if (state.flowFocused) toggleFlowFocus(false);
   const tabs = ['tests', 'editor', 'batch', 'json'];
   switch (cmd) {
     case 'run': return state.doc && runPlayground();
@@ -564,7 +593,7 @@ function toggleSidebar() {
 }
 
 function focusPlayground() {
-  closeNodeEditor();
+  document.getElementById('runInput').open = true;
   const ta = document.getElementById('playContextText');
   ta.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   ta.focus();
@@ -665,7 +694,8 @@ async function init() {
       handleCommand(cmd);
     } else if (e.key === 'Escape' && !e.isComposing) {
       if (!getTopOpenModal() && !state.playAbort && !document.querySelector('.sidebar-open')) {
-        closeNodeEditor(true);
+        if (state.flowSelection) clearFlowSelection(true);
+        else if (state.flowFocused) toggleFlowFocus(false);
       }
       document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden'));
       document.getElementById('appShell').classList.remove('sidebar-open');
@@ -731,7 +761,7 @@ async function loadTree(autoSelectFirst = false) {
       await selectProfile(first.path, { force: true });
     } else {
       state.selectedKey = null;
-      closeNodeEditor();
+      state.flowSelection = null;
       state.doc = null;
       showEmptyState(true);
     }
@@ -1199,12 +1229,16 @@ async function selectProfile(key, opts = {}) {
   }
   try {
     const doc = await api(`/api/profiles/${encodeURI(key)}`);
-    closeNodeEditor();
+    state.flowSelection = null;
+    state.previewSeq++;
     state.selectedKey = doc.profileKey;
     state.doc = doc;
     state.selectedCaseIndex = 0;
     state.lastExecution = null;
     state.lastSuiteResult = null;
+    state.suiteInputs = [];
+    document.getElementById('runInput').open = true;
+    document.getElementById('gateImpact').open = false;
     markDirty(false);
     showEmptyState(false);
 
@@ -1222,6 +1256,10 @@ async function selectProfile(key, opts = {}) {
       document.getElementById('playContextText').value = '';
     }
 
+    renderQuickTestButtons();
+    renderSuiteBadges();
+    renderFlowDiagram();
+    renderExecutionSummary();
     await runCurrentTests(true);
   } catch (e) {
     showToast(t('toast.profileLoadError', { msg: e.message }), true);
@@ -1255,7 +1293,7 @@ function renderProfileHeader() {
   }
 }
 
-async function onThresholdInput(val) {
+function onThresholdInput(val) {
   if (!state.doc) return;
   const num = Number(val);
   state.doc.profile.threshold = num;
@@ -1269,12 +1307,105 @@ async function onThresholdInput(val) {
   renderProfileHeader();
   renderRoutesEditor();
   markDirty(true);
-  await runCurrentTests(true);
+  updateWarnPreviewText(num, wb);
+  scheduleGatePreview();
+}
+
+function gateChanged() {
+  const p = state.doc?.profile, saved = state.savedProfile;
+  return !!p && !!saved && (p.threshold !== saved.threshold || p.warnBand !== saved.warnBand);
+}
+
+function caseInput(tc) {
+  return JSON.stringify([tc.id, tc.contextKind, tc.contextText, tc.mockAnswers]);
+}
+
+function scheduleGatePreview() {
+  const seq = ++state.previewSeq;
+  clearTimeout(state.previewTimer);
+  state.previewTimer = setTimeout(() => previewGate(seq), 90);
+}
+
+async function previewGate(seq) {
+  if (!state.doc || seq !== state.previewSeq) return;
+  const suite = state.lastSuiteResult;
+  const rows = [];
+  const targets = [];
+  const current = state.lastExecution;
+  const cases = state.doc.testSuite?.cases || [];
+  // Send only fixed answers and expectations, never the input text.
+  function add(exec, test, result) {
+    if (!exec || exec.errorKind) return;
+    rows.push({ answers: exec.answers, test });
+    targets.push({ exec, result });
+  }
+  cases.forEach((tc, i) => {
+    const result = suite?.cases[i];
+    if (!result || state.suiteInputs[i] !== caseInput(tc)) return;
+    const { id, expectedRoute, minProbability, maxProbability } = tc;
+    add(result.execution, { id, expectedRoute, minProbability, maxProbability }, result);
+  });
+  if (!targets.some(r => r.exec === current)) add(current);
+  try {
+    const data = rows.length ? await api('/api/gate-preview', {
+      method: 'POST',
+      body: JSON.stringify({ profile: state.doc.profile, savedThreshold: state.savedProfile.threshold,
+        savedWarnBand: state.savedProfile.warnBand, rows })
+    }) : [];
+    if (seq !== state.previewSeq || suite !== state.lastSuiteResult) return;
+    data.forEach(({ savedRoute, outcome, status, message }, i) => {
+      const { result, exec } = targets[i];
+      const { routeId, ...fields } = outcome;
+      Object.assign(exec, fields, { route: routeId });
+      if (result) Object.assign(result, { savedRoute, actualRoute: routeId, status, message });
+    });
+    if (suite) {
+      const count = status => suite.cases.filter(r => r?.status === status).length;
+      Object.assign(suite, { threshold: state.doc.profile.threshold,
+        passed: count('pass'), warned: count('warn'), failed: count('fail'), errors: count('error') });
+      renderSuiteBadges();
+      renderTestCasesTable();
+    }
+    renderQuickTestButtons();
+    renderFlowDiagram();
+    if (!state.playAbort) renderExecutionSummary();
+  } catch (e) {
+    if (seq === state.previewSeq) showToast(t('toast.testsFailed', { msg: e.message }), true);
+  }
+}
+
+function renderGateImpact() {
+  const box = document.getElementById('gateImpact');
+  box.classList.toggle('hidden', !gateChanged());
+  if (!gateChanged()) return;
+  const cases = state.doc.testSuite?.cases || [];
+  const routes = state.doc.profile.routes || [];
+  const results = state.lastSuiteResult?.cases || [];
+  let changed = 0, total = 0;
+  const rows = cases.map((tc, i) => {
+    const result = results[i];
+    if (!result?.savedRoute || state.suiteInputs[i] !== caseInput(tc)) return '';
+    const diff = result.savedRoute !== result.actualRoute;
+    total++;
+    if (diff) changed++;
+    return `<button class="impact-row${diff ? ' changed' : ''}" type="button" onclick="selectQuickCase(${i})">
+      <span class="mono">${esc(tc.id)}</span><span>${esc(tc.name)}</span>
+      <span>${esc(routeLabel(result.savedRoute, routes))} → ${esc(routeLabel(result.actualRoute, routes))}</span></button>`;
+  });
+  const first = rows.findIndex((row, i) => row && results[i].savedRoute !== results[i].actualRoute);
+  const summary = total ? t('impact.count', { changed, total }) : t('impact.noData');
+  document.getElementById('gateImpactSummary').textContent = summary
+    + (first >= 0 ? ` · ${cases[first].id}　${routeLabel(results[first].savedRoute, routes)} → ${routeLabel(results[first].actualRoute, routes)}` : '')
+    + (total && total < cases.length ? ' · ' + t('impact.skipped', { n: cases.length - total }) : '');
+  document.getElementById('gateImpactRows').innerHTML = rows.join('');
 }
 
 async function runCurrentTests(silent = false) {
   if (!state.doc) return;
+  const seq = ++state.suiteSeq;
   const playSeqAtStart = state.playRunSeq;
+  const inputs = (state.doc.testSuite?.cases || []).map(caseInput);
+  const gate = [state.doc.profile.threshold, state.doc.profile.warnBand];
   try {
     const res = await api('/api/test-run-draft', {
       method: 'POST',
@@ -1286,21 +1417,26 @@ async function runCurrentTests(silent = false) {
         thresholdOverride: Number(state.doc.profile.threshold ?? 0.75)
       })
     });
+    if (seq !== state.suiteSeq || !state.doc) return;
+    state.suiteInputs = inputs;
     state.lastSuiteResult = res;
+    state.previewSeq++;
     recordSuiteStatus(state.doc.profileKey, res);
     renderTree();
     // Keep a Run Decision result that finished while this (slower) suite run was in flight.
     const playgroundRanMeanwhile = state.playRunSeq !== playSeqAtStart;
-    if (res.cases?.length && !playgroundRanMeanwhile) {
+    if (res.cases?.length && !playgroundRanMeanwhile && state.selectedCaseIndex >= 0) {
       const idx = Math.min(state.selectedCaseIndex, res.cases.length - 1);
       state.selectedCaseIndex = Math.max(0, idx);
-      state.lastExecution = res.cases[state.selectedCaseIndex].execution;
+      const tc = state.doc.testSuite.cases[idx];
+      state.lastExecution = tc && inputs[idx] === caseInput(tc) ? res.cases[idx].execution : null;
     }
     renderSuiteBadges();
     renderQuickTestButtons();
     renderTestCasesTable();
     renderFlowDiagram();
     renderExecutionSummary();
+    if (gateChanged() || gate[0] !== state.doc.profile.threshold || gate[1] !== state.doc.profile.warnBand) scheduleGatePreview();
     if (!silent) {
       showToast(t('toast.testsDone', { passed: res.passed, warned: res.warned, failed: res.failed }));
     }
@@ -1357,7 +1493,8 @@ async function runAllTests() {
 
 async function runPlayground() {
   if (!state.doc) return;
-  if (state.nodeEditor?.key !== 'input') closeNodeEditor();
+  const doc = state.doc;
+  const logic = state.logicKey;
   const contextKind = document.getElementById('playContextKind').value;
   const contextText = document.getElementById('playContextText').value;
   const runBtn = document.getElementById('playRunBtn');
@@ -1377,6 +1514,8 @@ async function runPlayground() {
     runBtn.classList.add('is-busy');
   }
   cancelBtn?.classList.remove('hidden');
+  document.getElementById('resultSummary').classList.add('hidden');
+  document.getElementById('runSource').textContent = t('run.pendingEllipsis');
   renderPendingAnswers();
   try {
     const exec = await api('/api/execute-draft', {
@@ -1391,6 +1530,11 @@ async function runPlayground() {
         thresholdOverride: Number(state.doc.profile.threshold ?? 0.75)
       })
     });
+    if (doc !== state.doc || logic !== state.logicKey || contextText !== document.getElementById('playContextText').value
+      || contextKind !== document.getElementById('playContextKind').value) {
+      renderExecutionSummary();
+      return;
+    }
     const historyKey = state.doc.profileKey || state.doc.profile?.id || '';
     const runHistory = state.playRunHistory[historyKey] || [];
     const prev = runHistory[0] || null;
@@ -1408,9 +1552,14 @@ async function runPlayground() {
     state.playRunStamps.set(exec, { entry, prev });
     state.playRunSeq++;
     state.lastExecution = exec;
+    state.selectedCaseIndex = -1;
+    document.getElementById('runInput').open = !!exec.errorKind;
+    document.getElementById('inspector').scrollTop = 0;
+    renderQuickTestButtons();
     renderFlowDiagram();
+    if (exec.threshold !== state.doc.profile.threshold || gateChanged()) scheduleGatePreview();
     renderExecutionSummary();
-    flashElement(document.getElementById('playAnswersList')?.closest('.panel-card'));
+    flashElement(document.getElementById('resultSummary'));
     showToast(t('toast.runDone', { seq: entry.seq, time: formatClock(entry.finishedAt), route: exec.routeLabel, ms: exec.latencyMs }));
   } catch (e) {
     if (e.name === 'AbortError') {
@@ -1470,32 +1619,94 @@ function flashElement(el) {
   el.classList.add('flash-update');
 }
 
-function renderStatTiles(exec) {
-  const el = document.getElementById('playStatTiles');
-  if (!el) return;
-  if (!exec || exec.errorKind) {
-    el.classList.add('hidden');
-    el.innerHTML = '';
-    return;
+function playInputChanged() {
+  state.selectedCaseIndex = -1;
+  state.lastExecution = null;
+  renderQuickTestButtons();
+  renderFlowDiagram();
+  renderExecutionSummary();
+}
+
+function shortPercent(value) {
+  return Number((value * 100).toFixed(4)) + '%';
+}
+
+function conditionTarget(c, threshold, warn) {
+  return c.useProfileThreshold ? threshold : c.useProfileWarnThreshold ? warn : (c.value ?? threshold);
+}
+
+function describeCondition(c, threshold, warn) {
+  if (!c || c.isDefault) return t('flow.default');
+  const value = c.stringValue || (c.useProfileThreshold || c.useProfileWarnThreshold
+    ? conditionTarget(c, threshold, warn).toFixed(2) : conditionTarget(c, threshold, warn));
+  return `${c.question} ${formatOperatorSymbol(c.operator)} ${value}`;
+}
+
+// Explain the route selected by the server, including conditions on non-primary answers.
+function explainRoute(exec) {
+  if (!exec || exec.errorKind) return null;
+  const routes = state.doc.profile.routes || [];
+  const index = routes.findIndex(r => r.id === exec.route);
+  const c = routes[index]?.condition;
+  if (!c) return null;
+  const prefix = t('result.rule', { n: index + 1 });
+  if (c.isDefault) {
+    // For a series of lower bounds on the same probability, explain the closest missed cutoff.
+    const rules = routes.map(r => r.condition).filter(rule => rule && !rule.isDefault);
+    const question = rules[0]?.question;
+    const answer = exec.answers?.find(a => a.name.toLowerCase() === question?.toLowerCase());
+    if (answer?.kind === 'boolean' && answer.probability != null && rules.every(rule =>
+      rule.question === question && !rule.stringValue && (rule.operator || 'gte').toLowerCase() === 'gte')) {
+      const target = Math.min(...rules.map(rule => conditionTarget(rule, exec.threshold, exec.warnThreshold)));
+      const value = answer.probability;
+      if (value < target && target <= 1) {
+        const comparison = `${shortPercent(value)} < ${shortPercent(target)}`;
+        const gap = Number(((target - value) * 100).toFixed(4));
+        return { name: question, comparison, gauge: { value, target },
+          text: prefix + ' · ' + question + '　' + comparison + '　' + t('result.below', { gap }) };
+      }
+    }
+    return { name: t('flow.default'), comparison: t('result.otherwise'), text: prefix + ' · ' + t('result.noMatch') };
   }
-  const p = exec.primaryProbability;
-  const tone = exec.routeColor || 'info';
-  const tile = (label, value, cls = '') => `<div class="stat-tile ${cls}"><div class="stat-tile-label">${label}</div><div class="stat-tile-value">${value}</div></div>`;
-  const latency = exec.latencyMs >= 1000
-    ? `${(exec.latencyMs / 1000).toFixed(2)}<small>s</small>`
-    : `${exec.latencyMs}<small>ms</small>`;
-  el.innerHTML =
-    tile(esc(t('tile.primary')), p == null ? '-' : `${(Number(p) * 100).toFixed(1)}<small>%</small>`, `is-${tone}`) +
-    tile(esc(t('tile.threshold')), Number(exec.threshold ?? 0).toFixed(2)) +
-    tile(esc(t('tile.latency')), latency);
-  el.firstElementChild.title = exec.primaryQuestion || '';
-  el.classList.remove('hidden');
+  const ans = exec.answers?.find(a => a.name.toLowerCase() === c.question?.toLowerCase());
+  if (!ans || ans.kind === 'refused') return null;
+  const number = ans.kind === 'boolean' ? ans.probability : ans.kind === 'score' ? ans.score ?? ans.confidence : ans.confidence;
+  const actual = c.stringValue ? ans.value ?? ans.level : number;
+  if (actual == null) return null;
+  const target = c.stringValue || conditionTarget(c, exec.threshold, exec.warnThreshold);
+  const ratio = !c.stringValue && ans.kind === 'boolean' && target >= 0 && target <= 1;
+  const fmt = n => ratio ? shortPercent(n) : String(n);
+  const comparison = `${fmt(actual)} ${formatOperatorSymbol(c.operator)} ${fmt(target)}`;
+  return { name: ans.name, comparison, text: `${prefix} · ${ans.name}　${comparison}`,
+    gauge: ratio ? { value: actual, target } : null };
+}
+
+function renderVerdict(exec) {
+  const hasResult = !!exec;
+  setI18nText(document.getElementById('runTitle'), hasResult ? 'inspector.result' : 'inspector.heading');
+  for (const id of ['resultSummary', 'executionMeta', 'executionJson']) {
+    document.getElementById(id).classList.toggle('hidden', !hasResult);
+  }
+  const tc = state.doc?.testSuite?.cases?.[state.selectedCaseIndex];
+  const mode = exec?.mode === 'live' ? 'Live' : 'Mock';
+  document.getElementById('runSource').textContent = exec
+    ? [tc?.id, mode, gateChanged() ? t('impact.preview') : exec.latencyMs + ' ms'].filter(Boolean).join(' · ') : '';
+  document.getElementById('inputPreview').textContent = document.getElementById('playContextText').value.slice(0, 100);
+  document.getElementById('inspectorJson').textContent = exec ? JSON.stringify(exec, null, 2) : '';
+  const reason = explainRoute(exec);
+  document.getElementById('resultReason').textContent = reason?.text || exec?.errorMessage || '';
+  const gauge = reason?.gauge;
+  document.getElementById('resultGauge').innerHTML = gauge
+    ? `<div class="result-meter"><div style="width:${Math.max(0, Math.min(100, 100 * gauge.value))}%"></div>
+         <i style="left:${100 * gauge.target}%"></i></div>
+       <div class="result-scale"><span>0%</span><span>${esc(t('tile.threshold'))} ${formatPercent(gauge.target)}</span><span>100%</span></div>` : '';
+  renderRunStamp(exec);
 }
 
 function renderRunStamp(exec) {
   const el = document.getElementById('playRunStamp');
   if (!el) return;
-  const stamp = exec ? state.playRunStamps.get(exec) : null;
+  const stamp = exec && !gateChanged() ? state.playRunStamps.get(exec) : null;
   if (!stamp) {
     el.classList.add('hidden');
     el.innerHTML = '';
@@ -1533,6 +1744,8 @@ async function loadSingleLocalFile(inputEl) {
     const isJson = file.name.toLowerCase().endsWith('.json');
     document.getElementById('playContextKind').value = isJson ? 'json' : 'text';
     document.getElementById('playContextText').value = text;
+    playInputChanged();
+    focusPlayground();
     showToast(t('toast.fileLoaded', { name: file.name, n: text.length.toLocaleString() }));
   } catch (err) {
     showToast(t('toast.fileLoadError', { msg: err.message }), true);
@@ -1830,7 +2043,9 @@ function selectBatchItem(idx) {
     document.getElementById('playContextText').value = it.fullText || it.contextPreview;
   }
   if (it.execution) {
+    state.selectedCaseIndex = -1;
     state.lastExecution = it.execution;
+    renderQuickTestButtons();
     renderFlowDiagram();
     renderExecutionSummary();
   }
@@ -1894,7 +2109,8 @@ function selectQuickCase(index) {
     document.getElementById('playContextText').value = tc.contextText || '';
   }
   const caseRes = state.lastSuiteResult?.cases?.[index];
-  state.lastExecution = caseRes?.execution || null;
+  state.lastExecution = tc && state.suiteInputs[index] === caseInput(tc) ? caseRes?.execution || null : null;
+  document.getElementById('runInput').open = true;
   renderQuickTestButtons();
   renderFlowDiagram();
   renderExecutionSummary();
@@ -1904,7 +2120,7 @@ function renderSuiteBadges() {
   const el = document.getElementById('suiteSummaryBadges');
   const s = state.lastSuiteResult;
   if (!s) {
-    el.innerHTML = `<span class="badge">No test run</span>`;
+    el.innerHTML = `<span class="badge">${esc(t('impact.notRun'))}</span>`;
     return;
   }
   const parts = [`<span class="badge badge-pass">PASS ${s.passed}</span>`];
@@ -1915,6 +2131,7 @@ function renderSuiteBadges() {
 }
 
 function renderQuickTestButtons() {
+  renderGateImpact();
   const el = document.getElementById('tcQuickButtons');
   const cases = state.doc?.testSuite?.cases || [];
   const name = document.getElementById('quickCaseName');
@@ -1946,14 +2163,13 @@ function renderExecutionSummary() {
   const lat = document.getElementById('playLatencyHint');
   const rawOut = document.getElementById('lastResultJson');
 
+  renderVerdict(exec);
   if (!exec) {
     badge.className = 'badge';
     badge.textContent = '-';
     list.innerHTML = `<div class="muted small">${esc(t('exec.none'))}</div>`;
     rawOut.textContent = '{}';
     lat.textContent = '';
-    renderRunStamp(null);
-    renderStatTiles(null);
     return;
   }
 
@@ -1962,8 +2178,6 @@ function renderExecutionSummary() {
   const stamp = state.playRunStamps.get(exec);
   const clock = stamp ? t('exec.finished', { time: formatClock(stamp.entry.finishedAt), seq: stamp.entry.seq }) : '';
   lat.textContent = `mode=${exec.mode} | model=${exec.model || 'default'} | ${exec.latencyMs} ms${clock}`;
-  renderRunStamp(exec);
-  renderStatTiles(exec);
   rawOut.textContent = JSON.stringify(exec, null, 2);
 
   if (exec.errorKind) {
@@ -2070,7 +2284,10 @@ function toggleFlowCollapsed(force) {
   if (!card) return;
   const collapsed = typeof force === 'boolean' ? force : !card.classList.contains('is-collapsed');
   card.classList.toggle('is-collapsed', collapsed);
-  if (collapsed) closeNodeEditor();
+  if (collapsed) {
+    state.flowSelection = null;
+    if (state.flowFocused) toggleFlowFocus(false);
+  }
   updateFlowCollapseButton();
   localStorage.setItem('decision.flowCollapsed', collapsed ? '1' : '0');
   if (!collapsed) renderFlowDiagram();
@@ -2086,26 +2303,29 @@ function renderFlowDiagram() {
 
   const p = state.doc.profile;
   const exec = state.lastExecution;
-  const allQuestions = p.questions || [];
-  const allRoutes = p.routes || [];
-  const questions = allQuestions.slice(0, 4);
-  const routes = allRoutes.slice(0, 4);
+  const questions = p.questions || [];
+  const routes = p.routes || [];
+  const selected = state.flowSelection;
+  const selectedKey = selected === 'input' || selected === 'gate' ? selected
+    : questions.includes(selected) ? 'q' + questions.indexOf(selected)
+    : routes.includes(selected) ? 'r' + routes.indexOf(selected) : '';
+  if (!selectedKey) state.flowSelection = null;
   const th = Number(p.threshold ?? 0.75);
   const warnTh = Math.max(0, th - Number(p.warnBand ?? 0.15));
   const fc = flowPalette();
   const colorMap = fc.tones;
 
-  const ansMap = new Map((exec?.answers || []).map(a => [a.name, a]));
+  const ansMap = new Map((exec?.answers || []).map(a => [a.name.toLowerCase(), a]));
   const activeRouteId = exec?.route || '';
   const activeCase = state.doc.testSuite?.cases?.[state.selectedCaseIndex];
-  const ctxPreview = (document.getElementById('playContextText').value || activeCase?.contextText || t('flow.noInput')).trim();
+  const ctxPreview = (document.getElementById('playContextText').value || t('flow.noInput')).trim();
 
   const qCount = Math.max(1, questions.length);
   const rCount = Math.max(1, routes.length);
   // Lay out at 1 SVG unit = 1 CSS px so text renders at its real size.
   const host = svg.parentElement;
   const W = Math.min(1400, Math.max(644, host.clientWidth - 24));
-  const rowH = 68, gapY = 16, step = rowH + gapY;
+  const rowH = state.flowDetailed ? 94 : 68, gapY = 16, step = rowH + gapY;
   const height = Math.max(230, Math.max(qCount, rCount) * step + 48);
   svg.setAttribute('viewBox', `0 0 ${W} ${height}`);
   svg.style.width = `${W}px`;
@@ -2119,21 +2339,18 @@ function renderFlowDiagram() {
   const inX = pad, qX = inX + inW + gap, gX = qX + qW + gap, rX = gX + gW + gap;
   const midY = height / 2 + 14;
   const center = (idx, count) => midY + (idx - (count - 1) / 2) * step;
-  const primary = p.primaryQuestion || questions[0]?.name;
+  const primary = p.primaryQuestion || questions.find(q => q.kind === 'boolean')?.name || questions[0]?.name;
   const activeRoute = routes.find(r => r.id === activeRouteId);
-  const questionIndex = name => questions.findIndex(q => q.name === name);
-  const activeQuestion = questionIndex(activeRoute?.condition?.question || primary);
+  const questionIndex = name => questions.findIndex(q => q.name?.toLowerCase() === name?.toLowerCase());
+  const reason = explainRoute(exec);
+  const activeQuestion = reason ? questionIndex(reason.name) : -1;
   const info = colorMap.info;
   const details = new Map();
 
-  const column = (x, width, key, total, shown) => {
-    const suffix = total > shown ? t('flow.firstN', { n: shown, total }) : '';
-    return `<text x="${x + width / 2}" y="23" text-anchor="middle" font-size="12" font-weight="500" fill="${fc.muted}">${esc(t(key) + suffix)}</text>`;
-  };
-  let out = column(inX, inW, 'flow.colInput')
-    + column(qX, qW, 'flow.colQuestions', allQuestions.length, questions.length)
-    + column(gX, gW, 'flow.colGate')
-    + column(rX, rW, 'flow.colRoutes', allRoutes.length, routes.length);
+  const column = (x, width, key) =>
+    `<text x="${x + width / 2}" y="23" text-anchor="middle" font-size="12" font-weight="500" fill="${fc.muted}">${esc(t(key))}</text>`;
+  let out = column(inX, inW, 'flow.colInput') + column(qX, qW, 'flow.colQuestions')
+    + column(gX, gW, 'flow.colGate') + column(rX, rW, 'flow.colRoutes');
 
   const edge = (key, x, from, to, active, color) => {
     const d = `M ${x} ${from} C ${x + gap * .55} ${from}, ${x + gap * .45} ${to}, ${x + gap} ${to}`;
@@ -2154,9 +2371,7 @@ function renderFlowDiagram() {
     input: 'M4 2h8l4 4v12H4z M12 2v5h4 M7 10h6 M7 14h4',
     boolean: 'M3 10l5 5 9-10',
     choice: 'M3 5h2m3 0h9M3 10h2m3 0h9M3 15h2m3 0h9',
-    score: 'M4 16v-4m6 4V4m6 12V8',
-    gate: 'M10 2l8 8-8 8-8-8z M10 7v4m0 2v.2',
-    route: 'M3 10h13m-5-5 5 5-5 5'
+    score: 'M4 16v-4m6 4V4m6 12V8'
   };
   const icon = (key, tone) => `<g transform="${compact ? 'translate(9 22) scale(.75)' : 'translate(12 18)'}">
     <rect width="32" height="32" rx="8" fill="${tone.stroke}" fill-opacity=".12"/>
@@ -2168,8 +2383,8 @@ function renderFlowDiagram() {
   function node(key, x, y, width, height, heading, detail, content, tone) {
     details.set(key, { heading, detail });
     return `<g class="svg-node" data-node="${key}" transform="translate(${x} ${y})" role="button" tabindex="0"
-               aria-label="${esc(heading + ' · ' + detail)}" aria-pressed="${state.nodeEditor?.key === key}"
-               aria-controls="${key === 'input' ? 'inspector' : 'nodeEditor'}">
+               aria-label="${esc(heading + ' · ' + detail)}" aria-pressed="${selectedKey === key}"
+               aria-controls="flowDetail">
       <rect class="node-rect" width="${width}" height="${height}" rx="10" fill="${tone?.fill || fc.node}" stroke="${tone?.stroke || fc.line}"/>
       ${content}
     </g>`;
@@ -2187,7 +2402,7 @@ function renderFlowDiagram() {
 
   questions.forEach((q, idx) => {
     const y = center(idx, qCount) - rowH / 2;
-    const ans = ansMap.get(q.name);
+    const ans = ansMap.get(q.name?.toLowerCase());
     const kind = (q.kind || 'boolean').toLowerCase();
     const kindStyle = kind === 'boolean' ? colorMap.info : kind === 'choice' ? colorMap.purple : colorMap.success;
     const isPrimary = q.name === primary;
@@ -2198,8 +2413,8 @@ function renderFlowDiagram() {
     if (ans) {
       if (ans.kind === 'boolean') {
         ratio = Number(ans.probability ?? 0);
-        valueText = `${(ratio * 100).toFixed(0)}%`;
-        showThreshold = isPrimary;
+        valueText = shortPercent(ratio);
+        showThreshold = isPrimary || (idx === activeQuestion && !!reason?.gauge);
       } else if (ans.kind === 'choice') {
         ratio = Number(ans.confidence ?? 0);
         valueText = `${ans.value} ${(ratio * 100).toFixed(0)}%`;
@@ -2214,39 +2429,33 @@ function renderFlowDiagram() {
 
     const barW = qW - textX - 10;
     const fillW = Math.round(barW * Math.min(1, Math.max(0, ratio)));
-    const thX = textX + barW * th;
+    const thX = textX + barW * (idx === activeQuestion && reason?.gauge ? reason.gauge.target : th);
     const heading = `${q.name} (${kind})${valueText ? ' · ' + valueText : ''}`;
-    const detail = (isPrimary ? t('flow.primaryPrefix') : '') + (q.instructions || t('flow.clickToEdit'));
+    const role = idx === activeQuestion ? t('flow.deciding') : routes.some(r => questionIndex(r.condition?.question) === idx) ? '' : t('flow.reference');
+    const detail = [role, isPrimary ? t('flow.primaryQuestion') : '', q.instructions].filter(Boolean).join(' · ');
     out += node(`q${idx}`, qX, y, qW, rowH, heading, detail,
       icon(kind, kindStyle)
       + label(textX, 23, barW, q.name)
-      + label(textX, 43, barW, valueText || kind, kindStyle.text, 12, 550)
+      + label(textX, 43, barW, [valueText || kind, role].filter(Boolean).join(' · '), kindStyle.text, 12, 550)
       + `<rect x="${textX}" y="52" width="${barW}" height="3" rx="1.5" fill="${fc.track}"/>
          <rect x="${textX}" y="52" width="${fillW}" height="3" rx="1.5" fill="${kindStyle.stroke}"/>`
-      + (showThreshold ? `<path d="M ${thX} 49v9" stroke="${fc.text}" stroke-width="1.5"/>` : ''));
+      + (state.flowDetailed ? label(12, 79, qW - 24, q.instructions || kind, fc.soft, 12, 400) : '')
+      + (showThreshold ? `<path d="M ${thX} 49v9" stroke="${fc.text}" stroke-width="1.5"/>` : ''), idx === activeQuestion ? info : null);
   });
 
-  const primP = exec?.primaryProbability;
-  const gateDetail = t('flow.gateTooltip', { th: th.toFixed(2), warn: warnTh.toFixed(2), question: primary || '-', value: primP != null ? ` = ${Number(primP).toFixed(2)}` : '' });
+  const gateDetail = [reason?.text, t('flow.gateTooltip', { th: th.toFixed(2), warn: warnTh.toFixed(2), question: primary || '-', value: '' })].filter(Boolean).join(' · ');
   out += node('gate', gX, midY - 54, gW, 108,
     t('flow.gateTitle'), gateDetail,
-    icon('gate', info)
-    + label(textX, 29, gW - textX - 10, t('tile.threshold'), info.text, 12, 500)
-    + label(textX, 51, gW - textX - 10, th.toFixed(2), info.text, 19, 650)
+    label(12, 25, gW - 24, reason?.name || t('tile.threshold'), info.text, 12, 500)
+    + label(12, 51, gW - 24, reason?.comparison || th.toFixed(2), info.text, 15, 650)
     + `<path d="M12 66h${gW - 24}" stroke="${info.stroke}" stroke-opacity=".3"/>`
-    + label(14, 90, gW - 28, `warn ≥ ${warnTh.toFixed(2)}`, fc.muted, 12, 450), info);
+    + label(12, 90, gW - 24, `warn ≥ ${warnTh.toFixed(2)}`, fc.muted, 12, 450), info);
 
   routes.forEach((r, idx) => {
     const y = center(idx, rCount) - rowH / 2;
     const active = r === activeRoute;
     const c = colorMap[r.color] || info;
-    const condDesc = r.condition?.isDefault
-      ? 'else (default)'
-      : r.condition?.useProfileThreshold
-        ? `${r.condition.question} ≥ ${th.toFixed(2)}`
-        : r.condition?.useProfileWarnThreshold
-          ? `${r.condition.question} ≥ ${warnTh.toFixed(2)}`
-          : `${r.condition?.question || ''} ${formatOperatorSymbol(r.condition?.operator || 'gte')} ${r.condition?.value ?? r.condition?.stringValue ?? ''}`;
+    const condDesc = describeCondition(r.condition, th, warnTh);
 
     const heading = r.label || r.id;
     const condition = compact && primary && !r.condition?.isDefault && r.condition?.question === primary
@@ -2254,7 +2463,8 @@ function renderFlowDiagram() {
       : condDesc;
     out += node(`r${idx}`, rX, y, rW, rowH,
       heading, `${condDesc} · ${r.description || r.id}`,
-      icon(active ? 'boolean' : 'route', c)
+      `<text x="${textX / 2}" y="39" font-size="14" font-weight="650" text-anchor="middle" fill="${active ? c.text : fc.muted}">${idx + 1}</text>`
+      + (state.flowDetailed ? label(12, 79, rW - 24, r.description || r.id, fc.soft, 12, 400) : '')
       + label(textX, 29, rW - textX - 10, heading, active ? c.text : fc.soft)
       + label(textX, 48, rW - textX - 10, condition, fc.muted, 12, 400), active ? c : null);
   });
@@ -2267,12 +2477,12 @@ function renderFlowDiagram() {
   const nodes = svg.querySelectorAll('.svg-node');
   const activeKey = activeRoute ? `r${routes.indexOf(activeRoute)}` : '';
   function preview(target) {
-    const key = target?.dataset.node || '';
+    const key = selectedKey || target?.dataset.node || '';
     const route = key.startsWith('r') ? routes[Number(key.slice(1))] : null;
-    const qKey = key.startsWith('q') ? key : `q${route ? questionIndex(route.condition?.question || primary) : activeQuestion}`;
+    const qKey = key.startsWith('q') ? key : `q${route && !route.condition?.isDefault ? questionIndex(route.condition?.question) : activeQuestion}`;
     const rKey = route ? key : qKey === `q${activeQuestion}` ? activeKey : '';
-    svg.classList.toggle('is-tracing', !!key);
-    edges.forEach(edge => edge.classList.toggle('is-traced', !!key && [qKey, rKey].includes(edge.dataset.path)));
+    svg.classList.toggle('is-tracing', !!key && !selectedKey);
+    edges.forEach(edge => edge.classList.toggle('is-traced', !!key && !selectedKey && [qKey, rKey].includes(edge.dataset.path)));
     const detail = details.get(key);
     document.getElementById('flowDetailTitle').textContent = detail?.heading || '';
     document.getElementById('flowDetailText').textContent = detail?.detail || t('flow.sub');
@@ -2284,7 +2494,13 @@ function renderFlowDiagram() {
     [...svg.querySelectorAll('[data-node^="r"]')]
   ].filter(column => column.length);
   for (const item of nodes) {
-    item.onclick = () => openNodeEditor(item.dataset.node);
+    item.onclick = () => {
+      const key = item.dataset.node;
+      state.flowSelection = selectedKey === key ? null : key === 'input' || key === 'gate' ? key
+        : (key.startsWith('q') ? questions : routes)[Number(key.slice(1))];
+      renderFlowDiagram();
+      svg.querySelector(`[data-node="${key}"]`)?.focus({ preventScroll: true });
+    };
     item.onpointerenter = item.onfocus = () => preview(item);
     item.onpointerleave = () => preview(svg.querySelector('.svg-node:focus'));
     item.onblur = () => preview(svg.querySelector('.svg-node:hover'));
@@ -2308,6 +2524,11 @@ function renderFlowDiagram() {
       }
     };
   }
+  const edit = document.getElementById('flowEdit');
+  edit.classList.toggle('hidden', !selectedKey);
+  document.getElementById('flowClear').classList.toggle('hidden', !selectedKey);
+  if (selectedKey) edit.textContent = t(selectedKey === 'input' ? 'flow.editInput' : selectedKey === 'gate'
+    ? 'flow.editGate' : selectedKey.startsWith('q') ? 'flow.editQuestion' : 'flow.editRoute');
   preview(null);
 }
 
@@ -2334,88 +2555,43 @@ document.fonts?.ready.then(() => renderFlowDiagram());
 new MutationObserver(() => renderFlowDiagram())
   .observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-mode'] });
 
-function openNodeEditor(key) {
-  closeNodeEditor();
-  state.nodeEditor = { key };
-  document.querySelector(`#flowSvg [data-node="${key}"]`)?.setAttribute('aria-pressed', 'true');
-  const inspector = document.getElementById('inspector');
-  if (key === 'input') {
-    inspector.classList.add('is-input-open');
-    inspector.scrollTop = 0;
-    document.getElementById('playContextText').focus({ preventScroll: true });
-    return;
-  }
+function clearFlowSelection(restoreFocus = false) {
+  const key = document.querySelector('#flowSvg [aria-pressed="true"]')?.dataset.node;
+  state.flowSelection = null;
+  renderFlowDiagram();
+  if (restoreFocus && key) document.querySelector(`#flowSvg [data-node="${key}"]`)?.focus({ preventScroll: true });
+}
 
-  inspector.classList.add('hidden');
-  document.getElementById('nodeEditor').classList.remove('hidden');
-  const isQuestion = key.startsWith('q');
-  if (key !== 'gate') {
-    const list = isQuestion ? 'questions' : 'routes';
-    state.nodeEditor.list = list;
-    state.nodeEditor.item = state.doc.profile[list][Number(key.slice(1))];
-  }
-  const title = document.getElementById('nodeEditorTitle');
-  title.dataset.i18n = key === 'gate' ? 'flow.editGate' : isQuestion ? 'flow.editQuestion' : 'flow.editRoute';
-  title.textContent = t(title.dataset.i18n);
+function editFlowSelection() {
+  const key = document.querySelector('#flowSvg [aria-pressed="true"]')?.dataset.node;
+  if (!key) return;
+  if (state.flowFocused) toggleFlowFocus(false);
+  if (key === 'input') return focusPlayground();
+  switchTab('editor');
   const card = document.getElementById(key === 'gate' ? 'gate-settings-card' : `${key[0]}-card-${key.slice(1)}`);
-  mountEditorCard(card);
-  const body = document.getElementById('nodeEditorBody');
-  const field = card.querySelector('#editThreshold, [data-edit-focus]');
-  body.scrollTop = 0;
-  field.focus({ preventScroll: true });
-  // Keep the field visible in short panels without scrolling the workspace.
-  const bounds = field.getBoundingClientRect();
-  const panel = body.getBoundingClientRect();
-  if (bounds.bottom > panel.bottom) body.scrollTop = Math.max(0, bounds.top - panel.top - 32);
+  const field = card?.querySelector('#editThreshold, [data-edit-focus]');
+  (field || card)?.scrollIntoView({ block: 'center' });
+  field?.focus({ preventScroll: true });
+  flashElement(card);
 }
 
-// Move the live form so the builder and inspector always use the same draft and controls.
-function mountEditorCard(card) {
-  const slot = document.createElement('button');
-  slot.className = 'btn btn-default node-editor-slot';
-  slot.type = 'button';
-  const label = document.createElement('span');
-  if (state.nodeEditor.key === 'gate') {
-    label.dataset.i18n = 'step1.heading';
-    label.textContent = t('step1.heading');
-  } else {
-    label.textContent = card.querySelector('.sub-card-head .mono').textContent;
-  }
-  const action = document.createElement('span');
-  action.dataset.i18n = 'flow.editHere';
-  action.textContent = t('flow.editHere');
-  slot.append(label, action);
-  slot.onclick = () => {
-    closeNodeEditor();
-    card.querySelector('input')?.focus({ preventScroll: true });
-  };
-  card.replaceWith(slot);
-  document.getElementById('nodeEditorBody').replaceChildren(card);
-  state.nodeEditor.slot = slot;
+function toggleFlowDensity() {
+  state.flowDetailed = !state.flowDetailed;
+  document.getElementById('flowDensity').setAttribute('aria-pressed', String(state.flowDetailed));
+  toggleFlowCollapsed(false);
 }
 
-// List renders replace the slot. Follow the selected object across moves and removals.
-function refreshEditorCard(list, container) {
-  const editor = state.nodeEditor;
-  if (editor?.list !== list) return;
-  const index = state.doc.profile[list].indexOf(editor.item);
-  if (index < 0) return closeNodeEditor();
-  editor.key = editor.key[0] + index;
-  mountEditorCard(container.querySelector(`#${editor.key[0]}-card-${index}`));
-}
-
-function closeNodeEditor(restoreFocus = false) {
-  const editor = state.nodeEditor;
-  if (!editor) return;
-  state.nodeEditor = null;
-  const body = document.getElementById('nodeEditorBody');
-  if (editor.slot?.isConnected) editor.slot.replaceWith(body.firstElementChild);
-  body.replaceChildren();
-  document.getElementById('nodeEditor').classList.add('hidden');
-  document.getElementById('inspector').classList.remove('hidden', 'is-input-open');
-  const node = document.querySelector(`#flowSvg [data-node="${editor.key}"]`);
-  node?.setAttribute('aria-pressed', 'false');
-  if (restoreFocus) node?.focus({ preventScroll: true });
+function toggleFlowFocus(on = !state.flowFocused) {
+  state.flowFocused = on;
+  const btn = document.getElementById('flowFocus');
+  btn.setAttribute('aria-pressed', String(on));
+  btn.dataset.i18nTitle = btn.dataset.i18nAriaLabel = on ? 'flow.exitFocus' : 'flow.focus';
+  btn.title = t(btn.dataset.i18nTitle);
+  btn.setAttribute('aria-label', btn.title);
+  document.querySelector('.canvas-card').classList.toggle('flow-focused', on);
+  for (const item of document.querySelectorAll('.sidebar, .page-head, .editor-area, #inspector')) item.inert = on;
+  if (on) toggleFlowCollapsed(false);
+  else renderFlowDiagram();
 }
 
 function formatOperatorSymbol(op) {
@@ -2461,6 +2637,7 @@ async function rerunFailedTests() {
   button.disabled = true;
   button.classList.add('is-busy');
   try {
+    const suite = state.lastSuiteResult;
     const subset = { ...state.doc.testSuite, cases: indexes.map(i => cases[i]) };
     const res = await api('/api/test-run-draft', {
       method: 'POST',
@@ -2472,6 +2649,9 @@ async function rerunFailedTests() {
         thresholdOverride: Number(state.doc.profile.threshold ?? 0.75)
       })
     });
+    if (suite !== state.lastSuiteResult) return;
+    state.previewSeq++;
+    indexes.forEach(i => { state.suiteInputs[i] = caseInput(cases[i]); });
     const merged = state.lastSuiteResult?.cases ? [...state.lastSuiteResult.cases] : [];
     indexes.forEach((originalIndex, resultIndex) => {
       merged[originalIndex] = res.cases?.[resultIndex] || merged[originalIndex];
@@ -2487,6 +2667,8 @@ async function rerunFailedTests() {
     renderTestCasesTable();
     renderSuiteBadges();
     renderQuickTestButtons();
+    if (indexes.includes(state.selectedCaseIndex)) selectQuickCase(state.selectedCaseIndex);
+    if (gateChanged()) scheduleGatePreview();
     showToast(t('toast.rerunDone', { passed: state.lastSuiteResult.passed, warned: state.lastSuiteResult.warned, failed: state.lastSuiteResult.failed }));
   } catch (err) {
     showToast(t('toast.rerunFailed', { msg: err.message }), true);
@@ -2575,10 +2757,15 @@ function updateTestCase(idx, field, val) {
   state.doc.testSuite.cases[idx][field] = val;
   if (field === 'contextText') {
     state.doc.testSuite.cases[idx].mockAnswers = null;
+    if (state.lastSuiteResult) state.lastSuiteResult.cases[idx] = null;
+    if (state.selectedCaseIndex === idx) playInputChanged();
   }
   markDirty(true);
   renderQuickTestButtons();
-  if (field === 'expectedRoute' || field === 'contextText') renderTestCasesTable();
+  if (field === 'expectedRoute' || field === 'contextText') {
+    renderTestCasesTable();
+    scheduleGatePreview();
+  }
 }
 
 function addBlankTestCase() {
@@ -2631,6 +2818,11 @@ function addPlaygroundAsTestCase() {
 function deleteTestCase(idx) {
   if (!state.doc?.testSuite?.cases) return;
   state.doc.testSuite.cases.splice(idx, 1);
+  state.suiteInputs.splice(idx, 1);
+  state.lastSuiteResult?.cases.splice(idx, 1);
+  if (state.selectedCaseIndex === idx) playInputChanged();
+  else if (state.selectedCaseIndex > idx) state.selectedCaseIndex--;
+  scheduleGatePreview();
   state.expandedTestRows.delete(idx);
   state.expandedTestRows = new Set([...state.expandedTestRows].map(row => row > idx ? row - 1 : row));
   markDirty(true);
@@ -2682,6 +2874,7 @@ function renderPrimaryQuestionSelect() {
 function syncProfileMetaFromEditor() {
   if (!state.doc) return;
   const p = state.doc.profile;
+  const prevThreshold = p.threshold, prevBand = p.warnBand;
   p.name = document.getElementById('editName').value;
   p.id = document.getElementById('editId').value;
   p.description = document.getElementById('editDescription').value;
@@ -2697,7 +2890,8 @@ function syncProfileMetaFromEditor() {
   markDirty(true);
   renderProfileHeader();
   renderRoutesEditor();
-  renderFlowDiagram();
+  if (th !== prevThreshold || wb !== prevBand) scheduleGatePreview();
+  else renderFlowDiagram();
 }
 
 function syncThresholdPair(val) {
@@ -2720,7 +2914,6 @@ function applyThresholdPreset(th, wb) {
   document.getElementById('editWarnBand').value = Number(wb).toFixed(2);
   document.getElementById('editWarnBandRange').value = Number(wb).toFixed(2);
   syncProfileMetaFromEditor();
-  runCurrentTests(true);
 }
 
 function setPrimaryQuestion(name) {
@@ -2747,7 +2940,6 @@ function renderQuestionsEditor() {
 
   if (!qs.length) {
     container.innerHTML = `<div class="muted small" style="padding:12px;">${esc(t('q.empty'))}</div>`;
-    refreshEditorCard('questions', container);
     return;
   }
 
@@ -2836,7 +3028,6 @@ function renderQuestionsEditor() {
       </div>
     `;
   }).join('');
-  refreshEditorCard('questions', container);
 }
 
 function updateQuestionName(idx, newName) {
@@ -2844,7 +3035,6 @@ function updateQuestionName(idx, newName) {
   const oldName = qs[idx].name;
   qs[idx].name = newName;
   document.querySelector(`#q-card-${idx} .sub-card-head .mono`).textContent = newName || t('q.unset');
-  if (state.nodeEditor?.item === qs[idx]) state.nodeEditor.slot.firstChild.textContent = newName || t('q.unset');
   if (state.doc.profile.primaryQuestion === oldName) {
     state.doc.profile.primaryQuestion = newName;
   }
@@ -3126,7 +3316,6 @@ function renderRoutesEditor() {
 
   if (!routes.length) {
     container.innerHTML = `<div class="muted small" style="padding:12px;">${esc(t('routes.empty'))}</div>`;
-    refreshEditorCard('routes', container);
     renderRouteWarnings();
     return;
   }
@@ -3254,7 +3443,6 @@ function renderRoutesEditor() {
       </div>
     `;
   }).join('');
-  refreshEditorCard('routes', container);
   renderRouteWarnings();
 }
 
@@ -3268,7 +3456,6 @@ function updateRoute(idx, field, val) {
     head.querySelector('.mono').textContent = route.id;
     head.querySelector('.badge').textContent = route.label || route.id;
     if (field === 'id') {
-      if (state.nodeEditor?.item === route) state.nodeEditor.slot.firstChild.textContent = route.id;
       renderRouteWarnings();
     }
     renderTestCasesTable();
@@ -3516,7 +3703,7 @@ function applyProfileJsonEditor() {
   }
   const diffHtml = buildLineDiff(before, after);
   openConfirmModal(t('json.confirmTitle'), '', () => {
-    closeNodeEditor();
+    state.flowSelection = null;
     state.doc.profile = parsed;
     markDirty(true);
     populateEditorForm();
@@ -3544,8 +3731,8 @@ async function saveCurrentProfile() {
       })
     });
     state.doc = res.document;
-    const editor = state.nodeEditor;
-    if (editor?.list) editor.item = state.doc.profile[editor.list][Number(editor.key.slice(1))];
+    state.flowSelection = null;
+    state.previewSeq++;
     state.tree = res.tree;
     markDirty(false);
     renderTree();
@@ -3561,7 +3748,6 @@ async function saveCurrentProfile() {
 
 /* Tabs, Modals, Utilities */
 function switchTab(name) {
-  if (name === 'editor') closeNodeEditor();
   document.querySelectorAll('.nav-tab').forEach(btn => {
     const active = btn.dataset.tab === name;
     btn.classList.toggle('active', active);
@@ -4181,6 +4367,7 @@ async function openHistoryInPlayground(index) {
   }
   document.getElementById('playContextKind').value = e.contextKind || 'text';
   document.getElementById('playContextText').value = e.contextText || '';
+  playInputChanged();
   focusPlayground();
   showToast(t('toast.historyLoaded', { key: e.profileKey }));
 }

@@ -27,6 +27,33 @@ public sealed class WebApiIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task GatePreview_ComparesSavedAndDraftWithoutRunningTheModel()
+    {
+        var profile = CreateProfile();
+        profile.Threshold = 0.85;
+        profile.Routes[0].Condition.UseProfileThreshold = false;
+        profile.Routes[0].Condition.UseProfileWarnThreshold = true;
+        using var response = await _client.PostAsJsonAsync("/api/gate-preview", new
+        {
+            profile,
+            savedThreshold = 0.75,
+            savedWarnBand = 0.15,
+            rows = new object[]
+            {
+                new { answers = new[] { new { name = "needsReview", kind = "boolean", probability = 0.68 } },
+                      test = new { id = "TC-03", expectedRoute = "approve" } },
+                new { answers = new[] { new { name = "needsReview", kind = "boolean", probability = 0.70 } } }
+            }
+        });
+        var rows = await ReadJsonAsync(response);
+        Assert.Equal("approve", rows[0].GetProperty("savedRoute").GetString());
+        Assert.Equal("reject", rows[0].GetProperty("outcome").GetProperty("routeId").GetString());
+        Assert.Equal("fail", rows[0].GetProperty("status").GetString());
+        Assert.Equal("approve", rows[1].GetProperty("outcome").GetProperty("routeId").GetString());
+        Assert.False(File.Exists(Path.Combine(_tempDirectory, "history.jsonl")));
+    }
+
+    [Fact]
     public async Task ApiContracts_CreateRunMoveAndDeleteProfile()
     {
         const string sourceKey = "engineering/pr-review/review-gate";
@@ -303,6 +330,8 @@ public sealed class WebApiIntegrationTests : IDisposable
         Assert.Equal(2, batch.GetProperty("processedCount").GetInt32());
         Assert.Equal(0, batch.GetProperty("errorCount").GetInt32());
         Assert.Equal(2, batch.GetProperty("items").GetArrayLength());
+        Assert.All(batch.GetProperty("items").EnumerateArray(), item =>
+            Assert.Equal("mock-decision-v1", item.GetProperty("execution").GetProperty("model").GetString()));
 
         using var historyRes = await _client.GetAsync("/api/history?source=folder-batch");
         var history = await ReadJsonAsync(historyRes);

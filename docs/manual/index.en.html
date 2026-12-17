@@ -891,9 +891,9 @@
           <div class="card">
             <h4>[C] Decision flow</h4>
             <ul>
-              <li>Shows the flow Input → Questions → Threshold gate → Routes. The selected route is colored and marked <code>ACTIVE</code>.</li>
-              <li>Hover over a node to see its full text. Click a question, gate or route to edit it alongside the flow. Select another node to keep editing or press <kbd>Esc</kbd> to return to Run. Save changes with <kbd>Ctrl+S</kbd>.</li>
-              <li>The "Threshold (preview)" slider changes the threshold being edited and recalculates the tests. When it differs from the saved value, "Unsaved (saved 0.75)" appears with "Revert" and "Save".</li>
+              <li>Thick lines show the decision path. Numbers indicate route priority. Choose Details to add question text and route descriptions. Press <kbd>Esc</kbd> to exit full screen.</li>
+              <li>Select a node to pin its details below the diagram. Press <kbd>Esc</kbd> to clear the selection. Choose Edit question, Edit gate or Edit route to jump to the corresponding field under Questions &amp; routes. Edit input opens the Run panel input.</li>
+              <li>Adjust the threshold to compare the saved and draft thresholds and warning bands using the same answers, without asking the model again. Expand the change count for a case-by-case comparison. Revert restores both gate values. Save writes all draft changes.</li>
               <li>Collapse the flow with the arrow at the top left to give the editor tabs more room (the state is remembered).</li>
             </ul>
           </div>
@@ -902,7 +902,7 @@
             <ul>
               <li>Enter an input and click "Run decision" (Ctrl+Enter). While running, elapsed time and "Evaluating" for each question are shown; stop with "Cancel" or Esc.</li>
               <li>In Live mode the panel turns to a warning color and the button becomes "Run in Live" (because it consumes quota).</li>
-              <li>Shows how the route and probabilities changed compared with the previous run.</li>
+              <li>The top of the panel shows the route, the matching condition and changes since the previous run. Expand Input to edit it again. Execution details and Raw JSON are available below the answers.</li>
               <li>Expand "Criteria &amp; distribution" on each question to see its criteria (whenTrue / whenFalse, options, levels) and the probability distribution.</li>
             </ul>
           </div>

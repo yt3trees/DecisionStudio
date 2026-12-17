@@ -30,7 +30,9 @@ namespace Decision.Web
             var profilesDir = ProfilesPathResolver.Resolve(options?.ProfilesDir ?? builder.Configuration["ProfilesDir"]);
             builder.Services.AddSingleton(_ => new DecisionProfileStore(profilesDir));
             builder.Services.AddSingleton<IDecisionBackend, CopilotDecisionBackend>();
-            builder.Services.AddSingleton<DecisionExecutionService>();
+            // Both constructor arguments implement IDecisionBackend. Resolve only the Live one.
+            builder.Services.AddSingleton(sp => new DecisionExecutionService(
+                sp.GetRequiredService<DecisionProfileStore>(), sp.GetRequiredService<IDecisionBackend>()));
             var historyFile = builder.Configuration["HistoryFile"];
             builder.Services.AddSingleton(_ => new ExecutionHistoryStore(
                 string.IsNullOrWhiteSpace(historyFile) ? ExecutionHistoryStore.DefaultPathFor(profilesDir) : historyFile));
@@ -332,6 +334,41 @@ namespace Decision.Web
                 }
             });
 
+            // Compare gates on the same answers. This endpoint never asks a backend or writes history.
+            api.MapPost("/gate-preview", (GatePreviewRequest req) =>
+            {
+                var baseline = new DecisionProfile
+                {
+                    Routes = req.Profile.Routes,
+                    PrimaryQuestion = req.Profile.PrimaryQuestion,
+                    Questions = req.Profile.Questions,
+                    Threshold = req.SavedThreshold,
+                    WarnBand = req.SavedWarnBand
+                };
+                try
+                {
+                    var rows = req.Rows.Select(row =>
+                    {
+                        var before = RouteEvaluator.Evaluate(baseline, row.Answers);
+                        var after = RouteEvaluator.Evaluate(req.Profile, row.Answers);
+                        var test = row.Test is null ? null : DecisionExecutionService.EvaluateTestCase(row.Test,
+                            new DecisionExecutionResult
+                            {
+                                Route = after.RouteId,
+                                PrimaryProbability = after.PrimaryProbability,
+                                Threshold = after.Threshold,
+                                WarnThreshold = after.WarnThreshold
+                            });
+                        return new { savedRoute = before.RouteId, outcome = after, test?.Status, test?.Message };
+                    }).ToArray();
+                    return Results.Ok(rows);
+                }
+                catch (ArgumentException ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
             api.MapPost("/test-run-draft", async (DraftTestRunRequest req, DecisionExecutionService service, CancellationToken ct) =>
             {
                 try
@@ -442,6 +479,8 @@ public sealed record FolderRenameRequest(string SourcePath, string TargetPath);
 public sealed record ProfileTransferRequest(string SourceKey, string TargetKey);
 public sealed record SaveProfileRequest(DecisionProfile Profile, DecisionTestSuite? TestSuite);
 public sealed record TestRunRequest(string? Mode, double? ThresholdOverride);
+public sealed record GatePreviewRequest(DecisionProfile Profile, double SavedThreshold, double SavedWarnBand, List<GatePreviewRow> Rows);
+public sealed record GatePreviewRow(List<DecisionAnswerDto> Answers, DecisionTestCase? Test);
 public sealed record DraftExecuteRequest(
     string? ProfileKey,
     DecisionProfile? Profile,

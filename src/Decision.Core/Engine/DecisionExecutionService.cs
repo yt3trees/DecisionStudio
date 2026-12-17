@@ -524,7 +524,7 @@ public sealed class DecisionExecutionService
         return false;
     }
 
-    private static DecisionTestCaseResult EvaluateTestCase(DecisionTestCase tc, DecisionExecutionResult exec)
+    public static DecisionTestCaseResult EvaluateTestCase(DecisionTestCase tc, DecisionExecutionResult exec)
     {
         if (!string.IsNullOrEmpty(exec.ErrorKind))
         {

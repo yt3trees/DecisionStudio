@@ -166,6 +166,10 @@
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
               </button>
               <h2 data-i18n="flow.heading">Decision flow</h2>
+              <button type="button" id="flowDensity" class="btn btn-ghost btn-sm" aria-pressed="false" data-i18n="flow.detailed" onclick="toggleFlowDensity()">Details</button>
+              <button type="button" id="flowFocus" class="icon-btn" data-i18n-title="flow.focus" data-i18n-aria-label="flow.focus" aria-pressed="false" onclick="toggleFlowFocus()">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4"/></svg>
+              </button>
             </div>
             <div class="threshold-control">
               <label for="thresholdSlider" class="control-label" title="" data-i18n-title="threshold.labelTitle" data-i18n="threshold.label">Threshold (what-if)</label>
@@ -185,44 +189,47 @@
               <div id="tcQuickButtons" class="tc-btn-group"></div>
               <span id="quickCaseName" class="truncate"></span>
             </div>
+            <details id="gateImpact" class="gate-impact hidden">
+              <summary id="gateImpactSummary" aria-live="polite"></summary>
+              <div id="gateImpactRows"></div>
+            </details>
             <div class="flow-canvas-scroll">
               <svg id="flowSvg" class="flow-svg" viewBox="0 0 1000 420" role="group" aria-label="Decision flow diagram" data-i18n-aria-label="flow.svgAria"></svg>
             </div>
-            <div class="flow-detail">
+            <div class="flow-detail" id="flowDetail">
               <strong id="flowDetailTitle"></strong>
               <span id="flowDetailText"></span>
+              <button id="flowEdit" class="btn btn-default btn-sm hidden" type="button" onclick="editFlowSelection()"></button>
+              <button id="flowClear" class="icon-btn hidden" type="button" data-i18n-title="flow.clear" data-i18n-aria-label="flow.clear" onclick="clearFlowSelection(true)">✕</button>
             </div>
           </div>
         </section>
 
-        <aside id="nodeEditor" class="node-editor hidden" aria-labelledby="nodeEditorTitle">
-          <div class="inspector-head">
-            <h2 id="nodeEditorTitle"></h2>
-            <button class="btn btn-ghost btn-sm" type="button" onclick="closeNodeEditor(true)">
-              <span data-i18n="flow.backToRun">Back to run</span><kbd>Esc</kbd>
-            </button>
-          </div>
-          <div id="nodeEditorBody" class="node-editor-body"></div>
-        </aside>
-
         <!-- Run inspector -->
         <aside id="inspector" class="inspector" aria-label="Run and results" data-i18n-aria-label="inspector.aria">
           <div class="inspector-head">
-            <h2 data-i18n="inspector.heading">Run</h2>
-            <button class="icon-btn input-sheet-close" type="button" onclick="closeNodeEditor(true)" data-i18n-aria-label="modal.close" aria-label="Close">✕</button>
-            <span id="playRouteBadge" class="badge">-</span>
+            <h2 id="runTitle" data-i18n="inspector.heading">Run</h2>
+            <span id="runSource" class="muted small"></span>
           </div>
-
+          <div class="result-summary hidden" id="resultSummary" aria-live="polite">
+            <span id="playRouteBadge" class="badge"></span>
+            <div id="resultReason"></div>
+            <div id="resultGauge"></div>
+            <div id="playRunStamp" class="run-stamp hidden"></div>
+          </div>
           <div class="inspector-input">
-            <div class="inspector-input-bar">
-              <select id="playContextKind" class="input-sm" aria-label="Input type" data-i18n-aria-label="inspector.kindAria">
-                <option value="text">text</option>
-                <option value="json">json</option>
-              </select>
-              <button class="btn btn-ghost btn-sm" type="button" title="" data-i18n-title="inspector.openFileTitle" onclick="pickSingleFile()" data-i18n="inspector.openFile">Open file</button>
-              <input id="singleFileInput" type="file" class="hidden" onchange="loadSingleLocalFile(this)" />
-            </div>
-            <textarea id="playContextText" class="code-textarea" rows="5" placeholder="" data-i18n-placeholder="inspector.placeholder"></textarea>
+            <details id="runInput" open>
+              <summary><span data-i18n="inspector.input">Input</span><span id="inputPreview" class="truncate muted small"></span></summary>
+              <div class="inspector-input-bar">
+                <select id="playContextKind" onchange="playInputChanged()" class="input-sm" aria-label="Input type" data-i18n-aria-label="inspector.kindAria">
+                  <option value="text">text</option>
+                  <option value="json">json</option>
+                </select>
+                <button class="btn btn-ghost btn-sm" type="button" title="" data-i18n-title="inspector.openFileTitle" onclick="pickSingleFile()" data-i18n="inspector.openFile">Open file</button>
+                <input id="singleFileInput" type="file" class="hidden" onchange="loadSingleLocalFile(this)" />
+              </div>
+              <textarea id="playContextText" oninput="playInputChanged()" class="code-textarea" rows="5" placeholder="" data-i18n-placeholder="inspector.placeholder"></textarea>
+            </details>
             <div id="runRow" class="run-row">
               <div class="mode-switch run-mode-switch" role="group" aria-label="Run mode" data-i18n-aria-label="inspector.modeAria">
                 <button id="modeMockBtn" class="mode-btn active" type="button" aria-pressed="true" title="" data-i18n-title="mode.mockTitle" onclick="setMode('mock')">Mock</button>
@@ -237,14 +244,21 @@
             <p id="liveModeNote" class="live-note hidden" data-i18n="run.liveNote"></p>
           </div>
 
-          <div id="playRunStamp" class="run-stamp hidden"></div>
-          <div id="playStatTiles" class="stat-tiles hidden"></div>
-
-          <div class="inspector-section-head" data-i18n="inspector.answers">Per-question results</div>
-          <div id="playAnswersList" class="answers-list"></div>
-
+          <div class="result-details">
+            <details open>
+              <summary data-i18n="inspector.answers">Per-question results</summary>
+              <div id="playAnswersList" class="answers-list"></div>
+            </details>
+            <details id="executionMeta" class="hidden">
+              <summary data-i18n="inspector.metadata">Execution details</summary>
+              <span id="playLatencyHint" class="muted mono small"></span>
+            </details>
+            <details id="executionJson" class="hidden">
+              <summary>Raw JSON</summary>
+              <pre id="inspectorJson" class="code-pre"></pre>
+            </details>
+          </div>
           <div class="inspector-foot">
-            <span id="playLatencyHint" class="muted mono small"></span>
             <button class="btn btn-default btn-sm" type="button" onclick="addPlaygroundAsTestCase()" data-i18n="inspector.addAsTest">Add this input as a test</button>
           </div>
         </aside>
