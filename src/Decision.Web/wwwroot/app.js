@@ -2381,7 +2381,7 @@ function renderFlowDiagram() {
     return `<g class="svg-node" data-node="${key}" transform="translate(${x} ${y})" role="button" tabindex="0"
                aria-label="${esc(heading + ' · ' + detail)}" aria-pressed="${selectedKey === key}"
                aria-controls="flowDetail">
-      <rect class="node-ring" x="-3" y="-3" width="${width + 6}" height="${height + 6}" rx="13" fill="none" pointer-events="none"/>
+      <rect class="node-ring" x="-4" y="-4" width="${width + 8}" height="${height + 8}" rx="14" fill="none" pointer-events="none"/>
       <rect class="node-rect" width="${width}" height="${height}" rx="10" fill="${tone?.fill || fc.node}" stroke="${tone?.stroke || fc.line}"/>
       ${content}
     </g>`;

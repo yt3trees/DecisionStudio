@@ -1456,8 +1456,8 @@ kbd {
 .tc-pill-btn.active { background: var(--accent-subtle); border-color: rgba(91, 99, 255, 0.55); color: var(--fg-default); }
 
 /* SVG strokes follow the rounded corners consistently in Chromium and WebView2. */
-.svg-node:focus-visible { outline: none; }
-.svg-node:hover .node-rect { stroke: var(--accent-fg); stroke-width: 2; }
+.svg-node:focus { outline: none; }
+.svg-node:hover:not([aria-pressed="true"], :focus-visible) .node-rect { stroke: var(--accent-fg); stroke-width: 2; }
 .svg-node:is([aria-pressed="true"], :focus-visible) .node-ring { stroke: var(--accent-fg); stroke-width: 2; }
 .svg-node:focus-visible:not([aria-pressed="true"]) .node-ring { stroke-dasharray: 4 3; }
 .svg-node { transition: opacity 0.15s; }
