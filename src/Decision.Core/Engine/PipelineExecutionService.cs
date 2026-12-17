@@ -601,40 +601,19 @@ public sealed class PipelineExecutionService
             var approvedSet = new HashSet<string>(request.ApprovedActionIds ?? [], StringComparer.OrdinalIgnoreCase);
             var visitedProfiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { profileKey };
 
-            foreach (var action in pipeline.PostActions.Where(a => a.Enabled && !string.Equals(a.ActionType, "none", StringComparison.OrdinalIgnoreCase)))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var matching = SelectMatchingRecords(action, result.Records);
-                if (matching.Count == 0)
-                {
-                    result.PostActionResults.Add(new PipelinePostActionRunResult
-                    {
-                        ActionId = action.Id,
-                        Description = action.Description,
-                        Trigger = action.Trigger,
-                        RouteId = action.RouteId,
-                        ActionType = action.ActionType,
-                        ExecutionMode = action.ExecutionMode,
-                        TargetRecordCount = 0,
-                        Status = "skipped",
-                        OutputPreview = "0 matching records."
-                    });
-                    continue;
-                }
-
-                var actionRes = await RunSinglePostActionInternalAsync(
-                    action,
-                    matching,
-                    mode,
-                    request.ThresholdOverride,
-                    allowUnconfirmedScript: request.AllowAutoScripts || approvedSet.Contains(action.Id),
-                    visitedProfiles,
-                    chainDepth: 1,
-                    logs,
-                    cancellationToken);
-
-                result.PostActionResults.Add(actionRes);
-            }
+            await RunPostActionTreeAsync(
+                pipeline.PostActions,
+                result.Records,
+                parentActionId: null,
+                mode,
+                request.ThresholdOverride,
+                request.AllowAutoScripts,
+                approvedSet,
+                visitedProfiles,
+                chainDepth: 1,
+                logs,
+                result.PostActionResults,
+                cancellationToken);
         }
 
         sw.Stop();
@@ -653,16 +632,30 @@ public sealed class PipelineExecutionService
         return result;
     }
 
-    public async Task<(PipelinePostActionRunResult ActionResult, List<PipelineRecordResult> UpdatedRecords)> ExecutePostActionAsync(
+    public async Task<(PipelinePostActionRunResult ActionResult, List<PipelineRecordResult> UpdatedRecords, List<PipelinePostActionRunResult> ChildActionResults)> ExecutePostActionAsync(
         PipelinePostActionExecuteRequest request,
         CancellationToken cancellationToken = default)
     {
         var logs = new List<PipelineLogEntry>();
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var matching = SelectMatchingRecords(request.Action, request.Records);
+        var matching = SelectMatchingRecords(request.Action, request.Records, request.ParentActionId);
         if (matching.Count == 0 && request.Records.Count > 0 && string.Equals(request.Action.Trigger, "complete", StringComparison.OrdinalIgnoreCase))
         {
             matching = request.Records;
+        }
+
+        // Fallback for pre-filtered chained target records when caller did not pass parentActionId:
+        if (matching.Count == 0 && request.Records.Count > 0 && string.IsNullOrWhiteSpace(request.ParentActionId) && !string.IsNullOrWhiteSpace(request.Action.RouteId))
+        {
+            matching = request.Records
+                .Where(r =>
+                {
+                    var lastChained = r.ChainedResults.LastOrDefault()?.Execution;
+                    return lastChained is not null
+                        && string.IsNullOrEmpty(lastChained.ErrorKind)
+                        && string.Equals(lastChained.Route, request.Action.RouteId, StringComparison.OrdinalIgnoreCase);
+                })
+                .ToList();
         }
 
         // For manual/ad-hoc execution on explicitly passed records, if route filter had 0 matches because caller passed pre-selected rows:
@@ -671,16 +664,37 @@ public sealed class PipelineExecutionService
             matching = request.Records;
         }
 
+        var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
         var actionResult = await RunSinglePostActionInternalAsync(
             request.Action,
             matching,
-            string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock",
+            mode,
             request.ThresholdOverride,
             allowUnconfirmedScript: true,
             visited,
             chainDepth: 1,
             logs,
             cancellationToken);
+
+        var childResults = new List<PipelinePostActionRunResult>();
+        if (string.Equals(actionResult.Status, "ok", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(request.Action.ActionType, "profile", StringComparison.OrdinalIgnoreCase)
+            && request.Action.PostActions is { Count: > 0 })
+        {
+            await RunPostActionTreeAsync(
+                request.Action.PostActions,
+                matching,
+                request.Action.Id,
+                mode,
+                request.ThresholdOverride,
+                allowAutoScripts: false,
+                approvedSet: [],
+                visited,
+                chainDepth: 2,
+                logs,
+                childResults,
+                cancellationToken);
+        }
 
         if (!string.IsNullOrWhiteSpace(request.RunId))
         {
@@ -696,21 +710,24 @@ public sealed class PipelineExecutionService
                     }
                 }
 
-                var existingIdx = savedRun.PostActionResults.FindIndex(p => string.Equals(p.ActionId, actionResult.ActionId, StringComparison.OrdinalIgnoreCase));
-                if (existingIdx >= 0)
+                foreach (var resItem in new[] { actionResult }.Concat(childResults))
                 {
-                    savedRun.PostActionResults[existingIdx] = actionResult;
-                }
-                else
-                {
-                    savedRun.PostActionResults.Add(actionResult);
+                    var existingIdx = savedRun.PostActionResults.FindIndex(p => string.Equals(p.ActionId, resItem.ActionId, StringComparison.OrdinalIgnoreCase));
+                    if (existingIdx >= 0)
+                    {
+                        savedRun.PostActionResults[existingIdx] = resItem;
+                    }
+                    else
+                    {
+                        savedRun.PostActionResults.Add(resItem);
+                    }
                 }
 
                 _runStore.SaveRun(savedRun);
             }
         }
 
-        return (actionResult, request.Records);
+        return (actionResult, request.Records, childResults);
     }
 
     public async Task<List<PipelineRecordResult>> RerunRecordsAsync(
@@ -803,8 +820,24 @@ public sealed class PipelineExecutionService
         var routeIds = profileDoc is not null
             ? new HashSet<string>(profileDoc.Profile.Routes.Select(r => r.Id), StringComparer.OrdinalIgnoreCase)
             : null;
+        var visitedForValidation = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(pipeline.ProfileKey))
+        {
+            visitedForValidation.Add(pipeline.ProfileKey);
+        }
 
-        foreach (var act in pipeline.PostActions ?? [])
+        ValidatePostActions(pipeline.PostActions ?? [], routeIds, visitedForValidation, warnings);
+
+        return warnings;
+    }
+
+    private void ValidatePostActions(
+        IEnumerable<PipelinePostActionDef> actions,
+        HashSet<string>? routeIds,
+        HashSet<string> visitedProfiles,
+        List<string> warnings)
+    {
+        foreach (var act in actions)
         {
             if (!act.Enabled || string.Equals(act.ActionType, "none", StringComparison.OrdinalIgnoreCase))
             {
@@ -829,9 +862,28 @@ public sealed class PipelineExecutionService
                 {
                     warnings.Add($"Post-action '{act.Id}' has actionType='profile' but targetProfileKey is empty.");
                 }
-                else if (_profileStore.GetProfile(act.TargetProfileKey) is null)
+                else
                 {
-                    warnings.Add($"Post-action '{act.Id}' references unknown targetProfileKey '{act.TargetProfileKey}'.");
+                    var targetDoc = _profileStore.GetProfile(act.TargetProfileKey);
+                    if (targetDoc is null)
+                    {
+                        warnings.Add($"Post-action '{act.Id}' references unknown targetProfileKey '{act.TargetProfileKey}'.");
+                    }
+                    else
+                    {
+                        var branchVisited = new HashSet<string>(visitedProfiles, StringComparer.OrdinalIgnoreCase);
+                        if (!branchVisited.Add(targetDoc.ProfileKey))
+                        {
+                            warnings.Add($"Post-action '{act.Id}' creates a cycle targeting '{targetDoc.ProfileKey}'.");
+                        }
+                        else if (act.PostActions is { Count: > 0 })
+                        {
+                            var childRouteIds = new HashSet<string>(
+                                targetDoc.Profile.Routes.Select(r => r.Id),
+                                StringComparer.OrdinalIgnoreCase);
+                            ValidatePostActions(act.PostActions, childRouteIds, branchVisited, warnings);
+                        }
+                    }
                 }
             }
             else if (string.Equals(act.ActionType, "script", StringComparison.OrdinalIgnoreCase))
@@ -842,8 +894,76 @@ public sealed class PipelineExecutionService
                 }
             }
         }
+    }
 
-        return warnings;
+    private async Task RunPostActionTreeAsync(
+        IEnumerable<PipelinePostActionDef> actions,
+        List<PipelineRecordResult> candidateRecords,
+        string? parentActionId,
+        string mode,
+        double? thresholdOverride,
+        bool allowAutoScripts,
+        HashSet<string> approvedSet,
+        HashSet<string> visitedProfiles,
+        int chainDepth,
+        List<PipelineLogEntry> logs,
+        List<PipelinePostActionRunResult> resultsCollector,
+        CancellationToken cancellationToken)
+    {
+        foreach (var action in actions.Where(a => a.Enabled && !string.Equals(a.ActionType, "none", StringComparison.OrdinalIgnoreCase)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var matching = SelectMatchingRecords(action, candidateRecords, parentActionId);
+            if (matching.Count == 0)
+            {
+                resultsCollector.Add(new PipelinePostActionRunResult
+                {
+                    ActionId = action.Id,
+                    Description = action.Description,
+                    Trigger = action.Trigger,
+                    RouteId = action.RouteId,
+                    ActionType = action.ActionType,
+                    ExecutionMode = action.ExecutionMode,
+                    TargetRecordCount = 0,
+                    Status = "skipped",
+                    OutputPreview = "0 matching records."
+                });
+                continue;
+            }
+
+            var branchVisited = new HashSet<string>(visitedProfiles, StringComparer.OrdinalIgnoreCase);
+            var actionRes = await RunSinglePostActionInternalAsync(
+                action,
+                matching,
+                mode,
+                thresholdOverride,
+                allowUnconfirmedScript: allowAutoScripts || approvedSet.Contains(action.Id),
+                branchVisited,
+                chainDepth,
+                logs,
+                cancellationToken);
+
+            resultsCollector.Add(actionRes);
+
+            if (string.Equals(actionRes.Status, "ok", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(action.ActionType, "profile", StringComparison.OrdinalIgnoreCase)
+                && action.PostActions is { Count: > 0 })
+            {
+                await RunPostActionTreeAsync(
+                    action.PostActions,
+                    matching,
+                    action.Id,
+                    mode,
+                    thresholdOverride,
+                    allowAutoScripts,
+                    approvedSet,
+                    branchVisited,
+                    chainDepth + 1,
+                    logs,
+                    resultsCollector,
+                    cancellationToken);
+            }
+        }
     }
 
     private async Task<PipelinePostActionRunResult> RunSinglePostActionInternalAsync(
@@ -1171,11 +1291,27 @@ public sealed class PipelineExecutionService
 
     private static List<PipelineRecordResult> SelectMatchingRecords(
         PipelinePostActionDef action,
-        List<PipelineRecordResult> records)
+        List<PipelineRecordResult> records,
+        string? parentActionId = null)
     {
+        DecisionExecutionResult? ResolveExecution(PipelineRecordResult rec)
+        {
+            if (string.IsNullOrWhiteSpace(parentActionId))
+            {
+                return rec.Execution;
+            }
+            return rec.ChainedResults
+                .LastOrDefault(c => string.Equals(c.ActionId, parentActionId, StringComparison.OrdinalIgnoreCase))
+                ?.Execution;
+        }
+
         if (string.Equals(action.Trigger, "complete", StringComparison.OrdinalIgnoreCase))
         {
-            return records.Where(r => r.Execution is not null && string.IsNullOrEmpty(r.Execution.ErrorKind)).ToList();
+            return records.Where(r =>
+            {
+                var exec = ResolveExecution(r);
+                return exec is not null && string.IsNullOrEmpty(exec.ErrorKind);
+            }).ToList();
         }
 
         if (string.IsNullOrWhiteSpace(action.RouteId))
@@ -1184,9 +1320,13 @@ public sealed class PipelineExecutionService
         }
 
         return records
-            .Where(r => r.Execution is not null &&
-                        string.IsNullOrEmpty(r.Execution.ErrorKind) &&
-                        string.Equals(r.Execution.Route, action.RouteId, StringComparison.OrdinalIgnoreCase))
+            .Where(r =>
+            {
+                var exec = ResolveExecution(r);
+                return exec is not null
+                    && string.IsNullOrEmpty(exec.ErrorKind)
+                    && string.Equals(exec.Route, action.RouteId, StringComparison.OrdinalIgnoreCase);
+            })
             .ToList();
     }
 
@@ -1205,6 +1345,9 @@ public sealed class PipelineExecutionService
         };
         if (rec.ChainedResults.Count > 0)
         {
+            var last = rec.ChainedResults[^1];
+            dict["_chainedRoute"] = last.Execution.Route;
+            dict["_chainedRouteLabel"] = last.Execution.RouteLabel;
             dict["_chained"] = rec.ChainedResults.Select(c => new
             {
                 c.ActionId,

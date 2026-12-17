@@ -581,8 +581,8 @@ namespace Decision.Web
             {
                 try
                 {
-                    var (actionResult, updatedRecords) = await pipelineService.ExecutePostActionAsync(req, ct);
-                    return Results.Ok(new { actionResult, records = updatedRecords });
+                    var (actionResult, updatedRecords, childActionResults) = await pipelineService.ExecutePostActionAsync(req, ct);
+                    return Results.Ok(new { actionResult, records = updatedRecords, childActionResults });
                 }
                 catch (Exception ex)
                 {

@@ -25,7 +25,7 @@
     {
       "id": "chain-security",
       "trigger": "route",
-      "routeId": "revise",
+      "routeId": "review",
       "actionType": "profile",
       "executionMode": "batch",
       "enabled": true,
@@ -37,7 +37,7 @@
     {
       "id": "export-defects",
       "trigger": "route",
-      "routeId": "reject",
+      "routeId": "block",
       "actionType": "script",
       "executionMode": "batch",
       "enabled": true,

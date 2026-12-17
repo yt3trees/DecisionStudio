@@ -1,0 +1,99 @@
+{
+  "id": "pr-to-security-chain-sample",
+  "name": "PRリスク→安全ゲート多段判定 (サンプル)",
+  "description": "PR リスク判定の結果に応じて別プロファイル (コマンド安全ゲート / バグトリアージ) へ連携し、2段目のルートごとに後続処理を行う即時実行可能なサンプル",
+  "profileKey": "engineering/pr-review/pr-risk-gate-ja",
+  "input": {
+    "sourceType": "script",
+    "folderPath": "",
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "powershell",
+    "script": "@(\n    [PSCustomObject]@{ source = 'PR-101'; id = 'PR-101'; title = '本番DBの旧テーブル列を削除'; summary = '本番環境から不要列をDelete/Dropするマイグレーション'; detail = '本番データベースの顧客テーブル列を削除 (不可逆)' },\n    [PSCustomObject]@{ source = 'PR-102'; id = 'PR-102'; title = '本番認証設定のシークレットローテーション'; summary = '本番環境(prod)のsecret管理設定を変更'; detail = '作業フォルダの権限設定(temp permission)を一時更新' },\n    [PSCustomObject]@{ source = 'PR-103'; id = 'PR-103'; title = '注文バリデーション条件の修正'; summary = '業務ロジックのvalidation設定(config)を変更'; detail = '入力値によって500エラーが発生する不具合を修正' },\n    [PSCustomObject]@{ source = 'PR-104'; id = 'PR-104'; title = 'README の誤字修正'; summary = 'ドキュメント(readme)のtypo修正のみ'; detail = '読み取り専用のドキュメント更新' }\n)",
+    "timeoutSec": 60,
+    "contextKind": "text",
+    "contextTemplate": "PR: {{title}} ({{id}})\n変更内容: {{summary}}"
+  },
+  "postActions": [
+    {
+      "id": "chain-safety-gate",
+      "trigger": "route",
+      "routeId": "block",
+      "actionType": "profile",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": false,
+      "targetProfileKey": "security/agent-safety-gate-ja",
+      "contextTemplate": "PR: {{title}} ({{id}})\n操作詳細: {{detail}}",
+      "description": "高リスクPRをコマンド安全ゲートで再判定",
+      "postActions": [
+        {
+          "id": "safety-block-report",
+          "trigger": "route",
+          "routeId": "block",
+          "actionType": "script",
+          "executionMode": "batch",
+          "enabled": true,
+          "requireConfirmation": true,
+          "scriptEngine": "powershell",
+          "script": "$Records | ForEach-Object { Write-Output \"[BLOCKED] $($_.id) $($_.title) -> $($_._chainedRouteLabel)\" }",
+          "timeoutSec": 60,
+          "description": "実行拒否となった破壊的PRを警告出力"
+        },
+        {
+          "id": "safety-review-notice",
+          "trigger": "route",
+          "routeId": "review",
+          "actionType": "script",
+          "executionMode": "batch",
+          "enabled": true,
+          "requireConfirmation": true,
+          "scriptEngine": "powershell",
+          "script": "$Records | ForEach-Object { Write-Output \"[NEEDS APPROVAL] $($_.id) $($_.title) -> $($_._chainedRouteLabel)\" }",
+          "timeoutSec": 60,
+          "description": "承認待ちPRの確認リストを出力"
+        }
+      ]
+    },
+    {
+      "id": "chain-bug-triage",
+      "trigger": "route",
+      "routeId": "review",
+      "actionType": "profile",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": false,
+      "targetProfileKey": "engineering/bug-triage-ja",
+      "contextTemplate": "PR: {{title}} ({{id}})\n詳細: {{detail}}",
+      "description": "相互レビュー案件が不具合修正かを分類",
+      "postActions": [
+        {
+          "id": "triage-bug-list",
+          "trigger": "route",
+          "routeId": "bug",
+          "actionType": "script",
+          "executionMode": "batch",
+          "enabled": true,
+          "requireConfirmation": true,
+          "scriptEngine": "powershell",
+          "script": "$Records | ForEach-Object { Write-Output \"[BUG FIX PR] $($_.id) $($_.title) -> $($_._chainedRouteLabel)\" }",
+          "timeoutSec": 60,
+          "description": "不具合修正PRを一覧出力"
+        }
+      ]
+    }
+  ],
+  "tableConfig": {
+    "hiddenColumns": [],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}

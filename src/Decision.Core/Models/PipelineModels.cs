@@ -147,6 +147,9 @@ public sealed class PipelinePostActionDef
 
     [JsonPropertyName("description")]
     public string? Description { get; set; }
+
+    [JsonPropertyName("postActions")]
+    public List<PipelinePostActionDef> PostActions { get; set; } = [];
 }
 
 public sealed class PipelineTableConfig
@@ -585,6 +588,9 @@ public sealed class PipelinePostActionExecuteRequest
 
     [JsonPropertyName("runId")]
     public string? RunId { get; set; }
+
+    [JsonPropertyName("parentActionId")]
+    public string? ParentActionId { get; set; }
 }
 
 public sealed class PipelinePreprocessRequest

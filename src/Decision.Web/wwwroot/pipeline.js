@@ -134,14 +134,17 @@ output_records = rows`
     inlineFiles: [],
     selectedRecordIds: new Set(),
     hiddenColumns: new Set(),
-    activeSubTab: 'preview',
+    activeSubTab: 'setup',
     selectedRecordIndex: -1,
     flowVisible: true,
     pendingScriptConfirm: null,
     scriptFileTarget: null,
     abortController: null,
     initialized: false,
-    listLoaded: false
+    listLoaded: false,
+    profileCache: new Map(),
+    openSteps: new Set(['input', 'decision', 'post']),
+    expandedPostActions: new Set()
   };
 
   function createBlankPipeline() {
@@ -190,6 +193,7 @@ output_records = rows`
   async function initPipelineWorkspace(preferredKey = '') {
     if (pState.initialized) {
       refreshProfileSelects();
+      await ensurePipelineProfilesLoaded();
       return;
     }
     pState.initialized = true;
@@ -204,6 +208,7 @@ output_records = rows`
         pState.pipeline.profileKey = state.selectedKey;
       }
       renderPipelineForm();
+      await ensurePipelineProfilesLoaded();
     }
     renderPipelineFlowDiagram();
   }
@@ -231,12 +236,22 @@ output_records = rows`
   /* Opens the pipeline view on the given key (or keeps the current one when no key is given). */
   async function openPipelineView(key = '') {
     await initPipelineWorkspace(key);
-    if (!key || key === pState.currentKey) return true;
+    if (!key || key === pState.currentKey) {
+      requestAnimationFrame(() => {
+        const s = document.getElementById('pipelineFlowSvg');
+        if (s && typeof fitFlowTexts === 'function') fitFlowTexts(s);
+      });
+      return true;
+    }
     if (!(await confirmLeavePipeline())) return false;
     if (!pState.listLoaded) await loadPipelinesList();
     const found = pState.pipelines.find(d => d.pipelineKey === key);
     if (found) loadPipelineIntoForm(found);
     else showToast(t('pipe.notFound', { key }), true);
+    requestAnimationFrame(() => {
+      const s = document.getElementById('pipelineFlowSvg');
+      if (s && typeof fitFlowTexts === 'function') fitFlowTexts(s);
+    });
     return true;
   }
 
@@ -251,11 +266,55 @@ output_records = rows`
     if (key && typeof navigateTo === 'function') navigateTo('profile', key);
   }
 
+  function walkAllPostActions(actions, fn, parent = null) {
+    for (const act of actions || []) {
+      fn(act, parent);
+      if (act?.postActions?.length) {
+        walkAllPostActions(act.postActions, fn, act);
+      }
+    }
+  }
+
+  function findPostActionById(actions, id, parent = null) {
+    for (const act of actions || []) {
+      if (act.id === id) return { action: act, parent };
+      if (act.postActions?.length) {
+        const hit = findPostActionById(act.postActions, id, act);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+
+  function getActionListAndIndex(path) {
+    const parts = String(path ?? '').split('.').filter(Boolean).map(Number);
+    if (!parts.length || parts.some(Number.isNaN)) return { list: null, idx: -1, parent: null };
+    let list = pState.pipeline.postActions || [];
+    let parent = null;
+    for (let i = 0; i < parts.length - 1; i++) {
+      parent = list[parts[i]];
+      if (!parent) return { list: null, idx: -1, parent: null };
+      parent.postActions = parent.postActions || [];
+      list = parent.postActions;
+    }
+    const idx = parts[parts.length - 1];
+    return { list, idx, parent };
+  }
+
+  function getActionByPath(path) {
+    const { list, idx } = getActionListAndIndex(path);
+    return list && idx >= 0 ? list[idx] || null : null;
+  }
+
   function pipelinesUsingProfile(profileKey) {
     return pState.pipelines.filter(doc => {
       const p = doc.pipeline || {};
       if (p.profileKey === profileKey) return true;
-      return (p.postActions || []).some(a => a.targetProfileKey === profileKey);
+      let used = false;
+      walkAllPostActions(p.postActions || [], a => {
+        if (a.targetProfileKey === profileKey) used = true;
+      });
+      return used;
     });
   }
 
@@ -390,6 +449,57 @@ output_records = rows`
     }
   }
 
+  function getProfileByKey(key) {
+    if (!key) return null;
+    if (state?.doc && state.doc.profileKey === key && state.doc.profile) {
+      return state.doc.profile;
+    }
+    return pState.profileCache.get(key) || null;
+  }
+
+  async function ensureProfileLoaded(key) {
+    if (!key) return null;
+    const cached = getProfileByKey(key);
+    if (cached) return cached;
+    try {
+      const doc = await api(`/api/profiles/${encodeURI(key)}`);
+      if (doc?.profile) {
+        pState.profileCache.set(key, doc.profile);
+        return doc.profile;
+      }
+    } catch {
+      // ignore missing/deleted profile
+    }
+    return null;
+  }
+
+  async function ensurePipelineProfilesLoaded() {
+    const p = pState.pipeline;
+    const keys = new Set();
+    if (p?.profileKey) keys.add(p.profileKey);
+    walkAllPostActions(p?.postActions || [], act => {
+      if (act?.actionType === 'profile' && act.targetProfileKey) {
+        keys.add(act.targetProfileKey);
+      }
+    });
+    if (!keys.size) return;
+    const loadedForKey = p?.profileKey;
+    await Promise.all(Array.from(keys).map(k => ensureProfileLoaded(k)));
+    if (pState.pipeline.profileKey !== loadedForKey) return;
+    updateProfileSummaryLabel();
+    renderPostActionsEditor();
+    renderPipelineFlowDiagram();
+    updateStepSummaries();
+  }
+
+  function onPipelineProfileSelectChanged(val) {
+    pState.pipeline.profileKey = val || '';
+    syncPipelineFromForm();
+    renderPostActionsEditor();
+    renderPipelineFlowDiagram();
+    ensurePipelineProfilesLoaded();
+  }
+
   function updateProfileSummaryLabel() {
     const el = document.getElementById('pipeProfileSummary');
     if (!el) return;
@@ -398,14 +508,28 @@ output_records = rows`
       el.textContent = '-';
       return;
     }
-    if (state?.doc && state.doc.profileKey === key) {
-      const p = state.doc.profile;
-      const qNames = (p.questions || []).map(q => q.name).join(', ');
-      const rNames = (p.routes || []).map(r => r.label || r.id).join(' / ');
-      el.textContent = `${p.name} · Q: [${qNames}] · Routes: [${rNames}]`;
-    } else {
-      el.textContent = key;
+    const prof = getProfileByKey(key);
+    if (!prof) {
+      el.innerHTML = `<span class="muted small">${esc(t('pipe.profileLoading'))} <code class="mono">${esc(key)}</code></span>`;
+      return;
     }
+    const qHtml = (prof.questions || []).map(q =>
+      `<span class="pipe-prof-q-chip"><span class="muted">${esc(q.kind)}</span> <code>${esc(q.name)}</code></span>`
+    ).join('');
+    const rHtml = (prof.routes || []).map(r =>
+      `<span class="badge badge-${esc(r.color || 'info')}">${esc(r.label || r.id)}</span>`
+    ).join('');
+    el.innerHTML = `
+      ${prof.description ? `<div class="pipe-prof-desc">${esc(prof.description)}</div>` : ''}
+      <div class="pipe-prof-meta-row">
+        <span class="pipe-prof-meta-label">${esc(t('pipe.profileQuestions'))}</span>
+        <div class="pipe-prof-meta-chips">${qHtml || '<span class="muted">-</span>'}</div>
+      </div>
+      <div class="pipe-prof-meta-row">
+        <span class="pipe-prof-meta-label">${esc(t('pipe.profileRoutes'))}</span>
+        <div class="pipe-prof-meta-chips">${rHtml || '<span class="muted">-</span>'}</div>
+      </div>
+    `;
   }
 
   function onPipelineSelectChanged(key) {
@@ -424,6 +548,10 @@ output_records = rows`
     pState.runResult = null;
     pState.selectedRecordIds.clear();
     pState.hiddenColumns = new Set();
+    pState.openSteps = new Set(['input', 'decision', 'post']);
+    pState.expandedPostActions.clear();
+    applyOpenStepsToDom();
+    switchPipelineSubTab('setup');
     renderPipelineSelect();
     renderPipelineForm();
     renderPreviewTable();
@@ -432,6 +560,8 @@ output_records = rows`
     renderPipelineLogs();
     renderPipelineFlowDiagram();
     markPipelineClean();
+    ensurePipelineProfilesLoaded();
+    document.getElementById('pipelineMetaMenu')?.setAttribute('open', '');
   }
 
   function loadPipelineIntoForm(doc) {
@@ -446,6 +576,11 @@ output_records = rows`
     pState.previewResult = null;
     pState.runResult = null;
     pState.selectedRecordIds.clear();
+    pState.openSteps = new Set(['input', 'decision', 'post']);
+    pState.expandedPostActions.clear();
+    applyOpenStepsToDom();
+    switchPipelineSubTab('setup');
+    document.getElementById('pipelineMetaMenu')?.removeAttribute('open');
     renderPipelineSelect();
     renderPipelineForm();
     renderPreviewTable();
@@ -454,15 +589,29 @@ output_records = rows`
     renderPipelineLogs();
     renderPipelineFlowDiagram();
     markPipelineClean();
+    ensurePipelineProfilesLoaded();
   }
 
   /* Unsaved-change guard: compare the form against the snapshot taken when it was loaded or saved. */
+  function buildRawSnapshot() {
+    return JSON.stringify({ key: document.getElementById('pipelineKeyInput')?.value.trim() || '', pipeline: pState.pipeline });
+  }
   function pipelineSnapshot() {
     syncPipelineFromForm();
-    return JSON.stringify({ key: document.getElementById('pipelineKeyInput')?.value.trim() || '', pipeline: pState.pipeline });
+    return buildRawSnapshot();
+  }
+  function updatePipelineDirtyUi() {
+    const dirty = pState.savedSnapshot != null && buildRawSnapshot() !== pState.savedSnapshot;
+    document.getElementById('pipelineDirtyBadge')?.classList.toggle('hidden', !dirty);
+    const saveBtn = document.getElementById('pipelineSaveBtn');
+    if (saveBtn) {
+      saveBtn.classList.toggle('btn-primary', dirty);
+      saveBtn.classList.toggle('btn-default', !dirty);
+    }
   }
   function markPipelineClean() {
     pState.savedSnapshot = pipelineSnapshot();
+    updatePipelineDirtyUi();
   }
   function isPipelineDirty() {
     return pState.savedSnapshot != null && pipelineSnapshot() !== pState.savedSnapshot;
@@ -553,6 +702,8 @@ output_records = rows`
     p.description = document.getElementById('pipelineDescInput')?.value || '';
     const titleEl = document.getElementById('pipelineTitle');
     if (titleEl) titleEl.textContent = p.name || t('pipe.draftOption');
+    const headDesc = document.getElementById('pipelineHeadDesc');
+    if (headDesc) headDesc.textContent = p.description || '';
     const profSel = document.getElementById('pipeProfileSelect');
     if (profSel && profSel.value) p.profileKey = profSel.value;
 
@@ -595,6 +746,7 @@ output_records = rows`
 
     updateProfileSummaryLabel();
     updateStepperBadges();
+    updatePipelineDirtyUi();
   }
 
   function setPipelineSourceType(srcType, sync = true) {
@@ -779,16 +931,23 @@ output_records = rows`
   }
 
   function updateInlineFilesHint() {
+    const count = pState.inlineFiles.length;
     const el = document.getElementById('pipeBrowserFilesHint');
     if (el) {
-      el.textContent = pState.inlineFiles.length
-        ? `${pState.inlineFiles.length} browser file(s) staged`
-        : '';
+      el.textContent = count ? t('pipe.stagedFiles', { n: count }) : '';
     }
+    const badge = document.getElementById('pipeFolderStagedBadge');
+    const txt = document.getElementById('pipeFolderStagedText');
+    if (badge && txt) {
+      badge.classList.toggle('hidden', count === 0);
+      txt.textContent = count ? t('pipe.stagedFiles', { n: count }) : '';
+    }
+    updateStepperBadges();
+    renderPipelineFlowDiagram();
   }
 
-  function pickScriptFile(target, actionIndex = -1) {
-    pState.scriptFileTarget = { target, actionIndex };
+  function pickScriptFile(target, actionPath = '') {
+    pState.scriptFileTarget = { target, actionPath: String(actionPath ?? '') };
     document.getElementById('pipeScriptFilePicker')?.click();
   }
 
@@ -799,11 +958,12 @@ output_records = rows`
     const text = await file.text();
     const ext = file.name.toLowerCase().endsWith('.py') ? 'python' : 'powershell';
     if (pState.scriptFileTarget?.target === 'post') {
-      const idx = pState.scriptFileTarget.actionIndex;
-      if (idx >= 0 && pState.pipeline.postActions[idx]) {
-        pState.pipeline.postActions[idx].script = text;
-        pState.pipeline.postActions[idx].scriptEngine = ext;
+      const act = getActionByPath(pState.scriptFileTarget.actionPath);
+      if (act) {
+        act.script = text;
+        act.scriptEngine = ext;
         renderPostActionsEditor();
+        updatePipelineDirtyUi();
       }
     } else {
       setChecked('pipePreEnabled', true);
@@ -848,8 +1008,10 @@ output_records = rows`
   async function runFullPipeline() {
     syncPipelineFromForm();
     const btn = document.getElementById('pipelineRunBtn');
+    const stepBtn = document.getElementById('pipelineStepRunBtn');
     const cancelBtn = document.getElementById('pipelineCancelBtn');
     setBusy(btn, true);
+    setBusy(stepBtn, true);
     cancelBtn?.classList.remove('hidden');
     pState.abortController = new AbortController();
 
@@ -902,6 +1064,7 @@ output_records = rows`
     } finally {
       pState.abortController = null;
       setBusy(btn, false);
+      setBusy(stepBtn, false);
       cancelBtn?.classList.add('hidden');
     }
   }
@@ -1022,7 +1185,8 @@ output_records = rows`
     wrapEl?.classList.remove('hidden');
 
     // Summary bar + clickable route badges
-    const routeColors = new Map((state?.doc?.profile?.routes || []).map(r => [r.id, r.color || 'info']));
+    const targetProf = getProfileByKey(pState.pipeline.profileKey);
+    const routeColors = new Map((targetProf?.routes || []).map(r => [r.id, r.color || 'info']));
     for (const r of records) {
       if (r.execution?.route && !routeColors.has(r.execution.route)) {
         routeColors.set(r.execution.route, r.execution.routeColor || 'info');
@@ -1388,14 +1552,36 @@ output_records = rows`
     showToast(t('pipe.toastUseAsInput', { n: records.length }));
   }
 
-  /* Post-actions Editor & Results */
-  function addPipelinePostAction() {
-    pState.pipeline.postActions = pState.pipeline.postActions || [];
-    const n = pState.pipeline.postActions.length + 1;
-    pState.pipeline.postActions.push({
-      id: `action-${n}`,
-      trigger: 'route',
-      routeId: state?.doc?.profile?.routes?.[0]?.id || '',
+  /* Post-actions Editor (Recursive Route-Grouped Branching Lanes) & Results */
+  const MAX_NESTED_DEPTH = 3;
+
+  function ensureActionId(act, path) {
+    if (!act.id) act.id = `action-${String(path).replace(/\./g, '-')}`;
+    return act.id;
+  }
+
+  function addPipelinePostActionForRoute(trigger = 'route', routeId = '', parentPath = '') {
+    let targetList;
+    let profileKey;
+    if (parentPath) {
+      const parentAct = getActionByPath(parentPath);
+      if (!parentAct) return;
+      parentAct.postActions = parentAct.postActions || [];
+      targetList = parentAct.postActions;
+      profileKey = parentAct.targetProfileKey || '';
+      pState.expandedPostActions.add(ensureActionId(parentAct, parentPath));
+    } else {
+      pState.pipeline.postActions = pState.pipeline.postActions || [];
+      targetList = pState.pipeline.postActions;
+      profileKey = pState.pipeline.profileKey;
+    }
+    const routes = getProfileByKey(profileKey)?.routes || [];
+    const resolvedRouteId = trigger === 'route' ? (routeId || routes[0]?.id || '') : '';
+    const newId = `action-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    targetList.push({
+      id: newId,
+      trigger,
+      routeId: resolvedRouteId,
       actionType: 'script',
       executionMode: 'batch',
       enabled: true,
@@ -1405,139 +1591,368 @@ output_records = rows`
       scriptEngine: 'powershell',
       script: '$Records | Export-Csv -Path "decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"',
       timeoutSec: 60,
-      description: ''
+      description: '',
+      postActions: []
     });
+    pState.openSteps.add('post');
+    applyOpenStepsToDom();
+    pState.expandedPostActions.add(newId);
     renderPostActionsEditor();
     renderPipelineFlowDiagram();
+    updateStepperBadges();
+    updatePipelineDirtyUi();
   }
 
-  function removePipelinePostAction(idx) {
-    pState.pipeline.postActions.splice(idx, 1);
+  function addPipelinePostAction() {
+    const routes = getProfileByKey(pState.pipeline.profileKey)?.routes || [];
+    addPipelinePostActionForRoute('route', routes[0]?.id || '');
+  }
+
+  function removePipelinePostAction(path) {
+    const { list, idx } = getActionListAndIndex(path);
+    if (!list || idx < 0 || idx >= list.length) return;
+    const removed = list[idx];
+    if (removed?.id) pState.expandedPostActions.delete(removed.id);
+    list.splice(idx, 1);
     renderPostActionsEditor();
     renderPipelineFlowDiagram();
+    updateStepperBadges();
+    updatePipelineDirtyUi();
+  }
+
+  function togglePostActionCard(actionId) {
+    if (pState.expandedPostActions.has(actionId)) {
+      pState.expandedPostActions.delete(actionId);
+    } else {
+      pState.expandedPostActions.add(actionId);
+    }
+    renderPostActionsEditor();
+  }
+
+  function renderPostActionCardHtml(act, actionPath, routes, profiles, isUnmatched, depth, ancestorProfileKeys) {
+    const aid = ensureActionId(act, actionPath);
+    const expanded = pState.expandedPostActions.has(aid) || isUnmatched;
+    if (isUnmatched) pState.expandedPostActions.add(aid);
+    const enabled = act.enabled !== false;
+    const isRoute = (act.trigger || 'route') === 'route';
+    const actType = act.actionType || 'none';
+    const hasRunResults = !!(pState.runResult?.records?.length);
+    const safePath = esc(actionPath);
+
+    let typeLabel = t('pipe.thenNone');
+    let typeIcon = '•';
+    let chainedPreviewHtml = '';
+    let nestedBadgeHtml = '';
+    let targetName = '';
+    if (actType === 'profile') {
+      typeIcon = '↗';
+      const targetProfMeta = profiles.find(p => p.key === act.targetProfileKey);
+      const chainedProf = act.targetProfileKey ? getProfileByKey(act.targetProfileKey) : null;
+      targetName = targetProfMeta?.name || chainedProf?.name || (act.targetProfileKey || '(未選択)');
+      typeLabel = `${t('pipe.thenProfile')}: ${targetName}`;
+      const childActions = (act.postActions || []).filter(c => c.enabled !== false && c.actionType !== 'none');
+      if (childActions.length) {
+        nestedBadgeHtml = `<span class="pipe-nested-badge">${esc(t('pipe.nestedCountBadge', { n: childActions.length }))}</span>`;
+      }
+      if (chainedProf?.routes?.length) {
+        const activeChildRoutes = new Set(
+          childActions.filter(c => (c.trigger || 'route') === 'route').map(c => (c.routeId || '').toLowerCase())
+        );
+        chainedPreviewHtml = `<span class="pipe-chained-preview"><span class="muted small">${esc(t('pipe.chainedRoutesPreview'))}</span> ${chainedProf.routes.map(cr => `<span class="pipe-mini-route is-${esc(cr.color || 'info')} ${activeChildRoutes.has(cr.id.toLowerCase()) ? 'has-action' : ''}">${esc(cr.label || cr.id)}</span>`).join('')}</span>`;
+      }
+    } else if (actType === 'script') {
+      typeIcon = '⚙';
+      const engName = act.scriptEngine === 'python' ? 'Python' : act.scriptEngine === 'pwsh' ? 'pwsh' : 'PowerShell';
+      const modeName = act.executionMode === 'per-item' ? t('pipe.modePerItem') : t('pipe.modeBatch');
+      typeLabel = `${t('pipe.thenScript', { engine: engName })} · ${modeName}`;
+    }
+
+    const routeExists = !isRoute || !routes.length || routes.some(r => r.id.toLowerCase() === (act.routeId || '').toLowerCase());
+    const routeOptions = [
+      ...routes.map(r => `<option value="${esc(r.id)}">${esc(r.label || r.id)} (${esc(r.id)})</option>`),
+      ...(!routeExists && act.routeId ? [`<option value="${esc(act.routeId)}">${esc(act.routeId)} (${esc(t('pipe.routeNotFoundShort'))})</option>`] : [])
+    ].join('');
+    const profileOptions = profiles.map(p => `<option value="${esc(p.key)}">${esc(p.name)} (${esc(p.key)})</option>`).join('');
+
+    let nestedHtml = '';
+    if (expanded && actType === 'profile') {
+      if (!act.targetProfileKey) {
+        nestedHtml = `<div class="muted small pipe-nested-note">${esc(t('pipe.nestedPickProfileFirst'))}</div>`;
+      } else if (ancestorProfileKeys.has(act.targetProfileKey)) {
+        nestedHtml = `<div class="pipe-post-warn">⚠ ${esc(t('pipe.nestedCycleWarn', { profile: targetName }))}</div>`;
+      } else if (depth >= MAX_NESTED_DEPTH) {
+        nestedHtml = `<div class="muted small pipe-nested-note">${esc(t('pipe.nestedDepthLimit', { max: MAX_NESTED_DEPTH }))}</div>`;
+      } else {
+        const nextAncestors = new Set(ancestorProfileKeys);
+        nextAncestors.add(act.targetProfileKey);
+        nestedHtml = `
+          <div class="pipe-nested-block">
+            <div class="pipe-nested-head">
+              <span class="pipe-nested-title">↳ ${esc(t('pipe.nestedHeading', { profile: targetName }))}</span>
+            </div>
+            ${renderRouteLanesHtml(act.postActions || [], act.targetProfileKey, actionPath, depth + 1, nextAncestors)}
+          </div>
+        `;
+      }
+    }
+
+    return `
+      <div class="pipe-post-card ${expanded ? '' : 'is-collapsed'} ${enabled ? '' : 'is-disabled'} ${isUnmatched ? 'has-warning' : ''}" data-post-path="${safePath}">
+        <div class="pipe-post-head">
+          <label class="pipe-post-enable" title="Enabled" onclick="event.stopPropagation()">
+            <input type="checkbox" ${enabled ? 'checked' : ''} onchange="updatePostActionField('${safePath}', 'enabled', this.checked)" />
+          </label>
+          <button type="button" class="pipe-post-summary-btn" onclick="togglePostActionCard('${esc(aid)}')">
+            <span class="pipe-post-branch" aria-hidden="true">↳</span>
+            <span class="pipe-post-type-pill">${esc(typeIcon)} ${esc(typeLabel)}</span>
+            ${nestedBadgeHtml}
+            ${act.description ? `<span class="pipe-post-desc">${esc(act.description)}</span>` : ''}
+            ${!enabled ? `<span class="pipe-opt-badge">${esc(t('pipe.disabledBadge'))}</span>` : ''}
+            ${chainedPreviewHtml}
+          </button>
+          <div class="panel-head-actions">
+            <button class="btn btn-default btn-sm" type="button" onclick="togglePostActionCard('${esc(aid)}')">${esc(t(expanded ? 'pipe.closeAction' : 'pipe.editAction'))}</button>
+            <button class="btn btn-default btn-sm" type="button" ${hasRunResults ? '' : 'disabled'} title="${esc(hasRunResults ? t('pipe.postRunNow') : t('pipe.runNowNeedResults'))}" onclick="runConfiguredPostActionNow('${safePath}')">${esc(t('pipe.postRunNow'))}</button>
+            <button class="icon-btn" type="button" onclick="removePipelinePostAction('${safePath}')" title="${esc(t('common.delete'))}">✕</button>
+          </div>
+        </div>
+        ${expanded ? `
+          <div class="pipe-post-body">
+            ${isUnmatched ? `<div class="pipe-post-warn">⚠ ${esc(t('pipe.routeMismatchWarn', { route: act.routeId || '(empty)' }))}</div>` : ''}
+            <div class="pipe-post-form-grid">
+              <label class="field">
+                <span>${esc(t('pipe.triggerLabel'))}</span>
+                <select class="input input-sm" data-act-field="trigger" onchange="updatePostActionField('${safePath}', 'trigger', this.value)">
+                  <option value="route" ${isRoute ? 'selected' : ''}>${esc(t('pipe.triggerRoute'))}</option>
+                  <option value="complete" ${!isRoute ? 'selected' : ''}>${esc(t('pipe.triggerComplete'))}</option>
+                </select>
+              </label>
+              ${isRoute ? `
+                <label class="field">
+                  <span>${esc(t('pipe.routeLabel'))}</span>
+                  ${routes.length
+                    ? `<select class="input input-sm mono" data-act-field="routeId" onchange="updatePostActionField('${safePath}', 'routeId', this.value)"><option value="">(select)</option>${routeOptions}</select>`
+                    : `<input class="input input-sm mono" value="${esc(act.routeId || '')}" placeholder="routeId" oninput="updatePostActionField('${safePath}', 'routeId', this.value)" />`}
+                </label>
+              ` : `<div class="field"><span>${esc(t('pipe.routeLabel'))}</span><div class="pipe-static-val muted small">${esc(t('pipe.triggerComplete'))}</div></div>`}
+              <label class="field">
+                <span>${esc(t('pipe.actionTypeLabel'))}</span>
+                <select class="input input-sm" data-act-field="actionType" onchange="updatePostActionField('${safePath}', 'actionType', this.value)">
+                  <option value="none" ${actType === 'none' ? 'selected' : ''}>${esc(t('pipe.actNone'))}</option>
+                  <option value="profile" ${actType === 'profile' ? 'selected' : ''}>${esc(t('pipe.actProfile'))}</option>
+                  <option value="script" ${actType === 'script' ? 'selected' : ''}>${esc(t('pipe.actScript'))}</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              <span>${esc(t('pipe.descLabel'))}</span>
+              <input class="input input-sm" value="${esc(act.description || '')}" placeholder="${esc(t('pipe.postDescPh'))}" oninput="updatePostActionField('${safePath}', 'description', this.value)" />
+            </label>
+            ${actType === 'profile' ? `
+              <div class="form-grid-2">
+                <label class="field">
+                  <span>${esc(t('pipe.targetProfile'))}</span>
+                  <select class="input input-sm mono" data-act-field="targetProfileKey" onchange="updatePostActionField('${safePath}', 'targetProfileKey', this.value)">
+                    <option value="">(select)</option>${profileOptions}
+                  </select>
+                </label>
+                <label class="field">
+                  <span>${esc(t('pipe.chainTemplate'))}</span>
+                  <input class="input input-sm mono" value="${esc(act.contextTemplate || '')}" placeholder="{{name}} / {{_prevRoute}}" oninput="updatePostActionField('${safePath}', 'contextTemplate', this.value)" />
+                </label>
+              </div>
+              ${nestedHtml}
+            ` : ''}
+            ${actType === 'script' ? `
+              <div class="pipe-post-detail">
+                <div class="pipe-inline-toolbar">
+                  <select class="input-sm mono" data-act-field="scriptEngine" aria-label="${esc(t('pipe.engineLabel'))}" onchange="updatePostActionField('${safePath}', 'scriptEngine', this.value)">
+                    <option value="powershell" ${act.scriptEngine !== 'python' && act.scriptEngine !== 'pwsh' ? 'selected' : ''}>PowerShell</option>
+                    <option value="pwsh" ${act.scriptEngine === 'pwsh' ? 'selected' : ''}>PowerShell 7 (pwsh)</option>
+                    <option value="python" ${act.scriptEngine === 'python' ? 'selected' : ''}>Python</option>
+                  </select>
+                  <select class="input-sm" data-act-field="executionMode" aria-label="${esc(t('pipe.execMode'))}" onchange="updatePostActionField('${safePath}', 'executionMode', this.value)">
+                    <option value="batch" ${act.executionMode !== 'per-item' ? 'selected' : ''}>${esc(t('pipe.modeBatch'))}</option>
+                    <option value="per-item" ${act.executionMode === 'per-item' ? 'selected' : ''}>${esc(t('pipe.modePerItem'))}</option>
+                  </select>
+                  <label class="checkbox-inline">
+                    <input type="checkbox" ${act.requireConfirmation !== false ? 'checked' : ''} onchange="updatePostActionField('${safePath}', 'requireConfirmation', this.checked)" />
+                    <span>${esc(t('pipe.confirmBeforeRun'))}</span>
+                  </label>
+                  <button class="btn btn-default btn-sm" type="button" onclick="pickScriptFile('post', '${safePath}')">${esc(t('pipe.loadScriptFile'))}</button>
+                </div>
+                <div class="muted small">${esc(t('pipe.scriptVarHint'))}</div>
+                <textarea class="code-textarea pipe-script-textarea" rows="4" spellcheck="false" oninput="updatePostActionField('${safePath}', 'script', this.value)">${esc(act.script || '')}</textarea>
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function renderRouteLanesHtml(actionsList, targetProfileKey, pathPrefix, depth, ancestorProfileKeys) {
+    const actions = actionsList || [];
+    const profiles = getAllProfileItems();
+    const targetProf = getProfileByKey(targetProfileKey);
+    const routes = targetProf?.routes || [];
+
+    const indexed = actions.map((act, idx) => ({
+      act,
+      idx,
+      path: pathPrefix ? `${pathPrefix}.${idx}` : String(idx)
+    }));
+    const routeIdsLower = new Set(routes.map(r => r.id.toLowerCase()));
+    const unmatched = routes.length
+      ? indexed.filter(({ act }) => (act.trigger || 'route') === 'route' && !routeIdsLower.has((act.routeId || '').toLowerCase()))
+      : [];
+    const unmatchedSet = new Set(unmatched.map(x => x.idx));
+    const safeParentPath = esc(pathPrefix);
+
+    let html = `<div class="pipe-route-lanes ${depth > 0 ? 'is-nested' : ''}">`;
+
+    if (unmatched.length) {
+      html += `
+        <div class="pipe-route-lane is-mismatch" data-route-lane="__unmatched__">
+          <div class="pipe-route-lane-head">
+            <div class="pipe-route-lane-title">
+              <span class="badge badge-warn">${esc(t('pipe.laneUnmatchedTitle'))}</span>
+              <span class="muted small">${unmatched.length}</span>
+            </div>
+          </div>
+          <div class="pipe-route-lane-body">
+            ${unmatched.map(({ act, path }) => renderPostActionCardHtml(act, path, routes, profiles, true, depth, ancestorProfileKeys)).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (routes.length) {
+      for (const r of routes) {
+        const laneActions = indexed.filter(({ act, idx }) =>
+          !unmatchedSet.has(idx)
+          && (act.trigger || 'route') === 'route'
+          && (act.routeId || '').toLowerCase() === r.id.toLowerCase());
+        const colorCls = `is-${r.color || 'info'}`;
+        html += `
+          <div class="pipe-route-lane ${colorCls}" data-route-lane="${esc(r.id)}">
+            <div class="pipe-route-lane-head">
+              <div class="pipe-route-lane-title">
+                <span class="badge badge-${esc(r.color || 'info')}">${esc(r.label || r.id)}</span>
+                <code class="pipe-route-id-code">${esc(r.id)}</code>
+                ${r.description ? `<span class="muted small pipe-route-desc">${esc(r.description)}</span>` : ''}
+              </div>
+              <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('route', '${esc(r.id)}', '${safeParentPath}')">${esc(t('pipe.addForRoute'))}</button>
+            </div>
+            <div class="pipe-route-lane-body">
+              ${laneActions.length
+                ? laneActions.map(({ act, path }) => renderPostActionCardHtml(act, path, routes, profiles, false, depth, ancestorProfileKeys)).join('')
+                : `<div class="pipe-lane-end">↳ ${esc(t('pipe.laneEndOnly'))}</div>`}
+            </div>
+          </div>
+        `;
+      }
+    } else {
+      const routeActions = indexed.filter(({ act }) => (act.trigger || 'route') === 'route');
+      html += `
+        <div class="pipe-route-lane is-info">
+          <div class="pipe-route-lane-head">
+            <div class="pipe-route-lane-title">
+              <span class="badge badge-info">${esc(t('pipe.triggerRoute'))}</span>
+            </div>
+            <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('route', '', '${safeParentPath}')">${esc(t('pipe.addForRoute'))}</button>
+          </div>
+          <div class="pipe-route-lane-body">
+            ${routeActions.length
+              ? routeActions.map(({ act, path }) => renderPostActionCardHtml(act, path, routes, profiles, false, depth, ancestorProfileKeys)).join('')
+              : `<div class="pipe-lane-end">↳ ${esc(t('pipe.laneEndOnly'))}</div>`}
+          </div>
+        </div>
+      `;
+    }
+
+    const completeActions = indexed.filter(({ act }) => act.trigger === 'complete');
+    html += `
+      <div class="pipe-route-lane is-complete" data-route-lane="__complete__">
+        <div class="pipe-route-lane-head">
+          <div class="pipe-route-lane-title">
+            <span class="badge">${esc(t('pipe.laneCompleteTitle'))}</span>
+          </div>
+          <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${safeParentPath}')">${esc(t('pipe.addForRoute'))}</button>
+        </div>
+        <div class="pipe-route-lane-body">
+          ${completeActions.length
+            ? completeActions.map(({ act, path }) => renderPostActionCardHtml(act, path, routes, profiles, false, depth, ancestorProfileKeys)).join('')
+            : `<div class="pipe-lane-end">↳ ${esc(t('pipe.laneCompleteEmpty'))}</div>`}
+        </div>
+      </div>
+    </div>`;
+
+    return html;
+  }
+
+  function syncPostActionSelects(listEl, actions, pathPrefix = '') {
+    (actions || []).forEach((act, idx) => {
+      const actionPath = pathPrefix ? `${pathPrefix}.${idx}` : String(idx);
+      const card = listEl.querySelector(`[data-post-path="${CSS.escape(actionPath)}"]`);
+      if (card) {
+        const routeSel = card.querySelector(':scope > .pipe-post-body select[data-act-field="routeId"]');
+        if (routeSel && act.routeId) routeSel.value = act.routeId;
+        const profSel = card.querySelector(':scope > .pipe-post-body select[data-act-field="targetProfileKey"]');
+        if (profSel && act.targetProfileKey) profSel.value = act.targetProfileKey;
+      }
+      if (act.postActions?.length) {
+        syncPostActionSelects(listEl, act.postActions, actionPath);
+      }
+    });
   }
 
   function renderPostActionsEditor() {
     const list = document.getElementById('pipePostActionsList');
     if (!list) return;
     const actions = pState.pipeline.postActions || [];
-    if (!actions.length) {
-      list.innerHTML = `<div class="muted small">${esc(t('pipe.postEmpty'))}</div>`;
-      return;
-    }
+    const ancestors = new Set();
+    if (pState.pipeline.profileKey) ancestors.add(pState.pipeline.profileKey);
 
-    const profiles = getAllProfileItems();
-    const routes = state?.doc?.profile?.routes || [];
-
-    list.innerHTML = actions.map((act, idx) => {
-      const isRoute = (act.trigger || 'route') === 'route';
-      const actType = act.actionType || 'none';
-      const routeOptions = routes.map(r => `<option value="${esc(r.id)}">${esc(r.label || r.id)} (${esc(r.id)})</option>`).join('');
-      const profileOptions = profiles.map(p => `<option value="${esc(p.key)}">${esc(p.name)} (${esc(p.key)})</option>`).join('');
-
-      return `
-        <div class="pipe-post-card">
-          <div class="pipe-post-grid">
-            <select class="input input-sm" onchange="updatePostActionField(${idx}, 'trigger', this.value)">
-              <option value="route" ${isRoute ? 'selected' : ''}>${esc(t('pipe.triggerRoute'))}</option>
-              <option value="complete" ${!isRoute ? 'selected' : ''}>${esc(t('pipe.triggerComplete'))}</option>
-            </select>
-            ${isRoute
-              ? (routes.length
-                ? `<select class="input input-sm mono" onchange="updatePostActionField(${idx}, 'routeId', this.value)"><option value="">(select)</option>${routeOptions}</select>`
-                : `<input class="input input-sm mono" value="${esc(act.routeId || '')}" placeholder="routeId" oninput="updatePostActionField(${idx}, 'routeId', this.value)" />`)
-              : `<span class="muted small">All records</span>`}
-            <select class="input input-sm" onchange="updatePostActionField(${idx}, 'actionType', this.value)">
-              <option value="none" ${actType === 'none' ? 'selected' : ''}>${esc(t('pipe.actNone'))}</option>
-              <option value="profile" ${actType === 'profile' ? 'selected' : ''}>${esc(t('pipe.actProfile'))}</option>
-              <option value="script" ${actType === 'script' ? 'selected' : ''}>${esc(t('pipe.actScript'))}</option>
-            </select>
-            <input class="input input-sm" value="${esc(act.description || '')}" placeholder="${esc(t('pipe.postDescPh'))}" oninput="updatePostActionField(${idx}, 'description', this.value)" />
-            <div class="panel-head-actions">
-              <button class="btn btn-default btn-sm" type="button" onclick="runConfiguredPostActionNow(${idx})">${esc(t('pipe.postRunNow'))}</button>
-              <button class="icon-btn" type="button" onclick="removePipelinePostAction(${idx})" title="${esc(t('common.delete'))}">✕</button>
-            </div>
-          </div>
-          ${actType === 'profile' ? `
-            <div class="form-grid-2">
-              <label class="field">
-                <span>${esc(t('pipe.targetProfile'))}</span>
-                <select class="input input-sm mono" onchange="updatePostActionField(${idx}, 'targetProfileKey', this.value)">
-                  <option value="">(select)</option>${profileOptions}
-                </select>
-              </label>
-              <label class="field">
-                <span>${esc(t('pipe.chainTemplate'))}</span>
-                <input class="input input-sm mono" value="${esc(act.contextTemplate || '')}" placeholder="{{name}} / {{_prevRoute}}" oninput="updatePostActionField(${idx}, 'contextTemplate', this.value)" />
-              </label>
-            </div>
-          ` : ''}
-          ${actType === 'script' ? `
-            <div class="pipe-post-detail">
-              <div class="panel-head-actions">
-                <select class="input input-sm mono" onchange="updatePostActionField(${idx}, 'scriptEngine', this.value)">
-                  <option value="powershell" ${act.scriptEngine !== 'python' && act.scriptEngine !== 'pwsh' ? 'selected' : ''}>PowerShell</option>
-                  <option value="pwsh" ${act.scriptEngine === 'pwsh' ? 'selected' : ''}>PowerShell 7 (pwsh)</option>
-                  <option value="python" ${act.scriptEngine === 'python' ? 'selected' : ''}>Python</option>
-                </select>
-                <select class="input input-sm" onchange="updatePostActionField(${idx}, 'executionMode', this.value)">
-                  <option value="batch" ${act.executionMode !== 'per-item' ? 'selected' : ''}>${esc(t('pipe.modeBatch'))}</option>
-                  <option value="per-item" ${act.executionMode === 'per-item' ? 'selected' : ''}>${esc(t('pipe.modePerItem'))}</option>
-                </select>
-                <label class="checkbox-inline">
-                  <input type="checkbox" ${act.requireConfirmation !== false ? 'checked' : ''} onchange="updatePostActionField(${idx}, 'requireConfirmation', this.checked)" />
-                  <span>${esc(t('pipe.confirmBeforeRun'))}</span>
-                </label>
-                <button class="btn btn-default btn-sm" type="button" onclick="pickScriptFile('post', ${idx})">${esc(t('pipe.loadScriptFile'))}</button>
-              </div>
-              <textarea class="code-textarea pipe-script-textarea" rows="4" spellcheck="false" oninput="updatePostActionField(${idx}, 'script', this.value)">${esc(act.script || '')}</textarea>
-            </div>
-          ` : ''}
-        </div>
-      `;
-    }).join('');
-
-    // Sync select values after innerHTML
-    actions.forEach((act, idx) => {
-      const card = list.children[idx];
-      if (!card) return;
-      if ((act.trigger || 'route') === 'route') {
-        const routeSel = card.querySelectorAll('select')[1];
-        if (routeSel && act.routeId) routeSel.value = act.routeId;
-      }
-      if (act.actionType === 'profile') {
-        const profSel = card.querySelector('.form-grid-2 select');
-        if (profSel && act.targetProfileKey) profSel.value = act.targetProfileKey;
-      }
-    });
+    list.innerHTML = renderRouteLanesHtml(actions, pState.pipeline.profileKey, '', 0, ancestors);
+    syncPostActionSelects(list, actions, '');
   }
 
-  function updatePostActionField(idx, field, val) {
-    const act = pState.pipeline.postActions?.[idx];
+  function updatePostActionField(path, field, val) {
+    const act = getActionByPath(path);
     if (!act) return;
     act[field] = val;
-    if (field === 'trigger' || field === 'actionType') {
+    if (field === 'trigger' || field === 'routeId' || field === 'actionType' || field === 'enabled' || field === 'targetProfileKey' || field === 'scriptEngine' || field === 'executionMode') {
       renderPostActionsEditor();
     }
+    if (field === 'targetProfileKey' && val) {
+      ensurePipelineProfilesLoaded();
+    }
     renderPipelineFlowDiagram();
+    updateStepperBadges();
+    updatePipelineDirtyUi();
   }
 
-  function runConfiguredPostActionNow(idx) {
-    const act = pState.pipeline.postActions?.[idx];
+  function runConfiguredPostActionNow(path) {
+    const { list, idx, parent } = getActionListAndIndex(path);
+    const act = list && idx >= 0 ? list[idx] : null;
     const records = pState.runResult?.records || [];
     if (!act || !records.length) return;
+    const resolveExec = r => parent
+      ? r.chainedResults?.find(c => c.actionId === parent.id)?.execution
+      : r.execution;
     const targets = act.trigger === 'complete'
-      ? records
-      : records.filter(r => (r.execution?.route || '').toLowerCase() === (act.routeId || '').toLowerCase());
+      ? records.filter(r => resolveExec(r))
+      : records.filter(r => (resolveExec(r)?.route || '').toLowerCase() === (act.routeId || '').toLowerCase());
     if (act.actionType === 'script' && act.requireConfirmation !== false) {
-      openScriptConfirmModal(act, targets);
+      openScriptConfirmModal(act, targets, parent?.id || null);
     } else {
-      executePostActionDirect(act, targets);
+      executePostActionDirect(act, targets, parent?.id || null);
     }
   }
 
-  function openScriptConfirmModal(action, targetRecords) {
-    pState.pendingScriptConfirm = { action, targetRecords };
+  function openScriptConfirmModal(action, targetRecords, parentActionId = null) {
+    pState.pendingScriptConfirm = { action, targetRecords, parentActionId };
     const meta = document.getElementById('scriptConfirmMeta');
     const code = document.getElementById('scriptConfirmCode');
     if (meta) {
@@ -1556,10 +1971,10 @@ output_records = rows`
     if (!pending) return;
     closeModal('scriptConfirmModal');
     pState.pendingScriptConfirm = null;
-    await executePostActionDirect(pending.action, pending.targetRecords);
+    await executePostActionDirect(pending.action, pending.targetRecords, pending.parentActionId || null);
   }
 
-  async function executePostActionDirect(action, targetRecords) {
+  async function executePostActionDirect(action, targetRecords, parentActionId = null) {
     try {
       const res = await api('/api/pipelines/post-action', {
         method: 'POST',
@@ -1568,15 +1983,19 @@ output_records = rows`
           records: targetRecords,
           mode: state?.mode || 'mock',
           pipelineKey: pState.currentKey || pState.pipeline.id,
-          runId: pState.currentRunId || null
+          runId: pState.currentRunId || null,
+          parentActionId
         })
       });
       if (pState.runResult) {
         const updatedMap = new Map((res.records || []).map(r => [r.recordId, r]));
         pState.runResult.records = pState.runResult.records.map(r => updatedMap.get(r.recordId) || r);
-        const existingIdx = (pState.runResult.postActionResults || []).findIndex(p => p.actionId === action.id);
-        if (existingIdx >= 0) pState.runResult.postActionResults[existingIdx] = res.actionResult;
-        else pState.runResult.postActionResults = [...(pState.runResult.postActionResults || []), res.actionResult];
+        const toMerge = [res.actionResult, ...(res.childActionResults || [])].filter(Boolean);
+        for (const item of toMerge) {
+          const existingIdx = (pState.runResult.postActionResults || []).findIndex(p => p.actionId === item.actionId);
+          if (existingIdx >= 0) pState.runResult.postActionResults[existingIdx] = item;
+          else pState.runResult.postActionResults = [...(pState.runResult.postActionResults || []), item];
+        }
         renderPipelineResultsTable();
         renderPostResults();
       }
@@ -1625,7 +2044,8 @@ output_records = rows`
   function approvePendingPostAction(idx) {
     const pr = pState.runResult?.postActionResults?.[idx];
     if (!pr) return;
-    const configured = (pState.pipeline.postActions || []).find(a => a.id === pr.actionId);
+    const found = findPostActionById(pState.pipeline.postActions || [], pr.actionId);
+    const configured = found?.action || null;
     const action = configured || {
       id: pr.actionId,
       trigger: pr.trigger,
@@ -1639,7 +2059,7 @@ output_records = rows`
     };
     const idSet = new Set(pr.targetRecordIds || []);
     const targets = (pState.runResult?.records || []).filter(r => idSet.has(r.recordId));
-    openScriptConfirmModal(action, targets);
+    openScriptConfirmModal(action, targets, found?.parent?.id || null);
   }
 
   /* Logs */
@@ -1667,8 +2087,21 @@ output_records = rows`
   /* Pipeline Flow Diagram (SVG) */
   function togglePipelineFlowCard() {
     pState.flowVisible = !pState.flowVisible;
-    document.getElementById('pipelineFlowCard')?.classList.toggle('hidden', !pState.flowVisible);
-    document.getElementById('pipelineFlowToggleBtn')?.setAttribute('aria-pressed', String(pState.flowVisible));
+    document.getElementById('pipelineFlowCard')?.classList.toggle('is-collapsed', !pState.flowVisible);
+    document.getElementById('pipeFlowCollapseBtn')?.setAttribute('aria-expanded', String(pState.flowVisible));
+  }
+
+  function formatPostNodeTitle(act, extraSuffix = '') {
+    if (!act) return t('pipe.flowNoAction');
+    if (act.actionType === 'profile') {
+      const targetName = getProfileByKey(act.targetProfileKey)?.name
+        || getAllProfileItems().find(it => it.key === act.targetProfileKey)?.name
+        || (act.targetProfileKey || '').split('/').pop()
+        || '(profile)';
+      return `→ ${targetName}${extraSuffix}`;
+    }
+    const eng = act.scriptEngine === 'python' ? 'Python' : act.scriptEngine === 'pwsh' ? 'pwsh' : 'PowerShell';
+    return `⚙ ${eng}${extraSuffix}`;
   }
 
   function renderPipelineFlowDiagram() {
@@ -1679,8 +2112,10 @@ output_records = rows`
     const p = pState.pipeline;
     const preCount = pState.runResult?.totalRecords ?? pState.previewResult?.recordCount ?? null;
     const routeCounts = pState.runResult?.routeCounts || {};
-    const routes = (state?.doc && state.doc.profileKey === p.profileKey ? state.doc.profile.routes : []) || [];
-    const actions = (p.postActions || []).filter(a => a.enabled && a.actionType !== 'none');
+    const targetProf = getProfileByKey(p.profileKey);
+    const routes = targetProf?.routes || [];
+    const actions = (p.postActions || []).filter(a => a.enabled !== false && a.actionType !== 'none');
+    const completeActions = actions.filter(a => a.trigger === 'complete');
 
     if (summaryEl) {
       summaryEl.textContent = preCount != null ? t('pipe.flowRecords', { n: preCount }) : '';
@@ -1689,9 +2124,14 @@ output_records = rows`
     const routeRows = routes.length
       ? routes.map(r => ({ id: r.id, label: r.label || r.id, color: r.color || 'info', count: routeCounts[r.id] }))
       : Object.entries(routeCounts).map(([id, count]) => ({ id, label: id, color: 'info', count }));
-    const rowCount = Math.max(1, routeRows.length);
-    const height = Math.max(200, 44 + rowCount * 48);
-    svg.setAttribute('viewBox', `0 0 960 ${height}`);
+    const hasNested = actions.some(a =>
+      a.actionType === 'profile'
+      && (a.postActions || []).some(c => c.enabled !== false && c.actionType !== 'none'));
+    const totalRows = Math.max(1, routeRows.length + (completeActions.length ? 1 : 0));
+    const rowPitch = 58;
+    const height = Math.max(210, 32 + totalRows * rowPitch);
+    const svgWidth = hasNested ? 1360 : 1120;
+    svg.setAttribute('viewBox', `0 0 ${svgWidth} ${height}`);
 
     const midY = height / 2;
     const colorMap = {
@@ -1702,47 +2142,107 @@ output_records = rows`
       purple: 'var(--purple-fg)'
     };
 
-    const box = (x, y, w, h, title, sub, stroke = 'var(--border-strong)') => `
-      <g>
-        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="var(--bg-inset)" stroke="${stroke}" stroke-width="1.5"/>
-        <text x="${x + 12}" y="${y + 22}" fill="var(--fg-default)" font-size="12.5" font-weight="600">${esc(title)}</text>
-        <text x="${x + 12}" y="${y + 40}" fill="var(--fg-muted)" font-size="11">${esc(sub)}</text>
+    const clips = [];
+    let clipIdx = 0;
+    const nodeBox = (x, y, w, h, title, sub, stroke, onClickExpr, tooltipText) => {
+      const cid = `pfn-clip-${clipIdx++}`;
+      clips.push(`<clipPath id="${cid}"><rect x="${x + 8}" y="${y}" width="${w - 16}" height="${h}" /></clipPath>`);
+      const fitMax = w - 24;
+      const hasSub = Boolean(sub);
+      const titleY = hasSub ? (h >= 54 ? y + 23 : y + 20) : (y + h / 2 + 4.5);
+      const subY = h >= 54 ? y + 41 : y + 37;
+      return `
+      <g class="pipe-flow-node" tabindex="0" role="button" onclick="${onClickExpr}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${onClickExpr}}">
+        <title>${esc(tooltipText || title)}</title>
+        <rect class="pipe-flow-rect" x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="var(--bg-inset)" stroke="${stroke}" stroke-width="1.5"/>
+        <g clip-path="url(#${cid})">
+          <text x="${x + 12}" y="${titleY}" data-fit="${fitMax}" fill="var(--fg-default)" font-size="12.5" font-weight="600">${esc(title)}</text>
+          ${hasSub ? `<text x="${x + 12}" y="${subY}" data-fit="${fitMax}" fill="var(--fg-muted)" font-size="11">${esc(sub)}</text>` : ''}
+        </g>
       </g>`;
+    };
 
-    const line = (x1, y1, x2, y2) =>
-      `<path d="M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}" fill="none" stroke="var(--border-strong)" stroke-width="1.6"/>`;
+    const line = (x1, y1, x2, y2, stroke = 'var(--border-strong)', dashed = false) =>
+      `<path d="M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}" fill="none" stroke="${stroke}" stroke-width="1.6" ${dashed ? 'stroke-dasharray="4 3"' : ''}/>`;
 
-    const srcLabel = p.input?.sourceType || 'folder';
-    const preLabel = p.preprocess?.enabled ? `${p.preprocess.engine}` : 'Direct';
+    const srcType = p.input?.sourceType || 'folder';
+    const srcDisplayMap = {
+      folder: t('pipe.srcFolder'),
+      files: t('pipe.srcFiles'),
+      script: t('pipe.srcScript'),
+      'previous-run': t('pipe.srcPrev')
+    };
+    const srcDisplayLabel = srcDisplayMap[srcType] || srcType;
+    const hasInput = !!(p.input?.folderPath || p.input?.filePaths?.length || pState.inlineFiles.length || p.input?.previousRunId || srcType === 'script');
+    const inputSub = srcType === 'folder'
+      ? (p.input?.folderPath ? (p.input.folderPath.split(/[\\/]/).filter(Boolean).pop() || p.input.folderPath) : (pState.inlineFiles.length ? t('pipe.stagedFiles', { n: pState.inlineFiles.length }) : t('pipe.folderMissing')))
+      : srcDisplayLabel;
+    const inputStroke = hasInput ? 'var(--border-strong)' : 'var(--warn-fg)';
+
     const recSub = preCount != null ? t('pipe.flowRecords', { n: preCount }) : 'Ready';
-    const profLabel = p.profileKey ? p.profileKey.split('/').pop() : '(no profile)';
+    const preOn = !!p.preprocess?.enabled || srcType === 'script';
+    const preSub = preOn
+      ? `${p.preprocess?.engine || 'powershell'} · ${recSub}`
+      : t('pipe.step2Direct');
+    const profTitle = targetProf?.name || (p.profileKey ? p.profileKey.split('/').pop() : '(no profile)');
+    const profSub = p.profileKey || '-';
 
     let parts = [
-      line(166, midY, 210, midY),
-      line(366, midY, 410, midY),
-      box(16, midY - 28, 150, 56, `Input (${srcLabel})`, p.input?.folderPath ? p.input.folderPath.slice(-18) : srcLabel),
-      box(210, midY - 28, 156, 56, `Preprocess`, `${preLabel} · ${recSub}`, preCount != null ? 'var(--accent-fg)' : 'var(--border-strong)'),
-      box(410, midY - 28, 165, 56, `Profile`, profLabel, 'var(--accent-fg)')
+      line(176, midY, 212, midY),
+      line(376, midY, 412, midY),
+      nodeBox(16, midY - 28, 160, 56, `1. ${t('pipe.step1')} (${srcDisplayLabel})`, inputSub, inputStroke, "focusPipelineStep('input')", t('pipe.inputHeading')),
+      nodeBox(212, midY - 28, 164, 56, `2. ${t('pipe.step2')}`, preSub, preCount != null ? 'var(--accent-fg)' : 'var(--border-strong)', "focusPipelineStep('preprocess')", t('pipe.step2Title')),
+      nodeBox(412, midY - 28, 188, 56, `3. ${profTitle}`, profSub, p.profileKey ? 'var(--accent-fg)' : 'var(--warn-fg)', "focusPipelineStep('decision')", targetProf?.name || p.profileKey)
     ];
 
     routeRows.forEach((r, i) => {
-      const ry = 22 + i * 48;
+      const ry = 16 + i * rowPitch;
       const stroke = colorMap[r.color] || 'var(--border-strong)';
-      const cntTxt = r.count != null ? `${r.count} 件` : '-';
-      parts.push(line(575, midY, 620, ry + 19));
-      parts.push(box(620, ry, 145, 38, r.label.slice(0, 18), cntTxt, stroke));
+      const cntTxt = r.count != null ? t('pipe.recordsCountUnit', { n: r.count }) : r.id;
+      parts.push(line(600, midY, 648, ry + 24, stroke));
+      parts.push(nodeBox(648, ry, 200, 48, r.label, cntTxt, stroke, `focusPipelineStep('post', '${esc(r.id)}')`, t('pipe.flowClickRoute', { route: r.label })));
 
-      const act = actions.find(a => a.trigger === 'route' && (a.routeId || '').toLowerCase() === r.id.toLowerCase())
-        || (i === 0 ? actions.find(a => a.trigger === 'complete') : null);
-      const postTitle = act
-        ? (act.actionType === 'profile' ? `→ ${(act.targetProfileKey || '').split('/').pop()}` : `⚙ ${act.scriptEngine || 'script'}`)
-        : t('pipe.flowNoAction');
+      const routeActs = actions.filter(a => (a.trigger || 'route') === 'route' && (a.routeId || '').toLowerCase() === r.id.toLowerCase());
+      const act = routeActs[0] || null;
+      const extraSuffix = routeActs.length > 1 ? ` (+${routeActs.length - 1})` : '';
+      const postTitle = formatPostNodeTitle(act, extraSuffix);
       const postSub = act ? (act.description || act.actionType) : '';
-      parts.push(line(765, ry + 19, 800, ry + 19));
-      parts.push(box(800, ry, 145, 38, postTitle.slice(0, 20), postSub.slice(0, 20)));
+      const postStroke = act ? stroke : 'var(--border-muted)';
+      parts.push(line(848, ry + 24, 886, ry + 24, act ? stroke : 'var(--border-muted)', !act));
+      parts.push(nodeBox(886, ry, 218, 48, postTitle, postSub, postStroke, `focusPipelineStep('post', '${esc(r.id)}', '${esc(act?.id || '')}')`, postTitle));
+
+      if (hasNested && act && act.actionType === 'profile') {
+        const nestedActs = (act.postActions || []).filter(c => c.enabled !== false && c.actionType !== 'none');
+        if (nestedActs.length) {
+          const firstChild = nestedActs[0];
+          const childProf = getProfileByKey(act.targetProfileKey);
+          const childRoute = (firstChild.trigger || 'route') === 'route'
+            ? childProf?.routes?.find(cr => cr.id.toLowerCase() === (firstChild.routeId || '').toLowerCase())
+            : null;
+          const childRouteLabel = childRoute?.label || (firstChild.trigger === 'complete' ? t('pipe.triggerComplete') : firstChild.routeId || '');
+          const childActionShort = formatPostNodeTitle(firstChild);
+          const nestedTitle = childRouteLabel ? `${childRouteLabel} → ${childActionShort}` : childActionShort;
+          const nestedSub = nestedActs.length > 1
+            ? t('pipe.nestedCountBadge', { n: nestedActs.length })
+            : (firstChild.description || t('pipe.nestedHeading', { profile: childProf?.name || '' }));
+          const nestedStroke = childRoute ? (colorMap[childRoute.color] || stroke) : stroke;
+          parts.push(line(1104, ry + 24, 1136, ry + 24, nestedStroke));
+          parts.push(nodeBox(1136, ry, 208, 48, nestedTitle, nestedSub, nestedStroke, `focusPipelineStep('post', '${esc(r.id)}', '${esc(act.id)}')`, nestedTitle));
+        }
+      }
     });
 
-    svg.innerHTML = parts.join('');
+    if (completeActions.length) {
+      const cy = 16 + routeRows.length * rowPitch;
+      const cAct = completeActions[0];
+      const extra = completeActions.length > 1 ? ` (+${completeActions.length - 1})` : '';
+      const cTitle = formatPostNodeTitle(cAct, extra);
+      parts.push(line(600, midY, 886, cy + 24, 'var(--border-strong)', true));
+      parts.push(nodeBox(886, cy, 218, 48, cTitle, t('pipe.triggerComplete'), 'var(--border-strong)', "focusPipelineStep('post', '__complete__')", t('pipe.laneCompleteTitle')));
+    }
+
+    svg.innerHTML = `<defs>${clips.join('')}</defs>${parts.join('')}`;
+    if (typeof fitFlowTexts === 'function') fitFlowTexts(svg);
   }
 
   /* Exports */
@@ -1804,31 +2304,164 @@ output_records = rows`
     URL.revokeObjectURL(url);
   }
 
-  /* Subtabs, Stepper, Modals */
+  /* Subtabs, Accordions, Modals */
   function switchPipelineSubTab(name) {
     pState.activeSubTab = name;
-    document.querySelectorAll('.pipe-subtab-btn').forEach(b => {
-      b.classList.toggle('active', b.dataset.subtab === name);
+    document.querySelectorAll('.pipeline-mode-tabs .nav-tab').forEach(b => {
+      const active = b.dataset.subtab === name;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
     });
     document.querySelectorAll('.pipe-subpanel').forEach(p => {
       p.classList.toggle('hidden', p.id !== `pipeSubPanel-${name}`);
     });
   }
 
+  function applyOpenStepsToDom() {
+    document.querySelectorAll('.pipe-acc-card').forEach(card => {
+      const step = card.dataset.accStep;
+      const open = pState.openSteps.has(step);
+      card.classList.toggle('is-collapsed', !open);
+      const head = card.querySelector('.pipe-acc-head');
+      if (head) head.setAttribute('aria-expanded', String(open));
+    });
+    updateAllStepsToggleBtn();
+  }
+
+  function updateAllStepsToggleBtn() {
+    const btn = document.getElementById('pipeToggleAllStepsBtn');
+    if (!btn) return;
+    const allOpen = ['input', 'preprocess', 'decision', 'post'].every(s => pState.openSteps.has(s));
+    btn.textContent = t(allOpen ? 'pipe.collapseAll' : 'pipe.expandAll');
+  }
+
+  function setPipelineStepOpen(stepId, open) {
+    if (open) pState.openSteps.add(stepId);
+    else pState.openSteps.delete(stepId);
+    applyOpenStepsToDom();
+  }
+
+  function togglePipelineStep(stepId) {
+    setPipelineStepOpen(stepId, !pState.openSteps.has(stepId));
+  }
+
+  function toggleAllPipelineSteps() {
+    const all = ['input', 'preprocess', 'decision', 'post'];
+    const allOpen = all.every(s => pState.openSteps.has(s));
+    pState.openSteps = allOpen ? new Set() : new Set(all);
+    applyOpenStepsToDom();
+  }
+
+  function flashElement(el) {
+    if (!el) return;
+    el.classList.remove('is-flash');
+    void el.offsetWidth;
+    el.classList.add('is-flash');
+    setTimeout(() => el.classList.remove('is-flash'), 1100);
+  }
+
+  function focusPipelineStep(stepId, routeId = '', expandActionId = '') {
+    switchPipelineSubTab('setup');
+    setPipelineStepOpen(stepId, true);
+    if (expandActionId) {
+      pState.expandedPostActions.add(expandActionId);
+      renderPostActionsEditor();
+    }
+    const stepMap = {
+      input: 'pipeStepInput',
+      preprocess: 'pipeStepPreprocess',
+      decision: 'pipeStepDecision',
+      post: 'pipeStepPost'
+    };
+    const targetLane = routeId
+      ? document.querySelector(`.pipe-route-lane[data-route-lane="${CSS.escape(routeId)}"]`)
+      : null;
+    const el = targetLane || document.getElementById(stepMap[stepId] || '');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      flashElement(el);
+    }
+  }
+
   function scrollToPipelineStep(elId) {
     document.getElementById(elId)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  function updateStepperBadges() {
-    const setDone = (step, done) => {
-      const btn = document.querySelector(`.pipe-step[data-step="${step}"]`);
-      btn?.classList.toggle('is-done', !!done);
-    };
+  function updateStepSummaries() {
     const p = pState.pipeline;
-    setDone('input', !!(p.input?.folderPath || p.input?.filePaths?.length || pState.inlineFiles.length || p.input?.previousRunId || p.input?.sourceType === 'script'));
-    setDone('preprocess', !!pState.previewResult?.success);
-    setDone('decision', !!pState.runResult && !pState.runResult.errorMessage);
-    setDone('post', (pState.runResult?.postActionResults || []).some(a => a.status === 'ok'));
+    const srcType = p.input?.sourceType || 'folder';
+    let inSummary = '';
+    let inDot = 'is-idle';
+    if (srcType === 'folder') {
+      if (p.input?.folderPath) {
+        inSummary = `${t('pipe.srcFolder')}: ${p.input.folderPath}`;
+        inDot = 'is-ok';
+      } else if (pState.inlineFiles.length) {
+        inSummary = t('pipe.stagedFiles', { n: pState.inlineFiles.length });
+        inDot = 'is-ok';
+      } else {
+        inSummary = `${t('pipe.srcFolder')} · ${t('pipe.folderMissing')}`;
+        inDot = 'is-warn';
+      }
+    } else if (srcType === 'files') {
+      const cnt = (p.input?.filePaths?.length || 0) + pState.inlineFiles.length;
+      inSummary = cnt ? `${t('pipe.srcFiles')} (${cnt})` : t('pipe.srcFiles');
+      inDot = cnt ? 'is-ok' : 'is-warn';
+    } else if (srcType === 'script') {
+      inSummary = t('pipe.srcScript');
+      inDot = 'is-ok';
+    } else if (srcType === 'previous-run') {
+      inSummary = p.input?.previousRunId ? `${t('pipe.srcPrev')}: ${p.input.previousRunId}` : t('pipe.srcPrev');
+      inDot = p.input?.previousRunId ? 'is-ok' : 'is-warn';
+    }
+
+    const preEnabled = !!p.preprocess?.enabled || srcType === 'script';
+    const preSummary = preEnabled
+      ? `${p.preprocess?.engine || 'powershell'}${p.preprocess?.contextTemplate ? ' + template' : ''}`
+      : t('pipe.step2Direct');
+    const preDot = preEnabled ? 'is-ok' : 'is-idle';
+
+    const targetProf = getProfileByKey(p.profileKey);
+    const decSummary = targetProf
+      ? `${targetProf.name} (${(targetProf.routes || []).length} routes)`
+      : (p.profileKey || '-');
+    const decDot = p.profileKey ? 'is-ok' : 'is-warn';
+
+    let activeCount = 0;
+    let mismatchCount = 0;
+    const countTree = (actions, profKey) => {
+      const profRoutes = getProfileByKey(profKey)?.routes || [];
+      const routeIdsLower = new Set(profRoutes.map(r => r.id.toLowerCase()));
+      for (const a of actions || []) {
+        if (a.enabled !== false && a.actionType !== 'none') activeCount++;
+        if (profRoutes.length && (a.trigger || 'route') === 'route' && !routeIdsLower.has((a.routeId || '').toLowerCase())) {
+          mismatchCount++;
+        }
+        if (a.actionType === 'profile' && a.targetProfileKey && a.postActions?.length) {
+          countTree(a.postActions, a.targetProfileKey);
+        }
+      }
+    };
+    countTree(p.postActions || [], p.profileKey);
+    const postSummary = mismatchCount > 0
+      ? `${t('pipe.actionCount', { n: activeCount })} · ${t('pipe.actionWarnCount', { n: mismatchCount })}`
+      : (activeCount ? t('pipe.actionCount', { n: activeCount }) : t('pipe.actionNone'));
+    const postDot = mismatchCount > 0 ? 'is-warn' : (activeCount ? 'is-ok' : 'is-idle');
+
+    const apply = (sumId, dotId, text, dotCls) => {
+      const s = document.getElementById(sumId);
+      if (s) s.textContent = text;
+      const d = document.getElementById(dotId);
+      if (d) d.className = `pipe-acc-dot ${dotCls}`;
+    };
+    apply('pipeSummaryInput', 'pipeDotInput', inSummary, inDot);
+    apply('pipeSummaryPre', 'pipeDotPre', preSummary, preDot);
+    apply('pipeSummaryDec', 'pipeDotDec', decSummary, decDot);
+    apply('pipeSummaryPost', 'pipeDotPost', postSummary, postDot);
+  }
+
+  function updateStepperBadges() {
+    updateStepSummaries();
   }
 
   function openModalById(id) {
@@ -1867,6 +2500,11 @@ output_records = rows`
   function openPipelinesTab() {
     if (typeof navigateTo === 'function') navigateTo('pipeline');
   }
+
+  document.fonts?.ready.then(() => {
+    const s = document.getElementById('pipelineFlowSvg');
+    if (s && typeof fitFlowTexts === 'function') fitFlowTexts(s);
+  });
 
   // Close column picker popover when clicking outside
   document.addEventListener('click', e => {
@@ -1931,8 +2569,14 @@ output_records = rows`
     submitAdhocScriptModal,
     useSelectedAsNextInput,
     addPipelinePostAction,
+    addPipelinePostActionForRoute,
     removePipelinePostAction,
+    togglePostActionCard,
     updatePostActionField,
+    togglePipelineStep,
+    toggleAllPipelineSteps,
+    focusPipelineStep,
+    onPipelineProfileSelectChanged,
     runConfiguredPostActionNow,
     executeConfirmedScriptAction,
     approvePendingPostAction,
@@ -1941,7 +2585,11 @@ output_records = rows`
     exportPipelineJson,
     openPipelineAiModal,
     onPipelineProfileContextChanged: () => {
-      if (pState.initialized) refreshProfileSelects();
+      pState.profileCache.clear();
+      if (pState.initialized) {
+        refreshProfileSelects();
+        ensurePipelineProfilesLoaded();
+      }
       renderPipelineTree();
     },
     renderPipelineUi: () => {
@@ -1954,6 +2602,7 @@ output_records = rows`
       renderPipelineResultsTable();
       renderPostResults();
       renderPipelineFlowDiagram();
+      updateStepSummaries();
     }
   });
 

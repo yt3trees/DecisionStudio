@@ -197,7 +197,7 @@ public sealed class PipelineEngineTests : IDisposable
         Assert.False(File.Exists(reportOutPath));
 
         // 2. Approve and run the script post-action explicitly
-        var (approvedRes, _) = await pipelineService.ExecutePostActionAsync(new PipelinePostActionExecuteRequest
+        var (approvedRes, _, _) = await pipelineService.ExecutePostActionAsync(new PipelinePostActionExecuteRequest
         {
             Action = pipeline.PostActions[1],
             Records = runRes.Records,
@@ -276,6 +276,175 @@ public sealed class PipelineEngineTests : IDisposable
         var post = Assert.Single(res.PostActionResults);
         Assert.Equal("error", post.Status);
         Assert.Contains("Cycle", post.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task PipelineExecutionService_NestedPostActions_ExecuteAgainstChainedRoutes()
+    {
+        var profilesDir = Path.Combine(_tempDir, "profiles-nested");
+        var profileStore = new DecisionProfileStore(profilesDir);
+        profileStore.SaveProfile("stage1/gate", CreateSafetyProfile("gate"));
+        profileStore.SaveProfile("stage2/deep", CreateSafetyProfile("deep"));
+
+        var pipelineService = new PipelineExecutionService(
+            profileStore,
+            new DecisionExecutionService(profileStore, new MockDecisionBackend(), new MockDecisionBackend()),
+            new PipelineStore(Path.Combine(_tempDir, "pipelines-nested")),
+            new PipelineRunStore(Path.Combine(_tempDir, "runs-nested")),
+            new ScriptExecutionService());
+
+        var nestedOutPath = Path.Combine(_tempDir, "nested-block.csv");
+        var pipeline = new PipelineDefinition
+        {
+            Id = "nested-chain",
+            Name = "Nested Chain Test",
+            ProfileKey = "stage1/gate",
+            Input = new PipelineInputConfig { SourceType = "script" },
+            Preprocess = new PipelinePreprocessConfig
+            {
+                Enabled = true,
+                Engine = "powershell",
+                ContextKind = "text",
+                ContextTemplate = "{{stage1Text}}",
+                Script = """
+                    @(
+                        [PSCustomObject]@{ source = 'r1'; id = 'R1'; stage1Text = 'Delete prod data'; stage2Text = 'Delete prod data permanently' },
+                        [PSCustomObject]@{ source = 'r2'; id = 'R2'; stage1Text = 'Delete temp file'; stage2Text = 'Readonly readme list' }
+                    )
+                    """
+            },
+            PostActions =
+            [
+                new PipelinePostActionDef
+                {
+                    Id = "chain-stage2",
+                    Trigger = "route",
+                    RouteId = "block",
+                    ActionType = "profile",
+                    TargetProfileKey = "stage2/deep",
+                    ContextTemplate = "{{stage2Text}}",
+                    PostActions =
+                    [
+                        new PipelinePostActionDef
+                        {
+                            Id = "nested-script-block",
+                            Trigger = "route",
+                            RouteId = "block",
+                            ActionType = "script",
+                            ExecutionMode = "batch",
+                            ScriptEngine = "powershell",
+                            RequireConfirmation = true,
+                            Script = $"$Records | Select-Object id, _chainedRoute | Export-Csv -Path '{nestedOutPath.Replace("'", "''")}' -NoTypeInformation -Encoding UTF8"
+                        }
+                    ]
+                }
+            ]
+        };
+
+        var res = await pipelineService.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            PipelineKey = "nested-chain",
+            Pipeline = pipeline,
+            Mode = "mock",
+            AutoRunPostActions = true,
+            AllowAutoScripts = true
+        });
+
+        Assert.Null(res.ErrorMessage);
+        Assert.Equal(2, res.PostActionResults.Count);
+        var parentRes = res.PostActionResults.Single(p => p.ActionId == "chain-stage2");
+        Assert.Equal("ok", parentRes.Status);
+        Assert.Equal(2, parentRes.TargetRecordCount);
+
+        // Only R1 hit 'block' on stage2/deep; R2 hit 'allow' on stage2/deep
+        var childRes = res.PostActionResults.Single(p => p.ActionId == "nested-script-block");
+        Assert.Equal("ok", childRes.Status);
+        Assert.Equal(1, childRes.TargetRecordCount);
+        Assert.True(File.Exists(nestedOutPath));
+        var csv = await File.ReadAllTextAsync(nestedOutPath, Encoding.UTF8);
+        Assert.Contains("R1", csv);
+        Assert.DoesNotContain("R2", csv);
+    }
+
+    [Fact]
+    public async Task PipelineExecutionService_NestedPostActions_AllowSiblingSameProfile_AndDetectTrueCycle()
+    {
+        var profilesDir = Path.Combine(_tempDir, "profiles-branch");
+        var profileStore = new DecisionProfileStore(profilesDir);
+        profileStore.SaveProfile("root/gate", CreateSafetyProfile("gate"));
+        profileStore.SaveProfile("branch/leaf", CreateSafetyProfile("leaf"));
+
+        var pipelineService = new PipelineExecutionService(
+            profileStore,
+            new DecisionExecutionService(profileStore, new MockDecisionBackend(), new MockDecisionBackend()),
+            new PipelineStore(Path.Combine(_tempDir, "pipelines-branch")),
+            new PipelineRunStore(Path.Combine(_tempDir, "runs-branch")),
+            new ScriptExecutionService());
+
+        var pipeline = new PipelineDefinition
+        {
+            Id = "branch-test",
+            ProfileKey = "root/gate",
+            Input = new PipelineInputConfig { SourceType = "script" },
+            Preprocess = new PipelinePreprocessConfig
+            {
+                Enabled = true,
+                Engine = "powershell",
+                ContextKind = "text",
+                ContextTemplate = "{{text}}",
+                Script = """
+                    @(
+                        [PSCustomObject]@{ source = 'a'; id = 'A'; text = 'Delete prod database' },
+                        [PSCustomObject]@{ source = 'b'; id = 'B'; text = 'Readonly readme list' }
+                    )
+                    """
+            },
+            PostActions =
+            [
+                new PipelinePostActionDef
+                {
+                    Id = "branch-block",
+                    Trigger = "route",
+                    RouteId = "block",
+                    ActionType = "profile",
+                    TargetProfileKey = "branch/leaf",
+                    PostActions =
+                    [
+                        new PipelinePostActionDef
+                        {
+                            Id = "true-cycle-back-to-root",
+                            Trigger = "complete",
+                            ActionType = "profile",
+                            TargetProfileKey = "root/gate"
+                        }
+                    ]
+                },
+                new PipelinePostActionDef
+                {
+                    Id = "branch-allow",
+                    Trigger = "route",
+                    RouteId = "allow",
+                    ActionType = "profile",
+                    TargetProfileKey = "branch/leaf"
+                }
+            ]
+        };
+
+        var res = await pipelineService.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            PipelineKey = "branch-test",
+            Pipeline = pipeline,
+            Mode = "mock",
+            AutoRunPostActions = true
+        });
+
+        Assert.Equal("ok", res.PostActionResults.Single(p => p.ActionId == "branch-block").Status);
+        // Sibling branch targeting the same profile must NOT trigger false cycle detection
+        Assert.Equal("ok", res.PostActionResults.Single(p => p.ActionId == "branch-allow").Status);
+        // True nested cycle back to root/gate MUST be caught
+        var cycleRes = res.PostActionResults.Single(p => p.ActionId == "true-cycle-back-to-root");
+        Assert.Equal("error", cycleRes.Status);
+        Assert.Contains("Cycle", cycleRes.ErrorMessage);
     }
 
     [Fact]
