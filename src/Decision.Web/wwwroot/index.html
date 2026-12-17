@@ -195,10 +195,21 @@
           </div>
         </section>
 
+        <aside id="nodeEditor" class="node-editor hidden" aria-labelledby="nodeEditorTitle">
+          <div class="inspector-head">
+            <h2 id="nodeEditorTitle"></h2>
+            <button class="btn btn-ghost btn-sm" type="button" onclick="closeNodeEditor(true)">
+              <span data-i18n="flow.backToRun">Back to run</span><kbd>Esc</kbd>
+            </button>
+          </div>
+          <div id="nodeEditorBody" class="node-editor-body"></div>
+        </aside>
+
         <!-- Run inspector -->
         <aside id="inspector" class="inspector" aria-label="Run and results" data-i18n-aria-label="inspector.aria">
           <div class="inspector-head">
             <h2 data-i18n="inspector.heading">Run</h2>
+            <button class="icon-btn input-sheet-close" type="button" onclick="closeNodeEditor(true)" data-i18n-aria-label="modal.close" aria-label="Close">✕</button>
             <span id="playRouteBadge" class="badge">-</span>
           </div>
 
@@ -317,7 +328,7 @@
                 </label>
                 <label class="field">
                   <span><span data-i18n="field.primary">Primary question (gate axis)</span> <span class="field-key">primaryQuestion</span></span>
-                  <select id="editPrimaryQuestion" class="input mono" onchange="syncProfileMetaFromEditor()"></select>
+                  <select id="editPrimaryQuestion" class="input mono" onchange="setPrimaryQuestion(this.value)"></select>
                 </label>
                 <label class="field">
                   <span><span data-i18n="field.model">Model (blank = default model)</span> <span class="field-key">model</span></span>
@@ -327,15 +338,15 @@
                 <div class="field">
                   <span><span data-i18n="field.threshold">Gate threshold</span> <span class="field-key">threshold</span> <span data-i18n="field.thresholdHint"></span></span>
                   <div class="range-input-row">
-                    <input id="editThresholdRange" type="range" min="0.10" max="0.95" step="0.05" value="0.75" oninput="syncThresholdPair('range', this.value)" />
-                    <input id="editThreshold" type="number" min="0" max="1" step="0.05" class="input mono num-compact" oninput="syncThresholdPair('number', this.value)" />
+                    <input id="editThresholdRange" type="range" min="0.10" max="0.95" step="0.05" value="0.75" data-i18n-aria-label="field.threshold" oninput="syncThresholdPair(this.value)" />
+                    <input id="editThreshold" type="number" min="0.05" max="0.99" step="0.01" class="input mono num-compact" data-i18n-aria-label="field.threshold" oninput="syncProfileMetaFromEditor()" onchange="this.value=state.doc.profile.threshold.toFixed(2)" />
                   </div>
                 </div>
                 <div class="field">
                   <span><span data-i18n="field.warnBand">Warn band</span> <span class="field-key">warnBand</span> <span data-i18n="field.warnBandHint"></span></span>
                   <div class="range-input-row">
-                    <input id="editWarnBandRange" type="range" min="0.00" max="0.50" step="0.05" value="0.15" oninput="syncWarnBandPair('range', this.value)" />
-                    <input id="editWarnBand" type="number" min="0" max="0.5" step="0.05" class="input mono num-compact" oninput="syncWarnBandPair('number', this.value)" />
+                    <input id="editWarnBandRange" type="range" min="0.00" max="0.45" step="0.05" value="0.15" data-i18n-aria-label="field.warnBand" oninput="syncWarnBandPair(this.value)" />
+                    <input id="editWarnBand" type="number" min="0" max="0.45" step="0.01" class="input mono num-compact" data-i18n-aria-label="field.warnBand" oninput="syncProfileMetaFromEditor()" onchange="this.value=state.doc.profile.warnBand.toFixed(2)" />
                   </div>
                 </div>
               </div>

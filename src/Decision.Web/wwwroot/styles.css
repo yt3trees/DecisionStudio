@@ -858,15 +858,6 @@ button, select, input, textarea { font-family: inherit; }
   box-shadow: inset 0 0 0 1px rgba(210, 153, 34, 0.18);
 }
 
-@keyframes flashFocusRing {
-  0% { box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.85); border-color: var(--accent-fg); }
-  100% { box-shadow: 0 0 0 0 rgba(88, 166, 255, 0); }
-}
-
-.flash-focus {
-  animation: flashFocusRing 1.4s ease-out;
-}
-
 .sub-card-title-group {
   display: flex;
   align-items: center;
@@ -1377,7 +1368,7 @@ kbd {
 .icon-btn:hover { background: var(--bg-elevated); border-color: transparent; color: var(--fg-default); }
 
 /* Cards */
-.canvas-card, .inspector, .editor-area .panel-card, .panel-card {
+.canvas-card, .inspector, .node-editor, .editor-area .panel-card, .panel-card {
   background: var(--bg-subtle);
   border: 1px solid var(--border-muted);
   border-radius: var(--radius-panel);
@@ -1433,6 +1424,9 @@ kbd {
 .tc-pill-btn.active { background: var(--accent-subtle); border-color: rgba(91, 99, 255, 0.55); color: var(--fg-default); }
 
 .svg-node:is(:hover, :focus-visible) .node-rect { stroke: var(--accent-fg); stroke-width: 2; }
+.svg-node[aria-pressed="true"] .node-rect {
+  outline: 2px solid var(--accent-fg); outline-offset: 3px; border-radius: 10px;
+}
 .svg-node { transition: opacity 0.15s; }
 
 /* Inspector */
@@ -1636,6 +1630,59 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
   .inspector-section-head { grid-area: sechead; }
   #playAnswersList { grid-area: answers; }
   .inspector-foot { grid-area: foot; }
+}
+
+/* The selected node shares the run column. Only the form scrolls. */
+.node-editor {
+  grid-area: inspector; position: sticky; top: 0; min-width: 0;
+  max-height: calc(100dvh - 40px); display: flex; flex-direction: column;
+  border-color: var(--border-strong); overflow-wrap: anywhere;
+}
+.node-editor .inspector-head {
+  padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--border-default);
+}
+.node-editor-body { overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+.node-editor-body > :is(.sub-card, .panel-card) { padding: 0; border: none; background: transparent; }
+.node-editor .sub-card-head { flex-wrap: wrap; margin-bottom: 14px; }
+.node-editor .sub-card-head > div { min-width: 0; }
+.node-editor .form-grid-2 { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.node-editor .form-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.node-editor :is(.field, .input-sm, .range-input-row input) { min-width: 0; }
+.node-editor .row-editor-item { grid-template-columns: minmax(0, 1fr) auto; }
+.node-editor .row-editor-item input:nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+.node-editor .row-editor-item + .row-editor-item { margin-top: 12px; }
+.node-editor .row-list-wrap, .node-editor .custom-cond-box { margin-top: 14px; }
+.node-editor .route-cond-preview { margin-bottom: 14px; }
+.node-editor :is(.route-drag-handle, .step-heading, .step-hint, .field-key, .field:has(#editName, #editId, #editModel, #editDescription)) { display: none; }
+.node-editor .preset-group > span { flex-basis: 100%; }
+.node-editor .preset-group { gap: 4px; }
+.node-editor .chip-btn { padding-inline: 7px; }
+.node-editor .swatch { width: 22px; height: 22px; border-radius: 50%; border: none; cursor: pointer; }
+.node-editor .swatch.active { outline: 2px solid var(--fg-default); outline-offset: 2px; }
+.node-editor .color-swatches { gap: 10px; padding: 5px 4px; }
+.node-editor-slot { width: 100%; justify-content: space-between; overflow-wrap: anywhere; }
+.node-editor-slot span:last-child { color: var(--accent-fg); flex-shrink: 0; }
+.sub-card textarea.input { resize: vertical; line-height: 1.5; }
+.node-editor textarea.input { field-sizing: content; min-height: 5em; max-height: 14em; }
+.node-editor textarea[data-edit-focus] { min-height: 7em; }
+.input-sheet-close { display: none; }
+@container workspace (max-width: 1030px) {
+  .node-editor, .inspector.is-input-open {
+    position: sticky; top: auto; bottom: 0;
+    max-height: clamp(196px, 100dvh - 550px, 48dvh); z-index: 40; box-shadow: var(--shadow-float);
+    border-color: var(--border-strong);
+  }
+  .inspector.is-input-open { overscroll-behavior: contain; }
+  .node-editor .inspector-head { padding-block: 6px; }
+  .node-editor-body { padding-block: 10px; }
+  .node-editor .sub-card-head { margin-bottom: 6px; }
+  .node-editor textarea[data-edit-focus] { min-height: 5em; }
+  .is-input-open .input-sheet-close { display: inline-flex; order: 1; }
+}
+@container workspace (min-width: 620px) and (max-width: 1030px) {
+  .node-editor .form-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .node-editor .row-editor-item { grid-template-columns: 140px minmax(0, 1fr) auto; }
+  .node-editor .row-editor-item input:nth-child(2) { grid-area: auto; }
 }
 
 /* Mode switch sits beside the run button */

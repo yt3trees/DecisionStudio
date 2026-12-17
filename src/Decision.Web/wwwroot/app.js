@@ -7,6 +7,7 @@ const state = {
   dirty: false,
   selectedCaseIndex: 0,
   lastExecution: null,
+  nodeEditor: null,
   playRunHistory: {},
   playRunStamps: new WeakMap(),
   playRunSeq: 0,
@@ -563,6 +564,7 @@ function toggleSidebar() {
 }
 
 function focusPlayground() {
+  closeNodeEditor();
   const ta = document.getElementById('playContextText');
   ta.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   ta.focus();
@@ -661,7 +663,10 @@ async function init() {
     if (cmd) {
       e.preventDefault();
       handleCommand(cmd);
-    } else if (e.key === 'Escape') {
+    } else if (e.key === 'Escape' && !e.isComposing) {
+      if (!getTopOpenModal() && !state.playAbort && !document.querySelector('.sidebar-open')) {
+        closeNodeEditor(true);
+      }
       document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden'));
       document.getElementById('appShell').classList.remove('sidebar-open');
     }
@@ -726,6 +731,7 @@ async function loadTree(autoSelectFirst = false) {
       await selectProfile(first.path, { force: true });
     } else {
       state.selectedKey = null;
+      closeNodeEditor();
       state.doc = null;
       showEmptyState(true);
     }
@@ -1193,6 +1199,7 @@ async function selectProfile(key, opts = {}) {
   }
   try {
     const doc = await api(`/api/profiles/${encodeURI(key)}`);
+    closeNodeEditor();
     state.selectedKey = doc.profileKey;
     state.doc = doc;
     state.selectedCaseIndex = 0;
@@ -1350,6 +1357,7 @@ async function runAllTests() {
 
 async function runPlayground() {
   if (!state.doc) return;
+  if (state.nodeEditor?.key !== 'input') closeNodeEditor();
   const contextKind = document.getElementById('playContextKind').value;
   const contextText = document.getElementById('playContextText').value;
   const runBtn = document.getElementById('playRunBtn');
@@ -2062,6 +2070,7 @@ function toggleFlowCollapsed(force) {
   if (!card) return;
   const collapsed = typeof force === 'boolean' ? force : !card.classList.contains('is-collapsed');
   card.classList.toggle('is-collapsed', collapsed);
+  if (collapsed) closeNodeEditor();
   updateFlowCollapseButton();
   localStorage.setItem('decision.flowCollapsed', collapsed ? '1' : '0');
   if (!collapsed) renderFlowDiagram();
@@ -2156,10 +2165,11 @@ function renderFlowDiagram() {
   const textX = compact ? 40 : 54;
   const label = (x, y, width, value, color = fc.text, size = 13, weight = 550) =>
     `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${color}" data-fit="${width}">${esc(value)}</text>`;
-  function node(key, x, y, width, height, action, heading, detail, content, tone) {
+  function node(key, x, y, width, height, heading, detail, content, tone) {
     details.set(key, { heading, detail });
     return `<g class="svg-node" data-node="${key}" transform="translate(${x} ${y})" role="button" tabindex="0"
-               aria-label="${esc(heading + ' · ' + detail)}" onclick="${action}">
+               aria-label="${esc(heading + ' · ' + detail)}" aria-pressed="${state.nodeEditor?.key === key}"
+               aria-controls="${key === 'input' ? 'inspector' : 'nodeEditor'}">
       <rect class="node-rect" width="${width}" height="${height}" rx="10" fill="${tone?.fill || fc.node}" stroke="${tone?.stroke || fc.line}"/>
       ${content}
     </g>`;
@@ -2167,7 +2177,7 @@ function renderFlowDiagram() {
 
   const inputTitle = activeCase ? activeCase.id : t('flow.inputText');
   const contextKind = document.getElementById('playContextKind').value;
-  out += node('input', inX, midY - 54, inW, 108, 'focusPlayground()', inputTitle, ctxPreview,
+  out += node('input', inX, midY - 54, inW, 108, inputTitle, ctxPreview,
     icon('input', info)
     + label(textX, 29, inW - textX - 8, inputTitle)
     + label(textX, 47, inW - textX - 8, contextKind, fc.muted, 12, 400)
@@ -2207,7 +2217,7 @@ function renderFlowDiagram() {
     const thX = textX + barW * th;
     const heading = `${q.name} (${kind})${valueText ? ' · ' + valueText : ''}`;
     const detail = (isPrimary ? t('flow.primaryPrefix') : '') + (q.instructions || t('flow.clickToEdit'));
-    out += node(`q${idx}`, qX, y, qW, rowH, `focusEditorSection('q-card-${idx}')`, heading, detail,
+    out += node(`q${idx}`, qX, y, qW, rowH, heading, detail,
       icon(kind, kindStyle)
       + label(textX, 23, barW, q.name)
       + label(textX, 43, barW, valueText || kind, kindStyle.text, 12, 550)
@@ -2218,7 +2228,7 @@ function renderFlowDiagram() {
 
   const primP = exec?.primaryProbability;
   const gateDetail = t('flow.gateTooltip', { th: th.toFixed(2), warn: warnTh.toFixed(2), question: primary || '-', value: primP != null ? ` = ${Number(primP).toFixed(2)}` : '' });
-  out += node('gate', gX, midY - 54, gW, 108, "focusEditorSection('gate-settings-card')",
+  out += node('gate', gX, midY - 54, gW, 108,
     t('flow.gateTitle'), gateDetail,
     icon('gate', info)
     + label(textX, 29, gW - textX - 10, t('tile.threshold'), info.text, 12, 500)
@@ -2242,7 +2252,7 @@ function renderFlowDiagram() {
     const condition = compact && primary && !r.condition?.isDefault && r.condition?.question === primary
       ? condDesc.slice(primary.length).trim()
       : condDesc;
-    out += node(`r${idx}`, rX, y, rW, rowH, `focusEditorSection('r-card-${idx}')`,
+    out += node(`r${idx}`, rX, y, rW, rowH,
       heading, `${condDesc} · ${r.description || r.id}`,
       icon(active ? 'boolean' : 'route', c)
       + label(textX, 29, rW - textX - 10, heading, active ? c.text : fc.soft)
@@ -2274,6 +2284,7 @@ function renderFlowDiagram() {
     [...svg.querySelectorAll('[data-node^="r"]')]
   ].filter(column => column.length);
   for (const item of nodes) {
+    item.onclick = () => openNodeEditor(item.dataset.node);
     item.onpointerenter = item.onfocus = () => preview(item);
     item.onpointerleave = () => preview(svg.querySelector('.svg-node:focus'));
     item.onblur = () => preview(svg.querySelector('.svg-node:hover'));
@@ -2323,17 +2334,88 @@ document.fonts?.ready.then(() => renderFlowDiagram());
 new MutationObserver(() => renderFlowDiagram())
   .observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-mode'] });
 
-function focusEditorSection(elementId) {
-  switchTab('editor');
-  requestAnimationFrame(() => {
-    const el = document.getElementById(elementId);
-    if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    el.classList.remove('flash-focus');
-    void el.offsetWidth;
-    el.classList.add('flash-focus');
-    setTimeout(() => el.classList.remove('flash-focus'), 1400);
-  });
+function openNodeEditor(key) {
+  closeNodeEditor();
+  state.nodeEditor = { key };
+  document.querySelector(`#flowSvg [data-node="${key}"]`)?.setAttribute('aria-pressed', 'true');
+  const inspector = document.getElementById('inspector');
+  if (key === 'input') {
+    inspector.classList.add('is-input-open');
+    inspector.scrollTop = 0;
+    document.getElementById('playContextText').focus({ preventScroll: true });
+    return;
+  }
+
+  inspector.classList.add('hidden');
+  document.getElementById('nodeEditor').classList.remove('hidden');
+  const isQuestion = key.startsWith('q');
+  if (key !== 'gate') {
+    const list = isQuestion ? 'questions' : 'routes';
+    state.nodeEditor.list = list;
+    state.nodeEditor.item = state.doc.profile[list][Number(key.slice(1))];
+  }
+  const title = document.getElementById('nodeEditorTitle');
+  title.dataset.i18n = key === 'gate' ? 'flow.editGate' : isQuestion ? 'flow.editQuestion' : 'flow.editRoute';
+  title.textContent = t(title.dataset.i18n);
+  const card = document.getElementById(key === 'gate' ? 'gate-settings-card' : `${key[0]}-card-${key.slice(1)}`);
+  mountEditorCard(card);
+  const body = document.getElementById('nodeEditorBody');
+  const field = card.querySelector('#editThreshold, [data-edit-focus]');
+  body.scrollTop = 0;
+  field.focus({ preventScroll: true });
+  // Keep the field visible in short panels without scrolling the workspace.
+  const bounds = field.getBoundingClientRect();
+  const panel = body.getBoundingClientRect();
+  if (bounds.bottom > panel.bottom) body.scrollTop = Math.max(0, bounds.top - panel.top - 32);
+}
+
+// Move the live form so the builder and inspector always use the same draft and controls.
+function mountEditorCard(card) {
+  const slot = document.createElement('button');
+  slot.className = 'btn btn-default node-editor-slot';
+  slot.type = 'button';
+  const label = document.createElement('span');
+  if (state.nodeEditor.key === 'gate') {
+    label.dataset.i18n = 'step1.heading';
+    label.textContent = t('step1.heading');
+  } else {
+    label.textContent = card.querySelector('.sub-card-head .mono').textContent;
+  }
+  const action = document.createElement('span');
+  action.dataset.i18n = 'flow.editHere';
+  action.textContent = t('flow.editHere');
+  slot.append(label, action);
+  slot.onclick = () => {
+    closeNodeEditor();
+    card.querySelector('input')?.focus({ preventScroll: true });
+  };
+  card.replaceWith(slot);
+  document.getElementById('nodeEditorBody').replaceChildren(card);
+  state.nodeEditor.slot = slot;
+}
+
+// List renders replace the slot. Follow the selected object across moves and removals.
+function refreshEditorCard(list, container) {
+  const editor = state.nodeEditor;
+  if (editor?.list !== list) return;
+  const index = state.doc.profile[list].indexOf(editor.item);
+  if (index < 0) return closeNodeEditor();
+  editor.key = editor.key[0] + index;
+  mountEditorCard(container.querySelector(`#${editor.key[0]}-card-${index}`));
+}
+
+function closeNodeEditor(restoreFocus = false) {
+  const editor = state.nodeEditor;
+  if (!editor) return;
+  state.nodeEditor = null;
+  const body = document.getElementById('nodeEditorBody');
+  if (editor.slot?.isConnected) editor.slot.replaceWith(body.firstElementChild);
+  body.replaceChildren();
+  document.getElementById('nodeEditor').classList.add('hidden');
+  document.getElementById('inspector').classList.remove('hidden', 'is-input-open');
+  const node = document.querySelector(`#flowSvg [data-node="${editor.key}"]`);
+  node?.setAttribute('aria-pressed', 'false');
+  if (restoreFocus) node?.focus({ preventScroll: true });
 }
 
 function formatOperatorSymbol(op) {
@@ -2665,6 +2747,7 @@ function renderQuestionsEditor() {
 
   if (!qs.length) {
     container.innerHTML = `<div class="muted small" style="padding:12px;">${esc(t('q.empty'))}</div>`;
+    refreshEditorCard('questions', container);
     return;
   }
 
@@ -2681,11 +2764,11 @@ function renderQuestionsEditor() {
         <div class="form-grid-2" style="margin-top:10px;">
           <label class="field">
             <span>${esc(t('q.whenTrue'))}</span>
-            <input class="input" placeholder="${esc(t('q.whenTruePh'))}" value="${esc(q.whenTrue || '')}" oninput="updateQuestion(${i},'whenTrue',this.value)" />
+            <textarea class="input" rows="2" placeholder="${esc(t('q.whenTruePh'))}" oninput="updateQuestion(${i},'whenTrue',this.value)">${esc(q.whenTrue)}</textarea>
           </label>
           <label class="field">
             <span>${esc(t('q.whenFalse'))}</span>
-            <input class="input" placeholder="${esc(t('q.whenFalsePh'))}" value="${esc(q.whenFalse || '')}" oninput="updateQuestion(${i},'whenFalse',this.value)" />
+            <textarea class="input" rows="2" placeholder="${esc(t('q.whenFalsePh'))}" oninput="updateQuestion(${i},'whenFalse',this.value)">${esc(q.whenFalse)}</textarea>
           </label>
         </div>`;
     } else if (kind === 'choice') {
@@ -2730,7 +2813,7 @@ function renderQuestionsEditor() {
             <span class="mono small" style="color:var(--fg-default);font-weight:600;">${esc(q.name || t('q.unset'))}</span>
             ${isPrimary
               ? `<span class="badge badge-pass">${esc(t('q.primaryBadge'))}</span>`
-              : `<button class="btn btn-ghost btn-sm" type="button" onclick="setPrimaryQuestion('${esc(q.name)}')">${esc(t('q.makePrimary'))}</button>`}
+              : `<button class="btn btn-ghost btn-sm" type="button" onclick="setPrimaryQuestion(state.doc.profile.questions[${i}].name)">${esc(t('q.makePrimary'))}</button>`}
           </div>
           <div style="display:flex;align-items:center;gap:4px;">
             <button class="btn btn-ghost btn-sm" type="button" title="${esc(t('common.up'))}" ${i === 0 ? 'disabled' : ''} onclick="moveQuestion(${i}, -1)">↑</button>
@@ -2746,19 +2829,22 @@ function renderQuestionsEditor() {
           </label>
           <label class="field">
             <span>${esc(t('q.instructions'))}</span>
-            <input class="input" value="${esc(q.instructions)}" oninput="updateQuestion(${i},'instructions',this.value)" />
+            <textarea class="input" rows="3" data-edit-focus oninput="updateQuestion(${i},'instructions',this.value)">${esc(q.instructions)}</textarea>
           </label>
         </div>
         ${detailHtml}
       </div>
     `;
   }).join('');
+  refreshEditorCard('questions', container);
 }
 
 function updateQuestionName(idx, newName) {
   const qs = state.doc.profile.questions;
   const oldName = qs[idx].name;
   qs[idx].name = newName;
+  document.querySelector(`#q-card-${idx} .sub-card-head .mono`).textContent = newName || t('q.unset');
+  if (state.nodeEditor?.item === qs[idx]) state.nodeEditor.slot.firstChild.textContent = newName || t('q.unset');
   if (state.doc.profile.primaryQuestion === oldName) {
     state.doc.profile.primaryQuestion = newName;
   }
@@ -3013,19 +3099,35 @@ function onRouteDragEnd() {
     .forEach(card => card.classList.remove('is-dragging', 'drop-before', 'drop-after'));
 }
 
+function renderRouteWarnings() {
+  const container = document.getElementById('routesEditorList');
+  const validation = validateRouteEditor();
+  container.querySelector('.route-validation-warnings')?.remove();
+  if (validation.globalWarnings.length) {
+    container.insertAdjacentHTML('afterbegin', `<div class="route-validation-warnings" role="status"><strong>${esc(t('routes.warningsTitle'))}</strong><ul>${validation.globalWarnings.map(warning => `<li>${esc(warning)}</li>`).join('')}</ul></div>`);
+  }
+  validation.cardWarnings.forEach((warnings, i) => {
+    const card = document.getElementById(`r-card-${i}`);
+    card.classList.toggle('is-unreachable', i >= validation.unreachableFrom);
+    card.classList.toggle('has-warning', warnings.length > 0);
+    card.querySelector('.route-card-warning')?.remove();
+    if (warnings.length) {
+      card.querySelector('.route-cond-preview').insertAdjacentHTML('afterend', `<div class="route-card-warning">${warnings.map(warning => `<div>⚠ ${esc(warning)}</div>`).join('')}</div>`);
+    }
+  });
+}
+
 function renderRoutesEditor() {
   const container = document.getElementById('routesEditorList');
   const routes = state.doc?.profile?.routes || [];
   const qs = state.doc?.profile?.questions || [];
   const countChip = document.getElementById('routesCountChip');
-  const validation = validateRouteEditor();
-  const warningHtml = validation.globalWarnings.length
-    ? `<div class="route-validation-warnings" role="status"><strong>${esc(t('routes.warningsTitle'))}</strong><ul>${validation.globalWarnings.map(warning => `<li>${esc(warning)}</li>`).join('')}</ul></div>`
-    : '';
   if (countChip) countChip.textContent = t('common.count', { n: routes.length });
 
   if (!routes.length) {
-    container.innerHTML = `${warningHtml}<div class="muted small" style="padding:12px;">${esc(t('routes.empty'))}</div>`;
+    container.innerHTML = `<div class="muted small" style="padding:12px;">${esc(t('routes.empty'))}</div>`;
+    refreshEditorCard('routes', container);
+    renderRouteWarnings();
     return;
   }
 
@@ -3037,13 +3139,12 @@ function renderRoutesEditor() {
     { key: 'purple', title: t('swatch.purple') }
   ];
 
-  container.innerHTML = warningHtml + routes.map((r, i) => {
+  container.innerHTML = routes.map((r, i) => {
     const mode = detectRouteMode(r.condition);
     const cond = r.condition || {};
     const targetQ = qs.find(q => q.name === cond.question) || qs[0];
     const targetKind = (targetQ?.kind || 'boolean').toLowerCase();
     const isStringTarget = Boolean(cond.stringValue) || (mode === 'custom' && targetKind === 'choice' && cond.value == null);
-    const cardWarnings = validation.cardWarnings[i] || [];
 
     let customCondHtml = '';
     if (mode === 'custom') {
@@ -3101,7 +3202,7 @@ function renderRoutesEditor() {
     }
 
     return `
-      <div class="sub-card route-card ${i >= validation.unreachableFrom ? 'is-unreachable' : ''} ${cardWarnings.length ? 'has-warning' : ''}" id="r-card-${i}"
+      <div class="sub-card route-card" id="r-card-${i}"
            ondragover="onRouteDragOver(event, ${i})" ondrop="onRouteDrop(event, ${i})">
         <div class="sub-card-head">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -3118,7 +3219,6 @@ function renderRoutesEditor() {
           </div>
         </div>
         <div class="route-cond-preview">${esc(describeRouteCondition(r))}</div>
-        ${cardWarnings.length ? `<div class="route-card-warning">${cardWarnings.map(warning => `<div>⚠ ${esc(warning)}</div>`).join('')}</div>` : ''}
         <div class="form-grid-2">
           <label class="field">
             <span>${esc(t('routes.id'))}</span>
@@ -3126,7 +3226,7 @@ function renderRoutesEditor() {
           </label>
           <label class="field">
             <span>${esc(t('routes.label'))}</span>
-            <input class="input" value="${esc(r.label)}" oninput="updateRoute(${i},'label',this.value)" />
+            <input class="input" data-edit-focus value="${esc(r.label)}" oninput="updateRoute(${i},'label',this.value)" />
           </label>
           <div class="field">
             <span>${esc(t('routes.color'))}</span>
@@ -3147,20 +3247,30 @@ function renderRoutesEditor() {
           </label>
           <label class="field full">
             <span>${esc(t('routes.desc'))}</span>
-            <input class="input" value="${esc(r.description || '')}" oninput="updateRoute(${i},'description',this.value)" />
+            <textarea class="input" rows="2" oninput="updateRoute(${i},'description',this.value)">${esc(r.description)}</textarea>
           </label>
         </div>
         ${customCondHtml}
       </div>
     `;
   }).join('');
+  refreshEditorCard('routes', container);
+  renderRouteWarnings();
 }
 
 function updateRoute(idx, field, val) {
   state.doc.profile.routes[idx][field] = val;
   markDirty(true);
-  if (field === 'color' || field === 'id') {
-    renderRoutesEditor();
+  if (field === 'color') renderRoutesEditor();
+  if (field !== 'description') {
+    const head = document.querySelector(`#r-card-${idx} .sub-card-head`);
+    const route = state.doc.profile.routes[idx];
+    head.querySelector('.mono').textContent = route.id;
+    head.querySelector('.badge').textContent = route.label || route.id;
+    if (field === 'id') {
+      if (state.nodeEditor?.item === route) state.nodeEditor.slot.firstChild.textContent = route.id;
+      renderRouteWarnings();
+    }
     renderTestCasesTable();
   }
   renderProfileHeader();
@@ -3246,7 +3356,8 @@ function updateRouteCustomCond(idx, field, val) {
   }
   state.doc.profile.routes[idx].condition = cond;
   markDirty(true);
-  renderRoutesEditor();
+  document.querySelector(`#r-card-${idx} .route-cond-preview`).textContent = describeRouteCondition(state.doc.profile.routes[idx]);
+  if (field === 'stringValue') renderRouteWarnings();
   renderProfileHeader();
   renderFlowDiagram();
 }
@@ -3405,6 +3516,7 @@ function applyProfileJsonEditor() {
   }
   const diffHtml = buildLineDiff(before, after);
   openConfirmModal(t('json.confirmTitle'), '', () => {
+    closeNodeEditor();
     state.doc.profile = parsed;
     markDirty(true);
     populateEditorForm();
@@ -3432,6 +3544,8 @@ async function saveCurrentProfile() {
       })
     });
     state.doc = res.document;
+    const editor = state.nodeEditor;
+    if (editor?.list) editor.item = state.doc.profile[editor.list][Number(editor.key.slice(1))];
     state.tree = res.tree;
     markDirty(false);
     renderTree();
@@ -3447,6 +3561,7 @@ async function saveCurrentProfile() {
 
 /* Tabs, Modals, Utilities */
 function switchTab(name) {
+  if (name === 'editor') closeNodeEditor();
   document.querySelectorAll('.nav-tab').forEach(btn => {
     const active = btn.dataset.tab === name;
     btn.classList.toggle('active', active);
