@@ -1,0 +1,143 @@
+{
+  "id": "inquiry-routing-andor-ja",
+  "name": "問い合わせ振り分け (AND/OR 条件)",
+  "description": "問い合わせ振り分けの AND / OR 条件版です。引き継ぎの要否、担当チーム、緊急度を組み合わせて、即時通知・専門チーム当日対応・要確認・自動返信に振り分けます。",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.inquiry-routing-andor-ja",
+  "contextKind": "text",
+  "primaryQuestion": "needsEscalation",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "needsEscalation",
+      "instructions": "この問い合わせは、すぐに担当者に引き継ぐ必要がありますか？",
+      "whenTrue": "大規模障害や金銭的な損失が発生している、期限が迫っている、または契約やアクセス権に関する緊急の対応が必要である",
+      "whenFalse": "定型の回答で解決できる一般的な問い合わせである"
+    },
+    {
+      "kind": "choice",
+      "name": "category",
+      "instructions": "一次対応を担当するチームとして最も適切なものを選んでください。",
+      "options": [
+        {
+          "value": "billing",
+          "description": "請求書、支払い、返金、契約金額に関する問い合わせ"
+        },
+        {
+          "value": "technical",
+          "description": "障害、操作方法、製品の動作など、技術的な問い合わせ"
+        },
+        {
+          "value": "account",
+          "description": "アカウント、権限、ログインに関する問い合わせ"
+        },
+        {
+          "value": "general",
+          "description": "営業時間など、定型の回答で対応できる一般的な問い合わせ"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "urgency",
+      "instructions": "顧客への影響、対応期限、障害の範囲を踏まえて、対応の緊急度を評価してください。",
+      "levels": [
+        {
+          "label": "Normal",
+          "description": "通常の受付順で定型の回答を案内すればよい"
+        },
+        {
+          "label": "Urgent",
+          "description": "担当者が当日中に対応する必要がある"
+        },
+        {
+          "label": "Critical",
+          "description": "重大な損失や広範囲の障害が発生しており、即時対応が必要である"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "escalate",
+      "label": "担当者に即時通知",
+      "color": "danger",
+      "description": "引き継ぎが必要で、かつ致命的な緊急度または金銭が絡む場合。担当者にすぐ通知し、優先対応の一覧に追加する。(AND の中に OR を入れ子にした例)",
+      "condition": {
+        "all": [
+          {
+            "question": "needsEscalation",
+            "operator": "gte",
+            "useProfileThreshold": true
+          },
+          {
+            "any": [
+              {
+                "question": "urgency",
+                "operator": "eq",
+                "stringValue": "Critical"
+              },
+              {
+                "question": "category",
+                "operator": "eq",
+                "stringValue": "billing"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "priority-team",
+      "label": "専門チームが当日対応",
+      "color": "purple",
+      "description": "一般的な問い合わせ以外で、緊急度が Urgent 以上の場合。担当チームのキューに当日対応として登録する。(AND の例)",
+      "condition": {
+        "all": [
+          {
+            "question": "category",
+            "operator": "neq",
+            "stringValue": "general"
+          },
+          {
+            "question": "urgency",
+            "operator": "gte",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "review",
+      "label": "要確認",
+      "color": "warn",
+      "description": "引き継ぎの要否が境界付近、またはアカウント関連の場合。担当者の確認待ちにする。(OR の例)",
+      "condition": {
+        "any": [
+          {
+            "question": "needsEscalation",
+            "operator": "gte",
+            "useProfileWarnThreshold": true
+          },
+          {
+            "question": "category",
+            "operator": "eq",
+            "stringValue": "account"
+          }
+        ]
+      }
+    },
+    {
+      "id": "auto",
+      "label": "自動返信",
+      "color": "success",
+      "description": "定型文やナレッジベースの記事を使って自動で回答する。",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

@@ -1835,8 +1835,39 @@ function conditionTarget(c, threshold, warn) {
   return c.useProfileThreshold ? threshold : c.useProfileWarnThreshold ? warn : (c.value ?? threshold);
 }
 
-function describeCondition(c, threshold, warn) {
+// AND/OR groups: { all: [...] } / { any: [...] }, nestable. A question on the same node is an extra AND term.
+function isCompoundCondition(c) {
+  return !!c && ((Array.isArray(c.all) && c.all.length > 0) || (Array.isArray(c.any) && c.any.length > 0));
+}
+
+function forEachLeafCondition(c, fn, depth = 0) {
+  if (!c || depth > 16) return;
+  if (c.question) fn(c);
+  for (const child of [...(c.all || []), ...(c.any || [])]) forEachLeafCondition(child, fn, depth + 1);
+}
+
+function conditionQuestions(c) {
+  const names = [];
+  forEachLeafCondition(c, leaf => { if (!names.includes(leaf.question)) names.push(leaf.question); });
+  return names;
+}
+
+function describeCondition(c, threshold, warn, depth = 0) {
   if (!c || c.isDefault) return t('flow.default');
+  if (isCompoundCondition(c)) {
+    const group = (items, joiner) => {
+      const parts = items.map(child => {
+        const text = describeCondition(child, threshold, warn, depth + 1);
+        return isCompoundCondition(child) ? `(${text})` : text;
+      });
+      return parts.join(` ${joiner} `);
+    };
+    const terms = [];
+    if (c.all?.length) terms.push(group(c.all, 'AND'));
+    if (c.any?.length) terms.push(c.all?.length ? `(${group(c.any, 'OR')})` : group(c.any, 'OR'));
+    if (c.question) terms.push(describeCondition({ ...c, all: undefined, any: undefined }, threshold, warn, depth + 1));
+    return terms.join(' AND ');
+  }
   const value = c.stringValue || (c.useProfileThreshold || c.useProfileWarnThreshold
     ? conditionTarget(c, threshold, warn).toFixed(2) : conditionTarget(c, threshold, warn));
   return `${c.question} ${formatOperatorSymbol(c.operator)} ${value}`;
@@ -1867,6 +1898,13 @@ function explainRoute(exec) {
       }
     }
     return { name: t('flow.default'), comparison: t('result.otherwise'), text: prefix + ' · ' + t('result.noMatch') };
+  }
+  if (isCompoundCondition(c)) {
+    const comparison = describeCondition(c, exec.threshold, exec.warnThreshold);
+    const key = c.all?.length ? 'all' : 'any';
+    const summary = t('flow.compoundSummary', { op: key === 'all' ? 'AND' : 'OR', n: c[key].length });
+    return { name: conditionQuestions(c)[0] || '', names: conditionQuestions(c), comparison,
+      gateTitle: t('flow.compoundGate'), gateValue: summary, text: `${prefix} · ${comparison}`, gauge: null };
   }
   const ans = exec.answers?.find(a => a.name.toLowerCase() === c.question?.toLowerCase());
   if (!ans || ans.kind === 'refused') return null;
@@ -2563,6 +2601,8 @@ function renderFlowDiagram() {
   const questionIndex = name => questions.findIndex(q => q.name?.toLowerCase() === name?.toLowerCase());
   const reason = explainRoute(exec);
   const activeQuestion = reason ? questionIndex(reason.name) : -1;
+  // A compound (AND/OR) route is decided by several questions at once.
+  const activeQuestions = reason ? (reason.names || [reason.name]).map(questionIndex).filter(i => i >= 0) : [];
   const info = colorMap.info;
   const details = new Map();
 
@@ -2577,7 +2617,7 @@ function renderFlowDiagram() {
   };
   questions.forEach((q, i) => {
     const y = center(i, qCount);
-    const active = i === activeQuestion;
+    const active = activeQuestions.includes(i);
     out += edge(`q${i}`, inX + inW, midY, y, active, info.stroke);
     out += edge(`q${i}`, qX + qW, y, midY, active, info.stroke);
   });
@@ -2651,7 +2691,7 @@ function renderFlowDiagram() {
     const fillW = Math.round(barW * Math.min(1, Math.max(0, ratio)));
     const thX = textX + barW * (idx === activeQuestion && reason?.gauge ? reason.gauge.target : th);
     const heading = `${q.name} (${kind})${valueText ? ' · ' + valueText : ''}`;
-    const role = idx === activeQuestion ? t('flow.deciding') : routes.some(r => questionIndex(r.condition?.question) === idx) ? '' : t('flow.reference');
+    const role = activeQuestions.includes(idx) ? t('flow.deciding') : routes.some(r => !r.condition?.isDefault && conditionQuestions(r.condition).some(n => questionIndex(n) === idx)) ? '' : t('flow.reference');
     const detail = [role, isPrimary ? t('flow.primaryQuestion') : '', q.instructions].filter(Boolean).join(' · ');
     out += node(`q${idx}`, qX, y, qW, rowH, heading, detail,
       icon(kind, kindStyle)
@@ -2660,14 +2700,14 @@ function renderFlowDiagram() {
       + `<rect x="${textX}" y="52" width="${barW}" height="3" rx="1.5" fill="${fc.track}"/>
          <rect x="${textX}" y="52" width="${fillW}" height="3" rx="1.5" fill="${kindStyle.stroke}"/>`
       + (state.flowDetailed ? label(12, 79, qW - 24, q.instructions || kind, fc.soft, 12, 400) : '')
-      + (showThreshold ? `<path d="M ${thX} 49v9" stroke="${fc.text}" stroke-width="1.5"/>` : ''), idx === activeQuestion ? info : null);
+      + (showThreshold ? `<path d="M ${thX} 49v9" stroke="${fc.text}" stroke-width="1.5"/>` : ''), activeQuestions.includes(idx) ? info : null);
   });
 
   const gateDetail = [reason?.text, t('flow.gateTooltip', { th: th.toFixed(2), warn: warnTh.toFixed(2), question: primary || '-', value: '' })].filter(Boolean).join(' · ');
   out += node('gate', gX, midY - 54, gW, 108,
     t('flow.gateTitle'), gateDetail,
-    label(12, 25, gW - 24, reason?.name || t('tile.threshold'), info.text, 12, 500)
-    + label(12, 51, gW - 24, reason?.comparison || th.toFixed(2), info.text, 15, 650)
+    label(12, 25, gW - 24, reason?.gateTitle || reason?.name || t('tile.threshold'), info.text, 12, 500)
+    + label(12, 51, gW - 24, reason?.gateValue || reason?.comparison || th.toFixed(2), info.text, 15, 650)
     + `<path d="M12 66h${gW - 24}" stroke="${info.stroke}" stroke-opacity=".3"/>`
     + label(12, 90, gW - 24, `warn ≥ ${warnTh.toFixed(2)}`, fc.muted, 12, 450), info);
 
@@ -2699,10 +2739,12 @@ function renderFlowDiagram() {
   function preview(target) {
     const key = selectedKey || target?.dataset.node || '';
     const route = key.startsWith('r') ? routes[Number(key.slice(1))] : null;
-    const qKey = key.startsWith('q') ? key : `q${route && !route.condition?.isDefault ? questionIndex(route.condition?.question) : activeQuestion}`;
-    const rKey = route ? key : qKey === `q${activeQuestion}` ? activeKey : '';
+    const qKeys = key.startsWith('q') ? [key]
+      : route && !route.condition?.isDefault ? conditionQuestions(route.condition).map(n => `q${questionIndex(n)}`)
+      : activeQuestions.map(i => `q${i}`);
+    const rKey = route ? key : qKeys.length && qKeys.every(k => activeQuestions.includes(Number(k.slice(1)))) ? activeKey : '';
     svg.classList.toggle('is-tracing', !!key && !selectedKey);
-    edges.forEach(edge => edge.classList.toggle('is-traced', !!key && !selectedKey && [qKey, rKey].includes(edge.dataset.path)));
+    edges.forEach(edge => edge.classList.toggle('is-traced', !!key && !selectedKey && [...qKeys, rKey].includes(edge.dataset.path)));
     const detail = details.get(key);
     document.getElementById('flowDetailTitle').textContent = detail?.heading || '';
     document.getElementById('flowDetailText').textContent = detail?.detail || t('flow.sub');
@@ -3264,9 +3306,9 @@ function updateQuestionName(idx, newName) {
     state.doc.profile.primaryQuestion = newName;
   }
   for (const r of state.doc.profile.routes || []) {
-    if (r.condition?.question === oldName) {
-      r.condition.question = newName;
-    }
+    forEachLeafCondition(r.condition, leaf => {
+      if (leaf.question === oldName) leaf.question = newName;
+    });
   }
   markDirty(true);
   renderPrimaryQuestionSelect();
@@ -3396,6 +3438,7 @@ function removeQuestion(idx) {
 
 function detectRouteMode(cond) {
   if (!cond || cond.isDefault) return 'default';
+  if (isCompoundCondition(cond)) return 'compound';
   if (cond.useProfileThreshold) return 'threshold';
   if (cond.useProfileWarnThreshold) return 'warn';
   return 'custom';
@@ -3407,6 +3450,7 @@ function describeRouteCondition(r) {
   const warnTh = Math.max(0, th - wb);
   const c = r.condition || {};
   if (c.isDefault) return t('cond.default');
+  if (isCompoundCondition(c)) return t(c.all?.length ? 'cond.all' : 'cond.any', { expr: describeCondition(c, th, warnTh) });
   if (c.useProfileThreshold) return t('cond.threshold', { q: c.question || t('cond.primary'), th: th.toFixed(2) });
   if (c.useProfileWarnThreshold) return t('cond.warn', { q: c.question || t('cond.primary'), th: warnTh.toFixed(2) });
   if (c.stringValue) {
@@ -3445,8 +3489,11 @@ function validateRouteEditor() {
     } else if (idCounts[id] > 1) {
       cardWarnings[index].push(t('val.dupId', { id }));
     }
-    const condition = route.condition || {};
-    if (!condition.isDefault && condition.question) {
+    const root = route.condition || {};
+    if (!root.isDefault && !root.question && !isCompoundCondition(root)) {
+      cardWarnings[index].push(t('val.emptyCondition'));
+    }
+    if (!root.isDefault) forEachLeafCondition(root, condition => {
       const question = questions.find(item => item.name === condition.question);
       if (!question) {
         cardWarnings[index].push(t('val.missingQuestion', { q: condition.question }));
@@ -3460,7 +3507,7 @@ function validateRouteEditor() {
           cardWarnings[index].push(t('val.badValue', { v: condition.stringValue || t('val.empty') }));
         }
       }
-    }
+    });
   });
   const duplicateIds = Object.keys(idCounts).filter(id => id && idCounts[id] > 1);
   if (duplicateIds.length) globalWarnings.push(t('val.dupIds', { ids: duplicateIds.join(', ') }));
@@ -3532,6 +3579,107 @@ function renderRouteWarnings() {
   });
 }
 
+// Editor for one leaf condition (question / compare type / operator / value).
+// sub is null for the route's own condition, or the index inside its all/any group.
+function routeLeafEditorHtml(i, sub, cond, qs) {
+  const subArg = sub == null ? 'null' : sub;
+  const targetQ = qs.find(q => q.name === cond.question) || qs[0];
+  const targetKind = (targetQ?.kind || 'boolean').toLowerCase();
+  const isStringTarget = Boolean(cond.stringValue) || (targetKind === 'choice' && cond.value == null);
+  const th = Number(state.doc.profile.threshold ?? 0.75);
+  const warnTh = Math.max(0, th - Number(state.doc.profile.warnBand ?? 0.15));
+  const linked = cond.useProfileThreshold || cond.useProfileWarnThreshold;
+  const shownValue = linked ? conditionTarget(cond, th, warnTh).toFixed(2) : (cond.value ?? 0.5);
+    const qOptions = qs.map(q => `<option value="${esc(q.name)}" ${cond.question === q.name ? 'selected' : ''}>${esc(q.name)} (${esc(q.kind)})</option>`).join('');
+    const valueSuggestions = targetKind === 'choice'
+      ? (targetQ?.options || []).map(o => o.value)
+      : targetKind === 'score'
+        ? (targetQ?.levels || []).map(l => l.label)
+        : [];
+
+    const valueInputHtml = isStringTarget
+      ? (valueSuggestions.length
+          ? `<select class="input-sm mono" onchange="updateRouteCustomCond(${i}, 'stringValue', this.value, ${subArg})">
+               ${valueSuggestions.map(v => `<option value="${esc(v)}" ${cond.stringValue === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+             </select>`
+          : `<input class="input-sm mono" placeholder="${esc(t('routes.valuePh'))}" value="${esc(cond.stringValue || '')}" oninput="updateRouteCustomCond(${i}, 'stringValue', this.value, ${subArg})" />`)
+      : `<input class="input-sm mono" type="number" step="0.05" value="${esc(shownValue)}" title="${linked ? esc(t('routes.linkedThreshold')) : ''}" oninput="updateRouteCustomCond(${i}, 'value', this.value, ${subArg})" />`;
+
+    return `
+        <div class="form-grid-4">
+          <label class="field">
+            <span>${esc(t('routes.targetQ'))}</span>
+            <select class="input-sm mono" onchange="updateRouteCustomQuestion(${i}, this.value, ${subArg})">
+              ${qOptions || `<option value="${esc(cond.question || '')}">${esc(cond.question || t('routes.none'))}</option>`}
+            </select>
+          </label>
+          <label class="field">
+            <span>${esc(t('routes.compareType'))}</span>
+            <select class="input-sm" onchange="updateRouteCustomValueType(${i}, this.value, ${subArg})">
+              <option value="number" ${!isStringTarget ? 'selected' : ''}>${esc(t('routes.byNumber'))}</option>
+              <option value="string" ${isStringTarget ? 'selected' : ''}>${esc(t('routes.byString'))}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>${esc(t('routes.operator'))}</span>
+            <select class="input-sm mono" onchange="updateRouteCustomCond(${i}, 'operator', this.value, ${subArg})">
+              ${isStringTarget
+                ? `<option value="eq" ${(cond.operator || 'eq') === 'eq' ? 'selected' : ''}>${esc(t('routes.opEq'))}</option>
+                   <option value="neq" ${cond.operator === 'neq' ? 'selected' : ''}>${esc(t('routes.opNeq'))}</option>`
+                : `<option value="gte" ${(cond.operator || 'gte') === 'gte' ? 'selected' : ''}>gte (≥)</option>
+                   <option value="gt" ${cond.operator === 'gt' ? 'selected' : ''}>gt (&gt;)</option>
+                   <option value="lte" ${cond.operator === 'lte' ? 'selected' : ''}>lte (≤)</option>
+                   <option value="lt" ${cond.operator === 'lt' ? 'selected' : ''}>lt (&lt;)</option>
+                   <option value="eq" ${cond.operator === 'eq' ? 'selected' : ''}>eq (=)</option>`}
+            </select>
+          </label>
+          <label class="field">
+            <span>${esc(t('routes.value'))}</span>
+            ${valueInputHtml}
+          </label>
+        </div>
+    `;
+}
+
+function routeConditionGroupKey(cond) {
+  return cond?.all?.length ? 'all' : 'any';
+}
+
+function routeCompoundEditorHtml(i, cond, qs) {
+  const key = routeConditionGroupKey(cond);
+  const items = cond[key] || [];
+  const mixed = cond.all?.length && cond.any?.length;
+  const th = Number(state.doc.profile.threshold ?? 0.75);
+  const warnTh = Math.max(0, th - Number(state.doc.profile.warnBand ?? 0.15));
+  const rows = items.map((child, sub) => {
+    const body = isCompoundCondition(child) || child.isDefault
+      ? `<div class="compound-nested mono small">${esc(describeCondition(child, th, warnTh))}<div class="muted">${esc(t('routes.nestedJsonOnly'))}</div></div>`
+      : routeLeafEditorHtml(i, sub, child, qs);
+    return `
+      ${sub > 0 ? `<div class="compound-joiner">${key === 'all' ? 'AND' : 'OR'}</div>` : ''}
+      <div class="compound-row">
+        <div class="compound-row-body">${body}</div>
+        <button class="btn btn-ghost btn-sm" type="button" title="${esc(t('routes.removeTerm'))}" aria-label="${esc(t('routes.removeTerm'))}"
+                ${items.length <= 1 ? 'disabled' : ''} onclick="removeRouteCompoundTerm(${i}, ${sub})">✕</button>
+      </div>`;
+  }).join('');
+  return `
+    <div class="custom-cond-box compound-cond-box">
+      <div class="compound-head">
+        <label class="field">
+          <span>${esc(t('routes.combinator'))}</span>
+          <select class="input-sm" onchange="updateRouteCompoundCombinator(${i}, this.value)" ${mixed ? 'disabled' : ''}>
+            <option value="all" ${key === 'all' ? 'selected' : ''}>${esc(t('routes.combAll'))}</option>
+            <option value="any" ${key === 'any' ? 'selected' : ''}>${esc(t('routes.combAny'))}</option>
+          </select>
+        </label>
+        ${mixed || cond.question ? `<div class="muted small">${esc(t('routes.mixedJsonOnly'))}</div>` : ''}
+      </div>
+      ${rows}
+      <button class="btn btn-ghost btn-sm compound-add" type="button" onclick="addRouteCompoundTerm(${i})">${esc(t('routes.addTerm'))}</button>
+    </div>`;
+}
+
 function renderRoutesEditor() {
   const container = document.getElementById('routesEditorList');
   const routes = state.doc?.profile?.routes || [];
@@ -3556,63 +3704,12 @@ function renderRoutesEditor() {
   container.innerHTML = routes.map((r, i) => {
     const mode = detectRouteMode(r.condition);
     const cond = r.condition || {};
-    const targetQ = qs.find(q => q.name === cond.question) || qs[0];
-    const targetKind = (targetQ?.kind || 'boolean').toLowerCase();
-    const isStringTarget = Boolean(cond.stringValue) || (mode === 'custom' && targetKind === 'choice' && cond.value == null);
 
     let customCondHtml = '';
     if (mode === 'custom') {
-      const qOptions = qs.map(q => `<option value="${esc(q.name)}" ${cond.question === q.name ? 'selected' : ''}>${esc(q.name)} (${esc(q.kind)})</option>`).join('');
-      const valueSuggestions = targetKind === 'choice'
-        ? (targetQ?.options || []).map(o => o.value)
-        : targetKind === 'score'
-          ? (targetQ?.levels || []).map(l => l.label)
-          : [];
-
-      const valueInputHtml = isStringTarget
-        ? (valueSuggestions.length
-            ? `<select class="input-sm mono" onchange="updateRouteCustomCond(${i}, 'stringValue', this.value)">
-                 ${valueSuggestions.map(v => `<option value="${esc(v)}" ${cond.stringValue === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}
-               </select>`
-            : `<input class="input-sm mono" placeholder="${esc(t('routes.valuePh'))}" value="${esc(cond.stringValue || '')}" oninput="updateRouteCustomCond(${i}, 'stringValue', this.value)" />`)
-        : `<input class="input-sm mono" type="number" step="0.05" value="${esc(cond.value ?? 0.5)}" oninput="updateRouteCustomCond(${i}, 'value', this.value)" />`;
-
-      customCondHtml = `
-        <div class="custom-cond-box">
-          <div class="form-grid-4">
-            <label class="field">
-              <span>${esc(t('routes.targetQ'))}</span>
-              <select class="input-sm mono" onchange="updateRouteCustomQuestion(${i}, this.value)">
-                ${qOptions || `<option value="${esc(cond.question || '')}">${esc(cond.question || t('routes.none'))}</option>`}
-              </select>
-            </label>
-            <label class="field">
-              <span>${esc(t('routes.compareType'))}</span>
-              <select class="input-sm" onchange="updateRouteCustomValueType(${i}, this.value)">
-                <option value="number" ${!isStringTarget ? 'selected' : ''}>${esc(t('routes.byNumber'))}</option>
-                <option value="string" ${isStringTarget ? 'selected' : ''}>${esc(t('routes.byString'))}</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>${esc(t('routes.operator'))}</span>
-              <select class="input-sm mono" onchange="updateRouteCustomCond(${i}, 'operator', this.value)">
-                ${isStringTarget
-                  ? `<option value="eq" ${(cond.operator || 'eq') === 'eq' ? 'selected' : ''}>${esc(t('routes.opEq'))}</option>
-                     <option value="neq" ${cond.operator === 'neq' ? 'selected' : ''}>${esc(t('routes.opNeq'))}</option>`
-                  : `<option value="gte" ${(cond.operator || 'gte') === 'gte' ? 'selected' : ''}>gte (≥)</option>
-                     <option value="gt" ${cond.operator === 'gt' ? 'selected' : ''}>gt (&gt;)</option>
-                     <option value="lte" ${cond.operator === 'lte' ? 'selected' : ''}>lte (≤)</option>
-                     <option value="lt" ${cond.operator === 'lt' ? 'selected' : ''}>lt (&lt;)</option>
-                     <option value="eq" ${cond.operator === 'eq' ? 'selected' : ''}>eq (=)</option>`}
-              </select>
-            </label>
-            <label class="field">
-              <span>${esc(t('routes.value'))}</span>
-              ${valueInputHtml}
-            </label>
-          </div>
-        </div>
-      `;
+      customCondHtml = `<div class="custom-cond-box">${routeLeafEditorHtml(i, null, cond, qs)}</div>`;
+    } else if (mode === 'compound') {
+      customCondHtml = routeCompoundEditorHtml(i, cond, qs);
     }
 
     return `
@@ -3656,6 +3753,7 @@ function renderRoutesEditor() {
               <option value="threshold" ${mode === 'threshold' ? 'selected' : ''}>${esc(t('routes.modeThreshold'))}</option>
               <option value="warn" ${mode === 'warn' ? 'selected' : ''}>${esc(t('routes.modeWarn'))}</option>
               <option value="custom" ${mode === 'custom' ? 'selected' : ''}>${esc(t('routes.modeCustom'))}</option>
+              <option value="compound" ${mode === 'compound' ? 'selected' : ''}>${esc(t('routes.modeCompound'))}</option>
               <option value="default" ${mode === 'default' ? 'selected' : ''}>${esc(t('routes.modeDefault'))}</option>
             </select>
           </label>
@@ -3698,6 +3796,11 @@ function updateRouteConditionMode(idx, mode) {
     state.doc.profile.routes[idx].condition = { question: qName, operator: 'gte', useProfileThreshold: true };
   } else if (mode === 'warn') {
     state.doc.profile.routes[idx].condition = { question: qName, operator: 'gte', useProfileWarnThreshold: true };
+  } else if (mode === 'compound') {
+    // Keep the current single condition as the first term, then add a second one to combine with.
+    const current = state.doc.profile.routes[idx].condition || {};
+    const first = !current.isDefault && current.question ? cleanLeafCondition(current) : defaultLeafCondition(qName);
+    state.doc.profile.routes[idx].condition = { all: [first, defaultLeafCondition(qs.find(q => q.name !== first.question)?.name || qName)] };
   } else {
     const firstQ = qs[0];
     if (firstQ?.kind === 'choice' && firstQ.options?.length) {
@@ -3712,9 +3815,73 @@ function updateRouteConditionMode(idx, mode) {
   renderFlowDiagram();
 }
 
-function updateRouteCustomQuestion(idx, qName) {
+// Copy only the leaf fields that are set (the server echoes false / null defaults).
+function cleanLeafCondition(c) {
+  const leaf = { question: c.question, operator: c.operator || 'gte' };
+  if (c.stringValue) leaf.stringValue = c.stringValue;
+  else if (c.useProfileThreshold) leaf.useProfileThreshold = true;
+  else if (c.useProfileWarnThreshold) leaf.useProfileWarnThreshold = true;
+  else if (c.value != null) leaf.value = c.value;
+  return leaf;
+}
+
+function defaultLeafCondition(qName) {
   const q = (state.doc.profile.questions || []).find(item => item.name === qName);
-  const cond = state.doc.profile.routes[idx].condition || {};
+  if (q?.kind === 'choice' && q.options?.length) return { question: q.name, operator: 'eq', stringValue: q.options[0].value };
+  if (q?.kind === 'score') return { question: q.name, operator: 'gte', value: 2 };
+  return { question: qName, operator: 'gte', value: 0.7 };
+}
+
+// The leaf being edited: the route's own condition, or term `sub` of its all/any group.
+function routeLeafCondition(idx, sub) {
+  const route = state.doc.profile.routes[idx];
+  route.condition = route.condition || {};
+  if (sub == null) return route.condition;
+  return route.condition[routeConditionGroupKey(route.condition)][sub];
+}
+
+// Editing a value by hand detaches the leaf from the profile threshold.
+function clearThresholdFlags(cond) {
+  delete cond.useProfileThreshold;
+  delete cond.useProfileWarnThreshold;
+}
+
+function refreshRouteConditionViews() {
+  markDirty(true);
+  renderRoutesEditor();
+  renderProfileHeader();
+  renderFlowDiagram();
+}
+
+function updateRouteCompoundCombinator(idx, key) {
+  const cond = state.doc.profile.routes[idx].condition;
+  const from = routeConditionGroupKey(cond);
+  if (from === key) return;
+  cond[key] = cond[from];
+  delete cond[from];
+  refreshRouteConditionViews();
+}
+
+function addRouteCompoundTerm(idx) {
+  const cond = state.doc.profile.routes[idx].condition;
+  const used = new Set(conditionQuestions(cond));
+  const qs = state.doc.profile.questions || [];
+  cond[routeConditionGroupKey(cond)].push(defaultLeafCondition((qs.find(q => !used.has(q.name)) || qs[0])?.name || 'isDestructive'));
+  refreshRouteConditionViews();
+}
+
+function removeRouteCompoundTerm(idx, sub) {
+  const cond = state.doc.profile.routes[idx].condition;
+  const items = cond[routeConditionGroupKey(cond)];
+  if (items.length <= 1) return;
+  items.splice(sub, 1);
+  refreshRouteConditionViews();
+}
+
+function updateRouteCustomQuestion(idx, qName, sub = null) {
+  const q = (state.doc.profile.questions || []).find(item => item.name === qName);
+  const cond = routeLeafCondition(idx, sub);
+  clearThresholdFlags(cond);
   cond.question = qName;
   if (q?.kind === 'choice') {
     cond.operator = 'eq';
@@ -3729,15 +3896,12 @@ function updateRouteCustomQuestion(idx, qName) {
     cond.value = 0.7;
     delete cond.stringValue;
   }
-  state.doc.profile.routes[idx].condition = cond;
-  markDirty(true);
-  renderRoutesEditor();
-  renderProfileHeader();
-  renderFlowDiagram();
+  refreshRouteConditionViews();
 }
 
-function updateRouteCustomValueType(idx, valType) {
-  const cond = state.doc.profile.routes[idx].condition || {};
+function updateRouteCustomValueType(idx, valType, sub = null) {
+  const cond = routeLeafCondition(idx, sub);
+  clearThresholdFlags(cond);
   const q = (state.doc.profile.questions || []).find(item => item.name === cond.question);
   if (valType === 'string') {
     cond.operator = 'eq';
@@ -3748,25 +3912,21 @@ function updateRouteCustomValueType(idx, valType) {
     cond.value = q?.kind === 'score' ? 2 : 0.7;
     delete cond.stringValue;
   }
-  state.doc.profile.routes[idx].condition = cond;
-  markDirty(true);
-  renderRoutesEditor();
-  renderProfileHeader();
-  renderFlowDiagram();
+  refreshRouteConditionViews();
 }
 
-function updateRouteCustomCond(idx, field, val) {
-  const cond = state.doc.profile.routes[idx].condition || {};
+function updateRouteCustomCond(idx, field, val, sub = null) {
+  const cond = routeLeafCondition(idx, sub);
   if (field === 'value') {
     cond.value = Number(val);
     delete cond.stringValue;
+    clearThresholdFlags(cond);
   } else if (field === 'stringValue') {
     cond.stringValue = val;
     delete cond.value;
   } else {
     cond[field] = val;
   }
-  state.doc.profile.routes[idx].condition = cond;
   markDirty(true);
   document.querySelector(`#r-card-${idx} .route-cond-preview`).textContent = describeRouteCondition(state.doc.profile.routes[idx]);
   if (field === 'stringValue') renderRouteWarnings();

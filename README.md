@@ -75,6 +75,8 @@ dotnet run --project src/Decision.Desktop
 }
 ```
 
+To combine several questions, write `{ "all": [...] }` (AND) or `{ "any": [...] }` (OR) as the `condition`; groups can nest. See [AGENTS.md](AGENTS.md) for the syntax.
+
 Unit tests live next to it in `*.tests.json`: a list of inputs and the route you expect.
 
 ## Calling it

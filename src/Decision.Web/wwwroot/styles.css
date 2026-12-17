@@ -1573,6 +1573,13 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 .row-editor-item { display: grid; grid-template-columns: 160px minmax(0, 1fr) auto; gap: 6px; align-items: center; margin-bottom: 6px; }
 .form-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .route-cond-preview { font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted); margin: 6px 0; }
+/* Combined (AND / OR) route conditions */
+.compound-head { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 8px; }
+.compound-head .field { max-width: 240px; }
+.compound-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: end; padding: 8px; border: 1px solid var(--border-muted); border-radius: 10px; background: var(--bg-default, transparent); }
+.compound-joiner { font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--accent-fg); padding: 4px 0 4px 10px; }
+.compound-nested { padding: 4px 2px; }
+.compound-add { margin-top: 8px; }
 .step-pill { background: var(--accent-subtle); border-color: transparent; color: var(--accent-fg); }
 .chip-btn, .color-swatch { border-radius: 999px; }
 .chip-btn:hover { border-color: var(--accent-emphasis); }

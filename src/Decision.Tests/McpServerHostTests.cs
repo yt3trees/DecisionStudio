@@ -105,6 +105,30 @@ public sealed class McpServerHostTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveProfile_WarnsAboutUndefinedQuestionsInsideAndOrGroups()
+    {
+        var profile = CreateSafetyProfile();
+        profile.Id = "compound-authored";
+        profile.Routes[0].Condition = new DecisionRouteCondition
+        {
+            All =
+            [
+                new() { Question = "isDestructive", Operator = "gte", UseProfileThreshold = true },
+                new() { Any = [ new() { Question = "ghostQuestion", Operator = "eq", StringValue = "x" } ] }
+            ]
+        };
+
+        var save = await CallToolAsync("save_decision_profile", new
+        {
+            profileKey = "custom/compound-authored",
+            profile
+        });
+        var warnings = ParseToolPayload(save).GetProperty("warnings").EnumerateArray().Select(x => x.GetString()).ToList();
+        Assert.Contains(warnings, w => w != null && w.Contains("ghostQuestion"));
+        Assert.DoesNotContain(warnings, w => w != null && w.Contains("never matches"));
+    }
+
+    [Fact]
     public async Task SaveGetAndTestProfile_ValidatesWarningsAndRunsUnitTests()
     {
         var badProfile = CreateSafetyProfile();

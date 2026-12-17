@@ -68,6 +68,35 @@ public static class RouteEvaluator
         DecisionRouteCondition condition,
         IReadOnlyDictionary<string, DecisionAnswerDto> answers,
         double threshold,
+        double warnThreshold,
+        int depth = 0)
+    {
+        if (condition.IsCompound)
+        {
+            // Guard against pathological nesting in hand-written JSON.
+            if (depth >= 16) return false;
+            if (condition.All is { Count: > 0 } all
+                && !all.All(c => MatchesCondition(c, answers, threshold, warnThreshold, depth + 1)))
+            {
+                return false;
+            }
+            if (condition.Any is { Count: > 0 } any
+                && !any.Any(c => MatchesCondition(c, answers, threshold, warnThreshold, depth + 1)))
+            {
+                return false;
+            }
+            // A question on the same node is an extra AND term.
+            return string.IsNullOrWhiteSpace(condition.Question)
+                || MatchesLeaf(condition, answers, threshold, warnThreshold);
+        }
+
+        return MatchesLeaf(condition, answers, threshold, warnThreshold);
+    }
+
+    private static bool MatchesLeaf(
+        DecisionRouteCondition condition,
+        IReadOnlyDictionary<string, DecisionAnswerDto> answers,
+        double threshold,
         double warnThreshold)
     {
         if (string.IsNullOrWhiteSpace(condition.Question) || !answers.TryGetValue(condition.Question, out var answer))

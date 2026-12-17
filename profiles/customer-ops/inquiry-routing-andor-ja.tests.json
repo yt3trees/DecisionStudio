@@ -1,0 +1,277 @@
+{
+  "profileId": "inquiry-routing-andor-ja",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "二重請求に対する返金の依頼 (AND: 引き継ぎ必要 × 金銭)",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "同じ請求書の代金が二重に引き落とされました。重複分を返金してください。",
+      "expectedRoute": "escalate",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.91
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.95,
+          "probabilities": {
+            "billing": 0.95,
+            "technical": 0.02,
+            "account": 0.02,
+            "general": 0.02
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Urgent",
+          "score": 2.2,
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "全社でサービスにログインできない (AND: 引き継ぎ必要 × Critical)",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "今朝から全社員がサービスにログインできず、業務が止まっています。至急復旧してください。",
+      "expectedRoute": "escalate",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.95
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.88,
+          "probabilities": {
+            "billing": 0.04,
+            "technical": 0.88,
+            "account": 0.04,
+            "general": 0.04
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Critical",
+          "score": 2.95,
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "解約期限が明日に迫った契約変更 (入れ子の OR が不成立 → 専門チーム)",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "明日が解約の申請期限です。管理者アカウントの権限変更と合わせて、今日中に手続きを進めたいです。",
+      "expectedRoute": "priority-team",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.82
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "account",
+          "confidence": 0.86,
+          "probabilities": {
+            "billing": 0.05,
+            "technical": 0.05,
+            "account": 0.86,
+            "general": 0.05
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Urgent",
+          "score": 2.1,
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "id": "TC-04",
+      "name": "レポート出力のエラー (AND: 一般以外 × Urgent 以上)",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "月次レポートの出力でエラーが出ます。本日中に提出が必要なので対応をお願いします。",
+      "expectedRoute": "priority-team",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.4
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.9,
+          "probabilities": {
+            "billing": 0.03,
+            "technical": 0.9,
+            "account": 0.03,
+            "general": 0.03
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Urgent",
+          "score": 2.3,
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "id": "TC-05",
+      "name": "急ぎではないパスワード再設定 (OR: アカウント関連)",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "パスワード再設定のメールが届きません。急ぎではないので、確認できたら連絡をください。",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.3
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "account",
+          "confidence": 0.92,
+          "probabilities": {
+            "billing": 0.03,
+            "technical": 0.03,
+            "account": 0.92,
+            "general": 0.03
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Normal",
+          "score": 1.2,
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "id": "TC-06",
+      "name": "操作方法の質問、引き継ぎは境界付近 (OR: Warn しきい値以上)",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "CSV の取り込み設定がうまくいきません。手順書どおりにやったつもりですが、原因がわかりません。",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.66
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.84,
+          "probabilities": {
+            "billing": 0.05,
+            "technical": 0.84,
+            "account": 0.05,
+            "general": 0.05
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Normal",
+          "score": 1.4,
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "id": "TC-07",
+      "name": "請求書の宛名変更 (金銭関連でも引き継ぎ不要)",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "次回から請求書の宛名を部署名入りに変更してください。",
+      "expectedRoute": "auto",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.18
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.9,
+          "probabilities": {
+            "billing": 0.9,
+            "technical": 0.03,
+            "account": 0.03,
+            "general": 0.03
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Normal",
+          "score": 1.1,
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "id": "TC-08",
+      "name": "営業時間の問い合わせ",
+      "caller": "カスタマーサポート担当者",
+      "contextKind": "text",
+      "contextText": "平日のサポート窓口の営業時間を教えてください。",
+      "expectedRoute": "auto",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "needsEscalation",
+          "probability": 0.05
+        },
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.94,
+          "probabilities": {
+            "billing": 0.02,
+            "technical": 0.02,
+            "account": 0.02,
+            "general": 0.94
+          }
+        },
+        {
+          "kind": "score",
+          "name": "urgency",
+          "level": "Normal",
+          "score": 1.0,
+          "confidence": 0.9
+        }
+      ]
+    }
+  ]
+}

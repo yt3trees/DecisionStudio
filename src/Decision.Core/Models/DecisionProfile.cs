@@ -123,6 +123,27 @@ public sealed class DecisionRouteCondition
 
     [JsonPropertyName("useProfileWarnThreshold")]
     public bool UseProfileWarnThreshold { get; set; }
+
+    /// <summary>AND group: every sub-condition must match. Can be nested.</summary>
+    [JsonPropertyName("all")]
+    public List<DecisionRouteCondition>? All { get; set; }
+
+    /// <summary>OR group: at least one sub-condition must match. Can be nested.</summary>
+    [JsonPropertyName("any")]
+    public List<DecisionRouteCondition>? Any { get; set; }
+
+    [JsonIgnore]
+    public bool IsCompound => All is { Count: > 0 } || Any is { Count: > 0 };
+
+    /// <summary>Every question name referenced by this condition and its sub-conditions.</summary>
+    public IEnumerable<string> ReferencedQuestions()
+    {
+        if (!string.IsNullOrWhiteSpace(Question)) yield return Question;
+        foreach (var child in (All ?? []).Concat(Any ?? []))
+        {
+            foreach (var name in child.ReferencedQuestions()) yield return name;
+        }
+    }
 }
 
 public sealed class DecisionTestSuite

@@ -791,6 +791,10 @@ public sealed class McpServerHost
                 warn = "{ \"question\": \"<qName>\", \"operator\": \"gte\", \"useProfileWarnThreshold\": true }",
                 numericCustom = "{ \"question\": \"<qName>\", \"operator\": \"gte|gt|lte|lt|eq|neq\", \"value\": 0.8 }",
                 stringCustom = "{ \"question\": \"<choiceOrScoreQName>\", \"operator\": \"eq|neq\", \"stringValue\": \"billing\" }",
+                and = "{ \"all\": [ <condition>, <condition>, ... ] } matches when every sub-condition matches",
+                or = "{ \"any\": [ <condition>, <condition>, ... ] } matches when at least one sub-condition matches",
+                andOrExample = "{ \"all\": [ { \"question\": \"needsEscalation\", \"operator\": \"gte\", \"useProfileThreshold\": true }, { \"any\": [ { \"question\": \"urgency\", \"operator\": \"eq\", \"stringValue\": \"High\" }, { \"question\": \"category\", \"operator\": \"eq\", \"stringValue\": \"billing\" } ] } ] }",
+                andOrNotes = "Sub-conditions use the same leaf form and can nest all/any. If a node has both all and any, both must hold.",
                 defaultRoute = "{ \"isDefault\": true }",
                 colors = new[] { "danger", "warn", "success", "info", "purple" }
             },
@@ -895,9 +899,17 @@ public sealed class McpServerHost
 
             foreach (var r in profile.Routes)
             {
-                if (!r.Condition.IsDefault && !string.IsNullOrWhiteSpace(r.Condition.Question) && !qNames.Contains(r.Condition.Question))
+                if (r.Condition.IsDefault) continue;
+                foreach (var name in r.Condition.ReferencedQuestions().Distinct(StringComparer.OrdinalIgnoreCase))
                 {
-                    warnings.Add($"Route '{r.Id}' references an undefined question '{r.Condition.Question}'.");
+                    if (!qNames.Contains(name))
+                    {
+                        warnings.Add($"Route '{r.Id}' references an undefined question '{name}'.");
+                    }
+                }
+                if (!r.Condition.IsCompound && string.IsNullOrWhiteSpace(r.Condition.Question))
+                {
+                    warnings.Add($"Route '{r.Id}' has no question and no all/any group, so it never matches.");
                 }
             }
         }

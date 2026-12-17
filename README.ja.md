@@ -82,6 +82,8 @@ dotnet run --project src/Decision.Desktop
 }
 ```
 
+複数の設問を組み合わせるときは、`condition` に `{ "all": [...] }` (AND) や `{ "any": [...] }` (OR) を書きます。入れ子にもできます。書き方は [AGENTS.md](AGENTS.md) を参照してください。
+
 単体テストは隣の `*.tests.json` に「入力」と「期待するルート」を並べるだけです。
 
 ## 呼び出し方

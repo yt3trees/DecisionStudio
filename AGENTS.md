@@ -99,6 +99,29 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 - 数値比較 (`boolean` 確率 / `score` 数値): `{ "question": "severity", "operator": "gte", "value": 2.5 }` (`operator`: `gte`, `gt`, `lte`, `lt`, `eq`, `neq`)
 - 文字列一致 (`choice` 値 / `score` レベル名): `{ "question": "category", "operator": "eq", "stringValue": "urgent" }` (`operator`: `eq`, `neq`)
 - デフォルト: `{ "isDefault": true }`
+- AND (すべて満たす): `{ "all": [ <条件>, <条件>, ... ] }`
+- OR (いずれかを満たす): `{ "any": [ <条件>, <条件>, ... ] }`
+
+`all` / `any` の中には上の単一条件をそのまま書けるほか、`all` / `any` を入れ子にもできます。1つの条件に `all` と `any` を両方書いた場合は、両方を満たしたときだけ一致します。回答が拒否 (refused) された設問や存在しない設問を参照する条件は、不一致として扱います。
+
+```json
+{
+  "id": "escalate",
+  "label": "担当者に即時通知",
+  "color": "danger",
+  "condition": {
+    "all": [
+      { "question": "needsEscalation", "operator": "gte", "useProfileThreshold": true },
+      { "any": [
+        { "question": "urgency", "operator": "eq", "stringValue": "High" },
+        { "question": "category", "operator": "eq", "stringValue": "billing" }
+      ] }
+    ]
+  }
+}
+```
+
+GUI のルート編集では、分岐条件の種類で「複合条件 (AND / OR)」を選ぶと1階層の AND / OR を編集できます。入れ子のグループは JSON タブで編集してください。
 
 ### 色 (`color`)
 
