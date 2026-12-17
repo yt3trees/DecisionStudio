@@ -4548,6 +4548,9 @@ function renderHistoryTable() {
     body.innerHTML = `<div class="muted small" style="padding:24px;text-align:center;">${esc(t('history.empty'))}</div>`;
     return;
   }
+  // プロファイルで絞り込んでいるときはプロファイル列を省き、入力列に幅を回す
+  const scoped = !!document.getElementById('historyProfileFilter')?.value;
+  const colCount = scoped ? 7 : 8;
 
   body.innerHTML = `
     <div class="table-wrap">
@@ -4555,7 +4558,7 @@ function renderHistoryTable() {
         <thead>
           <tr>
             <th>${esc(t('history.colTime'))}</th>
-            <th>${esc(t('history.colProfile'))}</th>
+            ${scoped ? '' : `<th>${esc(t('history.colProfile'))}</th>`}
             <th>${esc(t('history.colSource'))}</th>
             <th>mode</th>
             <th>${esc(t('history.colRoute'))}</th>
@@ -4568,17 +4571,17 @@ function renderHistoryTable() {
           ${entries.map((e, i) => `
             <tr class="history-row" onclick="toggleHistoryDetail(${i})">
               <td class="mono nowrap">${formatHistoryTime(e.timestamp)}</td>
-              <td class="mono nowrap" title="${esc(e.profileName || '')}">${esc(e.profileKey)}</td>
+              ${scoped ? '' : `<td class="mono nowrap history-profile" title="${esc(e.profileName || e.profileKey)}">${esc(e.profileKey)}</td>`}
               <td class="nowrap">${esc(historySourceLabel(e.source))}</td>
-              <td><span class="badge ${e.mode === 'live' ? 'badge-info' : ''}">${esc(e.mode)}</span></td>
-              <td>${e.errorKind
+              <td class="nowrap"><span class="badge ${e.mode === 'live' ? 'badge-info' : ''}">${esc(e.mode)}</span></td>
+              <td class="nowrap">${e.errorKind
                 ? `<span class="badge badge-danger">ERROR (${esc(e.errorKind)})</span>`
                 : `<span class="badge badge-${esc(e.routeColor || 'info')}">${esc(e.routeLabel || e.route)}</span>`}</td>
               <td class="mono num">${formatPercent(e.primaryProbability)}</td>
-              <td class="mono num">${e.latencyMs} ms</td>
-              <td class="history-input">${e.sourceName ? `<span class="mono muted">${esc(e.sourceName)}</span> ` : ''}${esc((e.contextText || '').replace(/\s+/g, ' ').slice(0, 120))}</td>
+              <td class="mono num nowrap">${e.latencyMs} ms</td>
+              <td class="history-input" title="${esc((e.contextText || '').slice(0, 500))}">${e.sourceName ? `<span class="mono muted">${esc(e.sourceName)}</span> ` : ''}${esc((e.contextText || '').replace(/\s+/g, ' ').slice(0, 120))}</td>
             </tr>
-            <tr id="historyDetail-${i}" class="history-detail hidden"><td colspan="8"></td></tr>
+            <tr id="historyDetail-${i}" class="history-detail hidden"><td colspan="${colCount}"></td></tr>
           `).join('')}
         </tbody>
       </table>

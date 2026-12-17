@@ -1161,7 +1161,12 @@ button, select, input, textarea { font-family: inherit; }
 .history-table .nowrap { white-space: nowrap; }
 .history-row { cursor: pointer; }
 .history-row:hover td { background: var(--bg-canvas); }
-.history-input { max-width: 480px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
+.history-table th { white-space: nowrap; }
+.history-table td { vertical-align: middle; }
+.history-table .badge { white-space: nowrap; }
+/* 入力列が残り幅を使い、はみ出しは省略記号で切る */
+.history-profile { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.history-input { width: 100%; max-width: 0; min-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
 .history-detail td { background: var(--bg-inset); }
 .history-detail-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
 .history-context { max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 4px 0 0; }
