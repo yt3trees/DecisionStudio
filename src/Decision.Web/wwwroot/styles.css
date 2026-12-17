@@ -1988,7 +1988,8 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 .diff-separator { padding: 5px 10px; color: var(--fg-subtle); border-block: 1px solid var(--border-muted); text-align: center; }
 
 /* Pipeline workspace */
-.pipeline-shell { display: flex; flex-direction: column; gap: 12px; }
+.pipeline-shell { display: flex; flex-direction: column; gap: 16px; }
+.pipe-subpanel { display: flex; flex-direction: column; gap: 14px; }
 .pipeline-toolbar-card { display: flex; flex-direction: column; gap: 10px; }
 .pipeline-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .pipeline-bar-left, .pipeline-bar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
