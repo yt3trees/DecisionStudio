@@ -11,7 +11,8 @@ const chat = {
   proposals: new Map(),   // toolId -> proposal event
   appliedProposals: new Set(),
   lastModel: null,
-  lastCost: null,
+  turnCost: null,        // USD of the latest turn (Claude Code estimate); null when the backend reports none
+  totalCost: 0,          // USD summed over every turn of this chat
   view: 'chat',           // chat | sessions | log
   logRaw: false
 };
@@ -141,8 +142,14 @@ function renderChatStatus() {
   const parts = [];
   if (!b.available) parts.push(t('chat.unavailable', { detail: b.detail || '' }));
   if (chat.lastModel) parts.push(t('chat.usedModel', { model: chat.lastModel }));
-  if (chat.lastCost) parts.push(t('chat.cost', { cost: chat.lastCost.toFixed(4) }));
+  if (chat.totalCost > 0) {
+    const total = chat.totalCost.toFixed(4);
+    parts.push(chat.turnCost != null
+      ? t('chat.cost', { turn: chat.turnCost.toFixed(4), total })
+      : t('chat.costTotalOnly', { total }));
+  }
   el.textContent = parts.join(' · ');
+  el.title = chat.totalCost > 0 ? t('chat.costHint') : '';
   el.classList.toggle('is-error', !b.available);
 }
 
@@ -353,7 +360,8 @@ function handleChatEvent(assistant, ev) {
       break;
     case 'done':
       if (ev.model && ev.model !== 'auto') chat.lastModel = ev.model;
-      chat.lastCost = ev.costUsd || chat.lastCost;
+      chat.turnCost = typeof ev.costUsd === 'number' ? ev.costUsd : null;
+      chat.totalCost += chat.turnCost || 0;
       if (ev.ok === false && ev.text) {
         chat.messages.push({ role: ev.text === 'Stopped.' ? 'notice' : 'error', text: ev.text === 'Stopped.' ? t('chat.stopped') : t('chat.failed', { msg: ev.text }) });
       }
@@ -383,7 +391,8 @@ function newChat() {
   chat.messages = [];
   chat.proposals.clear();
   chat.lastModel = null;
-  chat.lastCost = null;
+  chat.turnCost = null;
+  chat.totalCost = 0;
   chat.view = 'chat';
   renderChatView();
   renderChatMessages();
@@ -506,7 +515,8 @@ async function openChatSession(chatId) {
     chat.messages = [];
     chat.proposals.clear();
     chat.lastModel = null;
-    chat.lastCost = res.summary.costUsd || null;
+    chat.turnCost = null;
+    chat.totalCost = res.summary.costUsd || 0;
     let assistant = null;
     const tools = new Map();
     for (const e of res.entries) {
