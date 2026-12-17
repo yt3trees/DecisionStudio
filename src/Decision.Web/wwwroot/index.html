@@ -18,6 +18,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/chat.css" />
 </head>
 <body>
   <div id="appShell" class="app-shell">
@@ -66,6 +67,10 @@
         <button id="pipelinesNavBtn" class="nav-item" type="button" onclick="openPipelinesTab()">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="4.5" height="4" rx="1"></rect><rect x="8" y="8" width="4.5" height="4" rx="1"></rect><rect x="13" y="12" width="4.5" height="4" rx="1"></rect><path d="M7 6h2.5v2M12.5 10H15v2"></path></svg>
           <span data-i18n="tools.pipelines">Pipelines</span><kbd>Ctrl 3</kbd>
+        </button>
+        <button id="chatNavBtn" class="nav-item" type="button" onclick="toggleChat()">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5h12a1.5 1.5 0 011.5 1.5v7a1.5 1.5 0 01-1.5 1.5H9l-3.5 3v-3H4A1.5 1.5 0 012.5 13V6A1.5 1.5 0 014 4.5z"></path><path d="M10 7.2l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7z"></path></svg>
+          <span data-i18n="tools.chat">AI chat</span><kbd>Ctrl J</kbd>
         </button>
         <button id="historyModalBtn" class="nav-item" type="button" onclick="openHistoryModal()">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"></circle><path d="M10 6v4.2l2.8 1.8"></path></svg>
@@ -1084,11 +1089,72 @@
     </div>
   </div>
 
+  <!-- AI chat drawer -->
+  <aside id="chatDrawer" class="chat-drawer hidden" aria-label="AI chat" data-i18n-aria-label="chat.title">
+    <header class="chat-head">
+      <span class="chat-head-title" data-i18n="chat.title">AI chat</span>
+      <div class="chat-head-actions">
+        <button class="btn btn-ghost btn-sm" type="button" onclick="newChat()" data-i18n="chat.new">New chat</button>
+        <button id="chatSessionsBtn" class="btn btn-ghost btn-sm" type="button" onclick="showChatSessions()" data-i18n="chat.sessions">Past chats</button>
+        <button id="chatLogBtn" class="btn btn-ghost btn-sm" type="button" onclick="showChatLog()" data-i18n="chat.log">Log</button>
+        <button class="icon-btn" type="button" title="Close chat (Ctrl+J)" aria-label="Close chat" data-i18n-aria-label="chat.close" onclick="toggleChat(false)">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"></path></svg>
+        </button>
+      </div>
+    </header>
+    <div class="chat-settings">
+      <label class="chat-field"><span data-i18n="chat.backend">AI</span>
+        <select id="chatBackend" onchange="onChatBackendChange()"></select></label>
+      <label class="chat-field chat-field-grow"><span data-i18n="chat.model">Model</span>
+        <select id="chatModel" onchange="onChatModelChange()"></select></label>
+      <label id="chatEffortWrap" class="chat-field"><span data-i18n="chat.effort">Effort</span>
+        <select id="chatEffort" onchange="onChatEffortChange()"></select></label>
+      <input id="chatModelCustom" class="chat-model-custom hidden" type="text" spellcheck="false" placeholder="Model name" data-i18n-placeholder="chat.modelCustomPlaceholder" />
+      <div id="chatStatus" class="chat-status"></div>
+    </div>
+
+    <div id="chatMain" class="chat-main">
+      <div id="chatEmpty" class="chat-empty">
+        <h3 data-i18n="chat.emptyTitle">Build decision flows by talking</h3>
+        <p data-i18n="chat.emptyBody"></p>
+        <button class="chat-example" type="button" onclick="sendChatMessage(t('chat.example1'))" data-i18n="chat.example1"></button>
+        <button class="chat-example" type="button" onclick="sendChatMessage(t('chat.example2'))" data-i18n="chat.example2"></button>
+        <button class="chat-example" type="button" onclick="sendChatMessage(t('chat.example3'))" data-i18n="chat.example3"></button>
+      </div>
+      <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
+      <div class="chat-composer">
+        <div id="chatContext" class="chat-context"></div>
+        <textarea id="chatInput" rows="2" placeholder="Message" data-i18n-placeholder="chat.placeholder"></textarea>
+        <div class="chat-composer-actions">
+          <button id="chatStopBtn" class="btn btn-default btn-sm hidden" type="button" onclick="stopChat()" data-i18n="chat.stop">Stop</button>
+          <button id="chatSendBtn" class="btn btn-primary btn-sm" type="button" onclick="sendChatMessage()" data-i18n="chat.send">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="chatSessions" class="chat-panel hidden">
+      <div id="chatSessionsList"></div>
+    </div>
+
+    <div id="chatLogView" class="chat-panel hidden">
+      <div class="chat-log-toolbar">
+        <button id="chatLogConvBtn" class="btn btn-default btn-sm active" type="button" onclick="showChatLog(false)" data-i18n="chat.logConversation">Conversation</button>
+        <button id="chatLogRawBtn" class="btn btn-default btn-sm" type="button" onclick="showChatLog(true)" data-i18n="chat.logRaw">Raw</button>
+        <span class="chat-head-spacer"></span>
+        <button class="btn btn-ghost btn-sm" type="button" onclick="copyTextById('chatLogText')" data-i18n="chat.copy">Copy</button>
+      </div>
+      <div id="chatLogFolder" class="chat-log-folder mono"></div>
+      <pre id="chatLogText" class="chat-log-text"></pre>
+    </div>
+  </aside>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/i18n.js"></script>
+  <script src="/chat-i18n.js"></script>
   <script>applyI18n();</script>
   <script src="/app.js"></script>
   <script src="/pipeline.js"></script>
+  <script src="/chat.js"></script>
 </body>
 </html>

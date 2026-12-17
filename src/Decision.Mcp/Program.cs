@@ -6,6 +6,7 @@ using Decision.Mcp;
 string? profilesArg = null;
 string? pipelinesArg = null;
 var defaultMode = Environment.GetEnvironmentVariable("DECISION_MODE") ?? "live";
+var chatMode = false;
 
 for (var i = 0; i < args.Length; i++)
 {
@@ -21,6 +22,10 @@ for (var i = 0; i < args.Length; i++)
     {
         defaultMode = args[++i];
     }
+    else if (args[i] is "--chat")
+    {
+        chatMode = true;
+    }
 }
 
 var profilesDir = ProfilesPathResolver.Resolve(profilesArg);
@@ -33,7 +38,7 @@ var scriptService = new ScriptExecutionService();
 await using var liveBackend = new CopilotDecisionBackend();
 var service = new DecisionExecutionService(store, liveBackend);
 var pipelineService = new PipelineExecutionService(store, service, pipelineStore, pipelineRunStore, scriptService);
-var server = new McpServerHost(store, service, defaultMode, pipelineStore, pipelineService, pipelineRunStore);
+var server = new McpServerHost(store, service, defaultMode, pipelineStore, pipelineService, pipelineRunStore, chatMode);
 
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
@@ -42,4 +47,9 @@ Console.CancelKeyPress += (_, e) =>
     cts.Cancel();
 };
 
-await server.RunStdioLoopAsync(Console.In, Console.Out, cts.Token);
+// MCP messages are UTF-8 JSON. Console.In/Out use the console code page on Windows (e.g. CP932),
+// which corrupts non-ASCII text such as Japanese profile names.
+var utf8 = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+using var stdin = new StreamReader(Console.OpenStandardInput(), utf8);
+await using var stdout = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true };
+await server.RunStdioLoopAsync(stdin, stdout, cts.Token);

@@ -21,6 +21,19 @@ public sealed class McpServerHost
     private readonly PipelineRunStore _pipelineRunStore;
     private readonly PipelineExecutionService _pipelineService;
     private readonly string _defaultMode;
+    private readonly bool _chatMode;
+
+    // Tools that the in-app chat may use. The chat never writes files: it proposes a profile and
+    // the user applies it in the GUI and saves it there.
+    public static readonly IReadOnlySet<string> ChatTools = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "get_authoring_guide",
+        "list_decision_profiles",
+        "get_decision_profile",
+        "run_decision_tests",
+        "test_draft_profile",
+        "propose_decision_profile"
+    };
 
     public McpServerHost(
         DecisionProfileStore store,
@@ -28,10 +41,12 @@ public sealed class McpServerHost
         string defaultMode = "live",
         PipelineStore? pipelineStore = null,
         PipelineExecutionService? pipelineService = null,
-        PipelineRunStore? pipelineRunStore = null)
+        PipelineRunStore? pipelineRunStore = null,
+        bool chatMode = false)
     {
         _store = store;
         _executionService = executionService;
+        _chatMode = chatMode;
         _defaultMode = string.Equals(defaultMode, "mock", StringComparison.OrdinalIgnoreCase) ? "mock" : "live";
         _pipelineStore = pipelineStore ?? new PipelineStore(PipelineStore.DefaultDirectoryFor(store.RootDirectory));
         _pipelineRunStore = pipelineRunStore ?? new PipelineRunStore(PipelineRunStore.DefaultDirectoryFor(store.RootDirectory));
@@ -94,9 +109,9 @@ public sealed class McpServerHost
 
             return method switch
             {
-                "initialize" => BuildSuccess(id, BuildInitializeResult()),
+                "initialize" => BuildSuccess(id, BuildInitializeResult(_chatMode, @params)),
                 "ping" => BuildSuccess(id, new JsonObject()),
-                "tools/list" => BuildSuccess(id, BuildToolsListResult()),
+                "tools/list" => BuildSuccess(id, BuildToolsListResult(_chatMode)),
                 "tools/call" => await HandleToolCallAsync(id, @params, cancellationToken),
                 _ => BuildError(id, -32601, $"Method not found: {method}")
             };
@@ -107,11 +122,28 @@ public sealed class McpServerHost
         }
     }
 
-    private static JsonObject BuildInitializeResult()
+    private static JsonObject BuildInitializeResult(bool chatMode, JsonObject? @params)
     {
+        // Answer with the client's protocol version when it is one we know, so newer clients do not drop the server.
+        var requested = @params?["protocolVersion"]?.GetValue<string>();
+        var version = requested is "2024-11-05" or "2025-03-26" or "2025-06-18" ? requested : "2024-11-05";
+        if (chatMode)
+        {
+            return new JsonObject
+            {
+                ["protocolVersion"] = version,
+                ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
+                ["serverInfo"] = new JsonObject { ["name"] = "decision-studio-mcp", ["version"] = "0.3.0" },
+                ["instructions"] =
+                    "Decision Studio in-app chat. You cannot save files. Read profiles with list_decision_profiles / get_decision_profile, " +
+                    "check a draft with test_draft_profile (mode='mock'), and hand the finished profile to the user with propose_decision_profile. " +
+                    "The user reviews the diff in the GUI and saves it there."
+            };
+        }
+
         return new JsonObject
         {
-            ["protocolVersion"] = "2024-11-05",
+            ["protocolVersion"] = version,
             ["capabilities"] = new JsonObject
             {
                 ["tools"] = new JsonObject { ["listChanged"] = false }
@@ -129,7 +161,62 @@ public sealed class McpServerHost
         };
     }
 
-    private static JsonObject BuildToolsListResult()
+    private static JsonObject BuildToolsListResult(bool chatMode)
+    {
+        var all = BuildAllTools();
+        if (!chatMode)
+        {
+            return all;
+        }
+
+        var tools = new JsonArray();
+        foreach (var tool in all["tools"]!.AsArray().ToList())
+        {
+            if (ChatTools.Contains(tool!["name"]!.GetValue<string>()))
+            {
+                tools.Add(tool.DeepClone());
+            }
+        }
+
+        var draftProperties = new Func<JsonObject>(() => new JsonObject
+        {
+            ["profileKey"] = new JsonObject { ["type"] = "string", ["description"] = "Key in folder/id form (e.g. finance/invoice-risk-check). Use the current key when editing an existing profile." },
+            ["profile"] = new JsonObject { ["type"] = "object", ["description"] = "Complete DecisionProfile JSON (id, name, description, primaryQuestion, threshold, warnBand, questions, routes)" },
+            ["testSuite"] = new JsonObject { ["type"] = "object", ["description"] = "Complete unit test suite (profileId, cases[]). Include the existing cases you keep." }
+        });
+
+        var testProps = draftProperties();
+        testProps["mode"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("mock", "live"), ["description"] = "Execution mode (default: mock)" };
+        tools.Add(new JsonObject
+        {
+            ["name"] = "test_draft_profile",
+            ["description"] = "Runs the unit tests against an unsaved draft profile and returns PASS / WARN / FAIL plus validation warnings. Nothing is written to disk.",
+            ["inputSchema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["required"] = new JsonArray("profile"),
+                ["properties"] = testProps
+            }
+        });
+
+        var proposeProps = draftProperties();
+        proposeProps["summary"] = new JsonObject { ["type"] = "string", ["description"] = "One or two sentences, in the user's language, on what changed and why" };
+        tools.Add(new JsonObject
+        {
+            ["name"] = "propose_decision_profile",
+            ["description"] = "Hands a complete profile (and its unit tests) to the user as a proposal. The GUI shows the diff; the user applies and saves it. Nothing is written to disk. Call it once per finished proposal, after test_draft_profile.",
+            ["inputSchema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["required"] = new JsonArray("profileKey", "profile", "summary"),
+                ["properties"] = proposeProps
+            }
+        });
+
+        return new JsonObject { ["tools"] = tools };
+    }
+
+    private static JsonObject BuildAllTools()
     {
         var tools = new JsonArray
         {
@@ -415,8 +502,15 @@ public sealed class McpServerHost
         var toolName = @params?["name"]?.GetValue<string>();
         var args = @params?["arguments"] as JsonObject ?? new JsonObject();
 
+        if (_chatMode && (toolName is null || !ChatTools.Contains(toolName)))
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Tool not available in the in-app chat: {toolName}" }), isError: true);
+        }
+
         return toolName switch
         {
+            "test_draft_profile" when _chatMode => await HandleTestDraftAsync(id, args, cancellationToken),
+            "propose_decision_profile" when _chatMode => await HandleProposeProfileAsync(id, args, cancellationToken),
             "get_authoring_guide" => HandleGetAuthoringGuide(id, args),
             "list_decision_profiles" => HandleListProfiles(id, args),
             "get_decision_profile" => HandleGetProfile(id, args),
@@ -712,7 +806,13 @@ public sealed class McpServerHost
                         contextKind = "text",
                         contextText = "Input text to evaluate",
                         expectedRoute = "<route.id>",
-                        mockAnswers = "Optional. Omit to rely on the mock backend's keyword heuristics, or provide DecisionAnswerDto[] for deterministic tests."
+                        mockAnswers = "Optional. Omit to rely on the mock backend's keyword heuristics, or provide DecisionAnswerDto[] for deterministic tests.",
+                        mockAnswersExample = new object[]
+                        {
+                            new { kind = "boolean", name = "<booleanQName>", probability = 0.9 },
+                            new { kind = "choice", name = "<choiceQName>", value = "<option value>", confidence = 0.8 },
+                            new { kind = "score", name = "<scoreQName>", level = "<level label>", score = 2.0 }
+                        }
                     }
                 }
             },
@@ -812,6 +912,92 @@ public sealed class McpServerHost
         }
 
         return warnings;
+    }
+
+    private static (DecisionProfile? Profile, DecisionTestSuite Suite, string? Error) ReadDraft(JsonObject args)
+    {
+        if (args["profile"] is not JsonObject profileNode)
+        {
+            return (null, new DecisionTestSuite(), "profile is required");
+        }
+
+        try
+        {
+            var profile = JsonSerializer.Deserialize<DecisionProfile>(profileNode.ToJsonString(), JsonOptions);
+            if (profile is null)
+            {
+                return (null, new DecisionTestSuite(), "Invalid profile object");
+            }
+
+            var suite = args["testSuite"] is JsonObject suiteNode
+                ? JsonSerializer.Deserialize<DecisionTestSuite>(suiteNode.ToJsonString(), JsonOptions) ?? new DecisionTestSuite()
+                : new DecisionTestSuite();
+            suite.ProfileId = profile.Id;
+            return (profile, suite, null);
+        }
+        catch (JsonException ex)
+        {
+            return (null, new DecisionTestSuite(), ex.Message);
+        }
+    }
+
+    private async Task<string> HandleTestDraftAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)
+    {
+        var (profile, suite, error) = ReadDraft(args);
+        if (profile is null)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error }), isError: true);
+        }
+
+        var key = args["profileKey"]?.GetValue<string>();
+        var mode = args["mode"]?.GetValue<string>() ?? "mock";
+        try
+        {
+            var result = await _executionService.RunTestSuiteForDraftAsync(
+                string.IsNullOrWhiteSpace(key) ? profile.Id : key, profile, suite, mode, null, cancellationToken);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { warnings = ValidateProfile(profile, suite), result }, JsonOptions), isError: false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+    }
+
+    // The proposal itself travels in the tool call arguments; the chat host reads it from the agent's event stream.
+    // Here we only validate it and report the mock test result back to the model.
+    private async Task<string> HandleProposeProfileAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)
+    {
+        var (profile, suite, error) = ReadDraft(args);
+        var key = args["profileKey"]?.GetValue<string>();
+        if (profile is null || string.IsNullOrWhiteSpace(key))
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = error ?? "profileKey is required" }), isError: true);
+        }
+
+        var warnings = ValidateProfile(profile, suite);
+        object? tests = null;
+        if (suite.Cases.Count > 0)
+        {
+            try
+            {
+                var r = await _executionService.RunTestSuiteForDraftAsync(key, profile, suite, "mock", null, cancellationToken);
+                tests = new { passed = r.Passed, warned = r.Warned, failed = r.Failed, errors = r.Errors, total = r.Cases.Count };
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                warnings.Add("Mock tests could not run: " + ex.Message);
+            }
+        }
+
+        return BuildToolTextSuccess(id, JsonSerializer.Serialize(new
+        {
+            proposed = true,
+            profileKey = key,
+            exists = _store.ResolveProfileKey(key) is not null,
+            warnings,
+            mockTests = tests,
+            note = "Shown to the user as a proposal. Nothing is saved until the user applies and saves it in the GUI."
+        }, JsonOptions), isError: false);
     }
 
     private async Task<string> HandleRunTestsAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)

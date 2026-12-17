@@ -52,6 +52,7 @@ namespace Decision.Web
                 sp.GetRequiredService<ScriptExecutionService>(),
                 sp.GetRequiredService<ExecutionHistoryStore>()));
             builder.Services.AddHostedService<PipelineSchedulerService>();
+            ChatEndpoints.AddChat(builder.Services, builder.Configuration, profilesDir);
 
             builder.Services.ConfigureHttpJsonOptions(json =>
             {
@@ -194,6 +195,8 @@ namespace Decision.Web
             });
 
             api.MapGet("/tree", (DecisionProfileStore store) => Results.Ok(store.GetTree()));
+
+            ChatEndpoints.MapChatEndpoints(api);
 
             api.MapGet("/history", (string? profile, string? mode, string? source, string? q, int? limit, ExecutionHistoryStore history) =>
             {

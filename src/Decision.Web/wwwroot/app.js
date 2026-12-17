@@ -3957,6 +3957,7 @@ function rerenderForLanguage() {
     safe(renderHistoryTable);
   }
   window.renderPipelineUi?.();
+  window.renderChatUi?.();
 }
 
 function setupLanguageSwitch() {
