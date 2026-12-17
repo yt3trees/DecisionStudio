@@ -1432,13 +1432,16 @@ kbd {
 .flow-edge.is-traced { stroke: var(--accent-fg); stroke-dasharray: 5 4; animation: trace .65s linear infinite; }
 @keyframes trace { to { stroke-dashoffset: -18; } }
 .flow-detail {
-  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 10px 16px;
-  border-top: 1px solid var(--border-muted); color: var(--fg-muted); font-size: 12px;
-  overflow-wrap: anywhere;
+  display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 2lh; align-items: center; gap: 12px; padding: 7px 16px;
+  border-top: 1px solid var(--border-muted); color: var(--fg-muted); font-size: 12px; line-height: 1.5;
 }
-.flow-detail strong { color: var(--fg-default); font-weight: 550; min-width: 0; }
+.flow-detail-copy { max-height: 100%; overflow-y: auto; overflow-wrap: anywhere; }
+.flow-detail strong { color: var(--fg-default); font-weight: 550; margin-right: 8px; }
 .flow-detail strong:empty { display: none; }
-.flow-detail span { flex: 1 1 220px; max-height: 84px; overflow-y: auto; }
+@container workspace (max-width: 580px) {
+  .flow-detail { grid-template-rows: 3lh; gap: 6px; padding-inline: 10px; }
+}
 .control-label { font-weight: 500; }
 .threshold-control { background: transparent; border: none; padding: 0; gap: 12px; }
 .threshold-control input[type="range"], .range-input-row input[type="range"] { accent-color: var(--accent-emphasis); }
