@@ -2,7 +2,7 @@
   "id": "pr-to-security-chain-sample",
   "name": "PRリスク→安全ゲート多段判定 (サンプル)",
   "description": "PR リスク判定の結果に応じて別プロファイル (コマンド安全ゲート / バグトリアージ) へ連携し、2段目のルートごとに後続処理を行う即時実行可能なサンプル",
-  "profileKey": "engineering/pr-review/pr-risk-gate-ja",
+  "profileKey": "Sample/engineering/pr-review/pr-risk-gate-ja",
   "input": {
     "sourceType": "script",
     "folderPath": "",
@@ -26,7 +26,7 @@
       "executionMode": "batch",
       "enabled": true,
       "requireConfirmation": false,
-      "targetProfileKey": "security/agent-safety-gate-ja",
+      "targetProfileKey": "Sample/security/agent-safety-gate-ja",
       "contextTemplate": "PR: {{title}} ({{id}})\n操作詳細: {{detail}}",
       "description": "高リスクPRをコマンド安全ゲートで再判定",
       "postActions": [
@@ -66,7 +66,7 @@
       "executionMode": "batch",
       "enabled": true,
       "requireConfirmation": false,
-      "targetProfileKey": "engineering/bug-triage-ja",
+      "targetProfileKey": "Sample/engineering/bug-triage-ja",
       "contextTemplate": "PR: {{title}} ({{id}})\n詳細: {{detail}}",
       "description": "相互レビュー案件が不具合修正かを分類",
       "postActions": [

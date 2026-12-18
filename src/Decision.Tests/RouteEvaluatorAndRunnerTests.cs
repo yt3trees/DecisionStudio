@@ -210,7 +210,7 @@ public sealed class RouteEvaluatorAndRunnerTests : IDisposable
         var results = await service.RunAllTestSuitesAsync("mock");
 
         Assert.NotEmpty(results);
-        Assert.Contains(results, item => item.ProfileKey == "security/agent-safety-gate");
+        Assert.Contains(results, item => item.ProfileKey == "Sample/security/agent-safety-gate");
         Assert.All(
             results,
             item =>

@@ -2,7 +2,7 @@
   "id": "log-triage-sample",
   "name": "サンプルレコード一括トリアージ",
   "description": "PowerShellスクリプトでサンプルレコードを生成し、安全性ゲートで一括判定する即時実行可能なサンプル",
-  "profileKey": "security/agent-safety-gate-ja",
+  "profileKey": "Sample/security/agent-safety-gate-ja",
   "input": {
     "sourceType": "script",
     "folderPath": "",

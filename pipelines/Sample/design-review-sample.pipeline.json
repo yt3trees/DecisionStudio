@@ -2,7 +2,7 @@
   "id": "design-review-sample",
   "name": "設計書品質チェック (サンプル)",
   "description": "フォルダ配下のExcel設計書から機能一覧を抽出し、機能単位で設計品質チェックを実行するパイプライン例",
-  "profileKey": "engineering/pr-review/pr-risk-gate-ja",
+  "profileKey": "Sample/engineering/pr-review/pr-risk-gate-ja",
   "input": {
     "sourceType": "folder",
     "folderPath": "",
@@ -30,7 +30,7 @@
       "executionMode": "batch",
       "enabled": true,
       "requireConfirmation": true,
-      "targetProfileKey": "security/agent-safety-gate-ja",
+      "targetProfileKey": "Sample/security/agent-safety-gate-ja",
       "contextTemplate": "要確認案件の詳細チェック:\n機能名: {{name}}\n処理概要: {{summary}}\n例外処理: {{error}}",
       "description": "要確認を詳細安全性チェックへ連携"
     },
