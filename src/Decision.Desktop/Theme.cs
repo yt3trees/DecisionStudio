@@ -2,14 +2,14 @@ namespace Decision.Desktop;
 
 internal static class Theme
 {
-    public static readonly Color Shell = Color.FromArgb(12, 13, 16);
-    public static readonly Color Panel = Color.FromArgb(22, 23, 27);
-    public static readonly Color Raised = Color.FromArgb(31, 32, 38);
-    public static readonly Color Hover = Color.FromArgb(37, 38, 45);
-    public static readonly Color Border = Color.FromArgb(42, 43, 50);
-    public static readonly Color Text = Color.FromArgb(236, 236, 239);
-    public static readonly Color Muted = Color.FromArgb(160, 161, 170);
-    public static readonly Color Accent = Color.FromArgb(91, 99, 255);
+    public static readonly Color Shell = Color.FromArgb(20, 20, 20);
+    public static readonly Color Panel = Color.FromArgb(26, 26, 26);
+    public static readonly Color Raised = Color.FromArgb(34, 34, 34);
+    public static readonly Color Hover = Color.FromArgb(43, 43, 43);
+    public static readonly Color Border = Color.FromArgb(46, 46, 46);
+    public static readonly Color Text = Color.FromArgb(243, 243, 243);
+    public static readonly Color Muted = Color.FromArgb(166, 166, 166);
+    public static readonly Color Accent = Color.FromArgb(229, 229, 229);
 }
 
 internal sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
