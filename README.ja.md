@@ -6,7 +6,7 @@ AI の「判断」を、プロンプトではなくテストできる設定フ�
 
 「このコマンドは実行してよいか」「この問い合わせはエスカレーションすべきか」といった小さな判断を JSON で宣言し、GUI でフローを見ながら調整し、単体テストで挙動を固定してから、Claude Code / GitHub Copilot (MCP)・CLI・PowerShell から呼び出せます。
 
-![Decision Studio](docs/images/screenshot.png)
+![Decision Studio の問い合わせ振り分け画面](docs/images/screenshot-ja.png)
 
 ## なぜ作ったか
 

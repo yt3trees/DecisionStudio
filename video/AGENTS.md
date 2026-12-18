@@ -1,0 +1,68 @@
+# Decision Studio 紹介動画の作り方
+
+このフォルダ内で素材の読み込み、3D 描画、音声の合成、書き出しまで完結します。Decision Studio 本体の起動、外部 AI への接続、リポジトリのほかのフォルダは不要です。コマンド例は Windows の PowerShell で、このファイルと同じ `video` ディレクトリから実行します。
+
+## すぐに試す
+
+この PC には `.venv` を作成済みです。まず 40.5 秒の構図を PNG で確認し、次のコマンドで業務活用版の全編を生成できます。
+
+```powershell
+.\render.cmd --workflow --frame 40.5
+.\render.cmd --workflow
+```
+
+生成先は `output/` です。同じ名前の生成物は再実行で置き換わります。残しておきたい試作には `--out output/take2` のように別のフォルダを指定します。`video` 直下の完成版 MP4 と元の MP3 は通常の再生成では変わりません。
+
+| コマンド | 内容 | 出力ファイル |
+| --- | --- | --- |
+| `.\render.cmd --workflow` | 業務活用版。問い合わせの一括判定、ほかの業務例、画面と Claude Code からの実行を紹介 | `Decision-Studio-Workflow.mp4` |
+| `.\render.cmd` | キック連動版。しきい値を調整してテストする流れを紹介 | `Decision-Studio-Sync.mp4` |
+| `.\render.cmd --original` | 初版。一定の拍に合わせた背景 | `Decision-Studio.mp4` |
+
+どの版でも `--frame 25.3` のように秒数を付けると、その時刻の PNG だけを生成します。設定できる範囲は 0 秒以上、47.333… 秒未満です。`render.cmd` は同じフォルダの `.venv\Scripts\python.exe` で `render.py` を実行します。
+
+## 別の PC で準備する
+
+Windows x64、Python 3.10、OpenGL 3.3 以上と 4x MSAA に対応する GPU・ドライバーを使用します。フォントは Windows の游ゴシック、Segoe UI、Consolas などを `studio.py` の `font()` から読み込みます。日本語の文字が出ない場合は游ゴシックの有無を確認してください。
+
+移すものは `*.py`、`render.cmd`、`requirements.txt`、`assets/`、`Reveal Mode.mp3`、このガイドです。`.venv` は移動先で作り直します。初回のパッケージ取得にはネット接続が必要です。FFmpeg は `imageio-ffmpeg` に同梱されています。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
+.\render.cmd --workflow --frame 16.5
+```
+
+## 映像を編集する
+
+`render.py` の `render(t)` がシーンを選びます。各シーンの `t` は曲の先頭からの秒数、`b` はそのシーン内の拍数です。`WORKFLOW` は `--workflow` のときだけ有効です。共通関数の変更はほかの版にも反映されます。
+
+| およその秒数 | 関数 | 業務活用版の内容 |
+| --- | --- | --- |
+| 0–4.5 | `opener` | ロゴとメッセージ |
+| 4.5–8.9 | `screen` | 実画面と判定フローの拡大 |
+| 8.9–13.4 | `incoming` | 問い合わせの例 |
+| 13.4–17.8 | `questions` | AI が担当チームや緊急度を判定 |
+| 17.8–22.2 | `gate` | 引き継ぎの必要性 67% を「要確認」に振り分け |
+| 22.2–26.7 | `slider` | 通知対象を広げる AI の提案例。75% から 65% に変更 |
+| 26.7–31.1 | `batch` | 同じ基準で複数件を振り分け。従来版は `compare` |
+| 31.1–35.5 | `examples` | 障害報告、コードレビュー、コマンド実行。従来版は `testing` |
+| 35.5–42.2 | `access` | 画面から直接実行、Claude Code から MCP 経由で実行。従来版は `integration` |
+| 42.2–47.3 | `closer` | ロゴと余韻 |
+
+- 見出しは `banner()`、文言は各シーンの `text()`、3D の位置・回転・縮尺は `T()` で調整します。`studio.py` に描画処理、色、フォント、シェーダーがあります。
+- `assets/ja.png` は判定画面、`change.png` はしきい値変更時、`results.png` はテスト結果です。撮影時の表示領域は 1680×945、倍率は 2 倍、PNG は 3360×1890 です。`shot()` は指定した切り出し座標を 2 倍にします。UI の配置が変わったときは `screen`、`compare`、`testing` の切り出し範囲も合わせます。
+- 判定値は問い合わせ振り分けの Mock サンプルです。AI の提案、一括判定、外部連携の図は説明用の例です。実際の通知や返信は行いません。
+
+## BGM と書き出し
+
+音声は `Reveal Mode.mp3` のみです。`assets/kick-track.json` にはキックの時刻と強さが 74 組あります。通常はそのまま使います。再検出する場合は次を実行します。既存の JSON が更新されます。
+
+```powershell
+.\.venv\Scripts\python.exe kicks.py
+```
+
+`studio.py` の `response()` が光の立ち上がりと減衰、背景シェーダーの `wash` が明るさを制御します。曲を差し替える場合は `kicks.py` の参照キック（現曲は 4.520 秒）、`studio.py` の `begin()` の拍間隔、`render.py` のカット位置、フェード、フレーム数、曲名を一緒に見直します。
+
+完成設定は 1920×1080、60 fps、2840 フレーム、H.264 と AAC ステレオです。書き出し後は字幕の見切れ、実画面の拡大位置、音と背景の同期、最後の余韻を確認します。`.venv/`、`output/`、`__pycache__/` はこのフォルダの Git 管理対象から外しています。
