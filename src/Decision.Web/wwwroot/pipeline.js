@@ -814,8 +814,7 @@ output_records = rows`
     document.getElementById('pipelineDirtyBadge')?.classList.toggle('hidden', !dirty);
     const saveBtn = document.getElementById('pipelineSaveBtn');
     if (saveBtn) {
-      saveBtn.classList.toggle('btn-primary', dirty);
-      saveBtn.classList.toggle('btn-default', !dirty);
+      saveBtn.classList.toggle('is-dirty', dirty);
     }
   }
   function markPipelineClean() {
@@ -887,6 +886,7 @@ output_records = rows`
 
     refreshProfileSelects();
     renderPipelineRunsSelects();
+    renderPreprocessVarChips();
     renderPostActionsEditor();
     if (typeof renderBatchFilterChips === 'function') renderBatchFilterChips();
     updateStepperBadges();
@@ -957,6 +957,7 @@ output_records = rows`
 
     updateProfileSummaryLabel();
     updateStepperBadges();
+    renderPreprocessVarChips();
     renderPipelineFlowDiagram();
     updatePipelineDirtyUi();
   }
@@ -1021,6 +1022,7 @@ output_records = rows`
     box.innerHTML = cols.map(c =>
       `<button type="button" class="pipe-field-chip" onclick="insertTemplateField('${esc(c)}')">{{${esc(c)}}}</button>`
     ).join('');
+    renderPostActionsEditor();
   }
 
   async function saveCurrentPipeline() {
@@ -1824,7 +1826,7 @@ output_records = rows`
       targetProfileKey: '',
       contextTemplate: '',
       scriptEngine: 'powershell',
-      script: actionType === 'profile' ? '' : '$Records | Export-Csv -Path "decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"',
+      script: actionType === 'profile' ? '' : '$Records |\n  Select-Object _source, _routeLabel, _primaryProbability |\n  Export-Csv -Path "C:\\temp\\decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"',
       timeoutSec: 60,
       description: '',
       postActions: []
@@ -2046,7 +2048,10 @@ output_records = rows`
                   </select>
                 </label>
                 <label class="field">
-                  <span>${esc(t('pipe.chainTemplate'))}</span>
+                  <span class="pipe-field-label-row">
+                    <span>${esc(t('pipe.chainTemplate'))}</span>
+                    <button class="pipe-help-btn pipe-help-btn-xs" type="button" onclick="openScriptVarsHelp('template-chain', '${safePath}')" title="${esc(t('pipe.varsHelpBtnTitle'))}" aria-label="${esc(t('pipe.varsHelpBtnTitle'))}">?</button>
+                  </span>
                   <input class="input input-sm mono" value="${esc(act.contextTemplate || '')}" placeholder="{{name}} / {{_prevRoute}}" data-tpl-field="1" oninput="updatePostActionField('${safePath}', 'contextTemplate', this.value)" />
                 </label>
               </div>
@@ -2069,9 +2074,10 @@ output_records = rows`
                     <span>${esc(t('pipe.confirmBeforeRun'))}</span>
                   </label>
                   <button class="btn btn-default btn-sm" type="button" onclick="pickScriptFile('post', '${safePath}')">${esc(t('pipe.loadScriptFile'))}</button>
+                  <button class="pipe-help-btn" type="button" onclick="openScriptVarsHelp('post-script', '${safePath}')" title="${esc(t('pipe.varsHelpBtnTitle'))}" aria-label="${esc(t('pipe.varsHelpBtnTitle'))}">?</button>
                 </div>
-                <div class="muted small">${esc(t('pipe.scriptVarHint'))}</div>
-                <textarea class="code-textarea pipe-script-textarea" rows="4" spellcheck="false" oninput="updatePostActionField('${safePath}', 'script', this.value)">${esc(act.script || '')}</textarea>
+                ${buildPostScriptVarBarHtml(act, safePath, depth)}
+                <textarea class="code-textarea pipe-script-textarea" rows="5" spellcheck="false" data-script-assist="post" data-post-script-path="${safePath}" data-script-engine="${esc(act.scriptEngine || 'powershell')}" data-script-mode="${esc(act.executionMode || 'batch')}" data-script-depth="${depth}" oninput="updatePostActionField('${safePath}', 'script', this.value)">${esc(act.script || '')}</textarea>
               </div>
             ` : ''}
           </div>
@@ -3506,9 +3512,30 @@ output_records = rows`
     pState.tplAssistInstalled = true;
     document.addEventListener('input', ev => {
       const el = tplTargetOf(ev.target);
-      if (el) updateTplSuggest(el);
+      if (el) { updateTplSuggest(el); return; }
+      const sc = scriptAssistTargetOf(ev.target);
+      if (sc) updateScriptSuggest(sc);
     });
     document.addEventListener('keydown', ev => {
+      const ss = pState.scriptSuggest;
+      if (ss && ev.target === ss.el) {
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          ss.active = (ss.active + (ev.key === 'ArrowDown' ? 1 : -1) + ss.items.length) % ss.items.length;
+          renderScriptSuggest();
+          return;
+        }
+        if (ev.key === 'Enter' || ev.key === 'Tab') {
+          ev.preventDefault();
+          chooseScriptSuggest(ss.active);
+          return;
+        }
+        if (ev.key === 'Escape') {
+          ev.preventDefault();
+          hideScriptSuggest();
+          return;
+        }
+      }
       const s = pState.tplSuggest;
       if (!s || ev.target !== s.el) return;
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
@@ -3522,7 +3549,10 @@ output_records = rows`
         hideTplSuggest();
       }
     }, true);
-    document.addEventListener('focusout', ev => { if (tplTargetOf(ev.target)) setTimeout(hideTplSuggest, 120); });
+    document.addEventListener('focusout', ev => {
+      if (tplTargetOf(ev.target)) setTimeout(hideTplSuggest, 120);
+      if (scriptAssistTargetOf(ev.target)) setTimeout(hideScriptSuggest, 140);
+    });
     const canvasScroll = document.getElementById('pipeCanvasScroll');
     ['wheel', 'pointerdown', 'keydown', 'touchstart'].forEach(evName =>
       canvasScroll?.addEventListener(evName, () => { pState.centerPending = false; }, { passive: true }));
@@ -3908,6 +3938,578 @@ output_records = rows`
     updateStepSummaries();
   }
 
+  /* ---------- script variables assist, chips & guide modal ---------- */
+
+  function inferUpstreamRecordFields() {
+    const detected = [];
+    const seen = new Set();
+    const push = k => {
+      if (!k || k.startsWith('_')) return;
+      const low = k.toLowerCase();
+      if (seen.has(low)) return;
+      seen.add(low);
+      detected.push(k);
+    };
+
+    const rec = pState.previewResult?.records?.[0] || pState.runResult?.records?.[0];
+    Object.keys(rec?.fields || {}).forEach(push);
+    (pState.previewResult?.columns || []).forEach(push);
+    (pState.runResult?.columns || []).forEach(push);
+    if (detected.length) {
+      return { fields: detected, source: 'detected' };
+    }
+
+    const p = pState.pipeline || {};
+    const pre = p.preprocess || {};
+    const inferred = [];
+    const seenInf = new Set();
+    const pushInf = k => {
+      if (!k || k.startsWith('_')) return;
+      const low = k.toLowerCase();
+      if (seenInf.has(low)) return;
+      seenInf.add(low);
+      inferred.push(k);
+    };
+
+    if (pre.enabled) {
+      const script = pre.script || '';
+      // PowerShell hashtable keys inside @{ ... }
+      const hashBlocks = script.match(/@\{[\s\S]*?\}/g) || [];
+      hashBlocks.forEach(block => {
+        const re = /(?:^|[\r\n;])\s*['"]?([A-Za-z_][\w-]*)['"]?\s*=/g;
+        let m;
+        while ((m = re.exec(block)) !== null) pushInf(m[1]);
+      });
+      // Python dict keys like "name": or 'name':
+      const pyRe = /['"]([A-Za-z_][\w-]*)['"]\s*:/g;
+      let pm;
+      while ((pm = pyRe.exec(script)) !== null) pushInf(pm[1]);
+      // Template placeholders {{field}}
+      const tpl = pre.contextTemplate || '';
+      const tplRe = /\{\{\s*([A-Za-z_][\w.-]*)\s*\}\}/g;
+      let tm;
+      while ((tm = tplRe.exec(tpl)) !== null) pushInf(tm[1]);
+      return { fields: inferred.slice(0, 14), source: inferred.length ? 'inferred' : 'unknown' };
+    }
+
+    ['source', 'fileName', 'sizeBytes', 'content'].forEach(pushInf);
+    return { fields: inferred, source: 'direct' };
+  }
+
+  function formatRecordFieldToken(field, engine, mode) {
+    const isPy = engine === 'python';
+    const isPerItem = mode === 'per-item';
+    if (isPy) {
+      const target = isPerItem ? 'Record' : 'r';
+      return `${target}["${field}"]`;
+    }
+    const prefix = isPerItem ? '$Record' : '$_';
+    return /^[A-Za-z_]\w*$/.test(field) ? `${prefix}.${field}` : `${prefix}.'${field}'`;
+  }
+
+  function insertTextAtCursor(el, text) {
+    if (!el) return;
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? el.value.length;
+    el.value = el.value.slice(0, start) + text + el.value.slice(end);
+    const pos = start + text.length;
+    el.focus();
+    el.setSelectionRange(pos, pos);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function renderPreprocessVarChips() {
+    const box = document.getElementById('pipePreVarChips');
+    if (!box) return;
+    const engine = document.getElementById('pipePreEngine')?.value || pState.pipeline?.preprocess?.engine || 'powershell';
+    const isPy = engine === 'python';
+    const vars = isPy
+      ? [
+          { token: 'InputFolder', tip: t('pipe.varDescInputFolder') },
+          { token: 'InputFiles', tip: t('pipe.varDescInputFiles') },
+          { token: 'InputRecords', tip: t('pipe.varDescInputRecords') },
+          { token: 'output_records = []', tip: t('pipe.varDescPyOut') }
+        ]
+      : [
+          { token: '$InputFolder', tip: t('pipe.varDescInputFolder') },
+          { token: '$InputFiles', tip: t('pipe.varDescInputFiles') },
+          { token: '$InputRecords', tip: t('pipe.varDescInputRecords') }
+        ];
+    box.innerHTML = `
+      <div class="pipe-var-row">
+        <span class="pipe-var-label">${esc(t('pipe.varInsertLabel'))}</span>
+        ${vars.map(v => `<button type="button" class="pipe-field-chip" title="${esc(v.tip)}" onclick="insertPreprocessVar('${esc(v.token)}')">${esc(v.token)}</button>`).join('')}
+        <span class="pipe-var-slash-hint">${esc(t('pipe.slashHintShort'))}</span>
+      </div>
+    `;
+  }
+
+  function insertPreprocessVar(token) {
+    insertTextAtCursor(document.getElementById('pipePreScript'), token);
+  }
+
+  function insertPostScriptVar(path, token) {
+    const list = Array.from(document.querySelectorAll(`textarea[data-post-script-path="${CSS.escape(path)}"]`));
+    const ta = list.find(el => el.offsetParent !== null) || list[0];
+    if (!ta) return;
+    insertTextAtCursor(ta, token);
+  }
+
+  function buildPostScriptVarBarHtml(act, safePath, depth) {
+    const engine = (act.scriptEngine || 'powershell').toLowerCase();
+    const isPy = engine === 'python';
+    const mode = act.executionMode === 'per-item' ? 'per-item' : 'batch';
+    const rootVar = isPy
+      ? (mode === 'per-item' ? 'Record' : 'Records')
+      : (mode === 'per-item' ? '$Record' : '$Records');
+    const upstream = inferUpstreamRecordFields();
+    const decisionFields = ['_route', '_routeLabel', '_primaryProbability', '_source', '_answers'];
+    const chainFields = depth > 0 ? ['_chainedRoute', '_chainedRouteLabel', '_chained'] : [];
+
+    const chipBtn = (label, token, cls, tip) =>
+      `<button type="button" class="pipe-field-chip ${cls || ''}" title="${esc(tip || token)}" onclick="insertPostScriptVar('${safePath}', '${esc(token).replace(/'/g, "\\'")}')">${esc(label)}</button>`;
+
+    const upstreamChips = upstream.fields.slice(0, 10).map(f => {
+      const tok = formatRecordFieldToken(f, engine, mode);
+      return chipBtn(f, tok, 'is-upstream', `${tok} — ${t('pipe.varGroupUpstream')}`);
+    }).join('');
+
+    const decisionChips = decisionFields.map(f => {
+      const tok = formatRecordFieldToken(f, engine, mode);
+      return chipBtn(f, tok, 'is-decision', `${tok} — ${t('pipe.varDesc_' + f) || f}`);
+    }).join('');
+
+    const chainChips = chainFields.map(f => {
+      const tok = formatRecordFieldToken(f, engine, mode);
+      return chipBtn(f, tok, 'is-chain', `${tok} — ${t('pipe.varDesc_' + f) || f}`);
+    }).join('');
+
+    return `
+      <div class="pipe-var-bar">
+        <div class="pipe-var-row">
+          <span class="pipe-var-label">${esc(t('pipe.varRootLabel'))}</span>
+          ${chipBtn(rootVar, rootVar, 'is-root', t(mode === 'per-item' ? 'pipe.varDescRecord' : 'pipe.varDescRecords'))}
+          <span class="pipe-var-slash-hint">${esc(t('pipe.slashHintShort'))}</span>
+        </div>
+        ${upstreamChips ? `
+          <div class="pipe-var-row">
+            <span class="pipe-var-label">${esc(t(upstream.source === 'detected' ? 'pipe.varGroupUpstreamDetected' : 'pipe.varGroupUpstream'))}</span>
+            ${upstreamChips}
+          </div>
+        ` : ''}
+        <div class="pipe-var-row">
+          <span class="pipe-var-label">${esc(t('pipe.varGroupDecision'))}</span>
+          ${decisionChips}
+        </div>
+        ${chainChips ? `
+          <div class="pipe-var-row">
+            <span class="pipe-var-label">${esc(t('pipe.varGroupChain'))}</span>
+            ${chainChips}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  /* ---------- script inline autocomplete (/ slash, $, $Record., $_. , Record[) ---------- */
+
+  function scriptAssistTargetOf(el) {
+    if (!el || el.tagName !== 'TEXTAREA') return null;
+    if (el.id === 'pipePreScript') return el;
+    if (el.id === 'adhocScriptCode') return el;
+    if (el.dataset?.scriptAssist === 'post') return el;
+    return null;
+  }
+
+  function getScriptAssistContext(el) {
+    if (el.id === 'pipePreScript') {
+      const engine = (document.getElementById('pipePreEngine')?.value || pState.pipeline?.preprocess?.engine || 'powershell').toLowerCase();
+      return { kind: 'preprocess', engine, mode: 'batch', depth: 0 };
+    }
+    if (el.id === 'adhocScriptCode') {
+      const engine = (document.getElementById('adhocScriptEngine')?.value || 'powershell').toLowerCase();
+      const mode = document.getElementById('adhocScriptMode')?.value === 'per-item' ? 'per-item' : 'batch';
+      return { kind: 'post', engine, mode, depth: 0 };
+    }
+    return {
+      kind: 'post',
+      engine: (el.dataset?.scriptEngine || 'powershell').toLowerCase(),
+      mode: el.dataset?.scriptMode === 'per-item' ? 'per-item' : 'batch',
+      depth: Number(el.dataset?.scriptDepth || 0)
+    };
+  }
+
+  function buildScriptSuggestCatalog(ctx, triggerKind, propPrefix) {
+    const isPy = ctx.engine === 'python';
+    const items = [];
+    if (ctx.kind === 'preprocess') {
+      if (isPy) {
+        items.push(
+          { label: 'InputFolder', insert: 'InputFolder', desc: t('pipe.varDescInputFolder'), tag: 'var' },
+          { label: 'InputFiles', insert: 'InputFiles', desc: t('pipe.varDescInputFiles'), tag: 'var' },
+          { label: 'InputRecords', insert: 'InputRecords', desc: t('pipe.varDescInputRecords'), tag: 'var' },
+          { label: 'output_records = [...]', insert: 'output_records = [\n    {"source": os.path.basename(p), "content": open(p, encoding="utf-8").read()}\n    for p in InputFiles\n]', desc: t('pipe.snipPyPreLoop'), tag: 'snippet' }
+        );
+      } else {
+        items.push(
+          { label: '$InputFolder', insert: '$InputFolder', desc: t('pipe.varDescInputFolder'), tag: 'var' },
+          { label: '$InputFiles', insert: '$InputFiles', desc: t('pipe.varDescInputFiles'), tag: 'var' },
+          { label: '$InputRecords', insert: '$InputRecords', desc: t('pipe.varDescInputRecords'), tag: 'var' },
+          { label: '/loop-files', insert: 'foreach ($f in $InputFiles) {\n  [PSCustomObject]@{\n    source  = [System.IO.Path]::GetFileName($f)\n    content = Get-Content -Path $f -Raw -Encoding UTF8\n  }\n}', desc: t('pipe.snipPsPreLoop'), tag: 'snippet' }
+        );
+      }
+      return items;
+    }
+
+    const upstream = inferUpstreamRecordFields().fields;
+    const decFields = ['_route', '_routeLabel', '_primaryProbability', '_source', '_recordId', '_index', '_status', '_answers'];
+    const chainFields = ctx.depth > 0 ? ['_chainedRoute', '_chainedRouteLabel', '_chained'] : [];
+    const allFields = [
+      ...upstream.map(f => ({ f, group: t('pipe.varGroupUpstream'), desc: t('pipe.varDescUpstreamItem') })),
+      ...decFields.map(f => ({ f, group: t('pipe.varGroupDecision'), desc: t('pipe.varDesc_' + f) || f })),
+      ...chainFields.map(f => ({ f, group: t('pipe.varGroupChain'), desc: t('pipe.varDesc_' + f) || f }))
+    ];
+
+    if (triggerKind === 'prop') {
+      return allFields.map(({ f, group, desc }) => ({
+        label: isPy ? `"${f}"]` : f,
+        insert: isPy ? `"${f}"]` : `${propPrefix}${f}`,
+        desc: `${group}: ${desc}`,
+        tag: group
+      }));
+    }
+
+    if (isPy) {
+      items.push(
+        { label: 'Records', insert: 'Records', desc: t('pipe.varDescRecords'), tag: 'var' },
+        { label: 'Record', insert: 'Record', desc: t('pipe.varDescRecord'), tag: 'var' }
+      );
+      allFields.forEach(({ f, group, desc }) => {
+        const tok = formatRecordFieldToken(f, 'python', ctx.mode);
+        items.push({ label: tok, insert: tok, desc: `${group}: ${desc}`, tag: group });
+      });
+      if (triggerKind === 'slash') {
+        const cols = [...upstream.slice(0, 3), '_routeLabel', ...(ctx.depth > 0 ? ['_chainedRouteLabel'] : [])];
+        items.push(
+          { label: '/csv', insert: `import csv\nwith open(r"C:\\temp\\decision-output.csv", "w", newline="", encoding="utf-8-sig") as f:\n    cols = ${JSON.stringify(cols)}\n    w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")\n    w.writeheader()\n    w.writerows(Records)\nprint(f"Exported {len(Records)} records")`, desc: t('pipe.snipCsv'), tag: 'snippet' },
+          { label: '/loop', insert: 'for r in Records:\n    print(r.get("_source"), r.get("_routeLabel"))', desc: t('pipe.snipLoop'), tag: 'snippet' }
+        );
+      }
+      return items;
+    }
+
+    items.push(
+      { label: '$Records', insert: '$Records', desc: t('pipe.varDescRecords'), tag: 'var' },
+      { label: '$Record', insert: '$Record', desc: t('pipe.varDescRecord'), tag: 'var' }
+    );
+    allFields.forEach(({ f, group, desc }) => {
+      const tok = formatRecordFieldToken(f, 'powershell', ctx.mode);
+      items.push({ label: tok, insert: tok, desc: `${group}: ${desc}`, tag: group });
+    });
+    if (triggerKind === 'slash') {
+      const selCols = [...upstream.slice(0, 3), '_routeLabel', ...(ctx.depth > 0 ? ['_chainedRouteLabel'] : []), '_primaryProbability'];
+      const uniqueCols = [...new Set(selCols.length ? selCols : ['_source', '_routeLabel', '_primaryProbability'])];
+      items.push(
+        { label: '/csv', insert: `$Records |\n  Select-Object ${uniqueCols.join(', ')} |\n  Export-Csv -Path "C:\\temp\\decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"`, desc: t('pipe.snipCsv'), tag: 'snippet' },
+        { label: '/loop', insert: `foreach ($r in $Records) {\n  Write-Output "$($r._source) -> $($r.${ctx.depth > 0 ? '_chainedRouteLabel' : '_routeLabel'})"\n}`, desc: t('pipe.snipLoop'), tag: 'snippet' },
+        { label: '/select', insert: `Select-Object ${uniqueCols.join(', ')}`, desc: t('pipe.snipSelect'), tag: 'snippet' }
+      );
+    }
+    return items;
+  }
+
+  function hideScriptSuggest() {
+    const box = document.getElementById('pipeScriptSuggest');
+    if (box) box.classList.add('hidden');
+    pState.scriptSuggest = null;
+  }
+
+  function updateScriptSuggest(el) {
+    const caret = el.selectionStart ?? el.value.length;
+    const before = el.value.slice(0, caret);
+    const ctx = getScriptAssistContext(el);
+    const isPy = ctx.engine === 'python';
+
+    let triggerKind = null;
+    let replaceStart = caret;
+    let query = '';
+    let propPrefix = '';
+
+    // 1. Slash command at start of line or after whitespace: /foo
+    const slashM = /(?:^|[\s(])(\/([\w._-]*))$/.exec(before);
+    if (slashM) {
+      triggerKind = 'slash';
+      replaceStart = caret - slashM[1].length;
+      query = slashM[2].toLowerCase();
+    } else if (!isPy) {
+      // 2. PowerShell property access: $_.foo or $Record.foo or $r.foo
+      const propM = /(\$(?:_|Record|r)\.)([\w-]*)$/.exec(before);
+      if (propM) {
+        triggerKind = 'prop';
+        propPrefix = propM[1];
+        replaceStart = caret - propM[0].length;
+        query = propM[2].toLowerCase();
+      } else {
+        // 3. PowerShell variable: $Rec... or $In...
+        const varM = /(\$[\w_]*)$/.exec(before);
+        if (varM) {
+          triggerKind = 'var';
+          replaceStart = caret - varM[1].length;
+          query = varM[1].toLowerCase();
+        }
+      }
+    } else {
+      // Python dict key: Record["foo or r['foo
+      const pyKeyM = /\b(?:Record|r)\[\s*['"]?([\w-]*)$/.exec(before);
+      if (pyKeyM) {
+        triggerKind = 'prop';
+        replaceStart = caret - pyKeyM[1].length;
+        // Include opening quote if typed
+        const qM = /\[\s*(['"])[\w-]*$/.exec(before);
+        if (qM) replaceStart -= 1;
+        query = pyKeyM[1].toLowerCase();
+      }
+    }
+
+    if (!triggerKind) { hideScriptSuggest(); return; }
+
+    const catalog = buildScriptSuggestCatalog(ctx, triggerKind, propPrefix);
+    const filtered = catalog.filter(it => {
+      if (!query) return true;
+      return it.label.toLowerCase().includes(query)
+        || it.insert.toLowerCase().includes(query)
+        || (it.desc || '').toLowerCase().includes(query);
+    }).slice(0, 14);
+
+    if (!filtered.length) { hideScriptSuggest(); return; }
+
+    let box = document.getElementById('pipeScriptSuggest');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'pipeScriptSuggest';
+      box.className = 'pipe-script-suggest hidden';
+      box.setAttribute('role', 'listbox');
+      document.body.appendChild(box);
+    }
+
+    pState.scriptSuggest = { el, start: replaceStart, end: caret, items: filtered, active: 0 };
+    renderScriptSuggest();
+
+    const r = el.getBoundingClientRect();
+    const boxW = 340;
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - boxW - 12));
+    const spaceBelow = window.innerHeight - r.bottom;
+    box.style.left = `${left}px`;
+    if (spaceBelow >= 220) {
+      box.style.top = `${r.bottom + 4}px`;
+      box.style.bottom = 'auto';
+    } else {
+      box.style.top = 'auto';
+      box.style.bottom = `${Math.max(8, window.innerHeight - r.top + 4)}px`;
+    }
+    box.classList.remove('hidden');
+  }
+
+  function renderScriptSuggest() {
+    const s = pState.scriptSuggest;
+    const box = document.getElementById('pipeScriptSuggest');
+    if (!s || !box) return;
+    box.innerHTML = `
+      <div class="pipe-script-suggest-head">${esc(t('pipe.suggestHeader'))}</div>
+      ${s.items.map((it, i) => `
+        <button type="button" role="option" class="pipe-script-opt ${i === s.active ? 'is-active' : ''}" onmousedown="event.preventDefault(); chooseScriptSuggest(${i})">
+          <span class="pipe-script-opt-main">
+            <code class="pipe-script-opt-code">${esc(it.label)}</code>
+            ${it.tag ? `<span class="pipe-script-opt-tag">${esc(it.tag)}</span>` : ''}
+          </span>
+          <span class="pipe-script-opt-desc">${esc(it.desc || '')}</span>
+        </button>
+      `).join('')}
+    `;
+    const activeEl = box.querySelector('.pipe-script-opt.is-active');
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function chooseScriptSuggest(i) {
+    const s = pState.scriptSuggest;
+    if (!s || !s.items[i]) return;
+    const item = s.items[i];
+    const el = s.el;
+    el.value = el.value.slice(0, s.start) + item.insert + el.value.slice(s.end);
+    const pos = s.start + item.insert.length;
+    el.focus();
+    el.setSelectionRange(pos, pos);
+    hideScriptSuggest();
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function copyGuideSnippet(btn) {
+    const pre = btn?.closest('.pipe-guide-snip')?.querySelector('pre');
+    if (!pre) return;
+    navigator.clipboard?.writeText(pre.textContent || '').then(() => {
+      if (typeof showToast === 'function') showToast(t('common.copied') || 'Copied');
+    }).catch(() => {});
+  }
+
+  function openScriptVarsHelp(context, actionPath) {
+    const titleEl = document.getElementById('pipeVarsHelpTitle');
+    const bodyEl = document.getElementById('pipeVarsHelpBody');
+    if (!bodyEl) return;
+
+    let engine = (pState.pipeline?.preprocess?.engine || 'powershell').toLowerCase();
+    let mode = 'batch';
+    let depth = 0;
+
+    if (context === 'post-script' && actionPath) {
+      const act = getActionByPath(actionPath);
+      if (act) {
+        engine = (act.scriptEngine || 'powershell').toLowerCase();
+        mode = act.executionMode === 'per-item' ? 'per-item' : 'batch';
+      }
+      depth = String(actionPath).split('.').length - 1;
+    } else if (context === 'adhoc') {
+      engine = (document.getElementById('adhocScriptEngine')?.value || 'powershell').toLowerCase();
+      mode = document.getElementById('adhocScriptMode')?.value === 'per-item' ? 'per-item' : 'batch';
+    } else if (context === 'template-chain') {
+      depth = 1;
+    }
+
+    const isPy = engine === 'python';
+    const upstream = inferUpstreamRecordFields();
+    const upBadges = upstream.fields.length
+      ? upstream.fields.map(f => `<code class="pipe-guide-pill is-upstream">${esc(f)}</code>`).join(' ')
+      : `<span class="muted small">${esc(t('pipe.guideNoUpstreamYet'))}</span>`;
+
+    if (titleEl) {
+      const titleKey = context === 'preprocess' ? 'pipe.varsGuideTitlePre'
+        : (context === 'template' || context === 'template-chain') ? 'pipe.varsGuideTitleTpl'
+        : 'pipe.varsGuideTitlePost';
+      titleEl.textContent = t(titleKey);
+    }
+
+    if (context === 'preprocess') {
+      const psEx = `foreach ($f in $InputFiles) {\n  [PSCustomObject]@{\n    source  = [System.IO.Path]::GetFileName($f)\n    content = Get-Content -Path $f -Raw -Encoding UTF8\n  }\n}`;
+      const pyEx = `import os\noutput_records = []\nfor p in InputFiles:\n    with open(p, "r", encoding="utf-8") as f:\n        output_records.append({"source": os.path.basename(p), "content": f.read()})`;
+      bodyEl.innerHTML = `
+        <div class="pipe-guide-sec">
+          <h4>${esc(t('pipe.guidePreVarsHead'))}</h4>
+          <table class="pipe-guide-table">
+            <tr><td><code>${isPy ? 'InputFolder' : '$InputFolder'}</code></td><td>${esc(t('pipe.varDescInputFolder'))}</td></tr>
+            <tr><td><code>${isPy ? 'InputFiles' : '$InputFiles'}</code></td><td>${esc(t('pipe.varDescInputFiles'))}</td></tr>
+            <tr><td><code>${isPy ? 'InputRecords' : '$InputRecords'}</code></td><td>${esc(t('pipe.varDescInputRecords'))}</td></tr>
+            ${isPy ? `<tr><td><code>output_records</code></td><td>${esc(t('pipe.varDescPyOut'))}</td></tr>` : ''}
+          </table>
+        </div>
+        <div class="pipe-guide-sec">
+          <h4>${esc(t('pipe.guidePreReturnHead'))}</h4>
+          <p class="muted small">${esc(t('pipe.guidePreReturnDesc'))}</p>
+        </div>
+        <div class="pipe-guide-sec">
+          <div class="pipe-guide-snip">
+            <div class="pipe-guide-snip-head">
+              <span>${esc(t('pipe.guideExampleHead'))} (${isPy ? 'Python' : 'PowerShell'})</span>
+              <button type="button" class="btn btn-default btn-sm" onclick="copyGuideSnippet(this)">${esc(t('common.copy'))}</button>
+            </div>
+            <pre class="code-pre">${esc(isPy ? pyEx : psEx)}</pre>
+          </div>
+        </div>
+      `;
+      openModalById('pipelineVarsHelpModal');
+      return;
+    }
+
+    if (context === 'template' || context === 'template-chain') {
+      bodyEl.innerHTML = `
+        <div class="pipe-guide-sec">
+          <h4>${esc(t('pipe.guideTplHowHead'))}</h4>
+          <p class="muted small">${esc(t('pipe.guideTplHowDesc'))}</p>
+          <div class="pipe-guide-pills">${upBadges}</div>
+        </div>
+        <div class="pipe-guide-sec">
+          <h4>${esc(t('pipe.guideTplBuiltinHead'))}</h4>
+          <table class="pipe-guide-table">
+            <tr><td><code>{{_source}}</code></td><td>${esc(t('pipe.varDesc__source'))}</td></tr>
+            <tr><td><code>{{_index}}</code></td><td>${esc(t('pipe.varDesc__index'))}</td></tr>
+            <tr><td><code>{{_recordId}}</code></td><td>${esc(t('pipe.varDesc__recordId'))}</td></tr>
+            <tr><td><code>{{_json}}</code></td><td>${esc(t('pipe.varDescTplJson'))}</td></tr>
+            ${context === 'template-chain' ? `
+              <tr><td><code>{{_prevRoute}}</code></td><td>${esc(t('pipe.varDescPrevRoute'))}</td></tr>
+              <tr><td><code>{{_prevRouteLabel}}</code></td><td>${esc(t('pipe.varDescPrevRouteLabel'))}</td></tr>
+              <tr><td><code>{{_prevProbability}}</code></td><td>${esc(t('pipe.varDescPrevProb'))}</td></tr>
+            ` : ''}
+          </table>
+        </div>
+      `;
+      openModalById('pipelineVarsHelpModal');
+      return;
+    }
+
+    // post-script / adhoc
+    const sampleCols = [...upstream.fields.slice(0, 3), '_routeLabel', ...(depth > 0 ? ['_chainedRouteLabel'] : []), '_primaryProbability'];
+    const colsUnique = [...new Set(sampleCols.length ? sampleCols : ['_source', '_routeLabel', '_primaryProbability'])];
+    const firstField = upstream.fields[0] || '_source';
+
+    const psBatchEx = `$Records |\n  Select-Object ${colsUnique.join(', ')} |\n  Export-Csv -Path "C:\\temp\\decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"`;
+    const psItemEx = `Write-Output "$($Record.${firstField}) -> $($Record.${depth > 0 ? '_chainedRouteLabel' : '_routeLabel'}) ($($Record._primaryProbability))"`;
+    const pyBatchEx = `import csv\ncols = ${JSON.stringify(colsUnique)}\nwith open(r"C:\\temp\\decision-output.csv", "w", newline="", encoding="utf-8-sig") as f:\n    w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")\n    w.writeheader()\n    w.writerows(Records)\nprint(f"Exported {len(Records)} records")`;
+    const pyItemEx = `print(f'{Record.get("${firstField}")} -> {Record.get("${depth > 0 ? '_chainedRouteLabel' : '_routeLabel'}")}')`;
+
+    const exCode = isPy
+      ? (mode === 'per-item' ? pyItemEx : pyBatchEx)
+      : (mode === 'per-item' ? psItemEx : psBatchEx);
+
+    bodyEl.innerHTML = `
+      <div class="pipe-guide-sec">
+        <h4>${esc(t('pipe.guidePostRootHead'))}</h4>
+        <table class="pipe-guide-table">
+          <tr><td><code>${isPy ? 'Records' : '$Records'}</code></td><td>${esc(t('pipe.varDescRecords'))}</td></tr>
+          <tr><td><code>${isPy ? 'Record' : '$Record'}</code></td><td>${esc(t('pipe.varDescRecord'))}</td></tr>
+        </table>
+        <p class="muted small" style="margin-top:6px;">${esc(t('pipe.guideSlashTip'))}</p>
+      </div>
+
+      <div class="pipe-guide-sec">
+        <h4>${esc(t('pipe.guidePostUpstreamHead'))}</h4>
+        <p class="muted small">${esc(t('pipe.guidePostUpstreamDesc'))}</p>
+        <div class="pipe-guide-pills">${upBadges}</div>
+      </div>
+
+      <div class="pipe-guide-sec">
+        <h4>${esc(t('pipe.guidePostDecisionHead'))}</h4>
+        <table class="pipe-guide-table">
+          <tr><td><code>_route</code> / <code>_routeLabel</code></td><td>${esc(t('pipe.varDesc__route'))}</td></tr>
+          <tr><td><code>_primaryProbability</code></td><td>${esc(t('pipe.varDesc__primaryProbability'))}</td></tr>
+          <tr><td><code>_source</code> / <code>_recordId</code> / <code>_index</code></td><td>${esc(t('pipe.varDesc__source'))}</td></tr>
+          <tr><td><code>_answers</code></td><td>${esc(t('pipe.varDesc__answers'))}</td></tr>
+          ${depth > 0 ? `
+            <tr><td><code>_chainedRoute</code> / <code>_chainedRouteLabel</code></td><td>${esc(t('pipe.varDesc__chainedRoute'))}</td></tr>
+            <tr><td><code>_chained</code></td><td>${esc(t('pipe.varDesc__chained'))}</td></tr>
+          ` : ''}
+        </table>
+      </div>
+
+      <div class="pipe-guide-sec">
+        <div class="pipe-guide-snip">
+          <div class="pipe-guide-snip-head">
+            <span>${esc(t('pipe.guideExampleHead'))} (${isPy ? 'Python' : 'PowerShell'} / ${esc(t(mode === 'per-item' ? 'pipe.modePerItem' : 'pipe.modeBatch'))})</span>
+            <button type="button" class="btn btn-default btn-sm" onclick="copyGuideSnippet(this)">${esc(t('common.copy'))}</button>
+          </div>
+          <pre class="code-pre">${esc(exCode)}</pre>
+        </div>
+      </div>
+
+      <div class="pipe-guide-note">
+        <strong>${esc(t('pipe.guideTipsHead'))}</strong>
+        <ul>
+          <li>${esc(t('pipe.guideTipAbsPath'))}</li>
+          <li>${esc(t('pipe.guideTipSelectCols'))}</li>
+          <li>${esc(t('pipe.guideTipLocalVars'))}</li>
+        </ul>
+      </div>
+    `;
+    openModalById('pipelineVarsHelpModal');
+  }
+
   function openModalById(id) {
     document.getElementById(id)?.classList.remove('hidden');
   }
@@ -3963,8 +4565,18 @@ output_records = rows`
     document.querySelectorAll('[data-run-scope]').forEach(b => {
       const on = b.dataset.runScope === pState.runScope;
       b.classList.toggle('active', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
     });
+    const runLabel = document.getElementById('pipelineRunLabel');
+    if (runLabel) {
+      if (pState.runScope === 'input') {
+        runLabel.textContent = `▷ ${t('pipe.scopeInput')}`;
+      } else if (pState.runScope === 'decision') {
+        runLabel.textContent = `▷ ${t('pipe.scopeDecision')}`;
+      } else {
+        runLabel.textContent = t('pipe.runBtn');
+      }
+    }
   }
 
   function setPipelineRunScope(scope) {
@@ -4057,6 +4669,11 @@ output_records = rows`
     onPreprocessEnabledChanged,
     applyPreprocessScriptTemplate,
     insertTemplateField,
+    insertPreprocessVar,
+    insertPostScriptVar,
+    chooseScriptSuggest,
+    openScriptVarsHelp,
+    copyGuideSnippet,
     pickScriptFile,
     onScriptFileLoaded,
     runPipelinePreprocessOnly,
@@ -4108,6 +4725,7 @@ output_records = rows`
       if (!pState.initialized) return;
       renderPipelineSelect();
       renderPipelineRunsSelects();
+      renderPreprocessVarChips();
       renderPostActionsEditor();
       renderPreviewTable();
       renderPipelineResultsTable();
@@ -4117,6 +4735,7 @@ output_records = rows`
       renderRecordTrail();
       updateStepSummaries();
       updateScheduleButton();
+      applyRunScopeUi();
     }
   });
 
