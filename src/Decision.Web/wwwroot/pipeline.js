@@ -1239,10 +1239,9 @@ output_records = rows`
     const autoPost = pState.runScope !== 'decision';
 
     try {
-      const res = await api('/api/pipelines/run', {
-        method: 'POST',
-        signal: pState.abortController.signal,
-        body: JSON.stringify({
+      /* Live runs show the estimate first (kit.js); Cancel stops here. */
+      if (typeof window.kitGateLiveRun === 'function' && !(await window.kitGateLiveRun())) return;
+      const runBody = {
           pipelineKey: pState.currentKey || pState.pipeline.id,
           pipeline: pState.pipeline,
           profile: useProfileDraft,
@@ -1253,8 +1252,11 @@ output_records = rows`
           allowAutoScripts: false,
           preloadedRecords: pState.previewResult?.success ? pState.previewResult.records : null,
           inlineFiles: pState.inlineFiles.length ? pState.inlineFiles : null
-        })
-      });
+      };
+      /* Stream records as they are judged when kit.js is loaded; fall back to the one-shot call. */
+      const res = typeof window.kitRunPipelineStream === 'function'
+        ? await window.kitRunPipelineStream(runBody, pState.abortController.signal)
+        : await api('/api/pipelines/run', { method: 'POST', signal: pState.abortController.signal, body: JSON.stringify(runBody) });
 
       pState.runResult = res;
       pState.trail = null;
@@ -1318,6 +1320,11 @@ output_records = rows`
 
   /* Preview Table */
   function renderPreviewTable() {
+    renderPreviewTableCore();
+    try { window.kitAfterPreprocess?.(); } catch (e) { console.warn('[kit] preview', e); }
+  }
+
+  function renderPreviewTableCore() {
     renderTemplateSample();
     const pre = pState.previewResult;
     const countEl = document.getElementById('pipePreviewCount');
@@ -1375,7 +1382,13 @@ output_records = rows`
   }
 
   /* Dynamic Results Table */
+  /* kit.js adds the progress strip, the board view and the histogram after the table renders. */
   function renderPipelineResultsTable() {
+    renderPipelineResultsTableCore();
+    try { window.kitAfterPipelineResults?.(); } catch (e) { console.warn('[kit] results', e); }
+  }
+
+  function renderPipelineResultsTableCore() {
     const run = pState.runResult;
     const records = run?.records || [];
     const countEl = document.getElementById('pipeResultCount');
@@ -3953,6 +3966,15 @@ output_records = rows`
       pop.classList.add('hidden');
     }
   });
+
+  // Read-only bridge for kit.js (result views); kit.js never replaces pState.
+  window.kitPipeline = {
+    get state() { return pState; },
+    getProfileByKey,
+    renderPipelineResultsTable,
+    selectPipelineRecord,
+    switchPipelineSubTab
+  };
 
   // Expose hooks globally for inline HTML handlers & app.js
   Object.assign(window, {

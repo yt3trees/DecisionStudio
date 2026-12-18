@@ -616,6 +616,39 @@ namespace Decision.Web
                 }
             });
 
+            // Same run as /pipelines/run, streamed as NDJSON: start, working, record (one per input), then done or error.
+            api.MapPost("/pipelines/run-stream", async (PipelineRunRequest req, PipelineExecutionService pipelineService, HttpContext http, CancellationToken ct) =>
+            {
+                var jsonOptions = http.RequestServices
+                    .GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>()
+                    .Value.SerializerOptions;
+                http.Response.ContentType = "application/x-ndjson; charset=utf-8";
+                http.Response.Headers.CacheControl = "no-cache";
+
+                async Task Write(string type, object? data)
+                {
+                    var line = System.Text.Json.JsonSerializer.Serialize(new { type, data }, jsonOptions);
+                    await http.Response.WriteAsync(line + "\n", ct);
+                    await http.Response.Body.FlushAsync(ct);
+                }
+
+                try
+                {
+                    var result = await pipelineService.ExecutePipelineAsync(req, ct, (type, data) => Write(type, data));
+                    await Write("done", result);
+                }
+                catch (OperationCanceledException)
+                {
+                    // The client stopped reading; nothing more to send.
+                }
+                catch (Exception ex)
+                {
+                    await Write("error", new { error = ex.Message });
+                }
+
+                return Results.Empty;
+            });
+
             api.MapPost("/pipelines/rerun-records", async (PipelineRecordRerunRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
             {
                 try

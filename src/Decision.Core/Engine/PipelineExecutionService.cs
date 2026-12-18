@@ -386,7 +386,8 @@ public sealed class PipelineExecutionService
 
     public async Task<PipelineRunResult> ExecutePipelineAsync(
         PipelineRunRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<string, object, Task>? onProgress = null)
     {
         var sw = Stopwatch.StartNew();
         var logs = new List<PipelineLogEntry>();
@@ -521,9 +522,29 @@ public sealed class PipelineExecutionService
 
         logs.Add(Log("info", "decision", $"Evaluating {inputRecords.Count} record(s) with profile '{profileKey}' ({mode})..."));
 
+        if (onProgress is not null)
+        {
+            await onProgress("start", new
+            {
+                runId,
+                mode,
+                totalRecords = inputRecords.Count,
+                threshold = effectiveThreshold,
+                columns = result.Columns,
+                questionColumns = result.QuestionColumns,
+                records = inputRecords.Select(r => new { recordId = r.RecordId, index = r.Index, source = r.Source })
+            });
+        }
+
         foreach (var rec in inputRecords)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var recordCountBefore = result.Records.Count;
+            if (onProgress is not null)
+            {
+                await onProgress("working", new { recordId = rec.RecordId, index = rec.Index });
+            }
+
             try
             {
                 var exec = await _decisionService.ExecuteLoadedProfileAsync(
@@ -593,6 +614,11 @@ public sealed class PipelineExecutionService
                     Status = "error",
                     Note = ex.Message
                 });
+            }
+
+            if (onProgress is not null && result.Records.Count > recordCountBefore)
+            {
+                await onProgress("record", result.Records[^1]);
             }
         }
 
