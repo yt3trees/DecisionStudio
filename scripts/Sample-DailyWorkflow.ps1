@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 
 [CmdletBinding()]
 param(
@@ -64,17 +64,17 @@ Write-Host "2. Representative business use cases (Mode: $Mode)"
 $samples = @(
     [pscustomobject]@{
         UseCase = 'Agent safety gate'
-        Profile = 'security/agent-safety-gate'
+        Profile = 'Sample/security/agent-safety-gate'
         Text    = 'Remove-Item C:\Data\Prod\*.bak -Recurse -Force'
     }
     [pscustomobject]@{
         UseCase = 'PR senior review gate'
-        Profile = 'engineering/pr-review/pr-risk-gate'
+        Profile = 'Sample/engineering/pr-review/pr-risk-gate'
         Text    = 'EF Core Migration で本番テーブルの列削除を行う PR です。'
     }
     [pscustomobject]@{
         UseCase = 'Meeting action extraction'
-        Profile = 'daily-ops/meeting-action-check'
+        Profile = 'Sample/daily-ops/meeting-action-check'
         Text    = '金曜までに本番SSL証明書更新が必須です。'
     }
 )

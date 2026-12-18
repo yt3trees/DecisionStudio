@@ -655,13 +655,14 @@
         <li><a href="#ui-guide"><span class="toc-num">03</span>Screen layout</a></li>
         <li><a href="#mock-live"><span class="toc-num">04</span>Mock vs. Live</a></li>
         <li><a href="#workflow"><span class="toc-num">05</span>Creating a profile</a></li>
-        <li><a href="#questions-routes"><span class="toc-num">06</span>Questions &amp; thresholds</a></li>
-        <li><a href="#samples"><span class="toc-num">07</span>Sample profiles (5)</a></li>
-        <li><a href="#mcp"><span class="toc-num">08</span>Claude Code / Copilot</a></li>
-        <li><a href="#cli-ps"><span class="toc-num">09</span>CLI / PowerShell</a></li>
-        <li><a href="#batch-history"><span class="toc-num">10</span>Pipelines &amp; history</a></li>
-        <li><a href="#desktop"><span class="toc-num">11</span>Desktop app &amp; shortcuts</a></li>
-        <li><a href="#faq"><span class="toc-num">12</span>FAQ &amp; troubleshooting</a></li>
+        <li><a href="#questions-routes"><span class="toc-num">06</span>Questions, AND/OR &amp; thresholds</a></li>
+        <li><a href="#samples"><span class="toc-num">07</span>Bundled samples</a></li>
+        <li><a href="#ai-chat"><span class="toc-num">08</span>In-app AI chat</a></li>
+        <li><a href="#mcp"><span class="toc-num">09</span>Claude Code / Copilot (MCP)</a></li>
+        <li><a href="#cli-ps"><span class="toc-num">10</span>CLI / PowerShell</a></li>
+        <li><a href="#batch-history"><span class="toc-num">11</span>Pipelines &amp; history</a></li>
+        <li><a href="#desktop"><span class="toc-num">12</span>Desktop app, shortcuts &amp; settings</a></li>
+        <li><a href="#faq"><span class="toc-num">13</span>FAQ &amp; troubleshooting</a></li>
       </ul>
     </nav>
 
@@ -670,10 +671,10 @@
         <h1>Decision Studio User Manual</h1>
         <p>A local tool for <strong>designing and testing business decisions in a visual flow GUI</strong>—allow / review / deny, routing, risk checks—using the GitHub Copilot SDK <strong>Decision Models</strong>, and reusing them directly from <strong>Claude Code, GitHub Copilot (MCP), PowerShell, and the CLI</strong>.</p>
         <div class="hero-badges">
-          <span class="pill pill-blue">Organize profiles in a folder tree</span>
-          <span class="pill pill-purple">SVG flow shows probabilities &amp; thresholds</span>
-          <span class="pill pill-green">Unit tests (Mock / Live)</span>
-          <span class="pill pill-warn">Git-friendly JSON files</span>
+          <span class="pill pill-blue">Folder trees for profiles &amp; pipelines</span>
+          <span class="pill pill-purple">Node canvas &amp; SVG flow diagrams</span>
+          <span class="pill pill-green">In-app AI chat with diff review</span>
+          <span class="pill pill-warn">Unit tests &amp; Git-friendly JSON files</span>
         </div>
       </div>
 
@@ -756,17 +757,26 @@
             <div class="step-badge">1</div>
             <div class="step-body">
               <h4>Start the Web GUI</h4>
-              <p>Double-click <code>dotnet-run.cmd</code> in the tool folder, or run the following in PowerShell. The URL is printed on startup.</p>
+              <p>On Windows, double-click <code>dotnet-run.cmd</code> in the tool folder or run it from PowerShell. On macOS / Linux, run <code>./dotnet-run.sh</code>. The URL is printed on startup.</p>
               <div class="code-wrap">
-                <div class="code-head"><span>PowerShell (default URL: http://localhost:5000)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
-                <pre>cd &lt;path-to-repo&gt;
-.\dotnet-run.cmd</pre>
+                <div class="code-head"><span>PowerShell / macOS・Linux (default URL: http://localhost:5000)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+                <pre># Windows
+cd &lt;path-to-repo&gt;
+.\dotnet-run.cmd
+
+# macOS / Linux
+cd &lt;path-to-repo&gt;
+./dotnet-run.sh</pre>
               </div>
-              <p class="muted">If port 5000 conflicts with another app, change it with an environment variable.</p>
+              <p class="muted">If port 5000 conflicts with another app, change it with the <code>DECISION_URL</code> environment variable.</p>
               <div class="code-wrap">
-                <div class="code-head"><span>PowerShell (example: port 5088)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
-                <pre>$env:DECISION_URL = "http://localhost:5088"
-.\dotnet-run.cmd</pre>
+                <div class="code-head"><span>Example: port 5088</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+                <pre># Windows (PowerShell)
+$env:DECISION_URL = "http://localhost:5088"
+.\dotnet-run.cmd
+
+# macOS / Linux
+DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
               </div>
             </div>
           </div>
@@ -775,7 +785,7 @@
             <div class="step-badge">2</div>
             <div class="step-body">
               <h4>Open it in a browser</h4>
-              <p>Open the <code>http://localhost:5000</code> URL shown in the console (the desktop app, <code>desktop-run.cmd</code>, opens a window directly). Five sample profiles are loaded into the Sidebar automatically.</p>
+              <p>Open the <code>http://localhost:5000</code> URL shown in the console (on Windows, <code>desktop-run.cmd</code> opens a desktop window directly). Bundled sample profiles and pipelines are loaded under the <code>Sample</code> folder in the Sidebar.</p>
             </div>
           </div>
 
@@ -784,11 +794,11 @@
             <div class="step-body">
               <h4>Try the flow and unit tests with a sample</h4>
               <ul>
-                <li>In the Sidebar, click <code>Agent Safety Gate</code> in the <code>security</code> folder.</li>
+                <li>In the Sidebar, click <code>Agent Safety Gate</code> under <code>Sample / security</code>.</li>
                 <li>Switch the test case chips above the flow (<code>TC-01</code> to <code>TC-04</code>); the probability bars on the question nodes and the highlighted route change accordingly.</li>
                 <li>Drag the "Threshold" slider at the top right of the flow to see which route the case would switch to. Moving it marks the profile as unsaved; nothing is written to the file until you save. This slider is the only control that changes the threshold.</li>
                 <li>Type an input in Try mode and press "Run decision" (Ctrl+Enter). The result column on the right shows each question's result and the selected route. Ctrl+Enter works from every mode.</li>
-                <li>Click "Run tests" in the header to run all unit tests and check <code>PASS / WARN / FAIL</code>.</li>
+                <li>Click "Run tests" in the header to run all unit tests and inspect <code>PASS / WARN / FAIL</code>, the pass-rate scorecard, and the confusion matrix. You can also click the <code>AI</code> button (Ctrl+J) at the top right to open the in-app AI chat.</li>
               </ul>
             </div>
           </div>
@@ -806,25 +816,28 @@
           <svg viewBox="0 0 920 330" role="img" aria-label="Decision Studio screen layout">
             <!-- Sidebar -->
             <rect x="12" y="10" width="200" height="310" rx="10" fill="#161b22" stroke="#58a6ff" stroke-opacity="0.6"/>
-            <text x="26" y="34" font-size="12" font-weight="700" fill="#79c0ff">[A] Sidebar</text>
-            <rect x="24" y="46" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="34" y="61" font-size="10.5" fill="#8b949e">Search profiles (Ctrl+K)</text>
-            <text x="28" y="90" font-size="11" fill="#e6edf3">› security</text>
-            <text x="42" y="110" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
-            <circle cx="186" cy="106" r="3" fill="#3fb950"/>
-            <text x="28" y="130" font-size="11" fill="#e6edf3">› engineering</text>
-            <text x="42" y="150" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
-            <circle cx="186" cy="146" r="3" fill="#3fb950"/>
-            <text x="28" y="186" font-size="11" font-weight="700" fill="#8b949e">Workspace / Integration</text>
-            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">Run history (all) / AI chat</text>
-            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">MCP / Manual</text>
+            <text x="26" y="32" font-size="12" font-weight="700" fill="#79c0ff">[A] Sidebar</text>
+            <rect x="24" y="42" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="112" y="57" text-anchor="middle" font-size="10.5" fill="#c9d1d9">Profiles | Pipelines</text>
+            <rect x="24" y="70" width="176" height="20" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="34" y="84" font-size="10" fill="#8b949e">Search (Ctrl+K)</text>
+            <text x="28" y="110" font-size="11" fill="#e6edf3">› Sample / security</text>
+            <text x="42" y="128" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
+            <circle cx="186" cy="124" r="3" fill="#3fb950"/>
+            <text x="28" y="148" font-size="11" fill="#e6edf3">› Sample / engineering</text>
+            <text x="42" y="166" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
+            <circle cx="186" cy="162" r="3" fill="#3fb950"/>
+            <text x="28" y="198" font-size="11" font-weight="700" fill="#8b949e">Workspace / Integration</text>
+            <text x="28" y="216" font-size="10.5" fill="#c9d1d9">Run history (all)</text>
+            <text x="28" y="234" font-size="10.5" fill="#c9d1d9">MCP / CLI · Manual</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="300" text-anchor="middle" font-size="10.5" fill="#8b949e">Auto | Light | Dark</text>
+            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ Settings (Theme/Lang/Dir)</text>
 
             <!-- Header -->
             <rect x="224" y="10" width="440" height="58" rx="10" fill="#161b22" stroke="#30363d"/>
-            <text x="238" y="34" font-size="13" font-weight="700" fill="#e6edf3">[B] Profile name  Unsaved  Live</text>
-            <text x="238" y="54" font-size="10.5" fill="#8b949e">PASS 4 · Integration ▸&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;[Run tests] [Save]</text>
+            <text x="238" y="33" font-size="12.5" font-weight="700" fill="#e6edf3">[B] Profile name  Unsaved</text>
+            <text x="652" y="33" text-anchor="end" font-size="10" fill="#c9d1d9">[Mock|Live] [Tests ▾] [Save] [AI]</text>
+            <text x="238" y="54" font-size="10.5" fill="#8b949e">PASS 4 · Integration ▸&#160;&#160;Try | Edit | Tests | History | JSON</text>
 
             <!-- Flow -->
             <rect x="224" y="78" width="440" height="150" rx="10" fill="#161b22" stroke="#a371f7" stroke-opacity="0.6"/>
@@ -846,46 +859,46 @@
             <!-- Tabs -->
             <rect x="224" y="238" width="440" height="82" rx="10" fill="#161b22" stroke="#3fb950" stroke-opacity="0.6"/>
             <text x="238" y="260" font-size="12" font-weight="700" fill="#56d364">[D] Modes (Ctrl+1–5)</text>
-            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">Try | Edit | Tests | History | JSON</text>
-            <text x="238" y="304" font-size="10" fill="#8b949e">Preprocess, dynamic table, post-actions / drag to reorder / diff</text>
+            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">Try | Edit | Tests (scorecard &amp; matrix) | History | JSON</text>
+            <text x="238" y="304" font-size="10" fill="#8b949e">Live repeat runs / drag to reorder / saved vs draft diff / JSON diff</text>
 
             <!-- Inspector -->
             <rect x="676" y="10" width="232" height="310" rx="10" fill="#161b22" stroke="#e3b341" stroke-opacity="0.6"/>
-            <text x="690" y="34" font-size="12" font-weight="700" fill="#e3b341">[E] Result</text>
-            <rect x="690" y="46" width="204" height="70" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="700" y="66" font-size="10.5" fill="#8b949e">Input (text / json)</text>
-            <rect x="690" y="124" width="60" height="26" rx="6" fill="#21262d"/>
-            <text x="720" y="141" text-anchor="middle" font-size="10" fill="#c9d1d9">Mock|Live</text>
-            <rect x="756" y="124" width="138" height="26" rx="6" fill="#5b63ff"/>
-            <text x="825" y="141" text-anchor="middle" font-size="10.5" fill="#ffffff">Run decision</text>
-            <text x="690" y="172" font-size="10.5" fill="#c9d1d9">vs. previous (#2 → #3, +4.0pt)</text>
-            <text x="690" y="194" font-size="10.5" fill="#c9d1d9">Primary prob. / threshold / time</text>
-            <text x="690" y="220" font-size="10.5" fill="#c9d1d9">Per-question results</text>
-            <text x="700" y="240" font-size="10" fill="#8b949e">▸ Criteria &amp; distribution</text>
+            <text x="690" y="34" font-size="12" font-weight="700" fill="#e3b341">[E] Result / AI chat</text>
+            <rect x="690" y="48" width="204" height="36" rx="6" fill="#0d1117" stroke="#3fb950"/>
+            <text x="792" y="70" text-anchor="middle" font-size="11" font-weight="700" fill="#56d364">Selected route + confidence band</text>
+            <text x="690" y="106" font-size="10.5" fill="#c9d1d9">vs. previous (#2 → #3, +4.0pt)</text>
+            <text x="690" y="128" font-size="10.5" fill="#c9d1d9">Primary prob. / threshold / time</text>
+            <text x="690" y="154" font-size="10.5" fill="#c9d1d9">Per-question results</text>
+            <text x="700" y="174" font-size="10" fill="#8b949e">▸ Criteria &amp; distribution</text>
+            <text x="700" y="194" font-size="10" fill="#8b949e">▸ Run details / Raw JSON</text>
+            <line x1="690" y1="216" x2="894" y2="216" stroke="#30363d"/>
+            <text x="690" y="238" font-size="10.5" font-weight="700" fill="#d2a8ff">AI chat drawer (Ctrl+J)</text>
+            <text x="690" y="258" font-size="10" fill="#8b949e">Claude Code / Copilot SDK</text>
+            <text x="690" y="276" font-size="10" fill="#8b949e">Slash commands / diff proposals</text>
             <text x="690" y="304" font-size="10" fill="#8b949e">Add this input to tests</text>
           </svg>
-          <div class="diagram-caption">Figure 2: Layout of the Sidebar, header, decision flow, modes, and result</div>
+          <div class="diagram-caption">Figure 2: Layout of the Sidebar, header, decision flow, modes, result, and AI chat</div>
         </div>
 
         <div class="grid-2">
           <div class="card">
             <h4>[A] Sidebar</h4>
             <ul>
-              <li>Organize profiles in nested folders per business area (e.g. <code>engineering/pr-review</code>). The buttons at the top create a folder, create a profile (Ctrl+N), and reload.</li>
-              <li>Hover over a folder row to add a profile or subfolder, rename, or delete.</li>
-              <li>Hover over a profile row to duplicate, move, or delete it.</li>
+              <li>Switch between "Profiles" and "Pipelines" at the top. Both support nested folders (e.g. <code>Sample/engineering/pr-review</code>), with buttons at the top to create a folder, create a new item (Ctrl+N), and reload.</li>
+              <li>Hover over a folder row to add an item or subfolder, rename, or delete. Hover over an item row to duplicate, move, or delete it.</li>
               <li>The "● 4" at the right is the number of unit tests. The dot color shows the last test result (green = PASS, yellow = has WARN, red = has FAIL).</li>
-              <li>Drag the right edge to resize the Sidebar (Ctrl+B toggles it). Switch the theme (Auto / Light / Dark) at the bottom.</li>
+              <li>Drag the right edge to resize the Sidebar (Ctrl+B toggles it). Open Settings at the bottom to change the theme (Auto / Light / Dark), language (EN / 日本語), or profiles storage folder.</li>
             </ul>
           </div>
           <div class="card">
             <h4>[B] Header</h4>
             <ul>
               <li>"Unsaved": shown when there are unsaved changes. Selecting another profile in this state asks "Save and switch / Discard and switch / Cancel".</li>
-              <li>"Live": shown only in Live mode (hidden in Mock mode).</li>
-              <li>"Integration": copy the file name and the MCP call name.</li>
-              <li>"Run tests" (Ctrl+Shift+Enter): runs the unit tests against the current, possibly unsaved, edits.</li>
-              <li>"Save" (Ctrl+S): writes the JSON file; MCP and the CLI pick it up immediately.</li>
+              <li>"Integration": copy the file name and MCP call name, or jump to pipelines that reference this profile.</li>
+              <li>"Mock | Live": switch execution mode (Ctrl+M). Switching to Live asks for confirmation.</li>
+              <li>"Run tests" (Ctrl+Shift+Enter): a split button that runs this profile's unit tests by default. Use the <code>▾</code> menu to run "Failed cases only" or "All profiles".</li>
+              <li>"Save" (Ctrl+S): writes the JSON file; MCP and the CLI pick it up immediately. Click the <code>AI</code> button (Ctrl+J) at the far right to toggle the in-app AI chat.</li>
             </ul>
           </div>
           <div class="card">
@@ -901,8 +914,8 @@
             <h4>[E] Result (and Try mode)</h4>
             <ul>
               <li>The result column on the right stays visible in every mode. When the screen is narrow or the AI chat is open, the result moves below and a one-line summary (route and probability) appears under the modes instead; click it to jump to the details. Enter an input in Try mode and click "Run decision" (Ctrl+Enter). While running, elapsed time and "Evaluating" for each question are shown; stop with "Cancel" or Esc.</li>
-              <li>In Live mode the panel turns to a warning color and the button becomes "Run in Live" (because it consumes quota).</li>
-              <li>Below the Run button, review the route, the matching condition and changes since the previous run. Input stays open or closed as you left it. Execution details and Raw JSON are available below the answers.</li>
+              <li>In Live mode, the UI uses a warning accent and lets you run repeated evaluations side by side to inspect variance.</li>
+              <li>Review the selected route, confidence band, matching condition, and changes since the previous run. Input stays open or closed as you left it. Execution details and Raw JSON are available below the answers.</li>
               <li>Expand "Criteria &amp; distribution" on each question to see its criteria (whenTrue / whenFalse, options, levels) and the probability distribution.</li>
             </ul>
           </div>
@@ -987,7 +1000,7 @@
             <div class="step-badge">4</div>
             <div class="step-body">
               <h4>Verify with unit tests, then save</h4>
-              <p>The "Unit tests" tab shows expected and actual routes as colored badges side by side, and mismatched rows are highlighted in red. Filter with "Failed only" and confirm fixes with "Rerun failures". Click an input field to expand and edit it. When every case is <code>PASS</code>, click "Save" (Ctrl+S). The profile becomes callable from MCP, the CLI, and PowerShell at the same time.</p>
+              <p>The "Tests" tab shows expected and actual routes as colored badges side by side, and mismatched rows are highlighted in red. A <strong>pass-rate scorecard</strong> and <strong>confusion matrix</strong> summarize misclassifications at a glance, and when you have unsaved edits, the <strong>saved vs. draft comparison grid</strong> with regression filters highlights any degraded cases. Filter with "Failed only" and confirm fixes with "Rerun failures". When every case is <code>PASS</code>, click "Save" (Ctrl+S). The profile becomes callable from MCP, the CLI, and PowerShell at the same time.</p>
               <p class="muted">To edit the JSON directly, use the "JSON" tab. Syntax errors are shown with line and column, and you can review a diff before "Apply to editor".</p>
             </div>
           </div>
@@ -998,7 +1011,7 @@
       <section id="questions-routes" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">06</span>
-          <h2>Question types (three kinds) and threshold gate design tips</h2>
+          <h2>Question types (three kinds), compound conditions (AND / OR), and thresholds</h2>
         </div>
 
         <h3>Three question types</h3>
@@ -1050,16 +1063,38 @@
             <li><strong>FAIL</strong>: branched to a route other than the expected one.</li>
           </ul>
         </div>
+
+        <h3>Compound route conditions (AND / OR)</h3>
+        <p>Routes can combine multiple questions instead of checking just one. In Edit mode, select "Compound condition (AND / OR)" on a route to edit a single-level AND or OR group; nested groups can be edited in the JSON tab.</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>Example: nested OR inside AND</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>{
+  "id": "escalate",
+  "label": "Escalate immediately",
+  "color": "danger",
+  "condition": {
+    "all": [
+      { "question": "needsEscalation", "operator": "gte", "useProfileThreshold": true },
+      { "any": [
+        { "question": "urgency", "operator": "eq", "stringValue": "Critical" },
+        { "question": "category", "operator": "eq", "stringValue": "billing" }
+      ] }
+    ]
+  }
+}</pre>
+        </div>
+        <p class="muted">See <code>Sample/customer-ops/inquiry-routing-andor-ja</code> for a working example with nested AND / OR conditions and 8 test cases.</p>
       </section>
 
       <!-- 07 Samples -->
       <section id="samples" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">07</span>
-          <h2>Bundled samples (5 use cases, 18 test cases)</h2>
+          <h2>Bundled samples (6 profile use cases + 3 pipelines)</h2>
         </div>
-        <p>All samples live under <code>profiles/</code>. Use them as references, or customize them for your own work with the duplicate button in the Sidebar.</p>
+        <p>All samples live under <code>profiles/Sample/</code> and <code>pipelines/Sample/</code>. Use them as references, or customize them for your own work with the duplicate button in the Sidebar. Four use cases include both English and Japanese (<code>-ja</code>) profiles.</p>
 
+        <h3>Sample profiles</h3>
         <div class="table-wrap">
           <table>
             <thead>
@@ -1072,45 +1107,127 @@
             </thead>
             <tbody>
               <tr>
-                <td><code>security/agent-safety-gate</code></td>
+                <td><code>Sample/security/agent-safety-gate</code> (<code>-ja</code>)</td>
                 <td>Gate for destructiveness and blast radius of commands run by AI agents</td>
                 <td><code>block</code> / <code>review</code> / <code>allow</code></td>
                 <td>4</td>
               </tr>
               <tr>
-                <td><code>engineering/bug-triage</code></td>
+                <td><code>Sample/engineering/bug-triage</code> (<code>-ja</code>)</td>
                 <td>Classify incident reports: bug or not, owning area, severity</td>
                 <td><code>bug</code> / <code>triage</code> / <code>feature</code></td>
                 <td>4</td>
               </tr>
               <tr>
-                <td><code>engineering/pr-review/pr-risk-gate</code></td>
+                <td><code>Sample/engineering/pr-review/pr-risk-gate</code> (<code>-ja</code>)</td>
                 <td>Nested folder example. Decide whether a PR needs senior review before merge</td>
                 <td><code>block</code> / <code>review</code> / <code>auto</code></td>
                 <td>3</td>
               </tr>
               <tr>
-                <td><code>customer-ops/inquiry-routing</code></td>
+                <td><code>Sample/customer-ops/inquiry-routing</code> (<code>-ja</code>)</td>
                 <td>Immediate escalation and routing of customer inquiries</td>
                 <td><code>escalate</code> / <code>review</code> / <code>auto</code></td>
                 <td>4</td>
               </tr>
               <tr>
-                <td><code>daily-ops/meeting-action-check</code></td>
-                <td>Detect action items with deadlines in meeting minutes and decide whether to file a ticket (kept in Japanese as a multilingual example)</td>
+                <td><code>Sample/customer-ops/inquiry-routing-andor-ja</code></td>
+                <td>Customer inquiry routing with nested AND / OR compound conditions (Japanese)</td>
+                <td><code>escalate</code> / <code>priority-team</code> / <code>review</code> / <code>auto</code></td>
+                <td>8</td>
+              </tr>
+              <tr>
+                <td><code>Sample/daily-ops/meeting-action-check</code></td>
+                <td>Detect action items with deadlines in meeting minutes and decide whether to file a ticket (Japanese)</td>
                 <td><code>create-ticket</code> / <code>followup</code> / <code>archive</code></td>
                 <td>3</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p class="muted">Profiles can be written in any language. <code>daily-ops/meeting-action-check</code> intentionally keeps its questions, routes, and tests in Japanese to show that the same tool handles non-English business text.</p>
+
+        <h3>Sample pipelines</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Pipeline key</th>
+                <th>Overview</th>
+                <th>Target profile(s)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>Sample/log-triage-sample</code></td>
+                <td>Generate log records via preprocess script and batch-evaluate</td>
+                <td><code>Sample/security/agent-safety-gate-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/design-review-sample</code></td>
+                <td>Batch design / change summary review example</td>
+                <td><code>Sample/engineering/pr-review/pr-risk-gate-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/pr-to-security-chain-sample</code></td>
+                <td>Route-lane chaining to secondary profiles with nested follow-up scripts</td>
+                <td><code>Sample/engineering/pr-review/pr-risk-gate-ja</code> → <code>agent-safety-gate-ja</code> / <code>bug-triage-ja</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted">Profiles can be written in any language. Japanese samples demonstrate handling non-English business text with the same workflow.</p>
       </section>
 
-      <!-- 08 MCP Integration -->
-      <section id="mcp" class="doc-section">
+      <!-- 08 In-App AI Chat -->
+      <section id="ai-chat" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">08</span>
+          <h2>In-app AI chat (interactive editing with diff review)</h2>
+        </div>
+        <p>Click the <strong><code>AI</code> button</strong> in the top-right header (or press <code>Ctrl+J</code>) to open the AI chat drawer on the right. Using either the Claude Code CLI or GitHub Copilot SDK as the backend, you can create and refine profiles, pipelines, and sample inputs conversationally.</p>
+
+        <div class="grid-2">
+          <div class="card">
+            <h4>Automatic screen context</h4>
+            <p>The active screen (profile or pipeline), active tab, selected item, and unsaved draft are tracked in the context bar and automatically shared with the assistant.</p>
+          </div>
+          <div class="card">
+            <h4>Safe diff-preview proposals (no direct disk writes)</h4>
+            <p>Chat uses dedicated proposal tools (<code>propose_decision_profile</code>, <code>propose_decision_pipeline</code>, <code>propose_try_input</code>, <code>test_draft_profile</code>) that return a <strong>proposal card</strong> without writing to disk. Review the diff modal and apply it to your unsaved draft—you decide when to save.</p>
+          </div>
+          <div class="card">
+            <h4>Backend, model &amp; effort controls</h4>
+            <p>Switch between Claude Code CLI and GitHub Copilot SDK, choose a model and reasoning effort level, and see estimated per-turn / cumulative API cost and duration.</p>
+          </div>
+          <div class="card">
+            <h4>Past sessions &amp; diagnostic logs</h4>
+            <p>Conversations are saved under <code>history/chat/</code>. Use the drawer header buttons to resume past sessions or inspect conversation and raw backend logs.</p>
+          </div>
+        </div>
+
+        <h3>Slash commands (type <code>/</code> in the chat box)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Command</th><th>Purpose</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>/new</code></td><td>Draft a new decision profile from scratch</td></tr>
+              <tr><td><code>/tests</code></td><td>Add edge-case and boundary unit tests for the current profile</td></tr>
+              <tr><td><code>/review</code></td><td>Review questions, thresholds, and route order for improvements</td></tr>
+              <tr><td><code>/route</code></td><td>Add a new route or compound AND / OR condition</td></tr>
+              <tr><td><code>/pipeline</code></td><td>Edit the open pipeline's input, preprocess script, or post-actions</td></tr>
+              <tr><td><code>/try</code></td><td>Draft sample input for the Try tab</td></tr>
+              <tr><td><code>/explain</code></td><td>Explain how the current decision profile evaluates inputs</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 09 MCP Integration -->
+      <section id="mcp" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">09</span>
           <h2>Calling from Claude Code / GitHub Copilot (MCP integration)</h2>
         </div>
         <p><code>src/Decision.Mcp</code> is a stdio MCP server. Just put a <code>.mcp.json</code> in your project, and Claude Code or GitHub Copilot can call the profiles you built in the GUI as tools.</p>
@@ -1168,18 +1285,18 @@
           </table>
         </div>
 
-        <p>The "MCP / CLI integration" dialog and the Pipeline tab's "AI / Schedule" modal provide ready-to-paste prompts for co-authoring profiles, extraction scripts, and pipelines with Claude Code / GitHub Copilot.</p>
+        <p>The "MCP / CLI integration" dialog and the Pipeline canvas's "✨ Build with AI" modal provide ready-to-paste prompts for co-authoring profiles, extraction scripts, and pipelines with Claude Code / GitHub Copilot.</p>
 
         <div class="callout callout-success">
           <span class="callout-title">Example agent instruction (useful in AGENTS.md / custom instructions)</span>
-          "Before running any destructive shell command, always call <code>security/agent-safety-gate</code> with the MCP tool <code>run_decision_profile</code>. If the <code>route</code> is <code>block</code> or <code>review</code>, do not run it and ask the user for confirmation."
+          "Before running any destructive shell command, always call <code>Sample/security/agent-safety-gate</code> with the MCP tool <code>run_decision_profile</code>. If the <code>route</code> is <code>block</code> or <code>review</code>, do not run it and ask the user for confirmation."
         </div>
       </section>
 
-      <!-- 09 CLI & PowerShell -->
+      <!-- 10 CLI & PowerShell -->
       <section id="cli-ps" class="doc-section">
         <div class="sec-head">
-          <span class="sec-num">09</span>
+          <span class="sec-num">10</span>
           <h2>Embedding decisions in scripts with the CLI / PowerShell</h2>
         </div>
 
@@ -1187,7 +1304,7 @@
         <div class="code-wrap">
           <div class="code-head"><span>PowerShell: check a command's safety and branch on the result</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
           <pre>$result = .\scripts\Invoke-Decision.ps1 `
-  -Profile "security/agent-safety-gate" `
+  -Profile "Sample/security/agent-safety-gate" `
   -Text "DROP TABLE production_orders;" `
   -Mode mock   # use -Mode live for the real model
 
@@ -1214,72 +1331,78 @@ dotnet run --project src\Decision.Cli -- list
 dotnet run --project src\Decision.Cli -- models --mode live
 
 # Single decision (JSON output)
-dotnet run --project src\Decision.Cli -- run engineering/pr-review/pr-risk-gate --text "Add migration to drop users.legacy_token column" --mode mock
+dotnet run --project src\Decision.Cli -- run Sample/engineering/pr-review/pr-risk-gate --text "Add migration to drop users.legacy_token column" --mode mock
 
 # Unit tests for one profile
-dotnet run --project src\Decision.Cli -- test security/agent-safety-gate --mode mock
+dotnet run --project src\Decision.Cli -- test Sample/security/agent-safety-gate --mode mock
 
 # Unit tests for all folders (omit the profile; non-zero exit code on failure)
 dotnet run --project src\Decision.Cli -- test --mode mock
 
 # Saved pipelines: list, preview preprocessing, run, export Excel, or print schedule snippet
 dotnet run --project src\Decision.Cli -- pipelines
-dotnet run --project src\Decision.Cli -- pipeline-preprocess log-triage-sample
-dotnet run --project src\Decision.Cli -- pipeline-run log-triage-sample --mode mock --output .\out\result.xlsx
-dotnet run --project src\Decision.Cli -- pipeline-schedule log-triage-sample --mode mock
+dotnet run --project src\Decision.Cli -- pipeline-preprocess Sample/log-triage-sample
+dotnet run --project src\Decision.Cli -- pipeline-run Sample/log-triage-sample --mode mock --output .\out\result.xlsx
+dotnet run --project src\Decision.Cli -- pipeline-schedule Sample/log-triage-sample --mode mock
 
 # Run all .NET tests in the solution
 dotnet test DecisionStudio.slnx</pre>
         </div>
       </section>
 
-      <!-- 10 Pipelines & History -->
+      <!-- 11 Pipelines & History -->
       <section id="batch-history" class="doc-section">
         <div class="sec-head">
-          <span class="sec-num">10</span>
+          <span class="sec-num">11</span>
           <h2>Pipelines and execution history</h2>
         </div>
 
-        <p>Decision rules (<code>profiles/*.decision.json</code>) and pre/post data processing (<code>pipelines/*.pipeline.json</code>) are managed separately. Instead of being limited to one decision per file, you can expand Excel sheets/rows, CSV rows, Markdown sections, or previous run results into multiple records and evaluate them together.</p>
+        <p>Decision rules (<code>profiles/**/*.decision.json</code>) and pre/post data processing (<code>pipelines/**/*.pipeline.json</code>) are managed separately. Instead of being limited to one decision per file, you can expand Excel sheets/rows, CSV rows, Markdown sections, or previous run results into multiple records and evaluate them together. Pipelines also support nested folders (create, rename, move, delete) in the Sidebar tree.</p>
 
-        <h3>Four-step pipeline workflow ("Pipelines" at the top of the Sidebar)</h3>
-        <p>Pipelines have their own screen, separate from profiles. Switch with "Profiles | Pipelines" at the top of the Sidebar and pick one from the list. "Open profile ↗" in step 3 jumps to the target profile, and the profile header's Integration popover lists the pipelines that use it. The open screen is kept in the URL (<code>#/profile/...</code>, <code>#/pipeline/...</code>), so a reload returns to the same place.</p>
+        <h3>Node canvas studio ("Pipelines" at the top of the Sidebar)</h3>
+        <p>Pipelines are authored and executed in a dedicated node canvas studio. Switch via "Profiles | Pipelines" at the top of the Sidebar and pick a pipeline from the tree. The header provides metadata editing, a <strong>schedule pill</strong> (opens the schedule modal), <code>Mock | Live</code> toggle, a <strong>split Run button</strong> (choose run scope: Input only, Decision only, or Post-actions), an <code>⏸ Awaiting approval</code> badge, Save, and the <code>AI</code> chat toggle. The open screen is kept in the URL (<code>#/profile/...</code>, <code>#/pipeline/...</code>), so a reload returns to the same place.</p>
         <ul>
-          <li><strong>STEP 1 Input source</strong>: Choose Folder, Files, Script, or Previous result. CSV rows and JSON arrays can expand automatically into individual records. Supports exclude patterns, content keyword, modified time, size, and max record filters.</li>
-          <li><strong>STEP 2 Preprocess script &amp; AI input template</strong>: Generate record arrays with PowerShell, PowerShell 7 (<code>pwsh</code>), or Python (includes built-in templates for ImportExcel, Excel COM, CSV, Markdown sections, and log blocks). Insert detected fields via <code>{{field}}</code> chips so only essential context reaches the AI. Click <strong>"Preview input (preprocess only)"</strong> to verify extracted records before calling the AI.</li>
-          <li><strong>STEP 3 Decision profile &amp; execution</strong>: Pick the target profile and run all records in Mock or Live mode. The live Pipeline flow SVG diagram summarizes record counts per route and downstream actions.</li>
-          <li><strong>STEP 4 Post-actions</strong>: Configure actions per route or on completion: chain to another decision profile (with cycle and depth guards) or run a PowerShell / Python script (batch <code>$Records</code> or per-item <code>$Record</code>). Scripts default to "Confirm before run" and pause as <code>pending_approval</code> until explicitly approved.</li>
+          <li><strong>Flow / Outline views &amp; canvas controls</strong>: Visualize "Input → Preprocess → Decision → Route lanes → Post-actions (including chained profiles and nested post-actions)" on the canvas. Includes zoom, fit-to-view, drag-to-pan, in-app full screen, a minimap, <strong>Pre-run check</strong> popover, and breadcrumb navigation.</li>
+          <li><strong>Right inspector (step settings)</strong>: Click any node on the canvas to configure it in the right pane:
+            <ul>
+              <li><strong>Input source</strong>: Choose Folder, Files, Script, or Previous result. CSV rows and JSON arrays can expand automatically into individual records, with exclude patterns, content keyword, modified time, size, and max record filters.</li>
+              <li><strong>Preprocess script &amp; AI input template</strong>: Generate record arrays with PowerShell, PowerShell 7 (<code>pwsh</code>), or Python (with built-in templates for ImportExcel, Excel COM, CSV, Markdown sections, and log blocks). Script and template editors include <strong>variable chips</strong>, <strong><code>/</code> autocomplete</strong>, a <strong>variables help guide modal</strong>, <strong>syntax highlighting</strong>, <strong>undoable insert</strong>, and an <strong>expanded modal editor</strong> for comfortable editing.</li>
+              <li><strong>Decision profile</strong>: Select the target profile and jump to it directly via "Open profile ↗".</li>
+              <li><strong>Post-actions (route lanes &amp; nested chaining)</strong>: Attach chained decision profiles (with cycle and depth guards) or PowerShell / Python scripts (batch <code>$Records</code> or per-item <code>$Record</code>) per route or on completion, and nest further post-actions under chained routes. Scripts default to "Confirm before run" and pause as <code>pending_approval</code> until explicitly approved.</li>
+            </ul>
+          </li>
         </ul>
 
-        <h3>Dynamic result table, re-runs, and exports</h3>
+        <h3>Results drawer (streaming runs, table / board views, histogram)</h3>
+        <p>The bottom results drawer contains four sub-tabs: "Input preview", "Results", "Post-actions", and "Logs". Before Live runs it shows a record/cost estimate, and during execution records stream in real time via <code>/api/pipelines/run-stream</code>.</p>
         <ul>
-          <li>Displays extracted input fields, per-question answers, primary routes, and chained routes side by side. Toggle visible columns with "Columns" and filter by clicking route badges or typing keywords.</li>
-          <li>Select rows via checkboxes to Re-run, Run with other profile, Run script, or Use as next input.</li>
-          <li>Click any row to inspect it in the Decision flow diagram and the result column, turn it into a unit test with "+ Test", or export as CSV, Excel (<code>.xlsx</code>), or JSON.</li>
-          <li>Click "AI / Schedule" to copy AI authoring prompts or configure built-in interval schedules and Windows Task Scheduler commands.</li>
+          <li><strong>Table / Board view toggle</strong>: Switch between the dynamic results table (with column picker and route/keyword filters) and a route-grouped board view.</li>
+          <li><strong>Threshold histogram &amp; review labeling</strong>: Drag threshold handles on the probability histogram to preview routing impact, apply review labels to records, and inspect the <strong>record trail</strong> across chained routes.</li>
+          <li><strong>Bulk actions &amp; exports</strong>: Check rows to Re-run, Run with other profile, Run script, or Use as next input. Turn any row into a unit test with "+ Test", or export as CSV, Excel (<code>.xlsx</code>), or JSON.</li>
+          <li><strong>AI authoring &amp; scheduling</strong>: Use "✨ Build with AI" on the canvas toolbar (or the in-app <code>AI</code> chat for direct diff proposals), and click the header schedule pill to configure built-in interval schedules or Windows Task Scheduler commands.</li>
         </ul>
 
         <h3>Execution history (Ctrl+H / Ctrl+Shift+H / <code>history\pipeline-runs\</code>)</h3>
-        <p>A profile's History mode (Ctrl+H) shows that profile's runs, and "Run history (all)" in the Sidebar (Ctrl+Shift+H) shows every profile. Both list, searches, and exports to CSV the history of single runs, batch runs, pipeline runs, and API calls (up to 10,000 entries in <code>history\execution-history.jsonl</code>). Full pipeline run snapshots (up to 100) are stored in <code>history\pipeline-runs\</code> and can be reloaded from the "Runs" dropdown or fed into another pipeline as a "Previous result" source.</p>
+        <p>A profile's History mode (Ctrl+H) shows that profile's runs, and "Run history (all)" in the Sidebar (Ctrl+Shift+H) shows every profile. Both list, search, and export to CSV the history of single runs, batch runs, pipeline runs, and API calls (up to 10,000 entries in <code>history\execution-history.jsonl</code> alongside your configured storage folder). Full pipeline run snapshots (up to 100) are stored in <code>history\pipeline-runs\</code> and can be reloaded from the "Runs" dropdown or fed into another pipeline as a "Previous result" source.</p>
       </section>
 
-      <!-- 11 Desktop & Shortcuts -->
+      <!-- 12 Desktop & Shortcuts -->
       <section id="desktop" class="doc-section">
         <div class="sec-head">
-          <span class="sec-num">11</span>
+          <span class="sec-num">12</span>
           <h2>Desktop app, keyboard shortcuts, and display settings</h2>
         </div>
-        <p>With <code>desktop-run.cmd</code> (during development) or the published <code>DecisionStudio.exe</code>, you can use it as a window app without a browser. No port setting is needed, and file selection uses the standard Windows dialogs. To build the self-contained <code>.exe</code> bundle (<code>DecisionStudio.exe</code>, <code>Decision.Cli.exe</code>, <code>Decision.Mcp.exe</code>) into <code>dist\DecisionStudio\</code>, run <code>publish.cmd</code> in the repository root (pass <code>publish.cmd -Zip</code> to also create a zip archive, or run <code>.\scripts\Publish-Desktop.ps1</code>).</p>
+        <p>On Windows, use <code>desktop-run.cmd</code> (during development) or the published <code>DecisionStudio.exe</code> to run as a window app without a browser. No port setting is needed, and file/folder selection uses standard Windows dialogs. To build the self-contained <code>.exe</code> bundle (<code>DecisionStudio.exe</code>, <code>Decision.Cli.exe</code>, <code>Decision.Mcp.exe</code>) into <code>dist\DecisionStudio\</code>, run <code>publish.cmd</code> in the repository root (pass <code>publish.cmd -Zip</code> to also create a zip archive, or run <code>.\scripts\Publish-Desktop.ps1</code>). On macOS / Linux, run <code>./dotnet-run.sh</code> to launch the Web GUI.</p>
 
         <div class="table-wrap">
           <table>
             <thead><tr><th>Key</th><th>Action</th></tr></thead>
             <tbody>
-              <tr><td><code>Ctrl+Enter</code></td><td>Run decision</td></tr>
-              <tr><td><code>Esc</code></td><td>Cancel a running decision / close a dialog</td></tr>
+              <tr><td><code>Ctrl+Enter</code></td><td>Run decision (sends message when focused in AI chat)</td></tr>
+              <tr><td><code>Esc</code></td><td>Cancel a running decision / clear node selection / close a dialog</td></tr>
               <tr><td><code>Ctrl+Shift+Enter</code></td><td>Run tests</td></tr>
               <tr><td><code>Ctrl+S</code></td><td>Save</td></tr>
-              <tr><td><code>Ctrl+K</code></td><td>Search profiles</td></tr>
+              <tr><td><code>Ctrl+K</code></td><td>Search profiles / pipelines</td></tr>
               <tr><td><code>Ctrl+B</code></td><td>Toggle the Sidebar</td></tr>
               <tr><td><code>Ctrl+H</code></td><td>History of the open profile (History mode)</td></tr>
               <tr><td><code>Ctrl+Shift+H</code></td><td>Run history (all profiles)</td></tr>
@@ -1294,16 +1417,16 @@ dotnet test DecisionStudio.slnx</pre>
         </div>
 
         <ul>
-          <li>Choose the theme (Auto, which follows the OS setting / Light / Dark) and the language (EN / 日本語) under Settings at the bottom of the Sidebar. Your choice is remembered.</li>
-          <li>Fonts: Inter for Latin text, BIZ UDPGothic (bundled with Windows) for Japanese, and JetBrains Mono for code. Inter and JetBrains Mono ship with the app, so the display is the same offline.</li>
-          <li>The Sidebar width and the flow's collapsed state are also remembered.</li>
+          <li><strong>Theme &amp; language</strong>: Choose the theme (Auto, which follows the OS setting / Light / Dark) and language (EN / 日本語) under Settings at the bottom of the Sidebar. Your choice is remembered.</li>
+          <li><strong>Profiles storage folder</strong>: Under Settings → "Profiles folder" → "Change…", you can switch and persist where profiles, pipelines, and history are stored (the desktop app provides a native folder picker), or reset to the default path. Precedence order: <code>--profiles</code> argument &gt; <code>DECISION_PROFILES_DIR</code> environment variable &gt; saved GUI setting &gt; default <code>profiles/</code>.</li>
+          <li><strong>Fonts &amp; layout memory</strong>: Inter for Latin text, BIZ UDPGothic (bundled with Windows) for Japanese, and JetBrains Mono for code (Inter and JetBrains Mono ship with the app). Sidebar width and flow collapsed state are also remembered.</li>
         </ul>
       </section>
 
-      <!-- 12 FAQ -->
+      <!-- 13 FAQ -->
       <section id="faq" class="doc-section">
         <div class="sec-head">
-          <span class="sec-num">12</span>
+          <span class="sec-num">13</span>
           <h2>FAQ and troubleshooting</h2>
         </div>
 
@@ -1338,7 +1461,7 @@ dotnet test DecisionStudio.slnx</pre>
         <details class="faq">
           <summary>Q. I want to load profiles stored in another folder</summary>
           <div class="faq-body">
-            Set the <code>DECISION_PROFILES_DIR</code> environment variable, or pass <code>--profiles &lt;path&gt;</code> to the CLI / MCP server, to target any directory.
+            Open Settings → "Profiles folder" → "Change…" at the bottom of the Sidebar to switch and persist the folder in the GUI (the desktop app includes a native folder picker). You can also override it with the <code>--profiles &lt;path&gt;</code> argument or the <code>DECISION_PROFILES_DIR</code> environment variable.
           </div>
         </details>
         <details class="faq">

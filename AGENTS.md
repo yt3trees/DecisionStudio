@@ -14,6 +14,7 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 
 ## 利用可能な MCP ツール (`decision-studio`)
 
+- `get_authoring_guide`: プロファイル・パイプライン JSON のスキーマ・規約・テンプレート取得
 - `list_decision_profiles`: フォルダ・プロファイル一覧取得
 - `get_decision_profile`: 指定プロファイルの設定 JSON と単体テスト取得
 - `save_decision_profile`: プロファイル & 単体テストの作成・更新
@@ -127,9 +128,9 @@ GUI のルート編集では、分岐条件の種類で「複合条件 (AND / OR
 
 `danger` / `warn` / `success` / `info` / `purple` のいずれかを指定してください。
 
-## パイプライン定義 (`pipelines/*.pipeline.json`)
+## パイプライン定義 (`pipelines/**/*.pipeline.json`)
 
-判定ロジック (`.decision.json`) と前後処理 (`.pipeline.json`) は分離して管理します。
+判定ロジック (`.decision.json`) と前後処理 (`.pipeline.json`) は分離して管理します。パイプラインも多階層フォルダで整理できます。
 
 - `list_decision_pipelines`: 保存済みパイプライン一覧を取得
 - `get_decision_pipeline`: パイプライン定義 JSON を取得

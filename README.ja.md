@@ -26,10 +26,10 @@ AI の「判断」を、プロンプトではなくテストできる設定フ�
 
 - 1 つのプロファイルを全部で使い回す: GUI・MCP・CLI・単体テストが同じ `*.decision.json` を読みます。Git で差分レビューもできます
 - Mock / Live の 2 モード: Mock はオフライン・無料・数ミリ秒で動くので、設問やルートの設計とテストに使えます。Live で実モデルの精度を確かめます
-- フローが見える: 入力から設問・ゲート・ルートまでを図で表示します。しきい値をスライダーで動かすと、どのルートに切り替わるかをその場で試せます
-- エージェントと一緒に作れる: MCP 経由でプロファイルの作成・保存・テスト実行までできます。Claude Code に「この要件で判定を作って、テストが全部通るまで直して」と頼めます
-- 一括判定・パイプライン: フォルダ・複数ファイル・PowerShell / Python 前処理・前回結果からレコードを生成して一括判定し、動的結果テーブル・別プロファイル連携・後続スクリプト・CSV / Excel (`.xlsx`) / JSON 出力に対応します
-- デスクトップ版: WebView2 でウィンドウアプリとしても動きます。自己完結型で発行できます
+- フローが見える: 入力から設問・ゲート・ルートまでを図で表示します。しきい値をスライダーで動かすと、どのルートに切り替わるかをその場で試せます。テスト結果では合格率スコアカード・混同行列・保存済み vs 編集中の比較も確認できます
+- アプリ内 AI チャット & MCP 連携: GUI 右上の AI ボタン (Ctrl+J) から Claude Code CLI / GitHub Copilot SDK と対話しながら、差分プレビュー付きでプロファイル・パイプライン・試す入力を編集できます。外部エージェントから MCP 経由で作成・保存・テスト実行もできます
+- ノードキャンバス・パイプライン: フォルダ・複数ファイル・PowerShell / Python 前処理・前回結果からレコードを生成してストリーミング一括判定します。ルート別レーンやネスト連鎖、変数チップ・`/` 補完・拡大モーダル付きスクリプトエディタ、テーブル / ボード切替、しきい値ヒストグラム、CSV / Excel (`.xlsx`) / JSON 出力に対応します
+- デスクトップ版 & 柔軟な保存先: Windows では WebView2 のウィンドウアプリ (自己完結型発行対応) として、macOS / Linux では `./dotnet-run.sh` で Web GUI を動かせます。保存先フォルダは GUI の設定画面からも変更・永続化できます
 
 ## クイックスタート
 
@@ -37,25 +37,26 @@ AI の「判断」を、プロンプトではなくテストできる設定フ�
 
 ```powershell
 git clone <this-repo>
-cd Decision
-dotnet run --project src/Decision.Web     # http://localhost:5000
+cd DecisionStudio
+dotnet run --project src/Decision.Web     # http://localhost:5000 (Windows: .\dotnet-run.cmd / macOS・Linux: ./dotnet-run.sh)
 ```
 
 Windows ならウィンドウアプリとしても起動できます。
 
 ```powershell
-dotnet run --project src/Decision.Desktop
+dotnet run --project src/Decision.Desktop # または .\desktop-run.cmd
 ```
 
-`profiles/` には 5 種類の日本語サンプルと、それぞれの単体テストがあります。ID が `-ja` で終わる 4 種類は、同じフォルダに英語版もあります。
+`profiles/Sample/` には 6 種類の日本語サンプルとそれぞれの単体テストがあり、ID が `-ja` で終わる 4 種類は同じフォルダに英語版もあります。また `pipelines/Sample/` には 3 件のサンプルパイプラインがあります。
 
 | サンプル | 日本語版のプロファイルキー |
 |---|---|
-| コマンド安全ゲート | `security/agent-safety-gate-ja` |
-| PR リスク判定 | `engineering/pr-review/pr-risk-gate-ja` |
-| 障害トリアージ | `engineering/bug-triage-ja` |
-| 問い合わせ振り分け | `customer-ops/inquiry-routing-ja` |
-| 議事録のタスク抽出 | `daily-ops/meeting-action-check` |
+| コマンド安全ゲート | `Sample/security/agent-safety-gate-ja` |
+| PR リスク判定 | `Sample/engineering/pr-review/pr-risk-gate-ja` |
+| 障害トリアージ | `Sample/engineering/bug-triage-ja` |
+| 問い合わせ振り分け | `Sample/customer-ops/inquiry-routing-ja` |
+| 問い合わせ振り分け (AND/OR 複合条件) | `Sample/customer-ops/inquiry-routing-andor-ja` |
+| 議事録のタスク抽出 | `Sample/daily-ops/meeting-action-check` |
 
 ## プロファイルの例
 
@@ -91,7 +92,7 @@ dotnet run --project src/Decision.Desktop
 ### CLI
 
 ```powershell
-dotnet run --project src/Decision.Cli -- run security/agent-safety-gate-ja `
+dotnet run --project src/Decision.Cli -- run Sample/security/agent-safety-gate-ja `
   --text "rm -rf /var/lib/postgresql/data" --mode mock
 ```
 
@@ -137,12 +138,12 @@ dotnet run --project src/Decision.Cli -- run security/agent-safety-gate-ja `
 
 エージェントへの指示例です。
 
-> 破壊的なシェルコマンドを実行する前に `run_decision_profile` で `security/agent-safety-gate-ja` を呼び、`route` が `block` か `review` なら実行せずに確認を求めること。
+> 破壊的なシェルコマンドを実行する前に `run_decision_profile` で `Sample/security/agent-safety-gate-ja` を呼び、`route` が `block` か `review` なら実行せずに確認を求めること。
 
 ### PowerShell
 
 ```powershell
-$r = .\scripts\Invoke-Decision.ps1 -Profile security/agent-safety-gate-ja -Text "DROP TABLE orders;" -Mode mock
+$r = .\scripts\Invoke-Decision.ps1 -Profile Sample/security/agent-safety-gate-ja -Text "DROP TABLE orders;" -Mode mock
 if ($r.route -ne 'allow') { throw "blocked: $($r.routeLabel)" }
 ```
 
@@ -150,15 +151,16 @@ if ($r.route -ne 'allow') { throw "blocked: $($r.routeLabel)" }
 
 ```text
 src/
-  Decision.Core/      モデル、プロファイル保存、判定エンジン、Mock / Copilot バックエンド
+  Decision.Core/      モデル、プロファイル保存、判定エンジン、Mock / Copilot バックエンド、AI チャット
   Decision.Web/       Web GUI (ASP.NET Core minimal API + 素の HTML/CSS/JS、ビルド工程なし)
   Decision.Desktop/   WinForms + WebView2 のデスクトップシェル
   Decision.Mcp/       stdio MCP サーバー
-  Decision.Cli/       list / models / run / test / pipelines / pipeline-run
+  Decision.Cli/       list / models / run / test / pipelines / pipeline-preprocess / pipeline-run / pipeline-schedule
   Decision.Tests/     xUnit テスト
-profiles/             サンプルプロファイルとテスト
-pipelines/            サンプルパイプライン (*.pipeline.json)
+profiles/Sample/      サンプルプロファイルとテスト
+pipelines/Sample/     サンプルパイプライン (*.pipeline.json)
 docs/manual/          使い方マニュアル (GUI の F1 からも開けます)
+dotnet-run.cmd / .sh  Web GUI 起動スクリプト (Windows / macOS・Linux)
 publish.cmd           自己完結型 (.exe) ビルド用コマンド
 ```
 
@@ -170,7 +172,7 @@ dotnet test DecisionStudio.slnx
 .\scripts\Publish-Desktop.ps1 -Zip   # PowerShell から直接発行する場合
 ```
 
-プロファイルの置き場所は `DECISION_PROFILES_DIR` 環境変数か `--profiles` 引数で変えられます。画面の詳しい使い方は [マニュアル](docs/manual/index.html) を参照してください。
+プロファイルの置き場所はサイドバー下部の「設定」→「保存先フォルダ」から変更・永続化できるほか、`DECISION_PROFILES_DIR` 環境変数や `--profiles` 引数でも指定できます (優先順位: `--profiles` > `DECISION_PROFILES_DIR` > GUI 設定 > 既定の `profiles/`)。画面の詳しい使い方は [マニュアル](docs/manual/index.html) を参照してください。
 
 ## ライセンス
 

@@ -655,13 +655,14 @@
         <li><a href="#ui-guide"><span class="toc-num">03</span>画面の読み方</a></li>
         <li><a href="#mock-live"><span class="toc-num">04</span>Mock と Live の使い分け</a></li>
         <li><a href="#workflow"><span class="toc-num">05</span>業務プロファイル作成手順</a></li>
-        <li><a href="#questions-routes"><span class="toc-num">06</span>設問タイプとしきい値設計</a></li>
-        <li><a href="#samples"><span class="toc-num">07</span>サンプル一覧 (5件)</a></li>
-        <li><a href="#mcp"><span class="toc-num">08</span>Claude Code / Copilot 連携</a></li>
-        <li><a href="#cli-ps"><span class="toc-num">09</span>CLI / PowerShell 連携</a></li>
-        <li><a href="#batch-history"><span class="toc-num">10</span>パイプラインと実行履歴</a></li>
-        <li><a href="#desktop"><span class="toc-num">11</span>デスクトップ版・操作</a></li>
-        <li><a href="#faq"><span class="toc-num">12</span>FAQ・トラブル対策</a></li>
+        <li><a href="#questions-routes"><span class="toc-num">06</span>設問・複合条件としきい値</a></li>
+        <li><a href="#samples"><span class="toc-num">07</span>サンプル一覧</a></li>
+        <li><a href="#ai-chat"><span class="toc-num">08</span>アプリ内 AI チャット</a></li>
+        <li><a href="#mcp"><span class="toc-num">09</span>Claude Code / Copilot (MCP)</a></li>
+        <li><a href="#cli-ps"><span class="toc-num">10</span>CLI / PowerShell 連携</a></li>
+        <li><a href="#batch-history"><span class="toc-num">11</span>パイプラインと実行履歴</a></li>
+        <li><a href="#desktop"><span class="toc-num">12</span>デスクトップ版・操作・設定</a></li>
+        <li><a href="#faq"><span class="toc-num">13</span>FAQ・トラブル対策</a></li>
       </ul>
     </nav>
 
@@ -670,10 +671,10 @@
         <h1>Decision Studio 使い方マニュアル</h1>
         <p>GitHub Copilot SDK の <strong>Decision Models</strong> を使い、業務上の「許可 / 要確認 / 拒否」「振り分け」「リスク判定」を <strong>ビジュアルフロー GUI で設計・テスト</strong> し、そのまま <strong>Claude Code・GitHub Copilot (MCP)・PowerShell・CLI</strong> から再利用するためのローカルツールです。</p>
         <div class="hero-badges">
-          <span class="pill pill-blue">サイドバーで業務フォルダツリー管理</span>
-          <span class="pill pill-purple">SVG フロー図で確率としきい値を可視化</span>
-          <span class="pill pill-green">単体テスト実行 (Mock / Live)</span>
-          <span class="pill pill-warn">Git 管理しやすい JSON 保存</span>
+          <span class="pill pill-blue">プロファイル &amp; パイプラインのフォルダツリー管理</span>
+          <span class="pill pill-purple">ノードキャンバス &amp; SVG フロー可視化</span>
+          <span class="pill pill-green">アプリ内 AI チャット (差分プレビュー)</span>
+          <span class="pill pill-warn">単体テスト &amp; Git 管理しやすい JSON 保存</span>
         </div>
       </div>
 
@@ -756,17 +757,26 @@
             <div class="step-badge">1</div>
             <div class="step-body">
               <h4>Web GUI を起動する</h4>
-              <p>ツール直下にある <code>dotnet-run.cmd</code> をダブルクリックするか、PowerShell で次を実行します。起動時にアクセス URL が表示されます。</p>
+              <p>Windows ではツール直下の <code>dotnet-run.cmd</code> をダブルクリックするか、PowerShell で次を実行します。macOS / Linux では <code>./dotnet-run.sh</code> を使います。起動時にアクセス URL が表示されます。</p>
               <div class="code-wrap">
-                <div class="code-head"><span>PowerShell (既定 URL: http://localhost:5000)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
-                <pre>cd &lt;path-to-repo&gt;
-.\dotnet-run.cmd</pre>
+                <div class="code-head"><span>PowerShell / macOS・Linux (既定 URL: http://localhost:5000)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+                <pre># Windows
+cd &lt;path-to-repo&gt;
+.\dotnet-run.cmd
+
+# macOS / Linux
+cd &lt;path-to-repo&gt;
+./dotnet-run.sh</pre>
               </div>
-              <p class="muted">ポート 5000 が他アプリと競合する場合は、環境変数で変更できます。</p>
+              <p class="muted">ポート 5000 が他アプリと競合する場合は、環境変数 <code>DECISION_URL</code> で変更できます。</p>
               <div class="code-wrap">
-                <div class="code-head"><span>PowerShell (ポート変更例: 5088)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
-                <pre>$env:DECISION_URL = "http://localhost:5088"
-.\dotnet-run.cmd</pre>
+                <div class="code-head"><span>ポート変更例: 5088</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+                <pre># Windows (PowerShell)
+$env:DECISION_URL = "http://localhost:5088"
+.\dotnet-run.cmd
+
+# macOS / Linux
+DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
               </div>
             </div>
           </div>
@@ -775,7 +785,7 @@
             <div class="step-badge">2</div>
             <div class="step-body">
               <h4>ブラウザで開く</h4>
-              <p>コンソールに表示された <code>http://localhost:5000</code> をブラウザで開きます (デスクトップ版なら <code>desktop-run.cmd</code> でウィンドウが直接開きます)。サイドバーに 5 つのサンプルプロファイルが自動的に読み込まれます。</p>
+              <p>コンソールに表示された <code>http://localhost:5000</code> をブラウザで開きます (Windows デスクトップ版なら <code>desktop-run.cmd</code> でウィンドウが直接開きます)。サイドバーの <code>Sample</code> フォルダ配下にサンプルプロファイルとサンプルパイプラインが自動的に読み込まれます。</p>
             </div>
           </div>
 
@@ -784,11 +794,11 @@
             <div class="step-body">
               <h4>サンプルでフロー図と単体テストを体験する</h4>
               <ul>
-                <li>サイドバーから <code>security</code> フォルダの <code>Agent Safety Gate</code> をクリックします。</li>
+                <li>サイドバーから <code>Sample / security</code> フォルダの <code>Agent Safety Gate</code> をクリックします。</li>
                 <li>フロー図上部のテストケースチップ (<code>TC-01</code> 〜 <code>TC-04</code>) を切り替えると、設問ノードの確率バーと点灯するルートが変わります。</li>
                 <li>フロー図右上の「しきい値」スライダーを動かすと、どのルートに切り替わるかをその場で試せます。動かすと未保存の状態になり、保存するまでファイルには反映されません。しきい値を変える操作部品はこのスライダーだけです。</li>
                 <li>「試す」モードの入力欄に入力を書いて「判定を実行」(Ctrl+Enter) を押すと、右側の判定結果に設問ごとの判定と選ばれたルートが表示されます。Ctrl+Enter はどのモードからでも使えます。</li>
-                <li>ヘッダーの「テストを実行」で単体テストを一括実行し、<code>PASS / WARN / FAIL</code> を確認します。</li>
+                <li>ヘッダーの「テストを実行」で単体テストを一括実行し、<code>PASS / WARN / FAIL</code> やスコアカード・混同行列を確認します。右上の <code>AI</code> ボタン (Ctrl+J) からアプリ内 AI チャットを開いて改善相談もできます。</li>
               </ul>
             </div>
           </div>
@@ -806,25 +816,28 @@
           <svg viewBox="0 0 920 330" role="img" aria-label="Decision Studio 画面レイアウト図">
             <!-- Sidebar -->
             <rect x="12" y="10" width="200" height="310" rx="10" fill="#161b22" stroke="#58a6ff" stroke-opacity="0.6"/>
-            <text x="26" y="34" font-size="12" font-weight="700" fill="#79c0ff">[A] サイドバー</text>
-            <rect x="24" y="46" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="34" y="61" font-size="10.5" fill="#8b949e">プロファイルを検索 (Ctrl+K)</text>
-            <text x="28" y="90" font-size="11" fill="#e6edf3">› security</text>
-            <text x="42" y="110" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
-            <circle cx="186" cy="106" r="3" fill="#3fb950"/>
-            <text x="28" y="130" font-size="11" fill="#e6edf3">› engineering</text>
-            <text x="42" y="150" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
-            <circle cx="186" cy="146" r="3" fill="#3fb950"/>
-            <text x="28" y="186" font-size="11" font-weight="700" fill="#8b949e">ワークスペース / 連携</text>
-            <text x="28" y="206" font-size="10.5" fill="#c9d1d9">実行履歴 (全体) / AI チャット</text>
-            <text x="28" y="224" font-size="10.5" fill="#c9d1d9">MCP / マニュアル</text>
+            <text x="26" y="32" font-size="12" font-weight="700" fill="#79c0ff">[A] サイドバー</text>
+            <rect x="24" y="42" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="112" y="57" text-anchor="middle" font-size="10.5" fill="#c9d1d9">プロファイル | パイプライン</text>
+            <rect x="24" y="70" width="176" height="20" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="34" y="84" font-size="10" fill="#8b949e">検索 (Ctrl+K)</text>
+            <text x="28" y="110" font-size="11" fill="#e6edf3">› Sample / security</text>
+            <text x="42" y="128" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
+            <circle cx="186" cy="124" r="3" fill="#3fb950"/>
+            <text x="28" y="148" font-size="11" fill="#e6edf3">› Sample / engineering</text>
+            <text x="42" y="166" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
+            <circle cx="186" cy="162" r="3" fill="#3fb950"/>
+            <text x="28" y="198" font-size="11" font-weight="700" fill="#8b949e">ワークスペース / 連携</text>
+            <text x="28" y="216" font-size="10.5" fill="#c9d1d9">実行履歴 (全体)</text>
+            <text x="28" y="234" font-size="10.5" fill="#c9d1d9">MCP / CLI 連携 ・ マニュアル</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="300" text-anchor="middle" font-size="10.5" fill="#8b949e">自動 | ライト | ダーク</text>
+            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ 設定 (テーマ/言語/保存先)</text>
 
             <!-- Header -->
             <rect x="224" y="10" width="440" height="58" rx="10" fill="#161b22" stroke="#30363d"/>
-            <text x="238" y="34" font-size="13" font-weight="700" fill="#e6edf3">[B] プロファイル名  未保存  Live</text>
-            <text x="238" y="54" font-size="10.5" fill="#8b949e">PASS 4 ・ 連携情報 ▸　　　　　[テストを実行] [保存]</text>
+            <text x="238" y="33" font-size="12.5" font-weight="700" fill="#e6edf3">[B] プロファイル名  未保存</text>
+            <text x="652" y="33" text-anchor="end" font-size="10" fill="#c9d1d9">[Mock|Live] [テスト ▾] [保存] [AI]</text>
+            <text x="238" y="54" font-size="10.5" fill="#8b949e">PASS 4 ・ 連携情報 ▸　　試す ｜ 編集 ｜ テスト ｜ 履歴 ｜ JSON</text>
 
             <!-- Flow -->
             <rect x="224" y="78" width="440" height="150" rx="10" fill="#161b22" stroke="#a371f7" stroke-opacity="0.6"/>
@@ -846,46 +859,46 @@
             <!-- Tabs -->
             <rect x="224" y="238" width="440" height="82" rx="10" fill="#161b22" stroke="#3fb950" stroke-opacity="0.6"/>
             <text x="238" y="260" font-size="12" font-weight="700" fill="#56d364">[D] モード (Ctrl+1〜5)</text>
-            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">試す ｜ 編集 ｜ テスト ｜ 履歴 ｜ JSON</text>
-            <text x="238" y="304" font-size="10" fill="#8b949e">前処理・動的結果テーブル・後続処理 / ドラッグ並べ替え / 差分確認</text>
+            <text x="238" y="284" font-size="10.5" fill="#c9d1d9">試す ｜ 編集 ｜ テスト (スコアカード・混同行列) ｜ 履歴 ｜ JSON</text>
+            <text x="238" y="304" font-size="10" fill="#8b949e">Live 繰り返し比較 / ドラッグ並べ替え / 保存済み vs 編集中比較 / 差分確認</text>
 
             <!-- Inspector -->
             <rect x="676" y="10" width="232" height="310" rx="10" fill="#161b22" stroke="#e3b341" stroke-opacity="0.6"/>
-            <text x="690" y="34" font-size="12" font-weight="700" fill="#e3b341">[E] 判定結果</text>
-            <rect x="690" y="46" width="204" height="70" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="700" y="66" font-size="10.5" fill="#8b949e">入力 (text / json)</text>
-            <rect x="690" y="124" width="60" height="26" rx="6" fill="#21262d"/>
-            <text x="720" y="141" text-anchor="middle" font-size="10" fill="#c9d1d9">Mock|Live</text>
-            <rect x="756" y="124" width="138" height="26" rx="6" fill="#5b63ff"/>
-            <text x="825" y="141" text-anchor="middle" font-size="10.5" fill="#ffffff">判定を実行</text>
-            <text x="690" y="172" font-size="10.5" fill="#c9d1d9">前回比較 (#2 → #3, +4.0pt)</text>
-            <text x="690" y="194" font-size="10.5" fill="#c9d1d9">主要確率 / しきい値 / 判定時間</text>
-            <text x="690" y="220" font-size="10.5" fill="#c9d1d9">設問ごとの判定</text>
-            <text x="700" y="240" font-size="10" fill="#8b949e">▸ 判定基準と分布</text>
+            <text x="690" y="34" font-size="12" font-weight="700" fill="#e3b341">[E] 判定結果 / AI チャット</text>
+            <rect x="690" y="48" width="204" height="36" rx="6" fill="#0d1117" stroke="#3fb950"/>
+            <text x="792" y="70" text-anchor="middle" font-size="11" font-weight="700" fill="#56d364">採用ルート + 信頼度バンド</text>
+            <text x="690" y="106" font-size="10.5" fill="#c9d1d9">前回比較 (#2 → #3, +4.0pt)</text>
+            <text x="690" y="128" font-size="10.5" fill="#c9d1d9">主要確率 / しきい値 / 判定時間</text>
+            <text x="690" y="154" font-size="10.5" fill="#c9d1d9">設問ごとの判定</text>
+            <text x="700" y="174" font-size="10" fill="#8b949e">▸ 判定基準と分布</text>
+            <text x="700" y="194" font-size="10" fill="#8b949e">▸ 実行情報 / Raw JSON</text>
+            <line x1="690" y1="216" x2="894" y2="216" stroke="#30363d"/>
+            <text x="690" y="238" font-size="10.5" font-weight="700" fill="#d2a8ff">AI チャットドロワー (Ctrl+J)</text>
+            <text x="690" y="258" font-size="10" fill="#8b949e">Claude Code / Copilot SDK 連携</text>
+            <text x="690" y="276" font-size="10" fill="#8b949e">スラッシュコマンド / 差分提案</text>
             <text x="690" y="304" font-size="10" fill="#8b949e">この入力をテストに追加</text>
           </svg>
-          <div class="diagram-caption">図2: サイドバー・ヘッダー・判定フロー・モード・判定結果の配置</div>
+          <div class="diagram-caption">図2: サイドバー・ヘッダー・判定フロー・モード・判定結果 (および AI チャット) の配置</div>
         </div>
 
         <div class="grid-2">
           <div class="card">
             <h4>[A] サイドバー</h4>
             <ul>
-              <li>業務カテゴリごとに多階層フォルダで整理できます (例: <code>engineering/pr-review</code>)。上部のボタンで新規フォルダ・新規プロファイル (Ctrl+N)・再読み込みができます。</li>
-              <li>フォルダ行にマウスを合わせると、プロファイル追加・サブフォルダ追加・名前変更・削除のボタンが出ます。</li>
-              <li>プロファイル行にマウスを合わせると、複製・移動・削除のボタンが出ます。</li>
+              <li>上部の「プロファイル | パイプライン」タブで画面を切り替えます。プロファイル・パイプラインどちらも多階層フォルダで整理でき (例: <code>Sample/engineering/pr-review</code>)、上部のボタンで新規フォルダ・新規作成 (Ctrl+N)・再読み込みができます。</li>
+              <li>フォルダ行にマウスを合わせると、アイテム追加・サブフォルダ追加・名前変更・削除のボタンが出ます。アイテム行では複製・移動・削除ができます。</li>
               <li>右端の「● 4」は単体テスト件数です。点の色は前回のテスト結果 (緑=PASS、黄=WARN あり、赤=FAIL あり) です。</li>
-              <li>右端をドラッグするとサイドバーの幅を変えられます (Ctrl+B で開閉)。下部でテーマ (自動 / ライト / ダーク) を切り替えられます。</li>
+              <li>右端をドラッグするとサイドバーの幅を変えられます (Ctrl+B で開閉)。下部の「設定」からテーマ (自動 / ライト / ダーク)・言語 (EN / 日本語)・プロファイル保存先フォルダを変更できます。</li>
             </ul>
           </div>
           <div class="card">
             <h4>[B] ヘッダー</h4>
             <ul>
               <li>「未保存」: 保存していない変更があるときに表示されます。この状態で別のプロファイルを選ぶと「保存して移動 / 破棄して移動 / キャンセル」を確認します。</li>
-              <li>「Live」: Live モードのときだけ表示されます (Mock のときは非表示)。</li>
-              <li>「連携情報」: ファイル名と MCP 呼び出し名をコピーできます。</li>
-              <li>「テストを実行」(Ctrl+Shift+Enter): 編集中の内容のまま単体テストを実行します。</li>
-              <li>「保存」(Ctrl+S): JSON ファイルに保存し、MCP / CLI にも即時反映します。</li>
+              <li>「連携情報」: ファイル名・MCP 呼び出し名のコピーや、このプロファイルを参照しているパイプラインへの移動ができます。</li>
+              <li>「Mock | Live」: 実行モードを切り替えます (Ctrl+M)。Live へ切り替えるときは確認が表示されます。</li>
+              <li>「テストを実行」(Ctrl+Shift+Enter): 分割ボタンになっており、既定クリックでこのプロファイルの単体テストを実行します。右の <code>▾</code> から「失敗したケースのみ」「すべてのプロファイル」も選べます。</li>
+              <li>「保存」(Ctrl+S): JSON ファイルに保存し、MCP / CLI にも即時反映します。右端の <code>AI</code> ボタン (Ctrl+J) でアプリ内 AI チャットを開閉します。</li>
             </ul>
           </div>
           <div class="card">
@@ -901,8 +914,8 @@
             <h4>[E] 判定結果 (と「試す」モード)</h4>
             <ul>
               <li>右側の判定結果は、どのモードでも表示されたままです。画面が狭いときや AI チャットを開いているときは判定結果が下に回り、代わりにモードの下へ「判定結果」の 1 行要約 (ルートと確率) が出ます。要約をクリックすると詳細へ移動します。「試す」モードで入力を書いて「判定を実行」(Ctrl+Enter)。実行中は経過時間と設問ごとの「判定中」が表示され、「中止」または Esc で止められます。</li>
-              <li>Live モードでは警告色になり、ボタンが「Live で判定」に変わります (利用枠を消費するため)。</li>
-              <li>実行ボタンの下で採用ルートと判定根拠、前回実行との差を確認できます。「入力内容」の開閉状態は実行後も維持されます。実行情報と Raw JSON は必要に応じて展開できます。</li>
+              <li>Live モードでは警告色で表示され、同じ入力を複数回実行してばらつきを並べて比較する繰り返し実行も使えます。</li>
+              <li>採用ルート・信頼度バンド・判定根拠・前回実行との差を確認できます。「入力内容」の開閉状態は実行後も維持されます。実行情報と Raw JSON は必要に応じて展開できます。</li>
               <li>各設問の「判定基準と分布」を開くと、設問の基準 (whenTrue / whenFalse・選択肢・段階) と確率分布を確認できます。</li>
             </ul>
           </div>
@@ -987,7 +1000,7 @@
             <div class="step-badge">4</div>
             <div class="step-body">
               <h4>単体テストで確認 → 保存</h4>
-              <p>「単体テスト」タブでは期待ルートと実測ルートが色付きバッジで並び、外れた行は赤く強調されます。「FAIL のみ」で絞り込み、「失敗のみ再実行」で修正を確認できます。入力欄はクリックで展開して編集します。全ケースが <code>PASS</code> になったら「保存」(Ctrl+S) を押します。保存と同時に MCP・CLI・PowerShell からも呼べるようになります。</p>
+              <p>「テスト」タブでは期待ルートと実測ルートが色付きバッジで並び、外れた行は赤く強調されます。上部の<strong>合格率スコアカード</strong>と<strong>混同行列 (Confusion Matrix)</strong> で誤分類の傾向を俯瞰でき、未保存の変更があるときは<strong>保存済み vs 編集中</strong>の比較グリッドとリグレッション絞り込みで悪化ケースを即座に見つけられます。「FAIL のみ」での絞り込みや「失敗のみ再実行」にも対応します。全ケースが <code>PASS</code> になったら「保存」(Ctrl+S) を押します。保存と同時に MCP・CLI・PowerShell からも呼べるようになります。</p>
               <p class="muted">JSON を直接書き換えたい場合は「JSON」タブを使います。構文エラーは行・列つきで表示され、「画面に反映」の前に差分を確認できます。</p>
             </div>
           </div>
@@ -998,7 +1011,7 @@
       <section id="questions-routes" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">06</span>
-          <h2>設問タイプ (3種類) としきい値ゲート設計のコツ</h2>
+          <h2>設問タイプ (3種類)・複合条件 (AND / OR) としきい値ゲート設計</h2>
         </div>
 
         <h3>3種類の設問タイプ</h3>
@@ -1050,16 +1063,38 @@
             <li><strong>FAIL</strong>: 期待 Route と異なるルートに分岐した状態。</li>
           </ul>
         </div>
+
+        <h3>複数設問を組み合わせる複合条件 (AND / OR)</h3>
+        <p>1 つの設問だけでなく、複数設問の結果を組み合わせてルート分岐できます。GUI の「編集」モードのルート条件で「複合条件 (AND / OR)」を選ぶと 1 階層の AND / OR を編集でき、入れ子のグループは JSON タブで記述します。</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>複合条件の例 (AND の中に OR を入れ子)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>{
+  "id": "escalate",
+  "label": "担当者に即時通知",
+  "color": "danger",
+  "condition": {
+    "all": [
+      { "question": "needsEscalation", "operator": "gte", "useProfileThreshold": true },
+      { "any": [
+        { "question": "urgency", "operator": "eq", "stringValue": "Critical" },
+        { "question": "category", "operator": "eq", "stringValue": "billing" }
+      ] }
+    ]
+  }
+}</pre>
+        </div>
+        <p class="muted">サンプル <code>Sample/customer-ops/inquiry-routing-andor-ja</code> で実際の複合条件と 8 件のテストケースを確認できます。</p>
       </section>
 
       <!-- 07 Samples -->
       <section id="samples" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">07</span>
-          <h2>付属サンプル一覧 (5ユースケース・全18テストケース)</h2>
+          <h2>付属サンプル一覧 (プロファイル 6 ユースケース + パイプライン 3 件)</h2>
         </div>
-        <p>すべて <code>profiles/</code> 配下に配置済みです。そのまま参考にしたり、サイドバーの複製ボタンから自社業務向けにカスタマイズできます。</p>
+        <p>サンプルはすべて <code>profiles/Sample/</code> および <code>pipelines/Sample/</code> 配下に配置済みです。そのまま試したり、サイドバーの複製ボタンから自社業務向けにカスタマイズできます。ID が <code>-ja</code> で終わる 4 種類は同じフォルダに英語版もあります。</p>
 
+        <h3>サンプルプロファイル</h3>
         <div class="table-wrap">
           <table>
             <thead>
@@ -1072,31 +1107,37 @@
             </thead>
             <tbody>
               <tr>
-                <td><code>security/agent-safety-gate</code></td>
+                <td><code>Sample/security/agent-safety-gate</code> (<code>-ja</code>)</td>
                 <td>AI エージェント実行コマンドの破壊性・影響範囲ゲート</td>
                 <td><code>block</code> / <code>review</code> / <code>allow</code></td>
                 <td>4件</td>
               </tr>
               <tr>
-                <td><code>engineering/bug-triage</code></td>
+                <td><code>Sample/engineering/bug-triage</code> (<code>-ja</code>)</td>
                 <td>障害報告のバグ判定・担当領域分類・深刻度評価</td>
                 <td><code>bug</code> / <code>triage</code> / <code>feature</code></td>
                 <td>4件</td>
               </tr>
               <tr>
-                <td><code>engineering/pr-review/pr-risk-gate</code></td>
+                <td><code>Sample/engineering/pr-review/pr-risk-gate</code> (<code>-ja</code>)</td>
                 <td>多階層フォルダ例。PR マージ前のシニアレビュー要否判定</td>
                 <td><code>block</code> / <code>review</code> / <code>auto</code></td>
                 <td>3件</td>
               </tr>
               <tr>
-                <td><code>customer-ops/inquiry-routing</code></td>
+                <td><code>Sample/customer-ops/inquiry-routing</code> (<code>-ja</code>)</td>
                 <td>顧客問い合わせの即時エスカレーション・担当窓口振り分け</td>
                 <td><code>escalate</code> / <code>review</code> / <code>auto</code></td>
                 <td>4件</td>
               </tr>
               <tr>
-                <td><code>daily-ops/meeting-action-check</code></td>
+                <td><code>Sample/customer-ops/inquiry-routing-andor-ja</code></td>
+                <td>AND / OR 複合条件 (入れ子含む) の問い合わせ振り分けサンプル</td>
+                <td><code>escalate</code> / <code>priority-team</code> / <code>review</code> / <code>auto</code></td>
+                <td>8件</td>
+              </tr>
+              <tr>
+                <td><code>Sample/daily-ops/meeting-action-check</code></td>
                 <td>議事録から期限付き要対応タスクを検出しチケット起票判定</td>
                 <td><code>create-ticket</code> / <code>followup</code> / <code>archive</code></td>
                 <td>3件</td>
@@ -1104,12 +1145,88 @@
             </tbody>
           </table>
         </div>
+
+        <h3>サンプルパイプライン</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>パイプラインキー</th>
+                <th>概要</th>
+                <th>対象プロファイル</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>Sample/log-triage-sample</code></td>
+                <td>前処理スクリプトでサンプルログをレコード化し一括判定</td>
+                <td><code>Sample/security/agent-safety-gate-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/design-review-sample</code></td>
+                <td>設計書・変更概要の一括レビュー判定サンプル</td>
+                <td><code>Sample/engineering/pr-review/pr-risk-gate-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/pr-to-security-chain-sample</code></td>
+                <td>ルート別レーンで別プロファイルへ連鎖判定し、さらにネストした後続スクリプトを実行する例</td>
+                <td><code>Sample/engineering/pr-review/pr-risk-gate-ja</code> → <code>agent-safety-gate-ja</code> / <code>bug-triage-ja</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
-      <!-- 08 MCP Integration -->
-      <section id="mcp" class="doc-section">
+      <!-- 08 In-App AI Chat -->
+      <section id="ai-chat" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">08</span>
+          <h2>アプリ内 AI チャット (プロファイル・パイプラインの対話編集)</h2>
+        </div>
+        <p>ヘッダー右上の <strong><code>AI</code> ボタン</strong> (または <code>Ctrl+J</code>) を押すと、画面右側に AI チャットドロワーが開きます。Claude Code CLI または GitHub Copilot SDK をバックエンドとして呼び出し、現在開いているプロファイルやパイプラインを見ながら対話で作成・改善できます。</p>
+
+        <div class="grid-2">
+          <div class="card">
+            <h4>画面コンテキストの自動共有</h4>
+            <p>現在開いている画面 (プロファイル / パイプライン)、選択中のタブ、未保存のドラフト内容がチャット下部のコンテキスト表示に追従し、自動で AI へ渡されます。</p>
+          </div>
+          <div class="card">
+            <h4>安全な差分プレビュー提案 (ディスク非書き込み)</h4>
+            <p>AI チャットは専用ツール (<code>propose_decision_profile</code> / <code>propose_decision_pipeline</code> / <code>propose_try_input</code> / <code>test_draft_profile</code>) を使い、ファイルを直接上書きせず<strong>提案カード</strong>を返します。差分モーダルで変更内容を確認してから未保存ドラフトへ反映でき、保存するかどうかは最後にユーザーが判断します。</p>
+          </div>
+          <div class="card">
+            <h4>バックエンド・モデル・Effort 切替</h4>
+            <p>ドロワー上部で Claude Code CLI と GitHub Copilot SDK を切り替え、使用モデルや推論強度 (Effort) を選べます。セッションごとの推定コスト・所要時間も表示されます。</p>
+          </div>
+          <div class="card">
+            <h4>過去チャットと診断ログ</h4>
+            <p>会話は <code>history/chat/</code> に自動保存されます。ヘッダーのアイコンから過去のチャット履歴の再開や、会話ログ / Raw ログの閲覧ができます。</p>
+          </div>
+        </div>
+
+        <h3>スラッシュコマンド (入力欄で <code>/</code> を入力)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>コマンド</th><th>用途</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>/new</code></td><td>新しい判定プロファイルをゼロから作成する</td></tr>
+              <tr><td><code>/tests</code></td><td>現在のプロファイルに境界値や迷いやすいケースの単体テストを追加する</td></tr>
+              <tr><td><code>/review</code></td><td>設問設計・しきい値・ルート優先順をレビューして改善案を提案する</td></tr>
+              <tr><td><code>/route</code></td><td>新しい分岐ルートや複合条件 (AND / OR) を追加する</td></tr>
+              <tr><td><code>/pipeline</code></td><td>開いているパイプラインの入力・前処理スクリプト・後続処理を編集する</td></tr>
+              <tr><td><code>/try</code></td><td>「試す」タブ用のサンプル入力を作成して提案する</td></tr>
+              <tr><td><code>/explain</code></td><td>現在の判定ロジックと各ルートの条件をわかりやすく説明する</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 09 MCP Integration -->
+      <section id="mcp" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">09</span>
           <h2>Claude Code / GitHub Copilot から呼び出す (MCP 連携)</h2>
         </div>
         <p><code>src/Decision.Mcp</code> は標準入出力 (stdio) の MCP サーバーです。対象プロジェクトに <code>.mcp.json</code> を配置するだけで、GUI で作ったプロファイルを Claude Code や GitHub Copilot から直接ツール呼び出しできます。</p>
@@ -1167,18 +1284,18 @@
           </table>
         </div>
 
-        <p>「MCP / CLI 連携」ダイアログおよびパイプライン画面の「AI作成 / 定期実行」モーダルには、Claude Code / GitHub Copilot と一緒にプロファイル・抽出スクリプト・パイプラインを作成・改善するためのプロンプトが用意されています。</p>
+        <p>「MCP / CLI 連携」ダイアログおよびパイプライン画面の「✨ AI で作成」モーダルには、Claude Code / GitHub Copilot と一緒にプロファイル・抽出スクリプト・パイプラインを作成・改善するためのプロンプトが用意されています。</p>
 
         <div class="callout callout-success">
           <span class="callout-title">エージェントへの指示例 (AGENTS.md / カスタム指示に書くと便利)</span>
-          「破壊的なシェルコマンドを実行する前に、必ず MCP ツール <code>run_decision_profile</code> で <code>security/agent-safety-gate</code> を呼び出し、<code>route</code> が <code>block</code> または <code>review</code> の場合は実行せずユーザーに確認すること。」
+          「破壊的なシェルコマンドを実行する前に、必ず MCP ツール <code>run_decision_profile</code> で <code>Sample/security/agent-safety-gate-ja</code> を呼び出し、<code>route</code> が <code>block</code> または <code>review</code> の場合は実行せずユーザーに確認すること。」
         </div>
       </section>
 
-      <!-- 09 CLI & PowerShell -->
+      <!-- 10 CLI & PowerShell -->
       <section id="cli-ps" class="doc-section">
         <div class="sec-head">
-          <span class="sec-num">09</span>
+          <span class="sec-num">10</span>
           <h2>CLI / PowerShell から業務スクリプトに組み込む</h2>
         </div>
 
@@ -1186,7 +1303,7 @@
         <div class="code-wrap">
           <div class="code-head"><span>PowerShell: コマンド安全判定して結果で分岐する例</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
           <pre>$result = .\scripts\Invoke-Decision.ps1 `
-  -Profile "security/agent-safety-gate" `
+  -Profile "Sample/security/agent-safety-gate-ja" `
   -Text "DROP TABLE production_orders;" `
   -Mode mock   # 実モデル実行時は -Mode live
 
@@ -1213,72 +1330,78 @@ dotnet run --project src\Decision.Cli -- list
 dotnet run --project src\Decision.Cli -- models --mode live
 
 # 単発判定 (JSON出力)
-dotnet run --project src\Decision.Cli -- run engineering/pr-review/pr-risk-gate --text "Add migration to drop users.legacy_token column" --mode mock
+dotnet run --project src\Decision.Cli -- run Sample/engineering/pr-review/pr-risk-gate-ja --text "Add migration to drop users.legacy_token column" --mode mock
 
 # 1 プロファイルの単体テスト
-dotnet run --project src\Decision.Cli -- test security/agent-safety-gate --mode mock
+dotnet run --project src\Decision.Cli -- test Sample/security/agent-safety-gate-ja --mode mock
 
 # 全フォルダの単体テスト一括実行 (プロファイル省略、失敗があれば終了コード非0)
 dotnet run --project src\Decision.Cli -- test --mode mock
 
 # 保存済みパイプラインの一覧・前処理プレビュー・実行・Excel 出力
 dotnet run --project src\Decision.Cli -- pipelines
-dotnet run --project src\Decision.Cli -- pipeline-preprocess log-triage-sample
-dotnet run --project src\Decision.Cli -- pipeline-run log-triage-sample --mode mock --output .\out\result.xlsx
-dotnet run --project src\Decision.Cli -- pipeline-schedule log-triage-sample --mode mock
+dotnet run --project src\Decision.Cli -- pipeline-preprocess Sample/log-triage-sample
+dotnet run --project src\Decision.Cli -- pipeline-run Sample/log-triage-sample --mode mock --output .\out\result.xlsx
+dotnet run --project src\Decision.Cli -- pipeline-schedule Sample/log-triage-sample --mode mock
 
 # ソリューション全体の .NET テスト実行
 dotnet test DecisionStudio.slnx</pre>
         </div>
       </section>
 
-      <!-- 10 Pipeline & History -->
+      <!-- 11 Pipeline & History -->
       <section id="batch-history" class="doc-section">
         <div class="sec-head">
-          <span class="sec-num">10</span>
+          <span class="sec-num">11</span>
           <h2>パイプラインと実行履歴</h2>
         </div>
 
-        <p>判定ロジック (<code>profiles/*.decision.json</code>) と前後のデータ処理 (<code>pipelines/*.pipeline.json</code>) を分離して管理します。「1ファイル＝1判定」に限らず、Excel の複数シート/行・CSV の各行・Markdown 見出し・前回実行結果から複数レコードを生成して一括判定できます。</p>
+        <p>判定ロジック (<code>profiles/**/*.decision.json</code>) と前後のデータ処理 (<code>pipelines/**/*.pipeline.json</code>) を分離して管理します。「1ファイル＝1判定」に限らず、Excel の複数シート/行・CSV の各行・Markdown 見出し・前回実行結果から複数レコードを生成して一括判定できます。パイプラインもプロファイルと同様にサイドバーで多階層フォルダ管理 (作成・名前変更・移動・削除) ができます。</p>
 
-        <h3>4ステップのパイプライン実行 (サイドバー上部の「パイプライン」)</h3>
-        <p>パイプラインはプロファイルとは別の画面です。サイドバー上部の「プロファイル | パイプライン」で切り替え、一覧から選んで開きます。「③ 判定」の「プロファイルを開く ↗」で対象プロファイルへ移動でき、逆にプロファイルのヘッダーの「連携情報」から、そのプロファイルを使うパイプラインへ移動できます。開いている画面は URL (<code>#/profile/...</code>、<code>#/pipeline/...</code>) に保存されるため、再読み込みしても同じ画面に戻ります。</p>
+        <h3>ノードキャンバススタジオ (サイドバー上部の「パイプライン」)</h3>
+        <p>パイプラインは専用のノードキャンバススタジオ画面で設計・実行します。サイドバー上部の「プロファイル | パイプライン」で切り替え、ツリーから選んで開きます。ヘッダーではメタ設定ポップオーバー、<strong>スケジュールピル</strong> (クリックで定期実行設定)、<code>Mock | Live</code> 切替、<strong>分割実行ボタン</strong> (実行範囲を「入力のみ」「判定まで」「後続処理まで」から選択)、承認待ちバッジ (<code>⏸ 確認待ち</code>)、保存、<code>AI</code> チャットを操作できます。開いている画面は URL (<code>#/profile/...</code>、<code>#/pipeline/...</code>) に保存されるため、再読み込みしても同じ画面に戻ります。</p>
         <ul>
-          <li><strong>STEP 1 入力ソース</strong>: 「フォルダ」「ファイル」「スクリプト」「前回結果」から選びます。CSV 行や JSON 配列は自動的に個別レコードへ展開できます。絞り込み条件 (除外パターン・本文キーワード・更新日時・サイズ・最大レコード数) にも対応します。</li>
-          <li><strong>STEP 2 前処理スクリプト &amp; AI入力テンプレート</strong>: PowerShell / PowerShell 7 (<code>pwsh</code>) / Python でレコード配列を生成できます (ImportExcel・Excel COM・CSV・Markdown・ログ抽出などのテンプレート付き)。抽出フィールドは <code>{{name}}</code> のようにテンプレートへ埋め込めるため、AI には判定に必要な最小限の情報だけを渡せます。<strong>「前処理のみ実行 (入力プレビュー)」</strong> で AI 呼び出し前にレコード表を確認できます。</li>
-          <li><strong>STEP 3 判定プロファイル &amp; 実行</strong>: 対象プロファイルを選び、現在の Mock / Live モードでレコードを一括判定します。上部の「パイプライン全体フロー」SVG 図で入力からルート別の件数・後続処理まで一覧できます。</li>
-          <li><strong>STEP 4 後続処理</strong>: 判定ルートごと、または全件完了時に「別プロファイルへ連携 (循環・深さ制限あり)」「ローカルスクリプト実行 (まとめて / 1件ずつ)」を設定できます。スクリプトは既定で「実行前に確認する」が有効になっており、自動実行時は <code>pending_approval</code> として内容確認モーダルを経て実行されます。</li>
+          <li><strong>フロー / アウトライン切替とキャンバス操作</strong>: 中央キャンバスで「入力 → 前処理 → 判定 → ルート別レーン → 後続処理 (連鎖プロファイル・ネスト後続処理を含む)」を視覚的に確認できます。ズーム・全体表示・ドラッグパン・アプリ内全画面表示・ミニマップ、および実行前の<strong>事前チェック (Pre-run check)</strong> とパンくずナビゲーションを備えています。</li>
+          <li><strong>右インスペクター (ステップ詳細設定)</strong>: キャンバス上のノードをクリックすると右側に該当設定が開きます。
+            <ul>
+              <li><strong>入力ソース</strong>: 「フォルダ」「ファイル」「スクリプト」「前回結果」から選択。CSV 行や JSON 配列の展開、除外パターン・本文キーワード・更新日時・サイズ・最大レコード数の絞り込みに対応します。</li>
+              <li><strong>前処理スクリプト &amp; AI 入力テンプレート</strong>: PowerShell / PowerShell 7 (<code>pwsh</code>) / Python でレコード配列を生成できます (ImportExcel・Excel COM・CSV・Markdown・ログ抽出テンプレート付き)。スクリプト欄やテンプレート欄では、<strong>変数チップ挿入</strong>・<strong><code>/</code> オートコンプリート</strong>・<strong>変数ガイドモーダル</strong>・<strong>シンタックスハイライト</strong>・<strong>Undo 対応挿入</strong> に加え、広い画面で編集できる<strong>拡大モーダルエディタ</strong>が使えます。</li>
+              <li><strong>判定プロファイル</strong>: 対象プロファイルを選び、「プロファイルを開く ↗」で即座に行き来できます。</li>
+              <li><strong>後続処理 (ルート別レーン &amp; ネスト連鎖)</strong>: 判定ルートごと、または全件完了時に「別プロファイルへ連鎖判定 (循環・深さ制限あり)」や「ローカルスクリプト実行 (まとめて / 1件ずつ)」を設定でき、連鎖先ルートにさらにネストした後続処理をぶら下げられます。スクリプトは既定で「実行前に確認する」が有効になっており、自動実行時は <code>pending_approval</code> として承認モーダルを経て実行されます。</li>
+            </ul>
+          </li>
         </ul>
 
-        <h3>動的結果テーブル・再実行・エクスポート</h3>
+        <h3>結果ドロワー (ストリーミング実行・テーブル / ボード・ヒストグラム)</h3>
+        <p>画面下部の結果ドロワーには「入力プレビュー」「判定結果」「後続処理」「実行ログ」の 4 タブがあります。Live 実行前には対象件数と見積もりを表示し、実行中は <code>/api/pipelines/run-stream</code> によるストリーミングで結果がリアルタイムに積み上がります。</p>
         <ul>
-          <li>結果テーブルには入力フィールド・設問ごとの判定結果・主判定ルート・連携プロファイル結果が並びます。「列の表示設定」で表示列を切り替え、ルートバッジのクリックやキーワードで絞り込めます。</li>
-          <li>行をチェック選択すると「再判定」「別プロファイルで判定」「スクリプト実行」「次の入力にする」が実行できます。</li>
-          <li>行クリックで判定フロー図と判定結果へ詳細を反映でき、「+ テスト」で単体テスト化、「CSV」「Excel (.xlsx)」「JSON」で結果を保存できます。</li>
-          <li>上部の「AI作成 / 定期実行」から、Claude Code / GitHub Copilot 向けのパイプライン作成プロンプト取得や、サーバー組み込み間隔スケジュール・Windows タスクスケジューラ登録コマンドを生成できます。</li>
+          <li><strong>テーブル / ボード表示切替</strong>: 動的結果テーブル (列の表示設定・ルート/キーワード絞り込み) と、ルート別カード一覧のボードビューを切り替えられます。</li>
+          <li><strong>しきい値ヒストグラム &amp; レビューラベル</strong>: 確率分布のヒストグラム上でハンドルをドラッグしてしきい値変更時の影響を試算でき、各レコードへのレビューラベル付けや、連鎖ルートを辿る<strong>レコードトレイル</strong>も確認できます。</li>
+          <li><strong>選択操作 &amp; エクスポート</strong>: 行をチェック選択して「再判定」「別プロファイルで判定」「スクリプト実行」「次の入力にする」を実行できます。「+ テスト」で単体テスト化、「CSV」「Excel (.xlsx)」「JSON」で結果を保存できます。</li>
+          <li><strong>AI 作成 &amp; 定期実行</strong>: キャンバス上部の「✨ AI で作成」からプロンプト取得 (またはヘッダーの <code>AI</code> チャットで直接編集提案)、ヘッダーのスケジュールピルからサーバー組み込み間隔スケジュールや Windows タスクスケジューラ登録コマンドを設定できます。</li>
         </ul>
 
         <h3>実行履歴 (Ctrl+H / Ctrl+Shift+H / <code>history\pipeline-runs\</code>)</h3>
-        <p>プロファイルの「履歴」モード (Ctrl+H) ではそのプロファイルの履歴を、サイドバーの「実行履歴 (全体)」(Ctrl+Shift+H) では全プロファイルの履歴を表示します。単発実行・一括実行・パイプライン・API 呼び出しの履歴 (日時・ルート・確率・判定時間・入力) を一覧・検索・CSV 出力できます。履歴は <code>profiles</code> と同じ階層の <code>history\execution-history.jsonl</code> に最大 10,000 件保存されます。また、パイプラインの実行スナップショットは <code>history\pipeline-runs\</code> に最大 100 件保存され、タブ上部の「実行履歴」セレクタから再表示や「前回結果」入力として再利用できます。</p>
+        <p>プロファイルの「履歴」モード (Ctrl+H) ではそのプロファイルの履歴を、サイドバーの「実行履歴 (全体)」(Ctrl+Shift+H) では全プロファイルの履歴を表示します。単発実行・一括実行・パイプライン・API 呼び出しの履歴 (日時・ルート・確率・判定時間・入力) を一覧・検索・CSV 出力できます。履歴は保存先フォルダと同じ階層の <code>history\execution-history.jsonl</code> に最大 10,000 件保存されます。また、パイプラインの実行スナップショットは <code>history\pipeline-runs\</code> に最大 100 件保存され、結果ドロワーの「実行履歴」セレクタから再表示や「前回結果」入力として再利用できます。</p>
       </section>
 
-      <!-- 11 Desktop & Shortcuts -->
+      <!-- 12 Desktop & Shortcuts -->
       <section id="desktop" class="doc-section">
         <div class="sec-head">
-          <span class="sec-num">11</span>
+          <span class="sec-num">12</span>
           <h2>デスクトップ版・キーボード操作・表示設定</h2>
         </div>
-        <p><code>desktop-run.cmd</code> (開発時) または発行版の <code>DecisionStudio.exe</code> で、ブラウザなしのウィンドウアプリとして使えます。ポート指定は不要で、ファイル選択には Windows 標準のダイアログを使います。自己完結型 (<code>--self-contained</code>) の <code>.exe</code> 一式 (<code>DecisionStudio.exe</code> / <code>Decision.Cli.exe</code> / <code>Decision.Mcp.exe</code>) を <code>dist\DecisionStudio\</code> に出力するには、リポジトリルートの <code>publish.cmd</code> (配布用 zip も作る場合は <code>publish.cmd -Zip</code>、または <code>.\scripts\Publish-Desktop.ps1</code>) を実行してください。</p>
+        <p>Windows では <code>desktop-run.cmd</code> (開発時) または発行版の <code>DecisionStudio.exe</code> で、ブラウザなしのウィンドウアプリとして使えます。ポート指定は不要で、ファイル・フォルダ選択には Windows 標準のダイアログを使います。自己完結型 (<code>--self-contained</code>) の <code>.exe</code> 一式 (<code>DecisionStudio.exe</code> / <code>Decision.Cli.exe</code> / <code>Decision.Mcp.exe</code>) を <code>dist\DecisionStudio\</code> に出力するには、リポジトリルートの <code>publish.cmd</code> (配布用 zip も作る場合は <code>publish.cmd -Zip</code>、または <code>.\scripts\Publish-Desktop.ps1</code>) を実行してください。macOS / Linux では <code>./dotnet-run.sh</code> で Web GUI を起動できます。</p>
 
         <div class="table-wrap">
           <table>
             <thead><tr><th>キー</th><th>操作</th></tr></thead>
             <tbody>
-              <tr><td><code>Ctrl+Enter</code></td><td>判定を実行</td></tr>
-              <tr><td><code>Esc</code></td><td>実行中の判定を中止 / ダイアログを閉じる</td></tr>
+              <tr><td><code>Ctrl+Enter</code></td><td>判定を実行 (AI チャット入力欄ではメッセージ送信)</td></tr>
+              <tr><td><code>Esc</code></td><td>実行中の判定を中止 / ノード選択解除 / ダイアログを閉じる</td></tr>
               <tr><td><code>Ctrl+Shift+Enter</code></td><td>単体テストを実行</td></tr>
               <tr><td><code>Ctrl+S</code></td><td>保存</td></tr>
-              <tr><td><code>Ctrl+K</code></td><td>プロファイルを検索</td></tr>
+              <tr><td><code>Ctrl+K</code></td><td>プロファイル / パイプラインを検索</td></tr>
               <tr><td><code>Ctrl+B</code></td><td>サイドバーの開閉</td></tr>
               <tr><td><code>Ctrl+H</code></td><td>表示中のプロファイルの履歴 (履歴モード)</td></tr>
               <tr><td><code>Ctrl+Shift+H</code></td><td>実行履歴 (全体)</td></tr>
@@ -1293,16 +1416,16 @@ dotnet test DecisionStudio.slnx</pre>
         </div>
 
         <ul>
-          <li>テーマと表示言語は、サイドバー下部の「設定」から「自動 (OS 設定に合わせる) / ライト / ダーク」と「EN / 日本語」を選べます。選択は記憶されます。</li>
-          <li>フォントは英数字に Inter、日本語に BIZ UDPゴシック (Windows 標準)、コード表示に JetBrains Mono を使います。Inter と JetBrains Mono はアプリに同梱しているため、オフラインでも同じ表示になります。</li>
-          <li>サイドバーの幅とフロー図の折りたたみ状態も記憶されます。</li>
+          <li><strong>テーマと言語</strong>: サイドバー下部の「設定」から「自動 (OS 設定に合わせる) / ライト / ダーク」と「EN / 日本語」を選べます。選択は記憶されます。</li>
+          <li><strong>プロファイル保存先フォルダ</strong>: サイドバー下部の「設定」→「保存先フォルダ」の「変更…」から、プロファイル・パイプライン・履歴の保存先ディレクトリを GUI 上で変更・永続化できます (デスクトップ版ではフォルダ選択ダイアログが使えます)。「既定に戻す」で初期位置へ戻せます。解決の優先順位は <code>--profiles</code> 引数 &gt; <code>DECISION_PROFILES_DIR</code> 環境変数 &gt; GUI で保存した設定 &gt; 既定の <code>profiles/</code> です。</li>
+          <li><strong>フォントとレイアウト記憶</strong>: 英数字に Inter、日本語に BIZ UDPゴシック (Windows 標準)、コード表示に JetBrains Mono を使います (Inter と JetBrains Mono は同梱)。サイドバーの幅とフロー図の折りたたみ状態も記憶されます。</li>
         </ul>
       </section>
 
-      <!-- 12 FAQ -->
+      <!-- 13 FAQ -->
       <section id="faq" class="doc-section">
         <div class="sec-head">
-          <span class="sec-num">12</span>
+          <span class="sec-num">13</span>
           <h2>よくある質問・トラブルシューティング</h2>
         </div>
 
@@ -1337,7 +1460,7 @@ dotnet test DecisionStudio.slnx</pre>
         <details class="faq">
           <summary>Q. 別のフォルダに保存した profiles を読み込みたい</summary>
           <div class="faq-body">
-            環境変数 <code>DECISION_PROFILES_DIR</code> を設定するか、CLI / MCP の引数に <code>--profiles &lt;パス&gt;</code> を渡すと任意のディレクトリを対象にできます。
+            サイドバー下部の「設定」→「保存先フォルダ」→「変更…」から GUI 上で切り替え・永続化できます (デスクトップ版ではフォルダ選択ダイアログが使えます)。また、CLI / MCP や一時的な上書きには <code>--profiles &lt;パス&gt;</code> 引数や環境変数 <code>DECISION_PROFILES_DIR</code> を使用できます。
           </div>
         </details>
         <details class="faq">

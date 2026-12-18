@@ -26,10 +26,10 @@ Test cases that pass only barely are reported as `WARN`, so you notice decisions
 
 - One profile, every surface: the GUI, MCP tools, CLI and unit tests all read the same `*.decision.json`, which diffs cleanly in Git
 - Mock and Live modes: Mock runs offline, for free, in milliseconds, so you can design questions and routes and run tests in CI. Switch to Live to check real model accuracy
-- Visible flow: input, questions, gate and route are drawn as a graph. Drag the threshold slider to see which route each test case would take
-- Build it with your agent: over MCP an agent can read the authoring guide, save profiles and run tests, so "create a decision for this requirement and fix it until all tests pass" just works
-- Batch & pipelines: generate records from folders, files, PowerShell / Python preprocessing scripts, or previous runs; review in a dynamic table; chain profiles or post-action scripts; and export to CSV, Excel (`.xlsx`), or JSON
-- Desktop app: runs as a WebView2 window app and can be published self-contained
+- Visible flow & analytics: input, questions, gate and route are drawn as a graph; drag the threshold slider to preview route switches, and inspect pass-rate scorecards, confusion matrices, and saved-vs-draft diffs in Tests
+- In-app AI chat & MCP: click AI (Ctrl+J) in the header to co-author profiles, pipelines, and sample inputs with Claude Code CLI or GitHub Copilot SDK via safe diff proposals, or call the stdio MCP server from external agents
+- Node-canvas pipelines: generate records from folders, files, PowerShell / Python preprocessing scripts, or previous runs; stream evaluations; wire route lanes and nested chained post-actions; edit scripts with variable chips, `/` autocomplete, and an expanded modal editor; switch between table and board views with a threshold histogram; and export to CSV, Excel (`.xlsx`), or JSON
+- Desktop app & configurable storage: runs as a Windows WebView2 window app (self-contained publishable) or via `./dotnet-run.sh` on macOS / Linux, with a configurable and persistent profiles storage folder in GUI Settings
 - You can write instructions in any language. The sample profiles include English and Japanese examples.
 
 ## Quick start
@@ -38,17 +38,17 @@ Requirements: .NET 10 SDK. A GitHub Copilot account for Live mode.
 
 ```powershell
 git clone <this-repo>
-cd Decision
-dotnet run --project src/Decision.Web     # http://localhost:5000
+cd DecisionStudio
+dotnet run --project src/Decision.Web     # http://localhost:5000 (Windows: .\dotnet-run.cmd / macOS & Linux: ./dotnet-run.sh)
 ```
 
 On Windows you can also run it as a window app:
 
 ```powershell
-dotnet run --project src/Decision.Desktop
+dotnet run --project src/Decision.Desktop # or .\desktop-run.cmd
 ```
 
-`profiles/` includes English and Japanese profiles and tests for command safety, PR risk, bug triage, and inquiry routing. The Japanese versions have `-ja` at the end of their IDs. The meeting action-item sample (`daily-ops/meeting-action-check`) is available in Japanese only.
+`profiles/Sample/` includes English and Japanese profiles and tests for command safety, PR risk, bug triage, and inquiry routing (Japanese IDs end with `-ja`), plus Japanese-only samples for nested AND/OR compound conditions (`Sample/customer-ops/inquiry-routing-andor-ja`) and meeting action items (`Sample/daily-ops/meeting-action-check`). `pipelines/Sample/` includes three sample pipelines.
 
 ## A profile
 
@@ -84,7 +84,7 @@ Unit tests live next to it in `*.tests.json`: a list of inputs and the route you
 ### CLI
 
 ```powershell
-dotnet run --project src/Decision.Cli -- run security/agent-safety-gate `
+dotnet run --project src/Decision.Cli -- run Sample/security/agent-safety-gate `
   --text "rm -rf /var/lib/postgresql/data" --mode mock
 ```
 
@@ -128,12 +128,12 @@ Run every profile's unit tests with `dotnet run --project src/Decision.Cli -- te
 
 An example instruction for your agent:
 
-> Before running a destructive shell command, call `run_decision_profile` with `security/agent-safety-gate`. If the `route` is `block` or `review`, do not run it and ask the user first.
+> Before running a destructive shell command, call `run_decision_profile` with `Sample/security/agent-safety-gate`. If the `route` is `block` or `review`, do not run it and ask the user first.
 
 ### PowerShell
 
 ```powershell
-$r = .\scripts\Invoke-Decision.ps1 -Profile security/agent-safety-gate -Text "DROP TABLE orders;" -Mode mock
+$r = .\scripts\Invoke-Decision.ps1 -Profile Sample/security/agent-safety-gate -Text "DROP TABLE orders;" -Mode mock
 if ($r.route -ne 'allow') { throw "blocked: $($r.routeLabel)" }
 ```
 
@@ -141,15 +141,16 @@ if ($r.route -ne 'allow') { throw "blocked: $($r.routeLabel)" }
 
 ```text
 src/
-  Decision.Core/      models, profile store, decision engine, Mock / Copilot backends
+  Decision.Core/      models, profile store, decision engine, Mock / Copilot backends, AI chat
   Decision.Web/       web GUI (ASP.NET Core minimal API + plain HTML/CSS/JS, no build step)
   Decision.Desktop/   WinForms + WebView2 desktop shell
   Decision.Mcp/       stdio MCP server
-  Decision.Cli/       list / models / run / test / pipelines / pipeline-run
+  Decision.Cli/       list / models / run / test / pipelines / pipeline-preprocess / pipeline-run / pipeline-schedule
   Decision.Tests/     xUnit tests
-profiles/             sample profiles and tests
-pipelines/            sample pipelines (*.pipeline.json)
+profiles/Sample/      sample profiles and tests
+pipelines/Sample/     sample pipelines (*.pipeline.json)
 docs/manual/          user manual (also opens with F1 in the app)
+dotnet-run.cmd / .sh  Web GUI launch scripts (Windows / macOS & Linux)
 publish.cmd           one-click self-contained (.exe) publish wrapper
 ```
 
@@ -161,7 +162,7 @@ dotnet test DecisionStudio.slnx
 .\scripts\Publish-Desktop.ps1 -Zip   # invoke the PowerShell publish script directly
 ```
 
-Point the app at another profile folder with the `DECISION_PROFILES_DIR` environment variable or the `--profiles` argument. See the [manual](docs/manual/index.en.html) for a full UI walkthrough.
+Change and persist the profiles folder from Settings → Profiles folder in the Sidebar, or override it with `DECISION_PROFILES_DIR` or `--profiles` (precedence: `--profiles` > `DECISION_PROFILES_DIR` > GUI setting > default `profiles/`). See the [manual](docs/manual/index.en.html) for a full UI walkthrough.
 
 ## License
 
