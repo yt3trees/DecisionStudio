@@ -64,4 +64,5 @@ internal static class Strings
         "テキスト / JSON (*.txt;*.md;*.json;*.log;*.csv)|*.txt;*.md;*.json;*.log;*.csv|すべてのファイル (*.*)|*.*");
     public static string TooManyFiles(int max) => L($"You can select up to {max} files at a time.", $"一度に選べるのは {max} ファイルまでです。");
     public static string SelectFolderToEvaluate => L("Select a Folder Containing Files to Evaluate", "判定するファイルがあるフォルダを選択");
+    public static string SelectProfilesFolder => L("Select Profiles Storage Folder", "プロファイルの保存先フォルダを選択");
 }

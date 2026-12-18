@@ -135,11 +135,14 @@
         </div>
             </div>
             <div class="settings-row">
-              <span class="settings-label" data-i18n="settings.profilesDir">Profiles folder</span>
-              <div class="sidebar-path">
+              <div class="settings-row-head">
+                <span class="settings-label" data-i18n="settings.profilesDir">Profiles folder</span>
+                <button class="settings-action-btn" type="button" onclick="openProfilesDirModal()" data-i18n="settings.changeProfilesDir">Change…</button>
+              </div>
+              <button id="profilesPathBtn" class="sidebar-path sidebar-path-btn" type="button" onclick="openProfilesDirModal()" title="">
                 <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 6.5a2 2 0 012-2h3.2l1.8 2h6a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2z"></path></svg>
                 <span id="profilesPathHint" class="mono truncate" title="">profiles/</span>
-              </div>
+              </button>
             </div>
           </div>
         </details>
@@ -1182,6 +1185,40 @@
         <div class="modal-footer">
           <button class="btn btn-default" type="button" onclick="closeModal('transferProfileModal')" data-i18n="common.cancel">Cancel</button>
           <button id="transferModalSubmit" class="btn btn-primary" type="submit" data-i18n="transfer.move"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Profiles Folder Modal -->
+  <div id="profilesDirModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'profilesDirModal')">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h3 data-i18n="profilesDirModal.title">Change profiles folder</h3>
+        <button class="icon-btn" type="button" onclick="closeModal('profilesDirModal')">✕</button>
+      </div>
+      <form class="modal-body" onsubmit="submitProfilesDirModal(event)">
+        <p class="muted small" style="margin:0 0 12px;" data-i18n="profilesDirModal.desc">Choose the folder where decision profiles (.decision.json) are stored. If the folder does not exist yet, it will be created.</p>
+        <div class="stack-list">
+          <label class="field">
+            <span data-i18n="profilesDirModal.pathLabel">Folder path</span>
+            <div class="input-with-btn">
+              <input id="profilesDirInput" class="input mono" required autocomplete="off" spellcheck="false" />
+              <button id="profilesDirBrowseBtn" class="btn btn-default desktop-only" type="button" onclick="browseProfilesDir()" data-i18n="profilesDirModal.browse">Browse…</button>
+            </div>
+          </label>
+          <div class="profiles-dir-default-hint muted small">
+            <span data-i18n="profilesDirModal.defaultLabel">Default:</span>
+            <code id="profilesDirDefaultText" class="mono"></code>
+          </div>
+          <p id="profilesDirError" class="form-error hidden"></p>
+        </div>
+        <div class="modal-footer modal-footer-between">
+          <button id="profilesDirResetBtn" class="btn btn-default" type="button" onclick="resetProfilesDirToDefault()" data-i18n="profilesDirModal.reset">Reset to default</button>
+          <div class="modal-footer-actions">
+            <button class="btn btn-default" type="button" onclick="closeModal('profilesDirModal')" data-i18n="common.cancel">Cancel</button>
+            <button id="profilesDirSubmitBtn" class="btn btn-primary" type="submit" data-i18n="common.save">Save</button>
+          </div>
         </div>
       </form>
     </div>

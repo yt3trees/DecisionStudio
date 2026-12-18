@@ -2,7 +2,29 @@ namespace Decision.Core.Storage;
 
 public static class ProfilesPathResolver
 {
-    public static string Resolve(string? explicitPath = null)
+    public static string Resolve(string? explicitPath = null, UserSettingsStore? settingsStore = null)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitPath))
+        {
+            return Path.GetFullPath(explicitPath);
+        }
+
+        var envPath = Environment.GetEnvironmentVariable("DECISION_PROFILES_DIR");
+        if (!string.IsNullOrWhiteSpace(envPath))
+        {
+            return Path.GetFullPath(envPath);
+        }
+
+        var savedPath = (settingsStore ?? new UserSettingsStore()).GetProfilesDir();
+        if (!string.IsNullOrWhiteSpace(savedPath))
+        {
+            return Path.GetFullPath(savedPath);
+        }
+
+        return ResolveDefault();
+    }
+
+    public static string ResolveDefault(string? explicitPath = null)
     {
         if (!string.IsNullOrWhiteSpace(explicitPath))
         {

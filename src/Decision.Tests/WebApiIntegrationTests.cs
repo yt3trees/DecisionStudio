@@ -22,7 +22,8 @@ public sealed class WebApiIntegrationTests : IDisposable
         _factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
                 builder.UseSetting("ProfilesDir", _tempDirectory)
-                    .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl")));
+                    .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl"))
+                    .UseSetting("SettingsFile", Path.Combine(_tempDirectory, "settings.json")));
         _client = _factory.CreateClient();
     }
 

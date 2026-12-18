@@ -697,6 +697,131 @@ async function pickBatchFolder() {
   }
 }
 
+function applyMeta(meta) {
+  if (!meta) return;
+  state.meta = meta;
+  const hint = document.getElementById('profilesPathHint');
+  if (hint) {
+    hint.textContent = meta.profilesDir || '';
+    hint.title = meta.profilesDir || '';
+  }
+  const btn = document.getElementById('profilesPathBtn');
+  if (btn) btn.title = meta.profilesDir || '';
+}
+
+function openProfilesDirModal() {
+  const settingsMenu = document.getElementById('settingsMenu');
+  if (settingsMenu) settingsMenu.open = false;
+
+  const input = document.getElementById('profilesDirInput');
+  const defText = document.getElementById('profilesDirDefaultText');
+  const resetBtn = document.getElementById('profilesDirResetBtn');
+  const err = document.getElementById('profilesDirError');
+
+  if (input) input.value = state.meta?.profilesDir || '';
+  if (defText) defText.textContent = state.meta?.defaultProfilesDir || state.meta?.profilesDir || '';
+  if (resetBtn) {
+    const isCustom = !!state.meta?.isCustomProfilesDir;
+    resetBtn.classList.toggle('hidden', !isCustom);
+  }
+  if (err) {
+    err.textContent = '';
+    err.classList.add('hidden');
+  }
+
+  document.getElementById('profilesDirModal')?.classList.remove('hidden');
+  if (input) {
+    input.focus();
+    input.select();
+  }
+}
+
+async function browseProfilesDir() {
+  if (!isDesktop) return;
+  const input = document.getElementById('profilesDirInput');
+  try {
+    const path = await desktopRequest('pickFolder', {
+      initial: input?.value?.trim() || state.meta?.profilesDir || '',
+      allowNewFolder: true,
+      title: t('profilesDirModal.pickTitle')
+    });
+    if (path && input) {
+      input.value = path;
+      const err = document.getElementById('profilesDirError');
+      if (err) {
+        err.textContent = '';
+        err.classList.add('hidden');
+      }
+    }
+  } catch (e) {
+    showToast(t('toast.openFolderFailed', { msg: e.message }), true);
+  }
+}
+
+async function applyProfilesDirChange(pathOrNull) {
+  const err = document.getElementById('profilesDirError');
+  const submitBtn = document.getElementById('profilesDirSubmitBtn');
+  const resetBtn = document.getElementById('profilesDirResetBtn');
+  if (err) {
+    err.textContent = '';
+    err.classList.add('hidden');
+  }
+
+  if (!(await confirmLeaveDirty())) return;
+
+  if (submitBtn) submitBtn.disabled = true;
+  if (resetBtn) resetBtn.disabled = true;
+  try {
+    const res = await api('/api/settings/profiles-dir', {
+      method: 'PUT',
+      body: JSON.stringify({ path: pathOrNull })
+    });
+    applyMeta(res.meta);
+    closeModal('profilesDirModal');
+
+    state.selectedKey = null;
+    state.flowSelection = null;
+    state.doc = null;
+    state.dirty = false;
+    state.expandedFolders.clear();
+
+    await loadTree(true);
+    await window.kitPipeline?.reloadPipelineList?.();
+    renderProfilePipelines();
+    if (state.view === 'history' || state.activeTab === 'history') {
+      await loadHistory();
+    }
+
+    if (pathOrNull === null) {
+      showToast(t('profilesDirModal.resetDone'));
+    } else {
+      showToast(t('profilesDirModal.changed', { path: res.meta?.profilesDir || pathOrNull }));
+    }
+  } catch (e) {
+    if (err) {
+      err.textContent = t('profilesDirModal.failed', { msg: e.message });
+      err.classList.remove('hidden');
+    } else {
+      showToast(t('profilesDirModal.failed', { msg: e.message }), true);
+    }
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+    if (resetBtn) resetBtn.disabled = false;
+  }
+}
+
+async function submitProfilesDirModal(e) {
+  e.preventDefault();
+  const input = document.getElementById('profilesDirInput');
+  const value = input?.value?.trim() || '';
+  if (!value) return;
+  await applyProfilesDirChange(value);
+}
+
+async function resetProfilesDirToDefault() {
+  await applyProfilesDirChange(null);
+}
+
 function setupPopoverMenus() {
   document.addEventListener('click', e => {
     document.querySelectorAll('details.split-menu[open], details.settings-menu[open], details.meta-menu[open]').forEach(menu => {
@@ -736,13 +861,10 @@ async function init() {
   });
 
   try {
-    state.meta = await api('/api/meta');
+    applyMeta(await api('/api/meta'));
     if (state.meta?.defaultMode) {
       setMode(state.meta.defaultMode, true);
     }
-    const hint = document.getElementById('profilesPathHint');
-    hint.textContent = state.meta.profilesDir;
-    hint.title = state.meta.profilesDir;
   } catch (e) {
     console.warn('Meta load failed', e);
   }

@@ -2,8 +2,10 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Decision.Core.Storage;
 using Decision.Web;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -299,7 +301,10 @@ internal sealed class MainForm : Form
 
     private void OpenProfilesFolder()
     {
-        var dir = Path.Combine(AppContext.BaseDirectory, "profiles");
+        var current = _webApp?.Services.GetService<DecisionProfileStore>()?.RootDirectory;
+        var dir = !string.IsNullOrWhiteSpace(current)
+            ? current
+            : Path.Combine(AppContext.BaseDirectory, "profiles");
         OpenExternal(Directory.Exists(dir) ? dir : AppContext.BaseDirectory);
     }
 
@@ -328,7 +333,10 @@ internal sealed class MainForm : Form
             object? result = type switch
             {
                 "openFiles" => OpenFiles(request?["multiple"]?.GetValue<bool>() ?? false),
-                "pickFolder" => PickFolder(request?["initial"]?.GetValue<string>()),
+                "pickFolder" => PickFolder(
+                    request?["initial"]?.GetValue<string>(),
+                    request?["allowNewFolder"]?.GetValue<bool>() ?? false,
+                    request?["title"]?.GetValue<string>()),
                 _ => throw new InvalidOperationException($"Unknown request: {type}")
             };
             Reply(new { id, result });
@@ -388,13 +396,15 @@ internal sealed class MainForm : Form
         return new string(buffer, 0, read);
     }
 
-    private string? PickFolder(string? initial)
+    private string? PickFolder(string? initial, bool allowNewFolder = false, string? title = null)
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = Strings.SelectFolderToEvaluate,
+            Description = !string.IsNullOrWhiteSpace(title)
+                ? title
+                : (allowNewFolder ? Strings.SelectProfilesFolder : Strings.SelectFolderToEvaluate),
             UseDescriptionForTitle = true,
-            ShowNewFolderButton = false
+            ShowNewFolderButton = allowNewFolder
         };
         if (!string.IsNullOrWhiteSpace(initial) && Directory.Exists(initial))
         {

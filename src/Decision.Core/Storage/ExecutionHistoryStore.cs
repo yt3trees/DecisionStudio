@@ -59,10 +59,25 @@ public sealed class ExecutionHistoryStore
 
     public ExecutionHistoryStore(string filePath)
     {
-        FilePath = Path.GetFullPath(filePath);
+        SetFilePath(filePath);
     }
 
-    public string FilePath { get; }
+    public string FilePath { get; private set; } = string.Empty;
+
+    public void SetFilePath(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            throw new ArgumentException("History file path must not be empty.", nameof(filePath));
+        }
+
+        var full = Path.GetFullPath(filePath.Trim());
+        lock (_lock)
+        {
+            FilePath = full;
+            _appendsSinceTrim = 0;
+        }
+    }
 
     public static string DefaultPathFor(string profilesDir)
     {

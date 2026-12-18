@@ -49,7 +49,13 @@ public static class ChatEndpoints
         var sibling = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Decision.Mcp.exe" : "Decision.Mcp");
         if (File.Exists(sibling)) return new McpLaunchSpec(sibling, tail);
 
-        var repoMcp = Path.GetFullPath(Path.Combine(profilesDir, "..", "src", "Decision.Mcp"));
+        var repoMcpCandidates = new[]
+        {
+            Path.GetFullPath(Path.Combine(profilesDir, "..", "src", "Decision.Mcp")),
+            Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "src", "Decision.Mcp")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Decision.Mcp"))
+        };
+        var repoMcp = repoMcpCandidates.FirstOrDefault(Directory.Exists) ?? repoMcpCandidates[0];
         var dll = new[] { "Debug", "Release" }
             .Select(cfg => new FileInfo(Path.Combine(repoMcp, "bin", cfg, "net10.0", "Decision.Mcp.dll")))
             .Where(f => f.Exists)

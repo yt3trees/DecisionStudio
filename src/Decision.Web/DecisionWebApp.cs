@@ -16,7 +16,31 @@ namespace Decision.Web
         public string? ProfilesDir { get; init; }
         public string? PipelinesDir { get; init; }
         public string? PipelineRunsDir { get; init; }
+        public string? SettingsFilePath { get; init; }
         public IReadOnlyList<string>? Urls { get; init; }
+    }
+
+    internal sealed class StorageLocationCoordinator
+    {
+        public UserSettingsStore SettingsStore { get; }
+        public string DefaultProfilesDir { get; }
+        public bool FollowPipelines { get; }
+        public bool FollowPipelineRuns { get; }
+        public bool FollowHistory { get; }
+
+        public StorageLocationCoordinator(
+            UserSettingsStore settingsStore,
+            string defaultProfilesDir,
+            bool followPipelines,
+            bool followPipelineRuns,
+            bool followHistory)
+        {
+            SettingsStore = settingsStore;
+            DefaultProfilesDir = Path.GetFullPath(defaultProfilesDir);
+            FollowPipelines = followPipelines;
+            FollowPipelineRuns = followPipelineRuns;
+            FollowHistory = followHistory;
+        }
     }
 
     public static class DecisionWebApp
@@ -29,10 +53,31 @@ namespace Decision.Web
                 builder.WebHost.UseUrls(urls.ToArray());
             }
 
-            var profilesDir = ProfilesPathResolver.Resolve(options?.ProfilesDir ?? builder.Configuration["ProfilesDir"]);
-            var pipelinesDir = options?.PipelinesDir ?? builder.Configuration["PipelinesDir"] ?? PipelineStore.DefaultDirectoryFor(profilesDir);
-            var pipelineRunsDir = options?.PipelineRunsDir ?? builder.Configuration["PipelineRunsDir"] ?? PipelineRunStore.DefaultDirectoryFor(profilesDir);
+            var settingsStore = new UserSettingsStore(options?.SettingsFilePath ?? builder.Configuration["SettingsFile"]);
+            var explicitProfilesDir = options?.ProfilesDir ?? builder.Configuration["ProfilesDir"];
+            var profilesDir = ProfilesPathResolver.Resolve(explicitProfilesDir, settingsStore);
+            var defaultProfilesDir = ProfilesPathResolver.ResolveDefault(explicitProfilesDir);
 
+            var explicitPipelinesDir = options?.PipelinesDir ?? builder.Configuration["PipelinesDir"];
+            var explicitPipelineRunsDir = options?.PipelineRunsDir ?? builder.Configuration["PipelineRunsDir"];
+            var explicitHistoryFile = builder.Configuration["HistoryFile"];
+
+            var pipelinesDir = string.IsNullOrWhiteSpace(explicitPipelinesDir)
+                ? PipelineStore.DefaultDirectoryFor(profilesDir)
+                : explicitPipelinesDir;
+            var pipelineRunsDir = string.IsNullOrWhiteSpace(explicitPipelineRunsDir)
+                ? PipelineRunStore.DefaultDirectoryFor(profilesDir)
+                : explicitPipelineRunsDir;
+
+            var coordinator = new StorageLocationCoordinator(
+                settingsStore,
+                defaultProfilesDir,
+                followPipelines: string.IsNullOrWhiteSpace(explicitPipelinesDir),
+                followPipelineRuns: string.IsNullOrWhiteSpace(explicitPipelineRunsDir),
+                followHistory: string.IsNullOrWhiteSpace(explicitHistoryFile));
+
+            builder.Services.AddSingleton(settingsStore);
+            builder.Services.AddSingleton(coordinator);
             builder.Services.AddSingleton(_ => new DecisionProfileStore(profilesDir));
             builder.Services.AddSingleton(_ => new PipelineStore(pipelinesDir));
             builder.Services.AddSingleton(_ => new PipelineRunStore(pipelineRunsDir));
@@ -41,9 +86,8 @@ namespace Decision.Web
             // Both constructor arguments implement IDecisionBackend. Resolve only the Live one.
             builder.Services.AddSingleton(sp => new DecisionExecutionService(
                 sp.GetRequiredService<DecisionProfileStore>(), sp.GetRequiredService<IDecisionBackend>()));
-            var historyFile = builder.Configuration["HistoryFile"];
             builder.Services.AddSingleton(_ => new ExecutionHistoryStore(
-                string.IsNullOrWhiteSpace(historyFile) ? ExecutionHistoryStore.DefaultPathFor(profilesDir) : historyFile));
+                string.IsNullOrWhiteSpace(explicitHistoryFile) ? ExecutionHistoryStore.DefaultPathFor(profilesDir) : explicitHistoryFile));
             builder.Services.AddSingleton(sp => new PipelineExecutionService(
                 sp.GetRequiredService<DecisionProfileStore>(),
                 sp.GetRequiredService<DecisionExecutionService>(),
@@ -163,6 +207,52 @@ namespace Decision.Web
             return File.Exists(path) ? path : null;
         }
 
+        private static string FindMcpProjectDirectory(string profilesDir)
+        {
+            var candidates = new[]
+            {
+                Path.GetFullPath(Path.Combine(profilesDir, "..", "src", "Decision.Mcp")),
+                Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "src", "Decision.Mcp")),
+                Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Decision.Mcp"))
+            };
+            return candidates.FirstOrDefault(Directory.Exists) ?? candidates[0];
+        }
+
+        private static object BuildMetaPayload(
+            DecisionProfileStore store,
+            PipelineStore pipelineStore,
+            StorageLocationCoordinator coordinator)
+        {
+            var mcpExe = FindSiblingExecutable("Decision.Mcp");
+            var cliExe = FindSiblingExecutable("Decision.Cli");
+            var mcpProject = FindMcpProjectDirectory(store.RootDirectory);
+            object mcpServer = mcpExe is not null
+                ? new { command = mcpExe, args = new[] { "--profiles", store.RootDirectory } }
+                : new { command = "dotnet", args = new[] { "run", "--project", mcpProject, "--", "--profiles", store.RootDirectory } };
+            var mcpSnippet = JsonSerializer.Serialize(new
+            {
+                mcpServers = new Dictionary<string, object> { ["decision-studio"] = mcpServer }
+            }, new JsonSerializerOptions { WriteIndented = true });
+
+            var savedProfilesDir = coordinator.SettingsStore.GetProfilesDir();
+            var isCustom = !string.IsNullOrWhiteSpace(savedProfilesDir)
+                && !string.Equals(
+                    store.RootDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                    coordinator.DefaultProfilesDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase);
+
+            return new
+            {
+                profilesDir = store.RootDirectory,
+                defaultProfilesDir = coordinator.DefaultProfilesDir,
+                isCustomProfilesDir = isCustom,
+                pipelinesDir = pipelineStore.RootDirectory,
+                defaultMode = Environment.GetEnvironmentVariable("DECISION_MODE") ?? "mock",
+                mcpSnippet,
+                cliCommand = cliExe is not null ? $"& \"{cliExe}\"" : @"dotnet run --project src\Decision.Cli --"
+            };
+        }
+
         private static void MapEndpoints(WebApplication app)
         {
             app.UseDefaultFiles();
@@ -175,27 +265,61 @@ namespace Decision.Web
 
             var api = app.MapGroup("/api");
 
-            api.MapGet("/meta", (DecisionProfileStore store, PipelineStore pipelineStore) =>
-            {
-                var mcpExe = FindSiblingExecutable("Decision.Mcp");
-                var cliExe = FindSiblingExecutable("Decision.Cli");
-                var mcpProject = Path.GetFullPath(Path.Combine(store.RootDirectory, "..", "src", "Decision.Mcp"));
-                object mcpServer = mcpExe is not null
-                    ? new { command = mcpExe, args = new[] { "--profiles", store.RootDirectory } }
-                    : new { command = "dotnet", args = new[] { "run", "--project", mcpProject, "--", "--profiles", store.RootDirectory } };
-                var mcpSnippet = JsonSerializer.Serialize(new
-                {
-                    mcpServers = new Dictionary<string, object> { ["decision-studio"] = mcpServer }
-                }, new JsonSerializerOptions { WriteIndented = true });
+            api.MapGet("/meta", (DecisionProfileStore store, PipelineStore pipelineStore, StorageLocationCoordinator coordinator) =>
+                Results.Ok(BuildMetaPayload(store, pipelineStore, coordinator)));
 
-                return Results.Ok(new
+            api.MapPut("/settings/profiles-dir", (
+                ProfilesDirUpdateRequest req,
+                DecisionProfileStore store,
+                PipelineStore pipelineStore,
+                PipelineRunStore pipelineRunStore,
+                ExecutionHistoryStore historyStore,
+                StorageLocationCoordinator coordinator) =>
+            {
+                try
                 {
-                    profilesDir = store.RootDirectory,
-                    pipelinesDir = pipelineStore.RootDirectory,
-                    defaultMode = Environment.GetEnvironmentVariable("DECISION_MODE") ?? "mock",
-                    mcpSnippet,
-                    cliCommand = cliExe is not null ? $"& \"{cliExe}\"" : @"dotnet run --project src\Decision.Cli --"
-                });
+                    var resetToDefault = string.IsNullOrWhiteSpace(req.Path);
+                    var targetDir = resetToDefault ? coordinator.DefaultProfilesDir : req.Path!.Trim();
+                    var fullTarget = Path.GetFullPath(targetDir);
+
+                    if (File.Exists(fullTarget))
+                    {
+                        return Results.BadRequest(new { error = $"Path points to an existing file: {fullTarget}" });
+                    }
+
+                    store.SetRootDirectory(fullTarget);
+
+                    if (coordinator.FollowPipelines)
+                    {
+                        pipelineStore.SetRootDirectory(PipelineStore.DefaultDirectoryFor(store.RootDirectory));
+                    }
+
+                    if (coordinator.FollowPipelineRuns)
+                    {
+                        pipelineRunStore.SetRootDirectory(PipelineRunStore.DefaultDirectoryFor(store.RootDirectory));
+                    }
+
+                    if (coordinator.FollowHistory)
+                    {
+                        historyStore.SetFilePath(ExecutionHistoryStore.DefaultPathFor(store.RootDirectory));
+                    }
+
+                    var isSameAsDefault = string.Equals(
+                        store.RootDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                        coordinator.DefaultProfilesDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                        StringComparison.OrdinalIgnoreCase);
+                    coordinator.SettingsStore.SetProfilesDir(resetToDefault || isSameAsDefault ? null : store.RootDirectory);
+
+                    return Results.Ok(new
+                    {
+                        meta = BuildMetaPayload(store, pipelineStore, coordinator),
+                        tree = store.GetTree()
+                    });
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
             });
 
             api.MapGet("/tree", (DecisionProfileStore store) => Results.Ok(store.GetTree()));
@@ -784,6 +908,7 @@ namespace Decision.Web
     }
 }
 
+public sealed record ProfilesDirUpdateRequest(string? Path);
 public sealed record FolderPathRequest(string Path);
 public sealed record FolderRenameRequest(string SourcePath, string TargetPath);
 public sealed record ProfileTransferRequest(string SourceKey, string TargetKey);

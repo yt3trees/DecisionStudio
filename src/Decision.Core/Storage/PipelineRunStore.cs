@@ -18,16 +18,25 @@ public sealed class PipelineRunStore
 
     private readonly object _lock = new();
 
-    public string RootDirectory { get; }
+    public string RootDirectory { get; private set; } = string.Empty;
 
     public PipelineRunStore(string rootDirectory)
+    {
+        SetRootDirectory(rootDirectory);
+    }
+
+    public void SetRootDirectory(string rootDirectory)
     {
         if (string.IsNullOrWhiteSpace(rootDirectory))
         {
             throw new ArgumentException("Root directory must not be empty.", nameof(rootDirectory));
         }
 
-        RootDirectory = Path.GetFullPath(rootDirectory);
+        var full = Path.GetFullPath(rootDirectory.Trim());
+        lock (_lock)
+        {
+            RootDirectory = full;
+        }
     }
 
     public static string DefaultDirectoryFor(string profilesDir)

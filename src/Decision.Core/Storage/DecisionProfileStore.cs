@@ -19,17 +19,28 @@ public sealed class DecisionProfileStore
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    public string RootDirectory { get; }
+    public string RootDirectory { get; private set; } = string.Empty;
 
     public DecisionProfileStore(string rootDirectory)
+    {
+        SetRootDirectory(rootDirectory);
+    }
+
+    public void SetRootDirectory(string rootDirectory)
     {
         if (string.IsNullOrWhiteSpace(rootDirectory))
         {
             throw new ArgumentException("Root directory must not be empty.", nameof(rootDirectory));
         }
 
-        RootDirectory = Path.GetFullPath(rootDirectory);
-        Directory.CreateDirectory(RootDirectory);
+        var full = Path.GetFullPath(rootDirectory.Trim());
+        if (File.Exists(full))
+        {
+            throw new IOException($"Target path is an existing file: {full}");
+        }
+
+        Directory.CreateDirectory(full);
+        RootDirectory = full;
     }
 
     public List<ProfileTreeNode> GetTree()

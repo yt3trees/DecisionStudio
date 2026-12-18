@@ -2379,8 +2379,29 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
   box-shadow: var(--shadow-float); padding: 10px; display: flex; flex-direction: column; gap: 10px;
 }
 .settings-row { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.settings-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .settings-label { font-size: 11.5px; font-weight: 600; color: var(--fg-subtle); }
+.settings-action-btn {
+  border: none; background: transparent; padding: 2px 6px; border-radius: 6px;
+  font: inherit; font-size: 11.5px; font-weight: 600; color: var(--accent-fg); cursor: pointer;
+}
+.settings-action-btn:hover { background: var(--bg-subtle); text-decoration: underline; }
+.settings-action-btn:focus-visible { outline: 2px solid var(--accent-emphasis); outline-offset: 1px; }
 .settings-pop .sidebar-path { padding: 0; }
+.sidebar-path-btn {
+  width: 100%; border: 1px solid transparent; background: transparent; text-align: left; cursor: pointer;
+  border-radius: 7px; padding: 4px 6px !important; margin: 0 -6px; width: calc(100% + 12px);
+  font: inherit; transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.sidebar-path-btn:hover { background: var(--bg-subtle); border-color: var(--border-muted); color: var(--fg-default); }
+.sidebar-path-btn:focus-visible { outline: 2px solid var(--accent-emphasis); outline-offset: -1px; }
+.input-with-btn { display: flex; align-items: center; gap: 8px; }
+.input-with-btn .input { flex: 1; min-width: 0; }
+.profiles-dir-default-hint { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; word-break: break-all; }
+.profiles-dir-default-hint code { font-size: 11.5px; color: var(--fg-muted); }
+.form-error { margin: 0; font-size: 12.5px; color: var(--danger-fg, #f85149); }
+.modal-footer-between { justify-content: space-between; }
+.modal-footer-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
 /* Threshold on the editor card is display-only: the flow slider is the single control */
 #editThreshold[readonly] { background: var(--bg-subtle); color: var(--fg-muted); cursor: default; }
