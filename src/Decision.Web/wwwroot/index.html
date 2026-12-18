@@ -17,8 +17,8 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=pipe4" />
-  <link rel="stylesheet" href="/chat.css?v=pipe4" />
+  <link rel="stylesheet" href="/styles.css?v=pipe21" />
+  <link rel="stylesheet" href="/chat.css?v=pipe21" />
 </head>
 <body>
   <div id="appShell" class="app-shell">
@@ -69,7 +69,10 @@
       <div id="pipelineTreeHead" class="sidebar-section-head hidden">
         <span data-i18n="view.pipelines">Pipelines</span>
         <div class="sidebar-actions">
-          <button class="icon-btn" type="button" title="New pipeline" aria-label="New pipeline" data-i18n-title="pipe.newTitle" data-i18n-aria-label="pipe.newTitle" onclick="newPipelineFromSidebar()">
+          <button class="icon-btn" type="button" title="New folder" aria-label="New folder" data-i18n-title="pipe.newFolderTitle" data-i18n-aria-label="pipe.newFolderTitle" onclick="openCreateFolderModal('', 'pipeline')">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5a2 2 0 012-2h3.2l1.8 2h6a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2z"></path><path d="M10 9.5v4M8 11.5h4"></path></svg>
+          </button>
+          <button class="icon-btn" type="button" title="New pipeline" aria-label="New pipeline" data-i18n-title="pipe.newTitle" data-i18n-aria-label="pipe.newTitle" onclick="newPipelineFromSidebar('')">
             <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5.5 2.5h6l3.5 3.5v10a1.5 1.5 0 01-1.5 1.5h-8A1.5 1.5 0 014 16V4a1.5 1.5 0 011.5-1.5z"></path><path d="M9.5 9v5M7 11.5h5" stroke-linecap="round"></path></svg>
           </button>
           <button class="icon-btn" type="button" title="Reload" aria-label="Reload" data-i18n-title="tree.reload" data-i18n-aria-label="tree.reload" onclick="reloadPipelineList()">
@@ -527,48 +530,69 @@
               <button class="mode-btn active" type="button" data-mode-btn="mock" aria-pressed="true" title="" data-i18n-title="mode.mockTitle" onclick="requestMode('mock')">Mock</button>
               <button class="mode-btn" type="button" data-mode-btn="live" aria-pressed="false" title="" data-i18n-title="mode.liveTitle" onclick="requestMode('live')">Live</button>
             </div>
-            <button id="pipelineAiBtn" class="btn btn-default btn-sm" type="button" onclick="openPipelineAiModal()" data-i18n="pipe.aiScheduleBtn">AI / Schedule</button>
+            <div class="mode-switch pipe-scope-switch" role="group" aria-label="Run scope" data-i18n-aria-label="pipe.scopeAria">
+              <button class="mode-btn" type="button" data-run-scope="input" aria-pressed="false" title="" data-i18n-title="pipe.scopeInputTitle" onclick="setPipelineRunScope('input')" data-i18n="pipe.scopeInput">Input</button>
+              <button class="mode-btn" type="button" data-run-scope="decision" aria-pressed="false" title="" data-i18n-title="pipe.scopeDecisionTitle" onclick="setPipelineRunScope('decision')" data-i18n="pipe.scopeDecision">Decision</button>
+              <button class="mode-btn active" type="button" data-run-scope="post" aria-pressed="true" title="" data-i18n-title="pipe.scopePostTitle" onclick="setPipelineRunScope('post')" data-i18n="pipe.scopePost">Post-actions</button>
+            </div>
             <button id="pipelineCancelBtn" class="btn btn-danger btn-sm hidden" type="button" onclick="cancelPipelineRun()" data-i18n="batch.stop">Stop</button>
             <button id="pipelineRunBtn" class="btn btn-primary" type="button" onclick="runFullPipeline()">
               <span class="run-spinner" aria-hidden="true"></span>
-              <span class="btn-label" data-i18n="pipe.runAll">▷ Run pipeline</span>
+              <span class="btn-label" data-i18n="pipe.runBtn">▷ Run</span>
             </button>
+            <button id="pipelinePendingBtn" class="btn btn-sm btn-pending hidden" type="button" title="" data-i18n-title="pipe.pendingTitle" onclick="openPendingApprovals()">
+              <span aria-hidden="true">⏸</span> <span data-i18n="pipe.pendingBtn">Awaiting approval</span> <span id="pipelinePendingCount" class="counter">0</span>
+            </button>
+            <button id="pipelineAiBtn" class="btn btn-default btn-sm" type="button" onclick="openPipelineAiModal()" data-i18n="pipe.aiBtn">✨ Build with AI</button>
+            <button id="pipelineScheduleBtn" class="btn btn-default btn-sm" type="button" onclick="openPipelineScheduleModal()"><span id="pipelineScheduleLabel">⏱</span></button>
             <button id="pipelineSaveBtn" class="btn btn-default" type="button" onclick="saveCurrentPipeline()" data-i18n="common.save">Save</button>
           </div>
           <p id="pipelineHeadDesc" class="page-desc"></p>
-          <nav class="mode-tabs pipeline-mode-tabs" role="tablist" aria-label="Pipeline views">
-            <button type="button" class="nav-tab active" role="tab" aria-selected="true" data-subtab="setup" onclick="switchPipelineSubTab('setup')"><span data-i18n="pipe.subSetup">Setup</span></button>
-            <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="preview" onclick="switchPipelineSubTab('preview')"><span data-i18n="pipe.subPreview">Input preview</span> <span id="pipePreviewCount" class="counter">0</span></button>
-            <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="results" onclick="switchPipelineSubTab('results')"><span data-i18n="pipe.subResults">Results</span> <span id="pipeResultCount" class="counter">0</span></button>
-            <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="post" onclick="switchPipelineSubTab('post')"><span data-i18n="pipe.subPost">Post-actions</span> <span id="pipePostCount" class="counter">0</span></button>
-            <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="logs" onclick="switchPipelineSubTab('logs')"><span data-i18n="pipe.subLogs">Logs</span> <span id="pipeLogCount" class="counter">0</span></button>
-          </nav>
         </header>
 
         <div class="pipeline-shell">
-          <!-- Pipeline Flow Diagram -->
-          <section id="pipelineFlowCard" class="panel-card pipeline-flow-card" aria-label="Pipeline flow">
-            <div class="card-head">
-              <div class="card-title-row">
-                <button id="pipeFlowCollapseBtn" class="icon-btn flow-collapse-btn" type="button" aria-expanded="true" aria-controls="pipelineFlowStage" data-i18n-title="pipe.flowCollapseTitle" data-i18n-aria-label="pipe.flowCollapseTitle" onclick="togglePipelineFlowCard()">
-                  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+          <div id="pipeStudio" class="pipe-studio" data-view="canvas">
+            <section class="panel-card pipe-canvas-pane" aria-label="Pipeline flow">
+              <div class="pipe-canvas-toolbar">
+                <nav id="pipeCanvasCrumbs" class="pipe-crumbs" aria-label="Breadcrumb"></nav>
+                <div class="pipe-canvas-tools">
+                  <div class="pipe-precheck-wrap">
+                    <button id="pipePrecheckBtn" class="pipe-precheck" type="button" onclick="togglePrecheckPopover()"></button>
+                    <div id="pipePrecheckPopover" class="pipe-precheck-pop hidden"></div>
+                  </div>
+                  <div class="mode-switch pipe-view-switch" role="group" data-i18n-aria-label="pipe.viewAria" aria-label="View">
+                    <button type="button" class="mode-btn active" data-view="canvas" onclick="setPipelineView('canvas')" data-i18n="pipe.viewCanvas">Flow</button>
+                    <button type="button" class="mode-btn" data-view="outline" onclick="setPipelineView('outline')" data-i18n="pipe.viewOutline">Outline</button>
+                  </div>
+                </div>
+              </div>
+              <div id="pipeCanvasScroll" class="pipe-canvas-scroll">
+                <div id="pipeCanvas" class="pipe-canvas"></div>
+              </div>
+              <div class="pipe-zoom-bar" role="toolbar" data-i18n-aria-label="pipe.cvZoomBar" aria-label="Zoom">
+                <button type="button" class="pipe-zoom-btn" onclick="zoomPipelineCanvas(-1)" data-i18n-title="pipe.cvZoomOut" title="Zoom out">−</button>
+                <button type="button" id="pipeZoomLabel" class="pipe-zoom-btn pipe-zoom-label" onclick="resetPipelineZoom()" data-i18n-title="pipe.cvZoomReset" title="Reset to 100%">100%</button>
+                <button type="button" class="pipe-zoom-btn" onclick="zoomPipelineCanvas(1)" data-i18n-title="pipe.cvZoomIn" title="Zoom in">+</button>
+                <span class="pipe-zoom-sep"></span>
+                <button type="button" class="pipe-zoom-btn" onclick="fitPipelineCanvas()" data-i18n-title="pipe.cvFit" title="Fit to view">
+                  <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5v-4h4M16.5 7.5v-4h-4M3.5 12.5v4h4M16.5 12.5v4h-4"></path><rect x="7" y="7" width="6" height="6" rx="1"></rect></svg>
                 </button>
-                <h2 data-i18n="pipe.flowTitle">Pipeline flow</h2>
-                <span class="muted small pipe-flow-hint" data-i18n="pipe.flowHint">Click a node to open its step</span>
+                <button type="button" id="pipeFullscreenBtn" class="pipe-zoom-btn" onclick="togglePipelineFullscreen()" data-i18n-title="pipe.cvFullscreen" title="Full screen" aria-pressed="false">
+                  <svg class="fs-enter" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8V3.5H8M12 3.5h4.5V8M16.5 12v4.5H12M8 16.5H3.5V12"></path></svg>
+                  <svg class="fs-exit" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5V8H3.5M16.5 8H12V3.5M12 16.5V12h4.5M3.5 12H8v4.5"></path></svg>
+                </button>
               </div>
-              <span id="pipelineFlowSummary" class="muted small mono"></span>
-            </div>
-            <div id="pipelineFlowStage" class="canvas-stage">
-              <div class="flow-canvas-scroll">
-                <svg id="pipelineFlowSvg" class="pipeline-flow-svg" viewBox="0 0 960 220" role="img" aria-label="Pipeline flow diagram"></svg>
+              <div id="pipeMinimap" class="pipe-minimap hidden" onclick="onPipelineMinimapClick(event)" data-i18n-title="pipe.minimapTitle" title="Minimap">
+                <div id="pipeMinimapInner" class="pipe-minimap-inner"></div>
+                <div id="pipeMinimapView" class="pipe-minimap-view"></div>
               </div>
-            </div>
-          </section>
+            </section>
 
-          <!-- Subpanel: Setup (4 Accordion Steps) -->
-          <div id="pipeSubPanel-setup" class="pipe-subpanel">
+            <aside id="pipeInspector" class="pipe-inspector" aria-label="Inspector">
+              <div id="pipeInspHead" class="pipe-insp-head"></div>
+          <div id="pipeSubPanel-setup" class="pipe-setup-stack">
             <div class="pipe-setup-bar">
-              <span class="muted small" data-i18n="pipe.setupGuide">Configure only the steps you need, then click Run pipeline at the top right.</span>
+              <span class="muted small" data-i18n="pipe.setupGuide">Configure only the steps you need, then click Run at the top right.</span>
               <button id="pipeToggleAllStepsBtn" class="btn btn-ghost btn-sm" type="button" onclick="toggleAllPipelineSteps()" data-i18n="pipe.collapseAll">Collapse all</button>
             </div>
 
@@ -768,6 +792,7 @@
                   </div>
                   <div id="pipeFieldChips" class="pipe-field-chips"></div>
                   <textarea id="pipeContextTemplate" class="code-textarea" rows="4" placeholder="" data-i18n-placeholder="pipe.templatePh" oninput="syncPipelineFromForm()"></textarea>
+                  <div id="pipeTplSample" class="pipe-tpl-sample hidden"></div>
                 </div>
 
                 <div class="pipe-step-foot">
@@ -800,17 +825,7 @@
                 <div class="pipe-exec-strip">
                   <div class="pipe-exec-strip-left">
                     <span id="pipeModeBadge" class="badge">mock</span>
-                    <span class="muted small" data-i18n="pipe.runModeSync">Uses the Mock / Live mode in the header</span>
-                  </div>
-                  <div class="panel-head-actions">
-                    <label class="checkbox-inline">
-                      <input id="pipeAutoPostActions" type="checkbox" checked />
-                      <span data-i18n="pipe.autoPostActions">Run post-actions</span>
-                    </label>
-                    <button id="pipelineStepRunBtn" class="btn btn-primary btn-sm" type="button" onclick="runFullPipeline()">
-                      <span class="run-spinner" aria-hidden="true"></span>
-                      <span class="btn-label" data-i18n="pipe.runAll">▷ Run pipeline</span>
-                    </button>
+                    <span class="muted small" data-i18n="pipe.runScopeHint">Choose Mock / Live and the run scope in the header, then click Run.</span>
                   </div>
                 </div>
               </div>
@@ -827,11 +842,29 @@
                 <span id="pipeDotPost" class="pipe-acc-dot is-idle" aria-hidden="true"></span>
               </button>
               <div class="pipe-acc-body">
-                <p class="step-hint" data-i18n="pipe.postHintShort">Connect follow-up actions to each route from Step 3. Unconfigured routes simply record results and finish.</p>
+                <p class="step-hint outline-only" data-i18n="pipe.postHintShort">Connect follow-up actions to each route from Step 3. Unconfigured routes simply record results and finish.</p>
+                <div id="pipeInspPost" class="pipe-insp-post"></div>
                 <div id="pipePostActionsList" class="pipe-route-lanes"></div>
               </div>
             </section>
           </div>
+            </aside>
+          </div>
+
+          <section id="pipeDrawer" class="panel-card pipe-drawer is-collapsed" aria-label="Results">
+            <div class="pipe-drawer-head">
+              <button id="pipeDrawerToggle" class="icon-btn pipe-drawer-toggle" type="button" aria-expanded="false" onclick="togglePipelineDrawer()" data-i18n-title="pipe.drawerToggle" title="Toggle results">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 12l4.5-4.5L14.5 12"></path></svg>
+              </button>
+              <strong class="pipe-drawer-title" data-i18n="pipe.drawerTitle">Run results</strong>
+              <nav class="mode-tabs pipeline-mode-tabs" role="tablist" aria-label="Pipeline views">
+            <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="preview" onclick="switchPipelineSubTab('preview')"><span data-i18n="pipe.subPreview">Input preview</span> <span id="pipePreviewCount" class="counter">0</span></button>
+            <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="results" onclick="switchPipelineSubTab('results')"><span data-i18n="pipe.subResults">Results</span> <span id="pipeResultCount" class="counter">0</span></button>
+            <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="post" onclick="switchPipelineSubTab('post')"><span data-i18n="pipe.subPost">Post-actions</span> <span id="pipePostCount" class="counter">0</span></button>
+            <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="logs" onclick="switchPipelineSubTab('logs')"><span data-i18n="pipe.subLogs">Logs</span> <span id="pipeLogCount" class="counter">0</span></button>
+          </nav>
+            </div>
+            <div class="pipe-drawer-body">
 
           <!-- Subpanel: Input Preview -->
           <div id="pipeSubPanel-preview" class="pipe-subpanel hidden">
@@ -889,6 +922,7 @@
                   <button class="btn btn-default btn-sm" type="button" onclick="useSelectedAsNextInput()" data-i18n="pipe.useAsInput">Use as next input</button>
                 </div>
               </div>
+              <div id="pipeTrail" class="pipe-trail hidden"></div>
               <div id="pipeResultsEmpty" class="muted small" style="padding:18px 0;" data-i18n="pipe.resultsEmpty">No decision results yet. Click "Run pipeline" in Step 3.</div>
               <div id="batchResultsWrap" class="table-wrap hidden">
                 <table class="gh-table pipe-table">
@@ -918,6 +952,8 @@
               <div id="pipeLogsList" class="pipe-logs-list"></div>
             </div>
           </div>
+            </div>
+          </section>
         </div>
       </div>
 
@@ -1204,7 +1240,7 @@
   <div id="pipelineAiModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'pipelineAiModal')">
     <div class="modal-dialog modal-lg">
       <div class="modal-head">
-        <h3 data-i18n="pipe.aiModalTitle">AI authoring helper &amp; scheduled execution</h3>
+        <h3 data-i18n="pipe.aiOnlyModalTitle">Build with AI</h3>
         <button class="icon-btn" type="button" onclick="closeModal('pipelineAiModal')">✕</button>
       </div>
       <div class="modal-body">
@@ -1213,8 +1249,19 @@
           <button class="btn btn-primary btn-sm" type="button" onclick="copyTextById('pipeAiPromptPre')" data-i18n="common.copy">Copy</button>
         </div>
         <pre id="pipeAiPromptPre" class="code-pre" style="max-height:190px;"></pre>
+      </div>
+    </div>
+  </div>
 
-        <div class="panel-head" style="margin-top:14px;">
+  <!-- Scheduled Execution Modal -->
+  <div id="pipelineScheduleModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'pipelineScheduleModal')">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3 data-i18n="pipe.scheduleModalTitle">Scheduled execution</h3>
+        <button class="icon-btn" type="button" onclick="closeModal('pipelineScheduleModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="panel-head">
           <span data-i18n="pipe.scheduleHeading">Interval schedule (built-in &amp; Windows Task Scheduler)</span>
         </div>
         <div class="form-grid-2" style="margin-bottom:8px;">
@@ -1308,11 +1355,11 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/i18n.js?v=pipe4"></script>
-  <script src="/chat-i18n.js?v=pipe4"></script>
+  <script src="/i18n.js?v=pipe21"></script>
+  <script src="/chat-i18n.js?v=pipe21"></script>
   <script>applyI18n();</script>
-  <script src="/app.js?v=pipe4"></script>
-  <script src="/pipeline.js?v=pipe4"></script>
-  <script src="/chat.js?v=pipe4"></script>
+  <script src="/app.js?v=pipe21"></script>
+  <script src="/pipeline.js?v=pipe21"></script>
+  <script src="/chat.js?v=pipe21"></script>
 </body>
 </html>

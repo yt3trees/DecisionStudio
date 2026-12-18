@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Decision.Core.Models;
@@ -13,7 +14,9 @@ public sealed class PipelineStore
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        // Keep Japanese and other non-ASCII text readable in the saved files instead of \uXXXX escapes.
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     public string RootDirectory { get; }
@@ -149,6 +152,97 @@ public sealed class PipelineStore
         clone.Id = normalizedTarget.Split('/').Last();
         clone.Name = $"{source.Pipeline.Name} (Copy)";
         return SavePipeline(normalizedTarget, clone);
+    }
+
+    public StoredPipelineDocument MovePipeline(string sourceIdOrKey, string targetKey)
+    {
+        var source = GetPipeline(sourceIdOrKey)
+            ?? throw new FileNotFoundException($"Pipeline not found: {sourceIdOrKey}");
+
+        var normalizedTarget = ValidateAndNormalizeKey(targetKey);
+        if (string.Equals(source.PipelineKey, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            return source;
+        }
+
+        var targetPath = GetSafeAbsolutePath(normalizedTarget + PipelineSuffix);
+        if (File.Exists(targetPath))
+        {
+            throw new InvalidOperationException($"Target pipeline already exists: {normalizedTarget}");
+        }
+
+        var targetId = normalizedTarget.Split('/').Last();
+        if (string.Equals(source.PipelineKey.Split('/').Last(), targetId, StringComparison.Ordinal))
+        {
+            // Same file name, different folder: move the file as-is so its content and formatting stay untouched.
+            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+            File.Move(GetSafeAbsolutePath(source.PipelineKey + PipelineSuffix), targetPath);
+            return LoadDocumentByKey(normalizedTarget)!;
+        }
+
+        var moved = DeepClone(source.Pipeline);
+        moved.Id = targetId;
+        var saved = SavePipeline(normalizedTarget, moved);
+        DeletePipeline(source.PipelineKey);
+        return saved;
+    }
+
+    /// <summary>All folders under the root (including empty ones), as "a/b" paths sorted by path.</summary>
+    public List<string> ListFolders()
+    {
+        Directory.CreateDirectory(RootDirectory);
+        return Directory.EnumerateDirectories(RootDirectory, "*", SearchOption.AllDirectories)
+            .Select(d => Path.GetRelativePath(RootDirectory, d).Replace('\\', '/'))
+            .Where(rel => !rel.Split('/').Any(seg => seg.StartsWith('.')))
+            .OrderBy(rel => rel, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public string CreateFolder(string folderPath)
+    {
+        var normalized = ValidateAndNormalizeKey(folderPath);
+        Directory.CreateDirectory(GetSafeAbsolutePath(normalized));
+        return normalized;
+    }
+
+    public bool DeleteFolder(string folderPath, bool recursive)
+    {
+        var normalized = ValidateAndNormalizeKey(folderPath);
+        var absPath = GetSafeAbsolutePath(normalized);
+        if (!Directory.Exists(absPath))
+        {
+            return false;
+        }
+
+        Directory.Delete(absPath, recursive);
+        return true;
+    }
+
+    public string RenameFolder(string sourceFolderPath, string targetFolderPath)
+    {
+        var normalizedSource = ValidateAndNormalizeKey(sourceFolderPath);
+        var normalizedTarget = ValidateAndNormalizeKey(targetFolderPath);
+        var sourceAbs = GetSafeAbsolutePath(normalizedSource);
+        var targetAbs = GetSafeAbsolutePath(normalizedTarget);
+
+        if (!Directory.Exists(sourceAbs))
+        {
+            throw new DirectoryNotFoundException($"Folder not found: {normalizedSource}");
+        }
+
+        if (Directory.Exists(targetAbs))
+        {
+            throw new InvalidOperationException($"Target folder already exists: {normalizedTarget}");
+        }
+
+        if ((targetAbs + Path.DirectorySeparatorChar).StartsWith(sourceAbs + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("A folder cannot be moved into itself.");
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(targetAbs)!);
+        Directory.Move(sourceAbs, targetAbs);
+        return normalizedTarget;
     }
 
     private StoredPipelineDocument? LoadDocumentByKey(string normalizedKey)

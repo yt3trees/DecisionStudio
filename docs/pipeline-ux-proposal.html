@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Decision Studio — パイプライン画面 UI/UX 刷新案</title>
+<style>
+  :root {
+    --bg: #0d1017;
+    --surface: #151a23;
+    --surface-2: #1b212c;
+    --surface-3: #232b38;
+    --border: #2a3342;
+    --border-strong: #3a4558;
+    --text: #e6e9ef;
+    --text-2: #a9b2c3;
+    --text-3: #7b8597;
+    --accent: #6b72ff;
+    --accent-soft: rgba(107, 114, 255, 0.14);
+    --accent-border: rgba(107, 114, 255, 0.45);
+    --danger: #ff8a5c;
+    --danger-soft: rgba(255, 138, 92, 0.12);
+    --success: #4ade80;
+    --success-soft: rgba(74, 222, 128, 0.12);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.12);
+    --purple: #b794f6;
+    --purple-soft: rgba(183, 148, 246, 0.12);
+    --info: #60a5fa;
+    --info-soft: rgba(96, 165, 250, 0.12);
+    --radius: 14px;
+    --radius-sm: 8px;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+    --sans: "Segoe UI", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); line-height: 1.7; font-size: 14px; }
+  .container { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  code, .mono { font-family: var(--mono); font-size: 12px; }
+  code { background: var(--surface-3); padding: 1px 6px; border-radius: 5px; color: #c9cdfc; }
+  a { color: #a5aaff; }
+
+  /* ---------- Hero ---------- */
+  .hero { padding: 56px 0 44px; background: radial-gradient(circle at 85% 10%, rgba(107,114,255,.25), transparent 45%), radial-gradient(circle at 10% 100%, rgba(183,148,246,.14), transparent 40%); border-bottom: 1px solid var(--border); }
+  .eyebrow { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .06em; color: #c9cdfc; background: var(--accent-soft); border: 1px solid var(--accent-border); padding: 3px 12px; border-radius: 999px; }
+  h1 { font-size: clamp(26px, 3.6vw, 40px); margin: 16px 0 10px; line-height: 1.25; letter-spacing: -.01em; }
+  h1 em { font-style: normal; color: #a5aaff; }
+  .lead { color: var(--text-2); max-width: 820px; font-size: 15px; margin: 0 0 30px; }
+  .pillars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .pillar { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
+  .pillar .big { font-size: 28px; line-height: 1; }
+  .pillar h3 { margin: 10px 0 4px; font-size: 16px; }
+  .pillar p { margin: 0; color: var(--text-2); font-size: 13px; }
+
+  section { padding: 52px 0; border-bottom: 1px solid var(--border); }
+  h2 { font-size: 22px; margin: 0 0 6px; display: flex; align-items: center; gap: 10px; }
+  h2 .num { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 16px; font-family: var(--mono); flex: none; }
+  .sub { color: var(--text-2); margin: 0 0 26px; }
+  h4 { margin: 0 0 8px; font-size: 12px; color: var(--text-3); letter-spacing: .06em; }
+
+  /* ---------- Problems ---------- */
+  .problems { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .problem { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: var(--radius-sm); padding: 14px 16px; }
+  .problem .ico { font-size: 20px; }
+  .problem h3 { margin: 4px 0 4px; font-size: 14.5px; }
+  .problem p { margin: 0; color: var(--text-2); font-size: 12.5px; }
+  .evidence { margin-top: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--text-3); background: var(--surface-2); border-radius: 6px; padding: 6px 8px; }
+
+  /* "3 つの別々の絵" diagram */
+  .three { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 10px; align-items: stretch; margin-top: 22px; }
+  .three .pane { background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); padding: 12px; font-size: 12.5px; color: var(--text-2); }
+  .three .pane b { color: var(--text); display: block; margin-bottom: 4px; }
+  .three .x { align-self: center; color: var(--danger); font-size: 20px; font-weight: 700; }
+  .callout { margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-sm); background: var(--accent-soft); border: 1px solid var(--accent-border); color: #d7d9ff; font-size: 13.5px; }
+
+  /* ---------- Before / After ---------- */
+  .ba { display: grid; grid-template-columns: 1fr; gap: 22px; }
+  .ba > div:first-child .frame { max-width: 640px; }
+  .ba-label { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em; padding: 2px 10px; border-radius: 999px; margin-bottom: 8px; }
+  .ba-label.before { background: var(--danger-soft); color: var(--danger); }
+  .ba-label.after { background: var(--success-soft); color: var(--success); }
+  .frame { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .frame-bar { display: flex; gap: 6px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface-2); font-size: 12px; color: var(--text-3); }
+  .frame-bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--surface-3); display: inline-block; }
+
+  /* Before: stacked blocks */
+  .old { padding: 12px; display: grid; gap: 8px; }
+  .old .blk { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--text-2); background: var(--surface-2); }
+  .old .blk b { color: var(--text); }
+  .old .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .old .tabs span { font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--surface-3); color: var(--text-3); }
+  .old .tabs span.on { background: var(--accent-soft); color: #c9cdfc; }
+  .old .q { color: var(--danger); font-weight: 700; margin-left: 4px; }
+  .old .mini-flow { height: 46px; border-radius: 6px; background: repeating-linear-gradient(90deg, var(--surface-3) 0 50px, transparent 50px 62px); opacity: .7; position: relative; }
+  .old .mini-flow::after { content: "→ 右側が見切れる"; position: absolute; right: 6px; bottom: 4px; font-size: 10.5px; color: var(--danger); }
+
+  /* After: full app mock */
+  .app { display: grid; grid-template-rows: auto 1fr auto; min-height: 560px; }
+  .runbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .runbar .title { font-weight: 700; font-size: 13.5px; margin-right: auto; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; font-size: 11.5px; }
+  .seg span { padding: 3px 9px; color: var(--text-3); }
+  .seg span.on { background: var(--surface-3); color: var(--text); }
+  .btn { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); color: var(--text-2); background: var(--surface-2); white-space: nowrap; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.warn { background: var(--warn-soft); border-color: rgba(251,191,36,.45); color: var(--warn); font-weight: 600; }
+  .body { display: grid; grid-template-columns: 1fr 220px; min-height: 0; }
+  .canvas { padding: 16px 12px 20px; background-image: radial-gradient(var(--surface-3) 1px, transparent 1px); background-size: 16px 16px; overflow-x: auto; }
+  .inspector { border-left: 1px solid var(--border); padding: 12px; background: var(--surface-2); font-size: 12px; }
+  .inspector .ih { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+  .inspector .ih b { font-size: 13px; }
+  .itabs { display: flex; gap: 4px; margin-bottom: 10px; }
+  .itabs span { font-size: 11px; padding: 2px 8px; border-radius: 6px; color: var(--text-3); }
+  .itabs span.on { background: var(--surface-3); color: var(--text); }
+  .fld { margin-bottom: 9px; }
+  .fld label { display: block; font-size: 10.5px; color: var(--text-3); margin-bottom: 2px; }
+  .fld .in { border: 1px solid var(--border); border-radius: 6px; padding: 4px 7px; background: var(--surface); font-size: 11.5px; color: var(--text); }
+  .fld .in.code { font-family: var(--mono); font-size: 11px; color: #c9cdfc; }
+  .tok { background: var(--accent-soft); color: #c9cdfc; border-radius: 4px; padding: 0 3px; }
+  .drawer { border-top: 1px solid var(--border); padding: 8px 12px; display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: var(--text-3); background: var(--surface-2); flex-wrap: wrap; }
+  .drawer b { color: var(--text-2); }
+
+  /* Flow nodes (vertical) */
+  .flow { display: flex; flex-direction: column; align-items: center; min-width: 500px; }
+  .node { position: relative; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; padding: 7px 11px; font-size: 12px; min-width: 190px; max-width: 230px; }
+  .node .k { font-size: 10px; color: var(--text-3); letter-spacing: .04em; display: flex; justify-content: space-between; gap: 6px; }
+  .node .t { font-weight: 600; color: var(--text); }
+  .node .s { font-size: 10.5px; color: var(--text-3); }
+  .node.sel { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .node.trig { border-style: dashed; }
+  .node.small { min-width: 150px; max-width: 170px; padding: 6px 9px; }
+  .badge { position: absolute; top: -9px; right: -8px; font-size: 10px; font-weight: 700; border-radius: 999px; padding: 1px 7px; }
+  .badge.ok { background: #143323; color: var(--success); border: 1px solid rgba(74,222,128,.4); }
+  .badge.wait { background: #3a2e0f; color: var(--warn); border: 1px solid rgba(251,191,36,.5); }
+  .badge.skip { background: var(--surface-3); color: var(--text-3); border: 1px solid var(--border); }
+  .vline { width: 2px; height: 18px; background: var(--border-strong); position: relative; }
+  .vline .cnt { position: absolute; left: 8px; top: 0; font-family: var(--mono); font-size: 10.5px; color: var(--text-2); white-space: nowrap; }
+  .branches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; position: relative; padding-top: 16px; }
+  .branches::before { content: ""; position: absolute; top: 0; left: 16.6%; right: 16.6%; height: 2px; background: var(--border-strong); }
+  .lane { display: flex; flex-direction: column; align-items: center; position: relative; }
+  .lane::before { content: ""; position: absolute; top: -16px; left: 50%; width: 2px; height: 16px; background: var(--border-strong); }
+  .route { border-radius: 999px; padding: 3px 11px; font-size: 11.5px; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; border: 1px solid; white-space: nowrap; }
+  .route .n { font-family: var(--mono); font-size: 10.5px; padding: 0 6px; border-radius: 999px; background: rgba(0,0,0,.35); }
+  .r-danger { color: var(--danger); background: var(--danger-soft); border-color: rgba(255,138,92,.45); }
+  .r-warn { color: var(--warn); background: var(--warn-soft); border-color: rgba(251,191,36,.45); }
+  .r-success { color: var(--success); background: var(--success-soft); border-color: rgba(74,222,128,.45); }
+  .r-info { color: var(--info); background: var(--info-soft); border-color: rgba(96,165,250,.45); }
+  .r-purple { color: var(--purple); background: var(--purple-soft); border-color: rgba(183,148,246,.45); }
+  .lane .vline { height: 14px; }
+  .lane.danger .vline, .lane.danger .subwrap { --lc: var(--danger); }
+  .lane.danger .vline { background: var(--danger); }
+  .lane.warn .vline { background: var(--warn); }
+  .lane.success .vline { background: var(--success); }
+  .subroutes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin: 2px 0; }
+  .end { font-size: 11px; color: var(--text-3); border: 1px dashed var(--border); border-radius: 8px; padding: 4px 10px; }
+  .addbtn { font-size: 11px; color: var(--text-3); border: 1px dashed var(--border-strong); border-radius: 8px; padding: 2px 9px; }
+  .collapsed { font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
+  .alldone { margin-top: 18px; width: 100%; border-top: 1px dashed var(--border-strong); padding-top: 10px; display: flex; justify-content: center; }
+
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--text-2); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .pin { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; font-family: var(--mono); flex: none; }
+
+  /* ---------- Idea grid ---------- */
+  .ideas { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  .idea { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .idea-head { display: flex; gap: 10px; align-items: flex-start; }
+  .idea-head h3 { margin: 0; font-size: 16px; }
+  .idea-head p { margin: 2px 0 0; color: var(--text-2); font-size: 13px; }
+  .demo { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 12px; overflow-x: auto; }
+  .uses { font-size: 11.5px; color: var(--text-3); }
+  .uses code { font-size: 11px; }
+  .chip-ui { display: inline-block; font-size: 10.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent-border); color: #c9cdfc; background: var(--accent-soft); margin-right: 4px; }
+
+  /* demo specific */
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .approval { border: 1px solid rgba(251,191,36,.45); background: #1d1a10; border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
+  .approval .p { color: var(--text-3); font-size: 11px; }
+  .approval pre { margin: 6px 0; font-family: var(--mono); font-size: 10.5px; color: #c9cdfc; background: var(--surface-2); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; }
+  .trace { list-style: none; margin: 0; padding: 0; }
+  .trace li { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; padding: 5px 0; position: relative; }
+  .trace li .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--border-strong); background: var(--bg); justify-self: center; z-index: 1; }
+  .trace li:not(:last-child)::before { content: ""; position: absolute; left: 8px; top: 18px; bottom: -6px; width: 2px; background: var(--border-strong); }
+  .trace .v { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+  .tree { font-size: 12px; line-height: 1.9; }
+  .tree .lvl1 { padding-left: 18px; border-left: 1px solid var(--border); margin-left: 6px; }
+  .tree .lvl2 { padding-left: 18px; border-left: 1px solid var(--border); margin-left: 6px; }
+  .tree .ty { font-size: 10px; color: var(--text-3); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+  .funnel { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .funnel div { border-radius: 8px; padding: 8px; text-align: center; background: var(--surface-2); border: 1px solid var(--border); }
+  .funnel b { display: block; font-size: 20px; font-family: var(--mono); }
+  .funnel span { font-size: 10.5px; color: var(--text-3); }
+  .checks { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+  .checks li { padding: 3px 0; display: flex; gap: 8px; }
+  .checks .ok { color: var(--success); }
+  .checks .ng { color: var(--warn); }
+  .tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .tbl th, .tbl td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .tbl th { color: var(--text-3); font-weight: 600; font-size: 10.5px; }
+  .ac { position: relative; }
+  .ac-pop { margin-top: 4px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-2); padding: 4px; font-size: 11px; width: 240px; }
+  .ac-pop div { padding: 2px 6px; border-radius: 4px; display: flex; justify-content: space-between; gap: 8px; }
+  .ac-pop div.on { background: var(--accent-soft); }
+  .ac-pop small { color: var(--text-3); }
+  .preview { margin-top: 6px; border-left: 2px solid var(--accent); padding: 4px 8px; font-family: var(--mono); font-size: 11px; color: var(--text-2); background: var(--surface-2); border-radius: 0 6px 6px 0; }
+
+  /* ---------- Reference ---------- */
+  .refs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .ref { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px; }
+  .ref .from { font-size: 11px; color: var(--text-3); }
+  .ref h3 { margin: 2px 0 6px; font-size: 14.5px; }
+  .ref .arrow { font-size: 12px; color: var(--text-2); }
+  .ref .arrow b { color: var(--success); font-weight: 600; }
+
+  /* ---------- Map table ---------- */
+  .map-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+  table.map { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 760px; }
+  table.map th, table.map td { padding: 8px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  table.map th { background: var(--surface-2); color: var(--text-3); font-size: 11.5px; font-weight: 600; position: sticky; top: 0; }
+  table.map tr.grp td { background: var(--surface); color: #c9cdfc; font-weight: 700; font-size: 12px; }
+  table.map td:nth-child(2) { color: var(--text-3); }
+  table.map td:nth-child(3) { color: var(--text); }
+  .arrow-r { color: var(--accent); }
+
+  /* ---------- Roadmap ---------- */
+  .road { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .phase { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; border-top: 3px solid var(--accent); }
+  .phase:nth-child(2) { border-top-color: var(--purple); }
+  .phase:nth-child(3) { border-top-color: var(--success); }
+  .phase h3 { margin: 0 0 2px; font-size: 15px; }
+  .phase .eff { font-size: 11.5px; color: var(--text-3); margin-bottom: 8px; }
+  .phase ul { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 13px; }
+  .phase li { margin: 3px 0; }
+  .opt { font-size: 10.5px; color: var(--warn); border: 1px solid rgba(251,191,36,.45); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+
+  /* ---------- Branching ---------- */
+  .fan-cmp { display: grid; grid-template-columns: 1.4fr auto 1fr; gap: 16px; align-items: center; margin-bottom: 22px; }
+  .fan { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; overflow: hidden; }
+  .fan .lv { display: flex; justify-content: center; gap: 6px; margin: 0 0 12px; position: relative; }
+  .fan .lv:last-of-type { margin-bottom: 6px; }
+  .fan .b { height: 22px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--surface-2); font-size: 10px; color: var(--text-3); display: grid; place-items: center; padding: 0 6px; white-space: nowrap; }
+  .fan .b.p { border-color: var(--accent-border); color: #c9cdfc; background: var(--accent-soft); }
+  .fan .b.d { border-color: rgba(255,138,92,.45); color: var(--danger); }
+  .fan .b.w { border-color: rgba(251,191,36,.45); color: var(--warn); }
+  .fan .b.s { border-color: rgba(74,222,128,.45); color: var(--success); }
+  .fan .b.ghost { opacity: .45; border-style: dashed; }
+  .fan .over { flex-wrap: nowrap; justify-content: flex-start; }
+  .fan .cut { font-size: 11px; color: var(--danger); text-align: right; }
+  .fan .cap { font-size: 11.5px; color: var(--text-3); text-align: center; }
+  .fan-arrow { font-size: 26px; color: var(--accent); }
+  .others { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-3); border: 1px dashed var(--border-strong); border-radius: 999px; padding: 1px 9px; white-space: nowrap; }
+  .crumb { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); flex-wrap: wrap; margin-bottom: 10px; }
+  .crumb b { color: var(--text); font-weight: 600; }
+  .crumb .sep { color: var(--border-strong); }
+  .lanes-w { display: flex; gap: 8px; align-items: flex-start; }
+  .lanes-w > div { border: 1px dashed var(--border); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .reuse { font-size: 10px; color: var(--purple); border: 1px solid rgba(183,148,246,.45); background: var(--purple-soft); border-radius: 999px; padding: 0 7px; }
+  .minimap { width: 92px; height: 60px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-2); position: relative; flex: none; }
+  .minimap::before { content: ""; position: absolute; left: 10px; top: 8px; width: 40px; height: 28px; border: 1.5px solid var(--accent); border-radius: 3px; background: var(--accent-soft); }
+  .minimap i { position: absolute; width: 6px; height: 4px; background: var(--text-3); border-radius: 1px; }
+  .rules { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 18px; }
+  .rules div { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; font-size: 12.5px; color: var(--text-2); }
+  .rules b { display: block; color: var(--text); font-size: 13.5px; margin-bottom: 2px; }
+
+  footer { padding: 28px 0 48px; color: var(--text-3); font-size: 12px; }
+
+  @media (max-width: 960px) {
+    .fan-cmp { grid-template-columns: 1fr; }
+    .fan-arrow { justify-self: center; transform: rotate(90deg); }
+    .rules { grid-template-columns: 1fr; }
+    .body { grid-template-columns: 1fr; }
+    .inspector { border-left: 0; border-top: 1px solid var(--border); }
+    .ba { grid-template-columns: 1fr; }
+    .ideas { grid-template-columns: 1fr; }
+    .refs { grid-template-columns: 1fr 1fr; }
+    .road { grid-template-columns: 1fr; }
+    .problems { grid-template-columns: 1fr 1fr; }
+    .pillars { grid-template-columns: 1fr; }
+    .three { grid-template-columns: 1fr; }
+    .three .x { justify-self: center; transform: rotate(90deg); }
+  }
+  @media (max-width: 720px) {
+    .body { grid-template-columns: 1fr; }
+    .inspector { border-left: 0; border-top: 1px solid var(--border); }
+    .refs, .problems { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= HERO ================= -->
+<header class="hero">
+  <div class="container">
+    <span class="eyebrow">PIPELINE UI/UX 刷新案</span>
+    <h1>フローの図を、そのまま<em>編集画面</em>にする</h1>
+    <p class="lead">
+      今のパイプライン画面は、同じつながりを「フロー図」「設定アコーディオン」「後続処理の結果一覧」の 3 か所でばらばらに見せています。
+      これを 1 枚のキャンバスにまとめ、作る・動かす・確かめるを同じ場所で行えるようにします。できること (JSON の項目) は変えません。
+    </p>
+    <div class="pillars">
+      <div class="pillar"><div class="big">🧭</div><h3>つながりが一目でわかる</h3><p>入力 → 判定 → ルート → 連携先 → 後続処理を上から下へ 1 本の図で表示。入れ子の連携も見切れない。</p></div>
+      <div class="pillar"><div class="big">✏️</div><h3>クリックした所を直せる</h3><p>図のノードを選ぶと右側に設定が出る。アコーディオンを探しにいく必要がない。</p></div>
+      <div class="pillar"><div class="big">▶️</div><h3>結果が図の上に出る</h3><p>実行後は線に件数、ノードに状態が乗る。承認待ちはボタン 1 つで一覧に飛べる。</p></div>
+    </div>
+  </div>
+</header>
+
+<!-- ================= PROBLEMS ================= -->
+<section id="problems">
+  <div class="container">
+    <h2>今の困りごと</h2>
+    <p class="sub">サンプル「PRリスク→安全ゲート多段判定」を Mock で実行して確認しました。</p>
+
+    <div class="problems">
+      <div class="problem">
+        <div class="ico">🔀</div>
+        <h3>どの処理がどこにぶら下がるかわからない</h3>
+        <p>後続処理の結果一覧はフラットで、親が表示されません。同じ「review」でも別のプロファイルのルートです。</p>
+        <div class="evidence">承認待ちPRの確認リスト (route=review)<br>相互レビュー案件が不具合修正か (route=review)<br>→ 前者は安全ゲートの review、後者は PR リスク判定の review</div>
+      </div>
+      <div class="problem">
+        <div class="ico">✂️</div>
+        <h3>フロー図が見切れる・ただの絵</h3>
+        <p>2 段目の連携先は横スクロールしないと見えず、ラベルも途中で切れます。図からは編集できません。</p>
+        <div class="evidence">「実行を拒否」「不具合を起票」ノードが右端で切れる</div>
+      </div>
+      <div class="problem">
+        <div class="ico">🪆</div>
+        <h3>入れ子がカードの中のカード</h3>
+        <p>連携の後続処理は「後続 2件」の奥に隠れ、開くとカードがどんどん深く、縦長になります。</p>
+        <div class="evidence">STEP 4 &gt; ルート &gt; 連携カード &gt; 編集 &gt; 連携先ルート &gt; スクリプト</div>
+      </div>
+      <div class="problem">
+        <div class="ico">🎛️</div>
+        <h3>実行の操作が散らばっている</h3>
+        <p>「一括判定実行」が 2 か所。後続処理を実行するかのスイッチは STEP 3 の中。Mock/Live はヘッダー。</p>
+        <div class="evidence">ヘッダー: Mock/Live・一括判定実行<br>STEP 3: 後処理も実行 ☑・一括判定実行</div>
+      </div>
+      <div class="problem">
+        <div class="ico">⏸️</div>
+        <h3>承認待ちに気づけない</h3>
+        <p>「確認して実行」は 4 番目のタブの中。実行後に何も知らせてくれません。</p>
+        <div class="evidence">後続処理タブ › 実行確認待ち × 2</div>
+      </div>
+      <div class="problem">
+        <div class="ico">🧩</div>
+        <h3>関係ない機能が 1 つのボタンに</h3>
+        <p>「AI作成 / 定期実行」に 2 機能が同居し、定期実行が設定されているかが画面から見えません。入力プレビューもテンプレートと別タブです。</p>
+        <div class="evidence">判定結果タブ: ルート列は右へスクロールしないと出ない</div>
+      </div>
+    </div>
+
+    <div class="three">
+      <div class="pane"><b>① フロー図 (上部)</b>見るだけ。クリックするとアコーディオンへスクロール</div>
+      <div class="x">≠</div>
+      <div class="pane"><b>② 設定アコーディオン (STEP 1〜4)</b>カードを入れ子にして連携を表現</div>
+      <div class="x">≠</div>
+      <div class="pane"><b>③ 後続処理タブ (結果)</b>フラットな文字列 <code>route=… → script</code></div>
+    </div>
+    <div class="callout">根っこの原因はひとつです。同じ「つながり」を 3 通りに描いていて、それぞれが互いにリンクしていません。<b>図を 1 つにして、編集も結果もそこに載せる</b>のが刷新の軸です。</div>
+  </div>
+</section>
+
+<!-- ================= BEFORE / AFTER ================= -->
+<section id="after">
+  <div class="container">
+    <h2>完成イメージ</h2>
+    <p class="sub">上が今、下が刷新後。番号の付いたところを次の章で説明します。</p>
+
+    <div class="ba">
+      <div>
+        <span class="ba-label before">BEFORE</span>
+        <div class="frame">
+          <div class="frame-bar"><i></i><i></i><i></i>&nbsp;縦に長い 1 枚</div>
+          <div class="old">
+            <div class="blk"><b>ヘッダー</b> Mock/Live · AI作成/定期実行 · 一括判定実行 · 保存</div>
+            <div class="old tabs" style="padding:0"><span class="on">設定</span><span>入力プレビュー</span><span>判定結果</span><span>後続処理</span><span>実行ログ</span></div>
+            <div class="blk"><b>パイプライン全体フロー</b><div class="mini-flow" style="margin-top:6px"></div></div>
+            <div class="blk"><b>STEP 1</b> 入力ソース</div>
+            <div class="blk"><b>STEP 2</b> 前処理・AI入力</div>
+            <div class="blk"><b>STEP 3</b> 判定プロファイル · 一括判定実行<span class="q">(2 個目)</span></div>
+            <div class="blk"><b>STEP 4</b> 後続処理
+              <div class="blk" style="margin-top:6px">ルート block
+                <div class="blk" style="margin-top:6px">連携: 安全ゲート
+                  <div class="blk" style="margin-top:6px">連携先ルート → スクリプト<span class="q">…</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <span class="ba-label after">AFTER</span>
+        <div class="frame app">
+          <div class="runbar">
+            <span class="title">PRリスク→安全ゲート多段判定</span>
+            <span class="pin">1</span>
+            <span class="seg"><span class="on">Mock</span><span>Live</span></span>
+            <span class="seg"><span>入力まで</span><span>判定まで</span><span class="on">後続処理まで</span></span>
+            <span class="btn primary">▷ 実行</span>
+            <span class="btn warn">⏸ 承認待ち 2</span>
+            <span class="btn">⋯</span>
+          </div>
+          <div class="body">
+            <div class="canvas">
+              <div class="flow">
+                <div class="node trig"><div class="k"><span>⏱ きっかけ</span><span>手動 / 毎 60 分</span></div><div class="t">手動実行</div></div>
+                <div class="vline"></div>
+                <div class="node"><span class="badge ok">4 件</span><div class="k"><span>① 入力</span><span>script</span></div><div class="t">スクリプトでレコード生成</div><div class="s">id · title · summary · detail</div></div>
+                <div class="vline"></div>
+                <div class="node"><div class="k"><span>② AI への入力</span><span>text</span></div><div class="t">PR: {{title}} ({{id}})</div></div>
+                <div class="vline"><span class="cnt">4 件</span></div>
+                <div class="node sel"><div class="k"><span>③ 判定</span><span>mock</span></div><div class="t">PR リスク判定</div><div class="s">pr-review/pr-risk-gate-ja</div></div>
+                <div class="branches">
+                  <div class="lane danger">
+                    <span class="route r-danger">上級レビュー承認 <span class="n">2</span></span>
+                    <div class="vline"></div>
+                    <div class="node small"><span class="badge ok">OK</span><div class="k"><span>↗ 連携</span></div><div class="t">コマンド安全ゲート</div></div>
+                    <div class="vline"></div>
+                    <div class="subroutes"><span class="route r-danger">拒否 <span class="n">2</span></span><span class="route r-warn">承認待ち <span class="n">0</span></span></div>
+                    <div class="vline"></div>
+                    <div class="node small"><span class="badge wait">承認待ち</span><div class="k"><span>⚙ スクリプト</span></div><div class="t">BLOCKED を警告出力</div></div>
+                  </div>
+                  <div class="lane warn">
+                    <span class="route r-warn">相互レビュー <span class="n">1</span></span>
+                    <div class="vline"></div>
+                    <div class="node small"><span class="badge ok">OK</span><div class="k"><span>↗ 連携</span></div><div class="t">障害トリアージ</div></div>
+                    <div class="vline"></div>
+                    <div class="subroutes"><span class="route r-danger">不具合 <span class="n">1</span></span></div>
+                    <div class="vline"></div>
+                    <div class="node small"><span class="badge wait">承認待ち</span><div class="k"><span>⚙ スクリプト</span></div><div class="t">不具合修正 PR 一覧</div></div>
+                  </div>
+                  <div class="lane success">
+                    <span class="route r-success">簡易確認 <span class="n">1</span></span>
+                    <div class="vline"></div>
+                    <div class="end">記録して終了</div>
+                    <div class="vline"></div>
+                    <span class="addbtn">＋ 処理を追加</span>
+                  </div>
+                </div>
+                <div class="alldone"><span class="addbtn">＋ 全件完了時の処理</span></div>
+              </div>
+            </div>
+            <div class="inspector">
+              <div class="ih"><span class="pin">2</span><b>③ 判定</b></div>
+              <div class="itabs"><span class="on">設定</span><span>入力サンプル</span><span>結果 4</span></div>
+              <div class="fld"><label>判定プロファイル</label><div class="in">PR リスク判定 ▾ <span style="float:right;color:var(--text-3)">開く ↗</span></div></div>
+              <div class="fld"><label>判定ルート (プロファイル側で定義)</label>
+                <div class="row"><span class="route r-danger">block</span><span class="route r-warn">review</span><span class="route r-success">auto</span></div>
+              </div>
+              <div class="fld"><label>設問</label><div class="in" style="color:var(--text-2)">needsSeniorReview · changeType · blastRadius</div></div>
+              <div class="fld"><label>このノードに届くフィールド</label><div class="row"><span class="tok">id</span><span class="tok">title</span><span class="tok">summary</span><span class="tok">detail</span></div></div>
+            </div>
+          </div>
+          <div class="drawer"><span class="pin">3</span><b>結果</b> 4 件 · block 2 · review 1 · auto 1 <span style="margin-left:auto">⌃ 結果テーブルを開く</span></div>
+        </div>
+        <div class="legend">
+          <span><span class="pin">1</span>実行バー: 実行に関する操作を 1 か所に</span>
+          <span><span class="pin">2</span>インスペクタ: 選んだノードの設定</span>
+          <span><span class="pin">3</span>結果ドロワー: 下から引き出す表</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= IDEAS ================= -->
+<section id="ideas">
+  <div class="container">
+    <h2>7 つの改善</h2>
+    <p class="sub">それぞれ単独でも入れられます。下の「使う項目」は今の JSON のどこを編集する UI なのかを示しています。</p>
+
+    <div class="ideas">
+
+      <!-- 1 -->
+      <div class="idea">
+        <div class="idea-head"><span class="pin">1</span><div><h3>上から下へ流れるキャンバス</h3><p>横長の図をやめ、縦に流してルートだけ横に分岐させます。入れ子の連携は下に伸びるだけなので見切れません。深い枝は折りたためます。</p></div></div>
+        <div class="demo">
+          <div class="row" style="justify-content:center"><span class="route r-danger">上級レビュー承認</span></div>
+          <div style="display:flex;justify-content:center"><div class="vline" style="background:var(--danger)"></div></div>
+          <div style="display:flex;justify-content:center"><div class="node small"><div class="k"><span>↗ 連携</span></div><div class="t">コマンド安全ゲート</div><div class="collapsed">▸ 後続 2 件を折りたたみ中</div></div></div>
+          <div style="display:flex;justify-content:center;margin-top:10px;gap:6px"><span class="addbtn">＋ 連携</span><span class="addbtn">＋ スクリプト</span></div>
+        </div>
+        <div class="uses">使う項目: <code>postActions[]</code> の木構造そのもの (<code>routeId</code> ごとに枝、<code>postActions</code> で子)</div>
+      </div>
+
+      <!-- 2 -->
+      <div class="idea">
+        <div class="idea-head"><span class="pin">2</span><div><h3>選んだノードの設定は右に出す</h3><p>アコーディオンとインライン展開をやめ、編集は右パネルに集約。図が設定で押し下げられることがなくなります。</p></div></div>
+        <div class="demo">
+          <div class="inspector" style="border:1px solid var(--border);border-radius:8px">
+            <div class="ih"><b>⚙ BLOCKED を警告出力</b><span class="route r-danger" style="margin-left:auto">安全ゲート › 拒否</span></div>
+            <div class="row" style="margin-bottom:8px"><span class="seg"><span>連携</span><span class="on">スクリプト</span></span><span class="seg"><span class="on">まとめて</span><span>1 件ずつ</span></span></div>
+            <div class="fld"><label>スクリプト (PowerShell)</label><div class="in code">$Records | % { "[BLOCKED] $($_.id)" }</div></div>
+            <div class="row"><label class="uses">☑ 実行前に確認する</label><span class="btn" style="margin-left:auto">▷ 今すぐ実行</span></div>
+          </div>
+        </div>
+        <div class="uses">親のパンくず (<code>安全ゲート › 拒否</code>) を常に表示し、どこにぶら下がっているかを明示。使う項目: <code>actionType</code> <code>executionMode</code> <code>requireConfirmation</code> <code>script</code></div>
+      </div>
+
+      <!-- 3 -->
+      <div class="idea">
+        <div class="idea-head"><span class="pin">3</span><div><h3>実行結果を図の上に重ねる</h3><p>実行後、線に件数、ノードに状態バッジ (OK / 承認待ち / スキップ / エラー) が乗ります。線をクリックすると、その件数の結果だけで表が開きます。</p></div></div>
+        <div class="demo">
+          <div class="funnel">
+            <div><b>4</b><span>入力</span></div>
+            <div><b>4</b><span>判定済み</span></div>
+            <div style="border-color:rgba(255,138,92,.45)"><b style="color:var(--danger)">2</b><span>→ 安全ゲート</span></div>
+            <div style="border-color:rgba(251,191,36,.45)"><b style="color:var(--warn)">2</b><span>承認待ち</span></div>
+          </div>
+          <div class="row" style="margin-top:10px"><span class="node small" style="min-width:0"><span class="badge ok">OK</span><span class="t">安全ゲート</span></span><span class="node small" style="min-width:0"><span class="badge wait">承認待ち</span><span class="t">警告出力</span></span><span class="node small" style="min-width:0"><span class="badge skip">0 件</span><span class="t">承認待ちリスト</span></span></div>
+        </div>
+        <div class="uses">今の「後続処理」タブと「入力プレビュー」タブは、この重ね表示とノードの「結果」タブに吸収します。</div>
+      </div>
+
+      <!-- 4 -->
+      <div class="idea">
+        <div class="idea-head"><span class="pin">4</span><div><h3>承認待ちは実行バーから 1 クリック</h3><p>確認が必要なスクリプトは「⏸ 承認待ち 2」に集めて、何件に・何を実行するかを見てから承認します。</p></div></div>
+        <div class="demo">
+          <div class="row"><span class="btn warn">⏸ 承認待ち 2</span><span class="uses">実行後に自動で開く</span></div>
+          <div class="approval">
+            <div class="row"><b>BLOCKED を警告出力</b><span class="route r-danger" style="margin-left:auto">安全ゲート › 拒否 · 2 件</span></div>
+            <div class="p">PR-101 本番DBの旧テーブル列を削除 / PR-102 シークレットローテーション</div>
+            <pre>$Records | ForEach-Object { Write-Output "[BLOCKED] …" }</pre>
+            <div class="row" style="justify-content:flex-end"><span class="btn">スキップ</span><span class="btn primary">承認して実行</span></div>
+          </div>
+        </div>
+        <div class="uses">使う項目: <code>requireConfirmation</code> と既存の承認 API (<code>approvedActionIds</code>)。動きは変えず、置き場所だけ変えます。</div>
+      </div>
+
+      <!-- 5 -->
+      <div class="idea">
+        <div class="idea-head"><span class="pin">5</span><div><h3>使えるフィールドを補完と見本で示す</h3><p>テンプレートで <code>{{</code> を打つと、そのノードに届くフィールドが候補に出ます。下には実データを当てた見本がその場で表示されます。</p></div></div>
+        <div class="demo ac">
+          <div class="fld" style="margin:0"><label>AI への入力 (安全ゲートへの連携)</label><div class="in code">PR: {{title}} ({{id}})<br>操作詳細: {{|</div></div>
+          <div class="ac-pop">
+            <div class="on"><span>detail</span><small>入力</small></div>
+            <div><span>summary</span><small>入力</small></div>
+            <div><span>title</span><small>入力</small></div>
+            <div><span>id</span><small>入力</small></div>
+          </div>
+          <div class="preview">見本 (PR-101) → PR: 本番DBの旧テーブル列を削除 (PR-101)<br>操作詳細: 本番データベースの顧客テーブル列を削除 (不可逆)</div>
+        </div>
+        <div class="uses">今の「入力プレビュー」タブを、テンプレート欄の真下に移した形です。使う項目: <code>contextTemplate</code> <code>contextKind</code></div>
+      </div>
+
+      <!-- 6 -->
+      <div class="idea">
+        <div class="idea-head"><span class="pin">6</span><div><h3>1 件ごとの足あと</h3><p>結果表の行を開くと、そのレコードが通った道が縦の時系列で出ます。「なぜこのスクリプトが動いたか」をたどれます。</p></div></div>
+        <div class="demo">
+          <div style="font-weight:600;margin-bottom:4px">PR-101 本番DBの旧テーブル列を削除</div>
+          <ul class="trace">
+            <li><span class="dot"></span><span>入力 (script)</span><span class="v">4 件中 1 件目</span></li>
+            <li><span class="dot" style="border-color:var(--accent)"></span><span>PR リスク判定 → <span class="route r-danger">block</span></span><span class="v">0.91</span></li>
+            <li><span class="dot" style="border-color:var(--accent)"></span><span>コマンド安全ゲート → <span class="route r-danger">拒否</span></span><span class="v">0.88</span></li>
+            <li><span class="dot" style="border-color:var(--warn)"></span><span>BLOCKED を警告出力</span><span class="v">承認待ち</span></li>
+          </ul>
+        </div>
+        <div class="uses">既存の結果データ (<code>execution</code> と <code>chainedResults</code>) をそのまま並べるだけです。「テストに追加」「再実行」もここに置きます。</div>
+      </div>
+
+      <!-- 7 -->
+      <div class="idea" style="grid-column:1/-1">
+        <div class="idea-head"><span class="pin">7</span><div><h3>実行まわりを 1 本のバーに、きっかけは図の先頭に</h3><p>実行ボタンは 1 つだけ。どこまで実行するかは区切りボタンで選びます。定期実行は図の先頭の「きっかけ」ノードとして表示し、AI 作成とは分けます。実行前にはチェックリストを出します。</p></div></div>
+        <div class="demo">
+          <div class="row" style="gap:12px;align-items:flex-start">
+            <div>
+              <h4>実行バー</h4>
+              <div class="row"><span class="seg"><span class="on">Mock</span><span>Live</span></span><span class="seg"><span>入力まで</span><span>判定まで</span><span class="on">後続処理まで</span></span><span class="btn primary">▷ 実行</span><span class="btn">✨ AI で作る</span><span class="btn">保存</span></div>
+              <div class="uses" style="margin-top:6px">「入力まで」＝ 今の「前処理をテスト」(dryRun)、「判定まで」＝ 後処理も実行 ☐、「後続処理まで」＝ ☑</div>
+            </div>
+            <div>
+              <h4>きっかけノード</h4>
+              <div class="node trig"><div class="k"><span>⏱ きっかけ</span><span class="route r-success" style="padding:0 6px;font-size:10px">ON</span></div><div class="t">毎 60 分 · Mock</div><div class="s">自動スクリプト実行: 許可しない</div></div>
+            </div>
+            <div style="min-width:220px">
+              <h4>実行前チェック</h4>
+              <ul class="checks">
+                <li><span class="ok">✓</span>入力: スクリプトが 4 件を返す</li>
+                <li><span class="ok">✓</span>判定プロファイルが存在する</li>
+                <li><span class="ng">!</span>テンプレートの {{ticket}} は届かない</li>
+                <li><span class="ng">!</span>Live: 推定 API 呼び出し 7 回</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="uses">使う項目: <code>schedule.enabled</code> <code>schedule.intervalMinutes</code> <code>schedule.mode</code> <code>schedule.allowAutoScripts</code> / 実行時の <code>dryRun</code> <code>autoRunPostActions</code></div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ================= BRANCHING ================= -->
+<section id="branching">
+  <div class="container">
+    <h2>プロファイルをつなぐほど分岐が増える問題</h2>
+    <p class="sub">プロファイルにはルートが 3〜4 本あり、連携は最大 5 段 (<code>MaxChainDepth = 5</code>) までつなげます。縦に流すので深さは問題になりませんが、そのまま並べると横幅は掛け算で増えます。</p>
+
+    <div class="fan-cmp">
+      <div class="fan">
+        <h4>そのまま全部並べると</h4>
+        <div class="lv"><span class="b p">PR リスク判定</span></div>
+        <div class="lv"><span class="b d">block</span><span class="b w">review</span><span class="b s">auto</span></div>
+        <div class="lv"><span class="b p">安全ゲート</span><span class="b p">トリアージ</span><span class="b ghost">記録して終了</span></div>
+        <div class="lv over">
+          <span class="b d">拒否</span><span class="b w">承認待ち</span><span class="b ghost">許可</span>
+          <span class="b d">不具合</span><span class="b ghost">要確認</span><span class="b ghost">要望</span><span class="b ghost">…</span><span class="b ghost">…</span><span class="b ghost">…</span><span class="b ghost">…</span>
+        </div>
+        <div class="cut">→ 2 段で末端 9 本、もう 1 段つなぐと 27 本。右が見切れる</div>
+      </div>
+      <div class="fan-arrow">➜</div>
+      <div class="fan">
+        <h4>4 つの工夫を入れると</h4>
+        <div class="lv"><span class="b p">PR リスク判定</span></div>
+        <div class="lv"><span class="b d">block</span><span class="b w">review</span><span class="others">auto: 記録して終了</span></div>
+        <div class="lv"><span class="b p">安全ゲート ▾</span><span class="b p">トリアージ ▸</span></div>
+        <div class="lv"><span class="b d">拒否</span><span class="b w">承認待ち</span><span class="others">他 1</span></div>
+        <div class="cap">処理のある枝だけが広がる。閉じた枝は 1 枚のカード</div>
+      </div>
+    </div>
+
+    <div class="ideas">
+
+      <div class="idea">
+        <div class="idea-head"><span class="pin">A</span><div><h3>処理のないルートはチップにまとめる</h3><p>後続処理が付いていないルートは枝にせず、「他 N ルート: 記録して終了」のチップ 1 つにします。チップを押すと中のルートが出て、そこから処理を追加できます。</p></div></div>
+        <div class="demo">
+          <div style="display:flex;justify-content:center"><div class="node small"><div class="k"><span>↗ 連携</span></div><div class="t">コマンド安全ゲート</div></div></div>
+          <div style="display:flex;justify-content:center;margin-top:10px;gap:6px;flex-wrap:wrap">
+            <span class="route r-danger">拒否</span><span class="route r-warn">承認待ち</span><span class="others">他 1 ルート: 記録して終了 ＋</span>
+          </div>
+          <div class="uses" style="margin-top:10px;text-align:center">サンプルでは安全ゲート 3 本中 1 本、トリアージ 3 本中 2 本がチップに入る</div>
+        </div>
+        <div class="uses">表示だけの工夫で、JSON は変わりません (処理のないルートは今も <code>postActions</code> に何も書かれていない状態)。</div>
+      </div>
+
+      <div class="idea">
+        <div class="idea-head"><span class="pin">B</span><div><h3>深い枝は閉じた状態で始める</h3><p>連携ノードから先は、2 段目より深いと最初は閉じておきます。閉じたノードには中身の要約を出すので、開かなくても規模がわかります。</p></div></div>
+        <div class="demo">
+          <div class="row" style="justify-content:center;gap:14px">
+            <div class="node small"><div class="k"><span>↗ 連携</span><span>▸</span></div><div class="t">障害トリアージ</div><div class="collapsed">後続 3 ルート · 処理 1</div></div>
+            <div class="node small"><span class="badge wait">承認待ち 1</span><div class="k"><span>↗ 連携</span><span>▾</span></div><div class="t">コマンド安全ゲート</div><div class="collapsed">実行後に自動で開いた</div></div>
+          </div>
+          <div class="uses" style="margin-top:10px;text-align:center">実行後は、承認待ち・エラーのある枝だけ自動で開く。0 件だった枝は薄く表示</div>
+        </div>
+        <div class="uses">開閉の状態はブラウザに保存し、JSON には入れません。</div>
+      </div>
+
+      <div class="idea">
+        <div class="idea-head"><span class="pin">C</span><div><h3>連携ノードの「中に入る」</h3><p>連携ノードをダブルクリックすると、そのプロファイルから先だけを画面いっぱいに表示します。上のパンくずで今どこにいるかがわかり、押せば戻れます。</p></div></div>
+        <div class="demo">
+          <div class="crumb"><span>全体</span><span class="sep">›</span><span>PR リスク判定</span><span class="sep">›</span><span class="route r-danger" style="padding:0 8px">block</span><span class="sep">›</span><b>コマンド安全ゲート</b><span class="btn" style="margin-left:auto">↩ 全体へ (Esc)</span></div>
+          <div style="display:flex;justify-content:center"><div class="node small sel"><div class="k"><span>↗ 連携</span><span>2 件が届く</span></div><div class="t">コマンド安全ゲート</div></div></div>
+          <div style="display:flex;justify-content:center;margin-top:10px;gap:10px">
+            <div class="node small" style="min-width:0"><div class="k"><span class="route r-danger" style="padding:0 6px">拒否</span></div><div class="t">⚙ 警告出力</div></div>
+            <div class="node small" style="min-width:0"><div class="k"><span class="route r-warn" style="padding:0 6px">承認待ち</span></div><div class="t">⚙ 承認待ちリスト</div></div>
+          </div>
+        </div>
+        <div class="uses">全体図はいつも 2 段ほどに収め、深い分岐は「入って見る」ものにします。</div>
+      </div>
+
+      <div class="idea">
+        <div class="idea-head"><span class="pin">D</span><div><h3>枝の幅は中身に合わせ、縮小マップで迷わない</h3><p>枝の幅を均等にせず、中身の多い枝だけ広く取ります。それでも収まらないときはズームと右下の縮小マップで移動し、アウトライン表示にも切り替えられます。</p></div></div>
+        <div class="demo">
+          <div class="row" style="align-items:flex-end;gap:14px;flex-wrap:nowrap">
+            <div class="lanes-w" style="flex:1">
+              <div style="flex:3"><span class="route r-danger">block</span><span class="b" style="font-size:10.5px">安全ゲート</span><div class="row" style="gap:4px;justify-content:center"><span class="route r-danger" style="padding:0 6px">拒否</span><span class="route r-warn" style="padding:0 6px">承認待ち</span></div></div>
+              <div style="flex:2"><span class="route r-warn">review</span><span class="b" style="font-size:10.5px">トリアージ ▸</span></div>
+              <div style="flex:1"><span class="route r-success" style="padding:0 6px">auto</span><span class="others" style="padding:0 5px">終了</span></div>
+            </div>
+            <div class="minimap"><i style="left:44px;top:6px"></i><i style="left:20px;top:20px"></i><i style="left:44px;top:20px"></i><i style="left:68px;top:20px"></i><i style="left:14px;top:36px"></i><i style="left:28px;top:36px"></i><i style="left:62px;top:36px"></i><i style="left:20px;top:50px"></i></div>
+          </div>
+        </div>
+        <div class="uses">縮小マップは枝が画面に収まらないときだけ出します。</div>
+      </div>
+
+    </div>
+
+    <div class="rules">
+      <div><b>同じプロファイルを 2 か所で使うとき</b>JSON 上は別々の設定なので、図でも別のノードにします。ノードに <span class="reuse">2 か所で使用</span> と出し、押すともう一方へ移動します。</div>
+      <div><b>深さの上限</b>5 段目のノードでは「＋ 連携」を押せないようにし、「連携は 5 段まで」と表示します。保存してから実行時にエラーになる、という流れをなくします。</div>
+      <div><b>ループの心配</b>JSON は木の形 (子は親の中に書く) なので、つながりが輪になることはありません。図も常に上から下へ一方向です。</div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= OUTLINE + RESULTS ================= -->
+<section id="views">
+  <div class="container">
+    <h2>図が苦手な人・狭い画面向けの「アウトライン表示」と結果テーブル</h2>
+    <p class="sub">キャンバスと同じデータを木の形でも出せるようにします。キーボードだけで操作したいときや、幅が狭いときの代わりの表示です。</p>
+    <div class="ideas">
+      <div class="idea">
+        <h4>アウトライン表示 (キャンバスと切り替え)</h4>
+        <div class="demo tree">
+          <div>① 入力 <span class="ty">script</span> → ② AI への入力 → ③ <b>PR リスク判定</b></div>
+          <div class="lvl1">
+            <div><span class="route r-danger">block</span> ↗ コマンド安全ゲート <span class="ty">連携</span></div>
+            <div class="lvl2">
+              <div><span class="route r-danger">拒否</span> ⚙ BLOCKED を警告出力 <span class="ty">確認あり</span></div>
+              <div><span class="route r-warn">承認待ち</span> ⚙ 承認待ちリスト出力 <span class="ty">確認あり</span></div>
+            </div>
+            <div><span class="route r-warn">review</span> ↗ 障害トリアージ <span class="ty">連携</span></div>
+            <div class="lvl2"><div><span class="route r-danger">不具合</span> ⚙ 不具合修正 PR 一覧 <span class="ty">確認あり</span></div></div>
+            <div><span class="route r-success">auto</span> <span style="color:var(--text-3)">記録して終了</span></div>
+            <div><span class="route r-purple">全件完了時</span> <span style="color:var(--text-3)">なし</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="idea">
+        <h4>結果テーブル (下から引き出すドロワー)</h4>
+        <div class="demo">
+          <div class="row" style="margin-bottom:8px"><span class="route r-danger">block 2</span><span class="route r-warn">review 1</span><span class="route r-success">auto 1</span><span class="btn" style="margin-left:auto">列</span><span class="btn">CSV · Excel · JSON</span></div>
+          <table class="tbl">
+            <tr><th>☐</th><th>ルート</th><th>連携先の結果</th><th>id</th><th>title</th></tr>
+            <tr><td>☐</td><td><span class="route r-danger">block</span></td><td>安全ゲート: 拒否</td><td>PR-101</td><td>本番DBの旧テーブル列…</td></tr>
+            <tr><td>☐</td><td><span class="route r-danger">block</span></td><td>安全ゲート: 拒否</td><td>PR-102</td><td>シークレットローテ…</td></tr>
+            <tr><td>☐</td><td><span class="route r-warn">review</span></td><td>トリアージ: 不具合</td><td>PR-103</td><td>注文バリデーション…</td></tr>
+            <tr><td>☐</td><td><span class="route r-success">auto</span></td><td>—</td><td>PR-104</td><td>README の誤字修正</td></tr>
+          </table>
+          <div class="uses" style="margin-top:8px">ルート列と連携先の結果を左端に固定。ルートのチップを押すと絞り込み。キャンバスの線を押しても同じ絞り込みになります。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= REFERENCES ================= -->
+<section id="refs">
+  <div class="container">
+    <h2>参考にする部品 (uistacks.dev)</h2>
+    <p class="sub">AI エージェント向けの部品から、パイプライン画面に当てはまる 6 つだけを選びました。</p>
+    <div class="refs">
+      <div class="ref"><div class="from">Workflow canvas</div><h3>編集できるフロー図</h3><div class="arrow">今のフロー図 + STEP 1〜4 → <b>改善 1・2</b></div></div>
+      <div class="ref"><div class="from">Agent run tree / Subagent tree</div><h3>入れ子のアウトライン</h3><div class="arrow">STEP 4 の入れ子カード → <b>アウトライン表示</b></div></div>
+      <div class="ref"><div class="from">Human checkpoint / Approval request</div><h3>承認待ちキュー</h3><div class="arrow">後続処理タブの「確認して実行」→ <b>改善 4</b></div></div>
+      <div class="ref"><div class="from">Source funnel</div><h3>件数の流れ</h3><div class="arrow">判定結果のサマリーチップ → <b>改善 3</b></div></div>
+      <div class="ref"><div class="from">Preflight checks</div><h3>実行前チェック</h3><div class="arrow">(新規、検査は既存データから) → <b>改善 7</b></div></div>
+      <div class="ref"><div class="from">Run schedule / Run logs / Trace waterfall</div><h3>きっかけ・ログ・足あと</h3><div class="arrow">AI作成/定期実行・実行ログタブ → <b>改善 6・7</b></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FEATURE MAP ================= -->
+<section id="map">
+  <div class="container">
+    <h2>機能の引っ越し先</h2>
+    <p class="sub">今できることは全部残します。置き場所が変わるだけです。</p>
+    <div class="map-wrap">
+      <table class="map">
+        <thead><tr><th>機能</th><th>今の場所</th><th>刷新後の場所</th></tr></thead>
+        <tbody>
+          <tr class="grp"><td colspan="3">入力・前処理</td></tr>
+          <tr><td>入力元 (フォルダ / ファイル / スクリプト / 前回結果)</td><td>STEP 1 のタブ</td><td><span class="arrow-r">→</span> ① 入力ノードのインスペクタ</td></tr>
+          <tr><td>フィルタと上限 (除外・含む文字・更新日時・サイズ・件数・文字数)</td><td>STEP 1 の「フィルタと上限」</td><td><span class="arrow-r">→</span> 同上の折りたたみ欄。設定中はノードに「フィルタ 3」と表示</td></tr>
+          <tr><td>参照ボタン / ブラウザから選択 / ファイルを選ぶ / アップロード解除</td><td>STEP 1</td><td><span class="arrow-r">→</span> ① 入力ノードのインスペクタ</td></tr>
+          <tr><td>前処理スクリプト (エンジン・テンプレート・ファイル読込・変数ヘルプ)</td><td>STEP 2</td><td><span class="arrow-r">→</span> ① 入力ノード「前処理」セクション</td></tr>
+          <tr><td>AI でスクリプト作成</td><td>STEP 2 / ヘッダー「AI作成」</td><td><span class="arrow-r">→</span> スクリプト欄の ✨ と実行バーの「✨ AI で作る」</td></tr>
+          <tr><td>AI 入力テンプレート・形式 (text/json)・フィールドチップ</td><td>STEP 2</td><td><span class="arrow-r">→</span> ② AI への入力ノード (補完と見本つき)</td></tr>
+          <tr><td>前処理をテスト・入力プレビュー</td><td>STEP 2 ボタン・入力プレビュータブ</td><td><span class="arrow-r">→</span> 実行バー「入力まで」+ ノードの「入力サンプル」タブ</td></tr>
+          <tr class="grp"><td colspan="3">判定・実行</td></tr>
+          <tr><td>判定プロファイルの選択・開く ↗・概要</td><td>STEP 3</td><td><span class="arrow-r">→</span> ③ 判定ノードのインスペクタ</td></tr>
+          <tr><td>Mock / Live</td><td>ヘッダー</td><td><span class="arrow-r">→</span> 実行バー (変わらず)</td></tr>
+          <tr><td>一括判定実行 / 停止</td><td>ヘッダーと STEP 3 の 2 か所</td><td><span class="arrow-r">→</span> 実行バーの 1 か所</td></tr>
+          <tr><td>後処理も実行 ☑</td><td>STEP 3</td><td><span class="arrow-r">→</span> 実行バー「判定まで / 後続処理まで」</td></tr>
+          <tr><td>定期実行 (間隔・モード・自動スクリプト許可)</td><td>「AI作成 / 定期実行」モーダル</td><td><span class="arrow-r">→</span> 図の先頭の「きっかけ」ノード</td></tr>
+          <tr class="grp"><td colspan="3">後続処理</td></tr>
+          <tr><td>ルートごとの処理追加 / 全件完了時の処理</td><td>STEP 4 のレーン</td><td><span class="arrow-r">→</span> 各枝の「＋」と図の末尾「＋ 全件完了時の処理」</td></tr>
+          <tr><td>発動タイミング・対象ルート</td><td>編集カード</td><td><span class="arrow-r">→</span> 枝の位置そのもので決まる (インスペクタでも変更可)</td></tr>
+          <tr><td>処理の種類 (別プロファイル / スクリプト)・実行単位・確認あり・メモ</td><td>編集カード</td><td><span class="arrow-r">→</span> 処理ノードのインスペクタ</td></tr>
+          <tr><td>連携先の入れ子の処理</td><td>「後続 N 件」の奥</td><td><span class="arrow-r">→</span> 連携ノードの下に枝として表示。深い枝は閉じて始め、中に入って見ることもできる</td></tr>
+          <tr><td>有効 / 無効・今すぐ実行・削除</td><td>カードのチェック・ボタン</td><td><span class="arrow-r">→</span> ノードのホバーメニューとインスペクタ</td></tr>
+          <tr><td>確認して実行</td><td>後続処理タブ</td><td><span class="arrow-r">→</span> 実行バー「⏸ 承認待ち」</td></tr>
+          <tr class="grp"><td colspan="3">結果</td></tr>
+          <tr><td>ルート絞り込み・検索・列の表示設定</td><td>判定結果タブ</td><td><span class="arrow-r">→</span> 結果ドロワー (ルート列は左端に固定)</td></tr>
+          <tr><td>実行履歴の切り替え</td><td>判定結果タブのセレクト</td><td><span class="arrow-r">→</span> 結果ドロワーの見出し (選ぶと図の件数も切り替わる)</td></tr>
+          <tr><td>CSV / Excel / JSON 出力</td><td>判定結果タブ</td><td><span class="arrow-r">→</span> 結果ドロワー</td></tr>
+          <tr><td>選択行: 再実行・別プロファイルで実行・スクリプト実行・次の入力に使う</td><td>選択バー</td><td><span class="arrow-r">→</span> 結果ドロワーの選択バー (変わらず)</td></tr>
+          <tr><td>行の詳細・テストに追加</td><td>行クリック</td><td><span class="arrow-r">→</span> 足あとパネル (改善 6)</td></tr>
+          <tr><td>実行ログ</td><td>実行ログタブ</td><td><span class="arrow-r">→</span> 結果ドロワーの「ログ」タブ + 各ノードの「結果」タブで絞り込み表示</td></tr>
+          <tr class="grp"><td colspan="3">パイプライン自体</td></tr>
+          <tr><td>名前・ID・説明 / 新規・複製・削除</td><td>「基本情報」ポップオーバー</td><td><span class="arrow-r">→</span> 実行バーのタイトルクリックと「⋯」メニュー</td></tr>
+          <tr><td>未保存バッジ・保存</td><td>ヘッダー</td><td><span class="arrow-r">→</span> 実行バー (変わらず)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ROADMAP ================= -->
+<section id="roadmap">
+  <div class="container">
+    <h2>進め方</h2>
+    <p class="sub">JSON の形は変えずに進められます。効果が大きく手間の小さいものから順に入れます。</p>
+    <div class="road">
+      <div class="phase">
+        <h3>フェーズ 1 · すぐ効く</h3>
+        <div class="eff">既存画面の手直し</div>
+        <ul>
+          <li>実行ボタンを 1 つにし、実行範囲の区切りボタンを追加</li>
+          <li>「⏸ 承認待ち N」ボタンを実行バーに出す</li>
+          <li>後続処理の結果を、フラットな一覧から親つきの木に</li>
+          <li>結果表のルート列を左端に固定</li>
+          <li>「AI作成」と「定期実行」を分ける</li>
+        </ul>
+      </div>
+      <div class="phase">
+        <h3>フェーズ 2 · 本体</h3>
+        <div class="eff">画面構成の入れ替え</div>
+        <ul>
+          <li>縦に流れるキャンバス (SVG を作り直し)</li>
+          <li>処理のないルートをチップにまとめる・深い枝を閉じる (分岐 A・B)</li>
+          <li>右インスペクタに STEP 1〜4 の入力欄を移す</li>
+          <li>アウトライン表示との切り替え</li>
+          <li>サブタブを結果ドロワーにまとめる</li>
+        </ul>
+      </div>
+      <div class="phase">
+        <h3>フェーズ 3 · 仕上げ</h3>
+        <div class="eff">わかりやすさを足す</div>
+        <ul>
+          <li>実行結果を図に重ねる (線の件数・状態バッジ)</li>
+          <li>テンプレートの <code>{{</code> 補完と見本表示</li>
+          <li>1 件ごとの足あとパネル</li>
+          <li>実行前チェック</li>
+          <li>連携ノードの中に入る表示・縮小マップ (分岐 C・D)</li>
+          <li>ノードのドラッグで並べ替え<span class="opt">任意</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="container">Decision Studio · パイプライン画面 UI/UX 刷新案 · 2026-12-18 · 関連: <a href="ux-navigation-proposal.html">導線改善案 A〜D</a></div>
+</footer>
+
+</body>
+</html>

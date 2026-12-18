@@ -144,8 +144,43 @@ output_records = rows`
     listLoaded: false,
     profileCache: new Map(),
     openSteps: new Set(['input', 'decision', 'post']),
-    expandedPostActions: new Set()
+    expandedPostActions: new Set(),
+    folders: [],
+    expandedFolders: loadExpandedPipelineFolders(),
+    newDraftFolder: '',
+    runScope: localStorage.getItem('ds.pipeRunScope') || 'post',
+    view: localStorage.getItem('ds.pipeView') === 'outline' ? 'outline' : 'canvas',
+    sel: { kind: 'step', step: 'decision' },
+    canvasRoot: '',
+    canvasOpen: new Set(),
+    canvasClosed: new Set(),
+    drawerOpen: false,
+    trail: null,
+    dragPath: null,
+    minimapScale: 0,
+    lastIssues: [],
+    tplSuggest: null,
+    tplAssistInstalled: false,
+    centerPending: true,
+    zoom: 1,
+    fullscreen: false,
+    pan: null
   };
+
+  function loadExpandedPipelineFolders() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('ds.pipeExpandedFolders') || 'null');
+      return Array.isArray(raw) ? new Set(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveExpandedPipelineFolders() {
+    try {
+      localStorage.setItem('ds.pipeExpandedFolders', JSON.stringify([...(pState.expandedFolders || [])]));
+    } catch { /* ignore */ }
+  }
 
   function createBlankPipeline() {
     const profileKey = state?.selectedKey || '';
@@ -197,6 +232,9 @@ output_records = rows`
       return;
     }
     pState.initialized = true;
+    applyRunScopeUi();
+    installTemplateAssist();
+    installCanvasViewport();
     await Promise.all([loadPipelinesList(), loadPipelineRunsList()]);
     const preferred = preferredKey && pState.pipelines.find(d => d.pipelineKey === preferredKey);
     if (preferred) {
@@ -210,15 +248,16 @@ output_records = rows`
       renderPipelineForm();
       await ensurePipelineProfilesLoaded();
     }
-    renderPipelineFlowDiagram();
+    setPipelineView(pState.view);
   }
 
   async function loadPipelinesList() {
-    try {
-      pState.pipelines = await api('/api/pipelines');
-    } catch {
-      pState.pipelines = [];
-    }
+    const [pipelines, folders] = await Promise.all([
+      api('/api/pipelines').catch(() => []),
+      api('/api/pipeline-folders').catch(() => [])
+    ]);
+    pState.pipelines = pipelines || [];
+    pState.folders = folders || [];
     pState.listLoaded = true;
     renderPipelineSelect();
   }
@@ -255,9 +294,10 @@ output_records = rows`
     return true;
   }
 
-  async function newPipelineFromSidebar() {
+  async function newPipelineFromSidebar(folder = '') {
     if (state?.view !== 'pipeline' && typeof navigateTo === 'function') await navigateTo('pipeline');
     if (!(await confirmLeavePipeline())) return;
+    pState.newDraftFolder = typeof folder === 'string' ? folder : '';
     createNewPipelineDraft();
   }
 
@@ -320,14 +360,103 @@ output_records = rows`
 
   const PIPELINE_TREE_ICON = '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="4.5" height="4" rx="1"></rect><rect x="8" y="8" width="4.5" height="4" rx="1"></rect><rect x="13" y="12" width="4.5" height="4" rx="1"></rect><path d="M7 6h2.5v2M12.5 10H15v2"></path></svg>';
 
+  /* Sidebar tree: folders (including empty ones) + pipelines, same look as the profile tree. */
+  function buildPipelineTreeNodes() {
+    const root = { children: [] };
+    const folderNodes = new Map([['', root]]);
+    const ensureFolder = path => {
+      if (folderNodes.has(path)) return folderNodes.get(path);
+      const idx = path.lastIndexOf('/');
+      const parent = ensureFolder(idx >= 0 ? path.slice(0, idx) : '');
+      const node = { kind: 'folder', name: idx >= 0 ? path.slice(idx + 1) : path, path, children: [] };
+      parent.children.push(node);
+      folderNodes.set(path, node);
+      return node;
+    };
+    for (const f of pState.folders || []) ensureFolder(f);
+    for (const doc of pState.pipelines) {
+      const folder = doc.folderPath || '';
+      ensureFolder(folder).children.push({ kind: 'pipeline', name: doc.pipeline?.name || doc.pipelineKey, path: doc.pipelineKey, doc });
+    }
+    const sortNodes = nodes => {
+      nodes.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'folder' ? -1 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+      nodes.forEach(n => n.children && sortNodes(n.children));
+    };
+    sortNodes(root.children);
+    return root.children;
+  }
+
+  function pipelineNodeMatches(node, filter) {
+    if (!filter) return true;
+    if (node.name.toLowerCase().includes(filter) || node.path.toLowerCase().includes(filter)) return true;
+    return node.kind === 'folder' && node.children.some(c => pipelineNodeMatches(c, filter));
+  }
+
+  function isPipelineFolderExpanded(path) {
+    // First visit (nothing saved yet): every folder starts open.
+    return pState.expandedFolders ? pState.expandedFolders.has(path) : true;
+  }
+
+  function togglePipelineFolder(path) {
+    if (!pState.expandedFolders) pState.expandedFolders = new Set(pState.folders || []);
+    if (pState.expandedFolders.has(path)) pState.expandedFolders.delete(path);
+    else pState.expandedFolders.add(path);
+    saveExpandedPipelineFolders();
+    renderPipelineTree();
+  }
+
+  function expandPipelineFolderPath(path) {
+    if (!path) return;
+    if (!pState.expandedFolders) pState.expandedFolders = new Set(pState.folders || []);
+    const parts = path.split('/');
+    for (let i = 1; i <= parts.length; i++) pState.expandedFolders.add(parts.slice(0, i).join('/'));
+    saveExpandedPipelineFolders();
+  }
+
+  function renderPipelineTreeNodes(nodes, depth, filter, onView) {
+    const icons = typeof TREE_ICONS !== 'undefined' ? TREE_ICONS : {};
+    let html = '';
+    for (const node of nodes) {
+      if (!pipelineNodeMatches(node, filter)) continue;
+      const indent = depth * 14 + 8;
+      const safePath = esc(node.path);
+      if (node.kind === 'folder') {
+        const expanded = filter ? true : isPipelineFolderExpanded(node.path);
+        html += `<div class="tree-item" style="padding-left:${indent}px;" role="treeitem" aria-expanded="${expanded}" onclick="togglePipelineFolder('${safePath}')">
+            <span class="tree-caret ${expanded ? 'is-open' : ''}" aria-hidden="true">${icons.chevron || ''}</span>
+            <span class="tree-icon" aria-hidden="true">${expanded ? (icons.folderOpen || '') : (icons.folder || '')}</span>
+            <span class="tree-label" title="${esc(node.name)}">${esc(node.name)}</span>
+            <span class="tree-row-actions" onclick="event.stopPropagation()">
+              <button class="tree-mini-btn" title="${esc(t('pipe.newInFolder'))}" aria-label="${esc(t('pipe.newInFolder'))}" onclick="newPipelineFromSidebar('${safePath}')">${icons.plus || '+'}</button>
+              <button class="tree-mini-btn" title="${esc(t('tree.newSubfolder'))}" aria-label="${esc(t('tree.newSubfolder'))}" onclick="openCreateFolderModal('${safePath}', 'pipeline')">${icons.folderPlus || ''}</button>
+              <button class="tree-mini-btn" title="${esc(t('tree.renameFolder'))}" aria-label="${esc(t('tree.renameFolder'))}" onclick="openRenameFolderModal('${safePath}', 'pipeline')">${icons.pencil || ''}</button>
+              <button class="tree-mini-btn" title="${esc(t('tree.deleteFolder'))}" aria-label="${esc(t('tree.deleteFolder'))}" onclick="confirmDeleteFolder('${safePath}', 'pipeline')">${icons.trash || ''}</button>
+            </span>
+          </div>`;
+        if (expanded && node.children.length) html += renderPipelineTreeNodes(node.children, depth + 1, filter, onView);
+      } else {
+        const selected = onView && node.path === pState.currentKey;
+        const sched = node.doc?.pipeline?.schedule?.enabled;
+        html += `<div class="tree-item ${selected ? 'selected' : ''}" role="treeitem" style="padding-left:${indent + 12}px;" onclick="navigateTo('pipeline', '${safePath}')">
+            <span class="tree-icon" aria-hidden="true">${PIPELINE_TREE_ICON}</span>
+            <span class="tree-label" title="${esc(node.name)}&#10;${safePath}">${esc(node.name)}</span>
+            ${sched ? `<span class="tree-meta" title="${esc(t('pipe.schedOnTitle'))}">⏱</span>` : ''}
+            <span class="tree-row-actions" onclick="event.stopPropagation()">
+              <button class="tree-mini-btn" title="${esc(t('common.duplicate'))}" aria-label="${esc(t('common.duplicate'))}" onclick="openTransferProfileModal('duplicate', '${safePath}', 'pipeline')">${icons.copy || ''}</button>
+              <button class="tree-mini-btn" title="${esc(t('tree.move'))}" aria-label="${esc(t('tree.move'))}" onclick="openTransferProfileModal('move', '${safePath}', 'pipeline')">${icons.move || ''}</button>
+              <button class="tree-mini-btn" title="${esc(t('common.delete'))}" aria-label="${esc(t('common.delete'))}" onclick="confirmDeletePipelineKey('${safePath}')">${icons.trash || ''}</button>
+            </span>
+          </div>`;
+      }
+    }
+    return html;
+  }
+
   function renderPipelineTree() {
     const el = document.getElementById('pipelineTree');
     if (!el) return;
     const filter = (document.getElementById('treeFilterInput')?.value || '').trim().toLowerCase();
     const onView = state?.view === 'pipeline';
-    const items = pState.pipelines.filter(doc => !filter
-      || (doc.pipeline?.name || '').toLowerCase().includes(filter)
-      || doc.pipelineKey.toLowerCase().includes(filter));
     let html = '';
     if (pState.initialized && !pState.currentKey) {
       html += `<div class="tree-item ${onView ? 'selected' : ''}" role="treeitem" style="padding-left:8px;">
@@ -336,16 +465,76 @@ output_records = rows`
           <span class="tree-meta">${esc(t('pipe.draftBadge'))}</span>
         </div>`;
     }
-    html += items.map(doc => {
-      const selected = onView && doc.pipelineKey === pState.currentKey;
-      const key = esc(doc.pipelineKey);
-      const name = doc.pipeline?.name || doc.pipelineKey;
-      return `<div class="tree-item ${selected ? 'selected' : ''}" role="treeitem" style="padding-left:8px;" onclick="navigateTo('pipeline', '${key}')">
-          <span class="tree-icon" aria-hidden="true">${PIPELINE_TREE_ICON}</span>
-          <span class="tree-label" title="${esc(name)}&#10;${key}">${esc(name)}</span>
-        </div>`;
-    }).join('');
+    html += renderPipelineTreeNodes(buildPipelineTreeNodes(), 0, filter, onView);
     el.innerHTML = html || `<div class="muted small" style="padding:14px;">${esc(t(filter ? 'tree.noMatch' : 'pipe.noneYet'))}</div>`;
+  }
+
+  function collectPipelineFolderPaths() {
+    const set = new Set(pState.folders || []);
+    for (const doc of pState.pipelines) if (doc.folderPath) set.add(doc.folderPath);
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }
+
+  /* Called from the shared folder / transfer modals in app.js (scope "pipeline"). */
+  async function submitPipelineFolderChange(mode, sourcePath, value) {
+    if (mode === 'create') {
+      const res = await api('/api/pipeline-folders', { method: 'POST', body: JSON.stringify({ path: value }) });
+      pState.folders = res.folders || [];
+      expandPipelineFolderPath(res.path);
+      renderPipelineTree();
+      return res.path;
+    }
+    const res = await api('/api/pipeline-folders/rename', {
+      method: 'POST',
+      body: JSON.stringify({ sourcePath, targetPath: value })
+    });
+    pState.folders = res.folders || [];
+    pState.pipelines = res.pipelines || pState.pipelines;
+    if (pState.currentKey && pState.currentKey.startsWith(sourcePath + '/')) {
+      pState.currentKey = res.path + pState.currentKey.slice(sourcePath.length);
+      setVal('pipelineKeyInput', pState.currentKey);
+      markPipelineClean();
+    }
+    expandPipelineFolderPath(res.path);
+    renderPipelineSelect();
+    return res.path;
+  }
+
+  async function deletePipelineFolder(path) {
+    const res = await api(`/api/pipeline-folders?path=${encodeURIComponent(path)}&recursive=true`, { method: 'DELETE' });
+    pState.folders = res.folders || [];
+    pState.pipelines = res.pipelines || [];
+    if (pState.currentKey && pState.currentKey.startsWith(path + '/')) {
+      createNewPipelineDraft();
+    } else {
+      renderPipelineSelect();
+    }
+  }
+
+  async function submitPipelineTransfer(mode, sourceKey, targetKey) {
+    const endpoint = mode === 'duplicate' ? '/api/pipelines/duplicate' : '/api/pipelines/move';
+    if (mode === 'move' && sourceKey === pState.currentKey && isPipelineDirty() && !(await confirmLeavePipeline())) return null;
+    const res = await api(endpoint, { method: 'POST', body: JSON.stringify({ sourceKey, targetKey }) });
+    pState.pipelines = res.pipelines || pState.pipelines;
+    if (res.folders) pState.folders = res.folders;
+    expandPipelineFolderPath(res.document.folderPath || '');
+    if (mode === 'duplicate' || sourceKey === pState.currentKey) {
+      loadPipelineIntoForm(res.document);
+      if (typeof navigateTo === 'function' && state?.view !== 'pipeline') await navigateTo('pipeline', res.document.pipelineKey);
+    } else {
+      renderPipelineSelect();
+    }
+    return res.document.pipelineKey;
+  }
+
+  function confirmDeletePipelineKey(key) {
+    openConfirmModal(t('common.delete'), t('pipe.deleteConfirm', { key }), async () => {
+      const res = await api(`/api/pipelines/${encodeURIComponent(key)}`, { method: 'DELETE' });
+      pState.pipelines = res.pipelines || [];
+      if (key === pState.currentKey) createNewPipelineDraft();
+      else renderPipelineSelect();
+      showToast(t('pipe.toastDeleted', { key }));
+    });
   }
 
   async function loadPipelineRunsList() {
@@ -550,15 +739,27 @@ output_records = rows`
     pState.hiddenColumns = new Set();
     pState.openSteps = new Set(['input', 'decision', 'post']);
     pState.expandedPostActions.clear();
+    pState.canvasRoot = '';
+    pState.canvasOpen.clear();
+    pState.canvasClosed.clear();
+    pState.trail = null;
+    pState.selectedRecordIndex = -1;
+    pState.centerPending = true;
+    pState.sel = { kind: 'step', step: 'input' };
     applyOpenStepsToDom();
     switchPipelineSubTab('setup');
     renderPipelineSelect();
     renderPipelineForm();
+    if (pState.newDraftFolder) {
+      setVal('pipelineKeyInput', `${pState.newDraftFolder}/${pState.pipeline.id}`);
+      expandPipelineFolderPath(pState.newDraftFolder);
+      pState.newDraftFolder = '';
+    }
     renderPreviewTable();
     renderPipelineResultsTable();
     renderPostResults();
     renderPipelineLogs();
-    renderPipelineFlowDiagram();
+    applyPipelineSelection();
     markPipelineClean();
     ensurePipelineProfilesLoaded();
     document.getElementById('pipelineMetaMenu')?.setAttribute('open', '');
@@ -566,6 +767,7 @@ output_records = rows`
 
   function loadPipelineIntoForm(doc) {
     pState.currentKey = doc.pipelineKey;
+    if (pState.expandedFolders && doc.folderPath) expandPipelineFolderPath(doc.folderPath);
     pState.pipeline = cloneJson(doc.pipeline);
     pState.pipeline.input = pState.pipeline.input || createBlankPipeline().input;
     pState.pipeline.preprocess = pState.pipeline.preprocess || createBlankPipeline().preprocess;
@@ -578,6 +780,13 @@ output_records = rows`
     pState.selectedRecordIds.clear();
     pState.openSteps = new Set(['input', 'decision', 'post']);
     pState.expandedPostActions.clear();
+    pState.canvasRoot = '';
+    pState.canvasOpen.clear();
+    pState.canvasClosed.clear();
+    pState.trail = null;
+    pState.selectedRecordIndex = -1;
+    pState.centerPending = true;
+    pState.sel = { kind: 'step', step: 'decision' };
     applyOpenStepsToDom();
     switchPipelineSubTab('setup');
     document.getElementById('pipelineMetaMenu')?.removeAttribute('open');
@@ -587,7 +796,7 @@ output_records = rows`
     renderPipelineResultsTable();
     renderPostResults();
     renderPipelineLogs();
-    renderPipelineFlowDiagram();
+    applyPipelineSelection();
     markPipelineClean();
     ensurePipelineProfilesLoaded();
   }
@@ -674,6 +883,7 @@ output_records = rows`
     setChecked('pipeSchedAllowScripts', !!sched.allowAutoScripts);
     setVal('pipeSchedInterval', String(sched.intervalMinutes || 60));
     setVal('pipeSchedMode', sched.mode || 'mock');
+    updateScheduleButton();
 
     refreshProfileSelects();
     renderPipelineRunsSelects();
@@ -743,9 +953,11 @@ output_records = rows`
     p.schedule.allowAutoScripts = !!document.getElementById('pipeSchedAllowScripts')?.checked;
     p.schedule.intervalMinutes = Math.max(1, Number(document.getElementById('pipeSchedInterval')?.value || 60));
     p.schedule.mode = document.getElementById('pipeSchedMode')?.value || 'mock';
+    updateScheduleButton();
 
     updateProfileSummaryLabel();
     updateStepperBadges();
+    renderPipelineFlowDiagram();
     updatePipelineDirtyUi();
   }
 
@@ -976,8 +1188,11 @@ output_records = rows`
   /* Preprocess & Run */
   async function runPipelinePreprocessOnly() {
     syncPipelineFromForm();
+    if (!guardPipelineRun('input')) return;
     const btn = document.getElementById('pipelinePreprocessBtn');
+    const headBtn = document.getElementById('pipelineRunBtn');
     setBusy(btn, true);
+    setBusy(headBtn, true);
     try {
       const res = await api('/api/pipelines/preprocess', {
         method: 'POST',
@@ -1002,21 +1217,26 @@ output_records = rows`
       showToast(t('pipe.toastPreErr', { msg: e.message }), true);
     } finally {
       setBusy(btn, false);
+      setBusy(headBtn, false);
     }
   }
 
+  /* The single Run button: the header's run-scope switch decides how far the run goes. */
   async function runFullPipeline() {
+    if (pState.runScope === 'input') {
+      await runPipelinePreprocessOnly();
+      return;
+    }
     syncPipelineFromForm();
+    if (!guardPipelineRun(pState.runScope === 'decision' ? 'decision' : 'all')) return;
     const btn = document.getElementById('pipelineRunBtn');
-    const stepBtn = document.getElementById('pipelineStepRunBtn');
     const cancelBtn = document.getElementById('pipelineCancelBtn');
     setBusy(btn, true);
-    setBusy(stepBtn, true);
     cancelBtn?.classList.remove('hidden');
     pState.abortController = new AbortController();
 
     const useProfileDraft = state?.doc && state.doc.profileKey === pState.pipeline.profileKey ? state.doc.profile : null;
-    const autoPost = !!document.getElementById('pipeAutoPostActions')?.checked;
+    const autoPost = pState.runScope !== 'decision';
 
     try {
       const res = await api('/api/pipelines/run', {
@@ -1037,6 +1257,7 @@ output_records = rows`
       });
 
       pState.runResult = res;
+      pState.trail = null;
       pState.currentRunId = res.runId || '';
       pState.selectedRecordIds.clear();
 
@@ -1064,7 +1285,6 @@ output_records = rows`
     } finally {
       pState.abortController = null;
       setBusy(btn, false);
-      setBusy(stepBtn, false);
       cancelBtn?.classList.add('hidden');
     }
   }
@@ -1098,6 +1318,7 @@ output_records = rows`
 
   /* Preview Table */
   function renderPreviewTable() {
+    renderTemplateSample();
     const pre = pState.previewResult;
     const countEl = document.getElementById('pipePreviewCount');
     const hintEl = document.getElementById('pipePreStatusHint');
@@ -1240,12 +1461,12 @@ output_records = rows`
     thead.innerHTML = `<tr>
       <th style="width:34px;"><input type="checkbox" ${allFilteredSelected ? 'checked' : ''} onchange="toggleSelectAllFiltered(this.checked)" aria-label="Select all" /></th>
       <th style="width:42px;">#</th>
-      <th>${esc(t('pipe.colSource'))}</th>
-      ${visibleInputCols.map(c => `<th>${esc(c)}</th>`).join('')}
-      ${visibleQCols.map(q => `<th>${esc(q.name)}</th>`).join('')}
       <th>${esc(t('pipe.colRoute'))}</th>
       ${showChained ? `<th>${esc(t('pipe.colChained'))}</th>` : ''}
       <th>${esc(t('pipe.colStatus'))}</th>
+      <th>${esc(t('pipe.colSource'))}</th>
+      ${visibleInputCols.map(c => `<th>${esc(c)}</th>`).join('')}
+      ${visibleQCols.map(q => `<th>${esc(q.name)}</th>`).join('')}
       <th style="width:136px;">${esc(t('tests.colActions'))}</th>
     </tr>`;
 
@@ -1264,12 +1485,12 @@ output_records = rows`
       return `<tr class="batch-row-clickable ${selected}" onclick="selectPipelineRecord(${idx})">
         <td onclick="event.stopPropagation()"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleSelectPipelineRecord('${esc(r.recordId)}', this.checked)" /></td>
         <td class="mono">${r.index}</td>
-        <td class="mono" title="${esc(r.source)}">${esc(r.source)}</td>
-        ${visibleInputCols.map(c => `<td title="${esc(formatFieldVal(r.fields, c))}">${esc(formatFieldVal(r.fields, c))}</td>`).join('')}
-        ${visibleQCols.map(q => `<td class="mono">${esc(formatQuestionCell(exec, q.name))}</td>`).join('')}
         <td>${routeHtml}</td>
         ${showChained ? `<td>${chainedHtml || '-'}</td>` : ''}
         <td><span class="badge ${statusBadge}">${esc(r.status.toUpperCase())}</span></td>
+        <td class="mono" title="${esc(r.source)}">${esc(r.source)}</td>
+        ${visibleInputCols.map(c => `<td title="${esc(formatFieldVal(r.fields, c))}">${esc(formatFieldVal(r.fields, c))}</td>`).join('')}
+        ${visibleQCols.map(q => `<td class="mono">${esc(formatQuestionCell(exec, q.name))}</td>`).join('')}
         <td onclick="event.stopPropagation()">
           ${exec ? `<button class="btn btn-default btn-sm" type="button" onclick="selectPipelineRecord(${idx})">${esc(t('batch.showFlow'))}</button>
                     <button class="btn btn-default btn-sm" type="button" onclick="addPipelineRecordAsTest(${idx})">${esc(t('batch.addTest'))}</button>` : '-'}
@@ -1381,6 +1602,7 @@ output_records = rows`
       if (typeof renderExecutionSummary === 'function') renderExecutionSummary();
     }
     renderPipelineResultsTable();
+    renderRecordTrail();
   }
 
   function addPipelineRecordAsTest(idx) {
@@ -1560,7 +1782,7 @@ output_records = rows`
     return act.id;
   }
 
-  function addPipelinePostActionForRoute(trigger = 'route', routeId = '', parentPath = '') {
+  function addPipelinePostActionForRoute(trigger = 'route', routeId = '', parentPath = '', actionType = 'script') {
     let targetList;
     let profileKey;
     if (parentPath) {
@@ -1582,14 +1804,14 @@ output_records = rows`
       id: newId,
       trigger,
       routeId: resolvedRouteId,
-      actionType: 'script',
+      actionType: actionType === 'profile' ? 'profile' : 'script',
       executionMode: 'batch',
       enabled: true,
       requireConfirmation: true,
       targetProfileKey: '',
       contextTemplate: '',
       scriptEngine: 'powershell',
-      script: '$Records | Export-Csv -Path "decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"',
+      script: actionType === 'profile' ? '' : '$Records | Export-Csv -Path "decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"',
       timeoutSec: 60,
       description: '',
       postActions: []
@@ -1597,8 +1819,14 @@ output_records = rows`
     pState.openSteps.add('post');
     applyOpenStepsToDom();
     pState.expandedPostActions.add(newId);
-    renderPostActionsEditor();
-    renderPipelineFlowDiagram();
+    if (parentPath) {
+      const parentAct = getActionByPath(parentPath);
+      if (parentAct) { pState.canvasClosed.delete(parentAct.id); pState.canvasOpen.add(parentAct.id); }
+    }
+    const newPath = parentPath ? `${parentPath}.${targetList.length - 1}` : String(targetList.length - 1);
+    pState.sel = { kind: 'action', path: newPath };
+    applyPipelineSelection();
+    if (actionType === 'profile') ensurePipelineProfilesLoaded();
     updateStepperBadges();
     updatePipelineDirtyUi();
   }
@@ -1614,8 +1842,25 @@ output_records = rows`
     const removed = list[idx];
     if (removed?.id) pState.expandedPostActions.delete(removed.id);
     list.splice(idx, 1);
-    renderPostActionsEditor();
-    renderPipelineFlowDiagram();
+    const parent = parentPathOf(path);
+    // Anything at or after the removed index in the same list (and their subtrees) has shifted paths.
+    const removedSegs = String(path).split('.');
+    const level = removedSegs.length - 1;
+    const removedIdx = Number(removedSegs[level]);
+    const under = q => {
+      const segs = String(q).split('.');
+      if (segs.length <= level) return false;
+      if (segs.slice(0, level).join('.') !== removedSegs.slice(0, level).join('.')) return false;
+      return Number(segs[level]) >= removedIdx;
+    };
+    if (pState.canvasRoot && under(pState.canvasRoot)) pState.canvasRoot = parent && getActionByPath(parent) ? parent : '';
+    if (pState.sel?.kind === 'action' && under(pState.sel.path)) {
+      pState.sel = removed?.trigger === 'complete'
+        ? { kind: 'complete', parentPath: parent }
+        : { kind: 'route', parentPath: parent, routeId: removed?.routeId || '' };
+    }
+    pState.trail = null;
+    applyPipelineSelection();
     updateStepperBadges();
     updatePipelineDirtyUi();
   }
@@ -1629,9 +1874,10 @@ output_records = rows`
     renderPostActionsEditor();
   }
 
-  function renderPostActionCardHtml(act, actionPath, routes, profiles, isUnmatched, depth, ancestorProfileKeys) {
+  function renderPostActionCardHtml(act, actionPath, routes, profiles, isUnmatched, depth, ancestorProfileKeys, opts = {}) {
     const aid = ensureActionId(act, actionPath);
-    const expanded = pState.expandedPostActions.has(aid) || isUnmatched;
+    const insp = !!opts.inspector;
+    const expanded = insp || pState.expandedPostActions.has(aid) || isUnmatched;
     if (isUnmatched) pState.expandedPostActions.add(aid);
     const enabled = act.enabled !== false;
     const isRoute = (act.trigger || 'route') === 'route';
@@ -1675,7 +1921,15 @@ output_records = rows`
     const profileOptions = profiles.map(p => `<option value="${esc(p.key)}">${esc(p.name)} (${esc(p.key)})</option>`).join('');
 
     let nestedHtml = '';
-    if (expanded && actType === 'profile') {
+    if (insp && actType === 'profile') {
+      nestedHtml = !act.targetProfileKey
+        ? `<div class="muted small pipe-nested-note">${esc(t('pipe.nestedPickProfileFirst'))}</div>`
+        : `<div class="pipe-insp-nested">
+            <span class="muted small">${esc(t('pipe.inspNestedHint'))}</span>
+            ${chainedPreviewHtml}
+            <button class="btn btn-default btn-sm" type="button" onclick="enterPipelineCanvas('${safePath}')">${esc(t('pipe.inspEnter'))}</button>
+          </div>`;
+    } else if (expanded && actType === 'profile') {
       if (!act.targetProfileKey) {
         nestedHtml = `<div class="muted small pipe-nested-note">${esc(t('pipe.nestedPickProfileFirst'))}</div>`;
       } else if (ancestorProfileKeys.has(act.targetProfileKey)) {
@@ -1697,21 +1951,21 @@ output_records = rows`
     }
 
     return `
-      <div class="pipe-post-card ${expanded ? '' : 'is-collapsed'} ${enabled ? '' : 'is-disabled'} ${isUnmatched ? 'has-warning' : ''}" data-post-path="${safePath}">
+      <div class="pipe-post-card ${insp ? 'is-inspector' : ''} ${expanded ? '' : 'is-collapsed'} ${enabled ? '' : 'is-disabled'} ${isUnmatched ? 'has-warning' : ''}" data-post-path="${safePath}">
         <div class="pipe-post-head">
           <label class="pipe-post-enable" title="Enabled" onclick="event.stopPropagation()">
             <input type="checkbox" ${enabled ? 'checked' : ''} onchange="updatePostActionField('${safePath}', 'enabled', this.checked)" />
           </label>
-          <button type="button" class="pipe-post-summary-btn" onclick="togglePostActionCard('${esc(aid)}')">
+          <button type="button" class="pipe-post-summary-btn" onclick="${insp ? '' : `togglePostActionCard('${esc(aid)}')`}">
             <span class="pipe-post-branch" aria-hidden="true">↳</span>
             <span class="pipe-post-type-pill">${esc(typeIcon)} ${esc(typeLabel)}</span>
             ${nestedBadgeHtml}
             ${act.description ? `<span class="pipe-post-desc">${esc(act.description)}</span>` : ''}
             ${!enabled ? `<span class="pipe-opt-badge">${esc(t('pipe.disabledBadge'))}</span>` : ''}
-            ${chainedPreviewHtml}
+            ${insp ? '' : chainedPreviewHtml}
           </button>
           <div class="panel-head-actions">
-            <button class="btn btn-default btn-sm" type="button" onclick="togglePostActionCard('${esc(aid)}')">${esc(t(expanded ? 'pipe.closeAction' : 'pipe.editAction'))}</button>
+            ${insp ? '' : `<button class="btn btn-default btn-sm" type="button" onclick="togglePostActionCard('${esc(aid)}')">${esc(t(expanded ? 'pipe.closeAction' : 'pipe.editAction'))}</button>`}
             <button class="btn btn-default btn-sm" type="button" ${hasRunResults ? '' : 'disabled'} title="${esc(hasRunResults ? t('pipe.postRunNow') : t('pipe.runNowNeedResults'))}" onclick="runConfiguredPostActionNow('${safePath}')">${esc(t('pipe.postRunNow'))}</button>
             <button class="icon-btn" type="button" onclick="removePipelinePostAction('${safePath}')" title="${esc(t('common.delete'))}">✕</button>
           </div>
@@ -1758,7 +2012,7 @@ output_records = rows`
                 </label>
                 <label class="field">
                   <span>${esc(t('pipe.chainTemplate'))}</span>
-                  <input class="input input-sm mono" value="${esc(act.contextTemplate || '')}" placeholder="{{name}} / {{_prevRoute}}" oninput="updatePostActionField('${safePath}', 'contextTemplate', this.value)" />
+                  <input class="input input-sm mono" value="${esc(act.contextTemplate || '')}" placeholder="{{name}} / {{_prevRoute}}" data-tpl-field="1" oninput="updatePostActionField('${safePath}', 'contextTemplate', this.value)" />
                 </label>
               </div>
               ${nestedHtml}
@@ -1909,8 +2163,17 @@ output_records = rows`
 
   function renderPostActionsEditor() {
     const list = document.getElementById('pipePostActionsList');
+    const inspBox = document.getElementById('pipeInspPost');
     if (!list) return;
     const actions = pState.pipeline.postActions || [];
+    if (pState.view === 'canvas' && inspBox) {
+      list.innerHTML = '';
+      validateSelection();
+      inspBox.innerHTML = renderInspectorPostHtml();
+      syncPostActionSelects(inspBox, actions, '');
+      return;
+    }
+    if (inspBox) inspBox.innerHTML = '';
     const ancestors = new Set();
     if (pState.pipeline.profileKey) ancestors.add(pState.pipeline.profileKey);
 
@@ -1928,6 +2191,7 @@ output_records = rows`
     if (field === 'targetProfileKey' && val) {
       ensurePipelineProfilesLoaded();
     }
+    if (field === 'description' || field === 'actionType' || field === 'targetProfileKey') renderInspectorHead();
     renderPipelineFlowDiagram();
     updateStepperBadges();
     updatePipelineDirtyUi();
@@ -2005,11 +2269,53 @@ output_records = rows`
     }
   }
 
+  /* Post-action results as a tree that mirrors the configured chain, so each result shows where it hangs. */
+  function postRouteContextHtml(parentAct, act) {
+    const profileKey = parentAct ? parentAct.targetProfileKey : pState.pipeline.profileKey;
+    const prof = getProfileByKey(profileKey);
+    const profName = prof?.name || profileKey || '-';
+    if (act.trigger === 'complete') {
+      return `<span class="pipe-post-ctx">${esc(profName)} <span class="pipe-post-ctx-sep">›</span> <span class="badge badge-purple">${esc(t('pipe.triggerComplete'))}</span></span>`;
+    }
+    const route = (prof?.routes || []).find(r => (r.id || '').toLowerCase() === (act.routeId || '').toLowerCase());
+    return `<span class="pipe-post-ctx">${esc(profName)} <span class="pipe-post-ctx-sep">›</span> <span class="badge badge-${esc(route?.color || 'info')}">${esc(route?.label || act.routeId || '-')}</span></span>`;
+  }
+
+  function postResultCardHtml(pr, idx, act, parentAct) {
+    const badgeCls = pr.status === 'ok' ? 'badge-pass' : pr.status === 'pending_approval' ? 'badge-warn' : pr.status === 'skipped' ? '' : 'badge-fail';
+    const statusTxt = pr.status === 'pending_approval' ? t('pipe.pendingApproval') : pr.status.toUpperCase();
+    const ctx = act
+      ? postRouteContextHtml(parentAct, act)
+      : `<span class="pipe-post-ctx mono">${esc(pr.trigger)}${pr.routeId ? `=${esc(pr.routeId)}` : ''}</span>`;
+    const kind = pr.actionType === 'profile'
+      ? `↗ ${esc(getProfileByKey(pr.targetProfileKey || act?.targetProfileKey)?.name || pr.targetProfileKey || act?.targetProfileKey || 'profile')}`
+      : pr.actionType === 'script' ? '⚙ script' : esc(pr.actionType);
+    return `
+      <div class="pipe-post-result-card ${pr.status === 'pending_approval' ? 'is-pending' : ''}" data-post-result-idx="${idx}">
+        <div class="pipe-post-result-head">
+          <div class="pipe-post-result-title">
+            ${ctx}
+            <strong>${esc(pr.description || pr.actionId)}</strong>
+            <span class="muted small mono">${kind} · ${pr.targetRecordCount} record(s)</span>
+          </div>
+          <div class="panel-head-actions">
+            <span class="badge ${badgeCls}">${esc(statusTxt)}</span>
+            ${pr.status === 'pending_approval'
+              ? `<button class="btn btn-primary btn-sm" type="button" onclick="approvePendingPostAction(${idx})">${esc(t('pipe.approveAndRun'))}</button>`
+              : ''}
+          </div>
+        </div>
+        ${pr.outputPreview ? `<pre class="code-pre" style="max-height:140px;">${esc(pr.outputPreview)}</pre>` : ''}
+        ${pr.errorMessage ? `<div class="small" style="color:var(--danger-fg);">${esc(pr.errorMessage)}</div>` : ''}
+      </div>`;
+  }
+
   function renderPostResults() {
     const list = document.getElementById('pipePostResultsList');
     const countEl = document.getElementById('pipePostCount');
     const results = pState.runResult?.postActionResults || [];
     if (countEl) countEl.textContent = String(results.length);
+    updatePendingApprovalsUi();
     if (!list) return;
 
     if (!results.length) {
@@ -2017,28 +2323,42 @@ output_records = rows`
       return;
     }
 
-    list.innerHTML = results.map((pr, idx) => {
-      const badgeCls = pr.status === 'ok' ? 'badge-pass' : pr.status === 'pending_approval' ? 'badge-warn' : pr.status === 'skipped' ? '' : 'badge-fail';
-      const statusTxt = pr.status === 'pending_approval' ? t('pipe.pendingApproval') : pr.status.toUpperCase();
-      return `
-        <div class="pipe-post-result-card">
-          <div class="pipe-post-result-head">
-            <div>
-              <strong>${esc(pr.description || pr.actionId)}</strong>
-              <span class="muted small mono">(${esc(pr.trigger)}${pr.routeId ? `=${esc(pr.routeId)}` : ''} → ${esc(pr.actionType)}) · ${pr.targetRecordCount} record(s)</span>
-            </div>
-            <div class="panel-head-actions">
-              <span class="badge ${badgeCls}">${esc(statusTxt)}</span>
-              ${pr.status === 'pending_approval'
-                ? `<button class="btn btn-primary btn-sm" type="button" onclick="approvePendingPostAction(${idx})">${esc(t('pipe.approveAndRun'))}</button>`
-                : ''}
-            </div>
-          </div>
-          ${pr.outputPreview ? `<pre class="code-pre" style="max-height:140px;">${esc(pr.outputPreview)}</pre>` : ''}
-          ${pr.errorMessage ? `<div class="small" style="color:var(--danger-fg);">${esc(pr.errorMessage)}</div>` : ''}
-        </div>
-      `;
+    const byId = new Map(results.map((pr, idx) => [pr.actionId, { pr, idx }]));
+    const used = new Set();
+    const renderLevel = (actions, parentAct) => (actions || []).map(act => {
+      const hit = byId.get(act.id);
+      const childHtml = renderLevel(act.postActions, act);
+      if (!hit && !childHtml) return '';
+      if (hit) used.add(act.id);
+      const card = hit
+        ? postResultCardHtml(hit.pr, hit.idx, act, parentAct)
+        : `<div class="pipe-post-result-card is-ghost"><div class="pipe-post-result-title">${postRouteContextHtml(parentAct, act)}<strong>${esc(act.description || act.id)}</strong></div></div>`;
+      return `<div class="pipe-post-tree-node">${card}${childHtml ? `<div class="pipe-post-tree-children">${childHtml}</div>` : ''}</div>`;
     }).join('');
+
+    let html = renderLevel(pState.pipeline.postActions, null);
+    // Results whose action is no longer in the configuration (edited since the run) go last, flat.
+    html += results.map((pr, idx) => used.has(pr.actionId) ? '' : `<div class="pipe-post-tree-node">${postResultCardHtml(pr, idx, null, null)}</div>`).join('');
+    list.innerHTML = html;
+  }
+
+  function updatePendingApprovalsUi() {
+    const results = pState.runResult?.postActionResults || [];
+    const n = results.filter(pr => pr.status === 'pending_approval').length;
+    const btn = document.getElementById('pipelinePendingBtn');
+    const countEl = document.getElementById('pipelinePendingCount');
+    if (countEl) countEl.textContent = String(n);
+    btn?.classList.toggle('hidden', n === 0);
+  }
+
+  function openPendingApprovals() {
+    switchPipelineSubTab('post');
+    requestAnimationFrame(() => {
+      const first = document.querySelector('#pipePostResultsList .pipe-post-result-card.is-pending');
+      if (!first) return;
+      first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (typeof flashElement === 'function') flashElement(first);
+    });
   }
 
   function approvePendingPostAction(idx) {
@@ -2085,6 +2405,1217 @@ output_records = rows`
   }
 
   /* Pipeline Flow Diagram (SVG) */
+  /* ===== Studio: vertical canvas + inspector + drawer (Phase 2 / 3) ===== */
+
+  const LANE_COLOR = {
+    danger: 'var(--danger-fg)',
+    warn: 'var(--warn-fg)',
+    success: 'var(--success-fg)',
+    info: 'var(--accent-fg)',
+    purple: 'var(--purple-fg)'
+  };
+
+  function parentPathOf(path) {
+    const s = String(path || '');
+    const i = s.lastIndexOf('.');
+    return i < 0 ? '' : s.slice(0, i);
+  }
+
+  function pathDepth(path) {
+    return path === '' || path == null ? 0 : String(path).split('.').length;
+  }
+
+  function profileKeyForParent(parentPath) {
+    if (!parentPath) return pState.pipeline.profileKey || '';
+    return getActionByPath(parentPath)?.targetProfileKey || '';
+  }
+
+  function profileDisplayName(key) {
+    if (!key) return '';
+    return getProfileByKey(key)?.name
+      || getAllProfileItems().find(it => it.key === key)?.name
+      || key.split('/').pop();
+  }
+
+  function ancestorProfilesOf(path) {
+    const set = new Set();
+    if (pState.pipeline.profileKey) set.add(pState.pipeline.profileKey);
+    const segs = String(path || '').split('.').filter(s => s !== '');
+    for (let i = 1; i <= segs.length; i++) {
+      const a = getActionByPath(segs.slice(0, i).join('.'));
+      if (a?.actionType === 'profile' && a.targetProfileKey) set.add(a.targetProfileKey);
+    }
+    return set;
+  }
+
+  function findActionPathById(actionId) {
+    let found = '';
+    const walk = (list, prefix) => {
+      (list || []).forEach((a, i) => {
+        if (found) return;
+        const p = prefix ? `${prefix}.${i}` : String(i);
+        if (a.id === actionId) { found = p; return; }
+        walk(a.postActions, p);
+      });
+    };
+    walk(pState.pipeline.postActions, '');
+    return found;
+  }
+
+  function countProfileUses() {
+    const uses = new Map();
+    const add = k => { if (k) uses.set(k, (uses.get(k) || 0) + 1); };
+    add(pState.pipeline.profileKey);
+    const walk = list => (list || []).forEach(a => {
+      if (a.enabled !== false && a.actionType === 'profile') add(a.targetProfileKey);
+      walk(a.postActions);
+    });
+    walk(pState.pipeline.postActions);
+    return uses;
+  }
+
+  function lowerCountMap(obj) {
+    const m = new Map();
+    for (const [k, v] of Object.entries(obj || {})) m.set(String(k).toLowerCase(), v);
+    return m;
+  }
+
+  /** Route counts for the fan under parentPath ('' = the pipeline's own profile). */
+  function routeCountsFor(parentPath) {
+    const run = pState.runResult;
+    if (!run) return null;
+    if (!parentPath) return lowerCountMap(run.routeCounts);
+    const act = getActionByPath(parentPath);
+    if (!act) return null;
+    const m = new Map();
+    for (const r of run.records || []) {
+      const c = (r.chainedResults || []).find(x => x.actionId === act.id);
+      const rid = (c?.execution?.route || '').toLowerCase();
+      if (rid) m.set(rid, (m.get(rid) || 0) + 1);
+    }
+    return m;
+  }
+
+  function postResultFor(actionId) {
+    const list = pState.runResult?.postActionResults || [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].actionId === actionId) return list[i];
+    }
+    return null;
+  }
+
+  function isCanvasBranchOpen(act, path) {
+    const id = ensureActionId(act, path);
+    if (pState.canvasOpen.has(id)) return true;
+    if (pState.canvasClosed.has(id)) return false;
+    // Rule B: the first level of chaining is open, deeper branches start closed.
+    return pathDepth(path) - pathDepth(pState.canvasRoot) <= 1;
+  }
+
+  function togglePipelineCanvasBranch(path) {
+    const act = getActionByPath(path);
+    if (!act) return;
+    const id = ensureActionId(act, path);
+    const open = isCanvasBranchOpen(act, path);
+    pState.canvasOpen.delete(id);
+    pState.canvasClosed.delete(id);
+    (open ? pState.canvasClosed : pState.canvasOpen).add(id);
+    renderPipelineCanvas();
+  }
+
+  function enterPipelineCanvas(path) {
+    const act = path ? getActionByPath(path) : null;
+    if (path && (!act || act.actionType !== 'profile' || !act.targetProfileKey)) return;
+    pState.canvasRoot = path || '';
+    pState.centerPending = true;
+    if (path) {
+      ensurePipelineProfilesLoaded();
+      selectPipelineNode('action', path);
+    } else {
+      renderPipelineCanvas();
+    }
+  }
+
+  /* ---------- selection ---------- */
+
+  function selKey(sel) {
+    if (!sel) return '';
+    if (sel.kind === 'step') return `step:${sel.step}`;
+    if (sel.kind === 'action') return `action:${sel.path}`;
+    if (sel.kind === 'route') return `route:${sel.parentPath}|${(sel.routeId || '').toLowerCase()}`;
+    if (sel.kind === 'complete') return `complete:${sel.parentPath}`;
+    return '';
+  }
+
+  function selectPipelineNode(kind, a = '', b = '') {
+    pState.userPicked = true;
+    if (kind === 'step') pState.sel = { kind, step: a || 'decision' };
+    else if (kind === 'action') pState.sel = { kind, path: String(a) };
+    else if (kind === 'route') pState.sel = { kind, parentPath: String(a || ''), routeId: b || '' };
+    else if (kind === 'complete') pState.sel = { kind, parentPath: String(a || '') };
+    applyPipelineSelection();
+  }
+
+  function validateSelection() {
+    const sel = pState.sel;
+    if (!sel) { pState.sel = { kind: 'step', step: 'decision' }; return; }
+    if (sel.kind === 'action' && !getActionByPath(sel.path)) {
+      pState.sel = { kind: 'step', step: 'post' };
+    } else if ((sel.kind === 'route' || sel.kind === 'complete') && sel.parentPath && !getActionByPath(sel.parentPath)) {
+      pState.sel = { kind: 'step', step: 'post' };
+    }
+  }
+
+  function applyPipelineSelection() {
+    validateSelection();
+    const sel = pState.sel;
+    const stepOf = sel.kind === 'step' ? sel.step : 'post';
+    document.querySelectorAll('#pipeSubPanel-setup .pipe-acc-card').forEach(c => {
+      c.classList.toggle('is-insp-active', c.dataset.accStep === stepOf);
+    });
+    renderInspectorHead();
+    renderPostActionsEditor();
+    renderPipelineCanvas();
+    const node = document.querySelector(`#pipeCanvas [data-node="${CSS.escape(selKey(sel))}"]`);
+    node?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const insp = document.getElementById('pipeInspector');
+    insp?.scrollTo?.({ top: 0 });
+    // When the layout is stacked (narrow window), the inspector sits below the canvas: bring it into view.
+    if (insp && pState.view === 'canvas' && pState.userPicked && window.matchMedia('(max-width: 1100px)').matches) {
+      insp.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    pState.userPicked = false;
+  }
+
+  function renderInspectorHead() {
+    const head = document.getElementById('pipeInspHead');
+    if (!head) return;
+    const sel = pState.sel || { kind: 'step', step: 'decision' };
+    let kicker = '';
+    let title = '';
+    let ctx = '';
+    if (sel.kind === 'step') {
+      const map = {
+        input: ['STEP 1', t('pipe.inputHeading')],
+        preprocess: ['STEP 2', t('pipe.step2Title')],
+        decision: ['STEP 3', t('pipe.step3Title')],
+        post: ['STEP 4', t('pipe.step4Title')]
+      };
+      [kicker, title] = map[sel.step] || map.decision;
+    } else if (sel.kind === 'action') {
+      const act = getActionByPath(sel.path);
+      kicker = t('pipe.inspAction');
+      title = act ? (act.description || nodeTitleFor(act)) : '';
+      ctx = act ? inspectorContextHtml(parentPathOf(sel.path), act) : '';
+    } else if (sel.kind === 'route') {
+      const prof = getProfileByKey(profileKeyForParent(sel.parentPath));
+      const r = (prof?.routes || []).find(x => x.id.toLowerCase() === sel.routeId.toLowerCase());
+      kicker = t('pipe.inspRoute');
+      title = r?.label || sel.routeId || t('pipe.triggerRoute');
+      ctx = `<span class="pipe-post-ctx">${esc(profileDisplayName(profileKeyForParent(sel.parentPath)) || '-')}</span>`;
+    } else if (sel.kind === 'complete') {
+      kicker = t('pipe.inspRoute');
+      title = t('pipe.laneCompleteTitle');
+      ctx = `<span class="pipe-post-ctx">${esc(profileDisplayName(profileKeyForParent(sel.parentPath)) || '-')}</span>`;
+    }
+    head.innerHTML = `
+      <span class="pipe-insp-kicker">${esc(kicker)}</span>
+      <h2 class="pipe-insp-title">${esc(title)}</h2>
+      ${ctx ? `<div class="pipe-insp-ctx">${ctx}</div>` : ''}`;
+  }
+
+  function inspectorContextHtml(parentPath, act) {
+    const parentAct = parentPath ? getActionByPath(parentPath) : null;
+    const crumbs = [];
+    const segs = String(parentPath || '').split('.').filter(s => s !== '');
+    crumbs.push(esc(profileDisplayName(pState.pipeline.profileKey) || '-'));
+    for (let i = 1; i <= segs.length; i++) {
+      const a = getActionByPath(segs.slice(0, i).join('.'));
+      if (a) crumbs.push(esc(profileDisplayName(a.targetProfileKey)));
+    }
+    const last = postRouteContextHtml(parentAct, act);
+    return crumbs.length > 1
+      ? `<span class="pipe-post-ctx">${crumbs.slice(0, -1).join(' <span class="pipe-post-ctx-sep">›</span> ')} <span class="pipe-post-ctx-sep">›</span></span> ${last}`
+      : last;
+  }
+
+  function nodeTitleFor(act) {
+    if (!act) return '';
+    if (act.actionType === 'profile') {
+      return `↗ ${profileDisplayName(act.targetProfileKey) || t('pipe.cvPickProfile')}`;
+    }
+    if (act.actionType === 'script') {
+      const eng = act.scriptEngine === 'python' ? 'Python' : act.scriptEngine === 'pwsh' ? 'pwsh' : 'PowerShell';
+      return `⚙ ${eng}`;
+    }
+    return `• ${t('pipe.actNone')}`;
+  }
+
+  /* ---------- inspector: post-action content ---------- */
+
+  function renderInspectorPostHtml() {
+    const sel = pState.sel || {};
+    const profiles = getAllProfileItems();
+    if (sel.kind === 'action') {
+      const act = getActionByPath(sel.path);
+      if (!act) return '';
+      const parentPath = parentPathOf(sel.path);
+      const routes = getProfileByKey(profileKeyForParent(parentPath))?.routes || [];
+      const isRoute = (act.trigger || 'route') === 'route';
+      const unmatched = isRoute && routes.length && !routes.some(r => r.id.toLowerCase() === (act.routeId || '').toLowerCase());
+      return renderPostActionCardHtml(act, sel.path, routes, profiles, !!unmatched, pathDepth(parentPath), ancestorProfilesOf(parentPath), { inspector: true });
+    }
+    if (sel.kind === 'route' || sel.kind === 'complete') {
+      const parentPath = sel.parentPath || '';
+      const parentAct = parentPath ? getActionByPath(parentPath) : null;
+      const list = parentAct ? (parentAct.postActions || []) : (pState.pipeline.postActions || []);
+      const isComplete = sel.kind === 'complete';
+      const prof = getProfileByKey(profileKeyForParent(parentPath));
+      const r = isComplete ? null : (prof?.routes || []).find(x => x.id.toLowerCase() === (sel.routeId || '').toLowerCase());
+      const counts = routeCountsFor(parentPath);
+      const cnt = !isComplete && counts ? (counts.get((sel.routeId || '').toLowerCase()) || 0) : null;
+      const lane = list
+        .map((a, i) => ({ a, path: parentPath ? `${parentPath}.${i}` : String(i) }))
+        .filter(({ a }) => isComplete
+          ? a.trigger === 'complete'
+          : (a.trigger || 'route') === 'route' && (a.routeId || '').toLowerCase() === (sel.routeId || '').toLowerCase());
+      const trig = isComplete ? 'complete' : 'route';
+      const rid = esc(isComplete ? '' : (sel.routeId || ''));
+      const pp = esc(parentPath);
+      return `
+        <div class="pipe-insp-route">
+          <div class="pipe-insp-route-head">
+            ${isComplete
+              ? `<span class="badge badge-purple">${esc(t('pipe.laneCompleteTitle'))}</span>`
+              : `<span class="badge badge-${esc(r?.color || 'info')}">${esc(r?.label || sel.routeId)}</span> <code class="pipe-route-id-code">${esc(sel.routeId)}</code>`}
+            ${cnt != null ? `<span class="pc-count">${esc(t('pipe.recordsCountUnit', { n: cnt }))}</span>` : ''}
+          </div>
+          ${r?.description ? `<p class="muted small">${esc(r.description)}</p>` : ''}
+          <div class="pipe-insp-sub">${esc(t('pipe.inspLaneActions'))}</div>
+          ${lane.length
+            ? `<div class="pipe-insp-lane">${lane.map(({ a, path }) => `
+                <button type="button" class="pipe-insp-lane-item ${a.enabled === false ? 'is-disabled' : ''}" onclick="selectPipelineNode('action', '${esc(path)}')">
+                  <span class="pc-node-title">${esc(nodeTitleFor(a))}</span>
+                  <span class="muted small">${esc(a.description || '')}</span>
+                </button>`).join('')}</div>`
+            : `<p class="muted small">${esc(t(isComplete ? 'pipe.laneCompleteEmpty' : 'pipe.inspRouteEmpty'))}</p>`}
+          <div class="pipe-insp-add">
+            <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('${trig}', '${rid}', '${pp}', 'script')">${esc(t('pipe.cvAddScript'))}</button>
+            <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('${trig}', '${rid}', '${pp}', 'profile')">${esc(t('pipe.cvAddProfile'))}</button>
+          </div>
+        </div>`;
+    }
+    // STEP 4 overview
+    const routes = getProfileByKey(pState.pipeline.profileKey)?.routes || [];
+    const acts = pState.pipeline.postActions || [];
+    const rows = routes.map(r => {
+      const n = acts.filter(a => (a.trigger || 'route') === 'route' && (a.routeId || '').toLowerCase() === r.id.toLowerCase()).length;
+      return `<button type="button" class="pipe-insp-lane-item" onclick="selectPipelineNode('route', '', '${esc(r.id)}')">
+        <span><span class="badge badge-${esc(r.color || 'info')}">${esc(r.label || r.id)}</span></span>
+        <span class="muted small">${n ? esc(t('pipe.actionCount', { n })) : esc(t('pipe.cvRecordOnly'))}</span>
+      </button>`;
+    }).join('');
+    const nComplete = acts.filter(a => a.trigger === 'complete').length;
+    return `
+      <div class="pipe-insp-route">
+        <div class="pipe-insp-sub">${esc(t('pipe.inspPostOverview'))}</div>
+        <div class="pipe-insp-lane">${rows}
+          <button type="button" class="pipe-insp-lane-item" onclick="selectPipelineNode('complete', '')">
+            <span><span class="badge badge-purple">${esc(t('pipe.laneCompleteTitle'))}</span></span>
+            <span class="muted small">${nComplete ? esc(t('pipe.actionCount', { n: nComplete })) : '-'}</span>
+          </button>
+        </div>
+      </div>`;
+  }
+
+  /* ---------- canvas ---------- */
+
+  function issuesByNode(issues) {
+    const m = new Map();
+    for (const it of issues) {
+      const k = selKey(it.node);
+      const prev = m.get(k);
+      if (!prev || (prev === 'warn' && it.level === 'error')) m.set(k, it.level);
+    }
+    return m;
+  }
+
+  function canvasIssueDot(level) {
+    return level ? `<span class="pc-issue is-${level}" title="${esc(t('pipe.chkTitle'))}">${level === 'error' ? '!' : '⚠'}</span>` : '';
+  }
+
+  function stepNodeHtml(step, sub, title, kicker, opts = {}) {
+    const key = `step:${step}`;
+    const selected = selKey(pState.sel) === key;
+    return `
+      <button type="button" class="pc-node pc-step ${selected ? 'is-selected' : ''} ${opts.warn ? 'is-warn' : ''} ${opts.accent ? 'is-accent' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('step', '${step}')">
+        <span class="pc-node-kicker">${esc(kicker)}</span>
+        <span class="pc-node-title">${esc(title)}</span>
+        ${sub ? `<span class="pc-node-sub">${esc(sub)}</span>` : ''}
+        ${opts.meta ? `<span class="pc-node-meta">${opts.meta}</span>` : ''}
+        ${canvasIssueDot(opts.issue)}
+      </button>`;
+  }
+
+  function wireHtml(label = '', cls = '') {
+    return `<div class="pc-wire ${cls}">${label ? `<span class="pc-wire-label">${esc(label)}</span>` : ''}</div>`;
+  }
+
+  function actionNodeHtml(act, path, ctx) {
+    const aid = ensureActionId(act, path);
+    const key = `action:${path}`;
+    const selected = selKey(pState.sel) === key;
+    const enabled = act.enabled !== false;
+    const type = act.actionType || 'none';
+    const pr = postResultFor(aid);
+    const uses = type === 'profile' && act.targetProfileKey ? (ctx.uses.get(act.targetProfileKey) || 0) : 0;
+    const metas = [];
+    if (!enabled) metas.push(`<span class="pc-tag">${esc(t('pipe.disabledBadge'))}</span>`);
+    if (type === 'script') {
+      metas.push(`<span class="pc-tag">${esc(act.executionMode === 'per-item' ? t('pipe.modePerItem') : t('pipe.modeBatch'))}</span>`);
+      if (act.requireConfirmation !== false) metas.push(`<span class="pc-tag is-confirm">${esc(t('pipe.cvConfirm'))}</span>`);
+    }
+    if (uses > 1) metas.push(`<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>`);
+    if (pr) {
+      const cls = pr.status === 'ok' ? 'is-ok' : pr.status === 'pending_approval' ? 'is-pending' : pr.status === 'skipped' ? '' : 'is-error';
+      const txt = pr.status === 'pending_approval' ? t('pipe.pendingApproval') : pr.status.toUpperCase();
+      metas.push(`<span class="pc-status ${cls}">${esc(txt)} · ${esc(t('pipe.recordsCountUnit', { n: pr.targetRecordCount }))}</span>`);
+    }
+    const onTrail = pState.trail?.paths.has(path);
+
+    let below = '';
+    if (type === 'profile' && act.targetProfileKey) {
+      const depthHere = pathDepth(path);
+      const kids = act.postActions || [];
+      const childRoutes = getProfileByKey(act.targetProfileKey)?.routes || [];
+      const branchCount = childRoutes.length || kids.length;
+      if (ctx.ancestors.has(act.targetProfileKey)) {
+        below = `<div class="pc-note is-warn">⚠ ${esc(t('pipe.cvCycle'))}</div>`;
+      } else if (depthHere >= MAX_NESTED_DEPTH) {
+        below = `<div class="pc-note">${esc(t('pipe.nestedDepthLimit', { max: MAX_NESTED_DEPTH }))}</div>`;
+      } else {
+        const open = isCanvasBranchOpen(act, path);
+        const safe = esc(path);
+        below = `
+          <div class="pc-branch-bar">
+            <button type="button" class="pc-mini" onclick="togglePipelineCanvasBranch('${safe}')">${esc(open ? t('pipe.cvBranchClose') : t('pipe.cvBranchOpen', { n: branchCount }))}</button>
+            <button type="button" class="pc-mini" title="${esc(t('pipe.cvEnterTitle'))}" onclick="enterPipelineCanvas('${safe}')">${esc(t('pipe.cvEnter'))}</button>
+          </div>`;
+        if (open) {
+          const nextAnc = new Set(ctx.ancestors);
+          nextAnc.add(act.targetProfileKey);
+          below += `<div class="pc-sub">${fanHtml(kids, act.targetProfileKey, path, { ...ctx, ancestors: nextAnc, fanTitle: true })}</div>`;
+        }
+      }
+    }
+
+    return `
+      <div class="pc-act-wrap" data-drag-path="${esc(path)}"
+        ondragover="onPipelineCanvasDragOver(event, '${esc(parentPathOf(path))}')"
+        ondrop="onPipelineCanvasDrop(event, 'action', '${esc(path)}')">
+        ${wireHtml()}
+        <button type="button" class="pc-node pc-act is-${esc(type)} ${enabled ? '' : 'is-disabled'} ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" data-node="${esc(key)}" draggable="true"
+          ondragstart="onPipelineCanvasDragStart(event, '${esc(path)}')" ondragend="onPipelineCanvasDragEnd(event)"
+          onclick="selectPipelineNode('action', '${esc(path)}')">
+          <span class="pc-node-title">${esc(nodeTitleFor(act))}</span>
+          ${act.description ? `<span class="pc-node-sub">${esc(act.description)}</span>` : ''}
+          ${metas.length ? `<span class="pc-node-meta">${metas.join('')}</span>` : ''}
+          ${canvasIssueDot(ctx.issues.get(key))}
+        </button>
+        ${below}
+      </div>`;
+  }
+
+  function laneColumnHtml(headHtml, color, actions, prefix, ctx, addTrigger, addRouteId, dropKind, dropRouteId) {
+    const pp = esc(prefix);
+    return `
+      <div class="pc-col" style="--lane:${color}">
+        <div class="pc-col-head"
+          ondragover="onPipelineCanvasDragOver(event, '${pp}')"
+          ondrop="onPipelineCanvasDrop(event, '${dropKind}', '${pp}', '${esc(dropRouteId)}')">${headHtml}</div>
+        ${actions.map(({ act, path }) => actionNodeHtml(act, path, ctx)).join('')}
+        <div class="pc-col-foot">
+          ${wireHtml('', 'is-ghost')}
+          <button type="button" class="pc-add" onclick="addPipelinePostActionForRoute('${addTrigger}', '${esc(addRouteId)}', '${pp}', 'script')">${esc(t('pipe.cvAdd'))}</button>
+        </div>
+      </div>`;
+  }
+
+  function fanHtml(actions, profileKey, prefix, ctx) {
+    const prof = getProfileByKey(profileKey);
+    const routes = prof?.routes || [];
+    const counts = routeCountsFor(prefix);
+    const indexed = (actions || []).map((act, idx) => ({ act, idx, path: prefix ? `${prefix}.${idx}` : String(idx) }));
+    const routeIds = new Set(routes.map(r => r.id.toLowerCase()));
+    const cols = [];
+    const chips = [];
+
+    const routeHead = (r, key) => {
+      const cnt = counts ? (counts.get(r.id.toLowerCase()) || 0) : null;
+      const selected = selKey(pState.sel) === key;
+      const onTrail = pState.trail?.routes.has(`${prefix}|${r.id.toLowerCase()}`);
+      return `<button type="button" class="pc-route ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('route', '${esc(prefix)}', '${esc(r.id)}')">
+        <span class="badge badge-${esc(r.color || 'info')}">${esc(r.label || r.id)}</span>
+        ${cnt != null ? `<span class="pc-count ${cnt ? '' : 'is-zero'}">${esc(t('pipe.recordsCountUnit', { n: cnt }))}</span>` : ''}
+      </button>`;
+    };
+
+    if (routes.length) {
+      for (const r of routes) {
+        const lane = indexed.filter(({ act }) => (act.trigger || 'route') === 'route' && (act.routeId || '').toLowerCase() === r.id.toLowerCase());
+        const key = `route:${prefix}|${r.id.toLowerCase()}`;
+        if (lane.length) {
+          cols.push(laneColumnHtml(routeHead(r, key), LANE_COLOR[r.color] || 'var(--border-strong)', lane, prefix, ctx, 'route', r.id, 'route', r.id));
+        } else {
+          // Rule A: routes without actions collapse into chips.
+          const cnt = counts ? (counts.get(r.id.toLowerCase()) || 0) : null;
+          const selected = selKey(pState.sel) === key;
+          const onTrail = pState.trail?.routes.has(`${prefix}|${r.id.toLowerCase()}`);
+          chips.push(`
+            <div class="pc-chip ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" data-node="${esc(key)}"
+              ondragover="onPipelineCanvasDragOver(event, '${esc(prefix)}')"
+              ondrop="onPipelineCanvasDrop(event, 'route', '${esc(prefix)}', '${esc(r.id)}')">
+              <button type="button" class="pc-chip-main" onclick="selectPipelineNode('route', '${esc(prefix)}', '${esc(r.id)}')">
+                <span class="pc-chip-dot" style="background:${LANE_COLOR[r.color] || 'var(--fg-muted)'}"></span>
+                <span>${esc(r.label || r.id)}</span>
+                ${cnt != null ? `<span class="pc-count ${cnt ? '' : 'is-zero'}">${esc(String(cnt))}</span>` : ''}
+              </button>
+              <button type="button" class="pc-chip-add" title="${esc(t('pipe.cvAdd'))}" onclick="addPipelinePostActionForRoute('route', '${esc(r.id)}', '${esc(prefix)}', 'script')">+</button>
+            </div>`);
+        }
+      }
+      const unmatched = indexed.filter(({ act }) => (act.trigger || 'route') === 'route' && !routeIds.has((act.routeId || '').toLowerCase()));
+      if (unmatched.length) {
+        const head = `<span class="pc-route is-static"><span class="badge badge-warn">${esc(t('pipe.laneUnmatchedTitle'))}</span></span>`;
+        cols.push(laneColumnHtml(head, 'var(--warn-fg)', unmatched, prefix, ctx, 'route', '', 'none', ''));
+      }
+    } else {
+      const routeActs = indexed.filter(({ act }) => (act.trigger || 'route') === 'route');
+      if (routeActs.length) {
+        const head = `<span class="pc-route is-static"><span class="badge">${esc(t('pipe.cvNoRoutes'))}</span></span>`;
+        cols.push(laneColumnHtml(head, 'var(--border-strong)', routeActs, prefix, ctx, 'route', '', 'none', ''));
+      }
+    }
+
+    const completeActs = indexed.filter(({ act }) => act.trigger === 'complete');
+    const cKey = `complete:${prefix}`;
+    if (completeActs.length) {
+      const selected = selKey(pState.sel) === cKey;
+      const head = `<button type="button" class="pc-route is-complete ${selected ? 'is-selected' : ''}" data-node="${esc(cKey)}" onclick="selectPipelineNode('complete', '${esc(prefix)}')"><span class="badge badge-purple">${esc(t('pipe.laneCompleteTitle'))}</span></button>`;
+      cols.push(laneColumnHtml(head, 'var(--purple-fg)', completeActs, prefix, ctx, 'complete', '', 'complete', ''));
+    }
+
+    if (chips.length) {
+      cols.push(`
+        <div class="pc-col pc-col-chips" style="--lane:var(--border-strong)">
+          <div class="pc-col-head"><span class="pc-chips-title">${esc(t('pipe.cvNoActionRoutes'))}</span></div>
+          <p class="pc-chips-hint">${esc(t('pipe.cvNoActionHint'))}</p>
+          <div class="pc-chips">${chips.join('')}</div>
+        </div>`);
+    }
+
+    const completeBtn = completeActs.length ? '' : `
+      <button type="button" class="pc-add-complete ${selKey(pState.sel) === cKey ? 'is-selected' : ''}" data-node="${esc(cKey)}"
+        title="${esc(t('pipe.cvAddCompleteTitle'))}"
+        ondragover="onPipelineCanvasDragOver(event, '${esc(prefix)}')"
+        ondrop="onPipelineCanvasDrop(event, 'complete', '${esc(prefix)}', '')"
+        onclick="addPipelinePostActionForRoute('complete', '', '${esc(prefix)}', 'script')">${esc(t('pipe.cvAddComplete'))}</button>`;
+    const title = ctx.fanTitle ? `<div class="pc-fan-title">${esc(t('pipe.cvFanTitle', { profile: profileDisplayName(profileKey) || '-' }))}</div>` : '';
+    return `<div class="pc-fan-wrap">${title}<div class="pc-fan ${cols.length === 1 ? 'is-single' : ''}">${cols.join('')}</div>${completeBtn}</div>`;
+  }
+
+  function renderPipelineCanvas() {
+    const host = document.getElementById('pipeCanvas');
+    if (!host) return;
+    const p = pState.pipeline;
+    let rootAct = pState.canvasRoot ? getActionByPath(pState.canvasRoot) : null;
+    if (pState.canvasRoot && (!rootAct || rootAct.actionType !== 'profile' || !rootAct.targetProfileKey)) {
+      pState.canvasRoot = '';
+      rootAct = null;
+    }
+    const issues = collectPipelineIssues();
+    const ctx = { uses: countProfileUses(), issues: issuesByNode(issues), ancestors: new Set() };
+    const run = pState.runResult;
+    let html = '';
+
+    if (!rootAct) {
+      const srcType = p.input?.sourceType || 'folder';
+      const srcName = { folder: t('pipe.srcFolder'), files: t('pipe.srcFiles'), script: t('pipe.srcScript'), 'previous-run': t('pipe.srcPrev') }[srcType] || srcType;
+      let inSub = '';
+      if (srcType === 'folder') inSub = p.input?.folderPath || (pState.inlineFiles.length ? t('pipe.stagedFiles', { n: pState.inlineFiles.length }) : t('pipe.folderMissing'));
+      else if (srcType === 'files') inSub = t('pipe.srcFiles') + ` (${(p.input?.filePaths?.length || 0) + pState.inlineFiles.length})`;
+      else if (srcType === 'previous-run') inSub = p.input?.previousRunId || '-';
+      else inSub = t('pipe.scriptSourceShort');
+      const preOn = !!p.preprocess?.enabled || srcType === 'script';
+      const preSub = preOn
+        ? `${p.preprocess?.engine || 'powershell'}${p.preprocess?.contextTemplate ? ' + template' : ''}`
+        : (p.preprocess?.contextTemplate ? 'template' : t('pipe.step2Direct'));
+      const recCount = run?.totalRecords ?? pState.previewResult?.recordCount ?? null;
+      const prof = getProfileByKey(p.profileKey);
+      const qs = prof?.questions?.length || 0;
+      const decSub = p.profileKey ? `${p.profileKey}${qs ? ` · ${t('pipe.cvQuestions', { n: qs })}` : ''}` : t('pipe.chkNoProfile');
+      const uses = ctx.uses.get(p.profileKey) || 0;
+      const decMeta = uses > 1 ? `<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>` : '';
+      const ancestors = new Set();
+      if (p.profileKey) ancestors.add(p.profileKey);
+      html += `<div class="pc-trunk">
+        ${stepNodeHtml('input', inSub, srcName, `1 · ${t('pipe.cvInput')}`, { issue: ctx.issues.get('step:input') })}
+        ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
+        ${stepNodeHtml('preprocess', preSub, preOn ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `2 · ${t('pipe.cvPre')}`, { issue: ctx.issues.get('step:preprocess') })}
+        ${wireHtml()}
+        ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || '-', `3 · ${t('pipe.cvDecision')}`, { accent: true, warn: !p.profileKey, meta: decMeta, issue: ctx.issues.get('step:decision') })}
+        ${wireHtml('', 'is-fan-in')}
+      </div>`;
+      html += fanHtml(p.postActions || [], p.profileKey, '', { ...ctx, ancestors });
+    } else {
+      const path = pState.canvasRoot;
+      const key = `action:${path}`;
+      html += `<div class="pc-trunk">
+        <button type="button" class="pc-node pc-act is-profile is-accent ${selKey(pState.sel) === key ? 'is-selected' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('action', '${esc(path)}')">
+          <span class="pc-node-kicker">${esc(t('pipe.cvEntered'))}</span>
+          <span class="pc-node-title">${esc(nodeTitleFor(rootAct))}</span>
+          ${rootAct.description ? `<span class="pc-node-sub">${esc(rootAct.description)}</span>` : ''}
+        </button>
+        ${wireHtml('', 'is-fan-in')}
+      </div>`;
+      const anc = ancestorProfilesOf(path);
+      html += fanHtml(rootAct.postActions || [], rootAct.targetProfileKey, path, { ...ctx, ancestors: anc, fanTitle: true });
+    }
+
+    host.innerHTML = html;
+    host.style.zoom = String(pState.zoom);
+    // Keep the trunk centred until the user scrolls the canvas themselves (profiles load later and widen it).
+    if (pState.centerPending) {
+      const scroll = document.getElementById('pipeCanvasScroll');
+      const trunk = host.querySelector('.pc-trunk');
+      if (scroll && trunk) {
+        scroll.scrollTop = 0;
+        const tr = trunk.getBoundingClientRect();
+        const sr = scroll.getBoundingClientRect();
+        scroll.scrollLeft += (tr.left + tr.width / 2) - (sr.left + scroll.clientWidth / 2);
+      }
+    }
+    renderCanvasCrumbs();
+    renderPrecheck(issues);
+    requestAnimationFrame(updatePipelineMinimap);
+  }
+
+  function renderCanvasCrumbs() {
+    const el = document.getElementById('pipeCanvasCrumbs');
+    if (!el) return;
+    const parts = [`<button type="button" class="pipe-crumb ${pState.canvasRoot ? '' : 'is-current'}" onclick="enterPipelineCanvas('')">${esc(t('pipe.cvRoot'))}</button>`];
+    const segs = String(pState.canvasRoot || '').split('.').filter(s => s !== '');
+    for (let i = 1; i <= segs.length; i++) {
+      const path = segs.slice(0, i).join('.');
+      const a = getActionByPath(path);
+      if (!a) continue;
+      const cur = i === segs.length;
+      parts.push(`<span class="pipe-crumb-sep">›</span><button type="button" class="pipe-crumb ${cur ? 'is-current' : ''}" onclick="enterPipelineCanvas('${esc(path)}')">↗ ${esc(profileDisplayName(a.targetProfileKey))}</button>`);
+    }
+    if (pState.trail) {
+      parts.push(`<span class="pipe-trail-pill">${esc(t('pipe.trailOnCanvas', { id: pState.trail.label }))} <button type="button" class="pc-mini" onclick="clearPipelineTrail()">✕</button></span>`);
+    }
+    el.innerHTML = parts.join('');
+  }
+
+  /* ---------- minimap (rule D) ---------- */
+
+  function updatePipelineMinimap() {
+    const scroll = document.getElementById('pipeCanvasScroll');
+    const host = document.getElementById('pipeCanvas');
+    const map = document.getElementById('pipeMinimap');
+    const inner = document.getElementById('pipeMinimapInner');
+    const view = document.getElementById('pipeMinimapView');
+    if (!scroll || !host || !map || !inner || !view) return;
+    const sw = scroll.scrollWidth;
+    const sh = scroll.scrollHeight;
+    // Only worth showing when a real part of the flow is out of view (the frame would cover <90% of the map).
+    const overflow = scroll.clientWidth / sw < 0.9 || scroll.clientHeight / sh < 0.9;
+    map.classList.toggle('hidden', !overflow || pState.view !== 'canvas');
+    if (!overflow) return;
+    const scale = Math.min(150 / sw, 90 / sh);
+    pState.minimapScale = scale;
+    map.style.width = `${Math.ceil(sw * scale)}px`;
+    map.style.height = `${Math.ceil(sh * scale)}px`;
+    inner.innerHTML = host.innerHTML;
+    inner.style.width = `${Math.ceil(sw / pState.zoom)}px`;
+    inner.style.transform = `scale(${scale * pState.zoom})`;
+    placeMinimapView();
+  }
+
+  /** Position the viewport rectangle inside the minimap, clamped so its border never gets clipped. */
+  function placeMinimapView() {
+    const scroll = document.getElementById('pipeCanvasScroll');
+    const map = document.getElementById('pipeMinimap');
+    const view = document.getElementById('pipeMinimapView');
+    const scale = pState.minimapScale;
+    if (!scroll || !map || !view || !scale) return;
+    const mapW = map.clientWidth;
+    const mapH = map.clientHeight;
+    const w = Math.min(mapW, scroll.clientWidth * scale);
+    const h = Math.min(mapH, scroll.clientHeight * scale);
+    view.style.width = `${w}px`;
+    view.style.height = `${h}px`;
+    view.style.left = `${Math.max(0, Math.min(mapW - w, scroll.scrollLeft * scale))}px`;
+    view.style.top = `${Math.max(0, Math.min(mapH - h, scroll.scrollTop * scale))}px`;
+  }
+
+  function onPipelineMinimapClick(ev) {
+    const map = document.getElementById('pipeMinimap');
+    const scroll = document.getElementById('pipeCanvasScroll');
+    if (!map || !scroll || !pState.minimapScale) return;
+    const rect = map.getBoundingClientRect();
+    const x = (ev.clientX - rect.left) / pState.minimapScale;
+    const y = (ev.clientY - rect.top) / pState.minimapScale;
+    scroll.scrollTo({ left: x - scroll.clientWidth / 2, top: y - scroll.clientHeight / 2 });
+  }
+
+  /* ---------- drag to reorder / move between routes ---------- */
+
+  function onPipelineCanvasDragStart(ev, path) {
+    ev.stopPropagation();
+    pState.dragPath = path;
+    ev.dataTransfer.effectAllowed = 'move';
+    try { ev.dataTransfer.setData('text/plain', path); } catch { /* ignore */ }
+    ev.currentTarget.classList.add('is-dragging');
+  }
+
+  function onPipelineCanvasDragEnd(ev) {
+    ev.currentTarget?.classList?.remove('is-dragging');
+    pState.dragPath = null;
+    document.querySelectorAll('#pipeCanvas .is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
+  }
+
+  function onPipelineCanvasDragOver(ev, parentPath) {
+    if (pState.dragPath == null) return;
+    if (parentPathOf(pState.dragPath) !== parentPath) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    ev.dataTransfer.dropEffect = 'move';
+    document.querySelectorAll('#pipeCanvas .is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
+    ev.currentTarget.classList.add('is-drop-target');
+  }
+
+  function onPipelineCanvasDrop(ev, kind, target, routeId = '') {
+    const from = pState.dragPath;
+    pState.dragPath = null;
+    document.querySelectorAll('#pipeCanvas .is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
+    if (from == null) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const parent = parentPathOf(from);
+    const { list, idx } = getActionListAndIndex(from);
+    if (!list || idx < 0) return;
+    const act = list[idx];
+    let newPath = from;
+    if (kind === 'action') {
+      if (parentPathOf(target) !== parent || target === from) return;
+      const toIdx = Number(String(target).split('.').pop());
+      const toAct = list[toIdx];
+      list.splice(idx, 1);
+      const insertAt = list.indexOf(toAct);
+      list.splice(insertAt < 0 ? list.length : insertAt, 0, act);
+      act.trigger = toAct.trigger || 'route';
+      act.routeId = toAct.routeId || '';
+      newPath = parent ? `${parent}.${list.indexOf(act)}` : String(list.indexOf(act));
+    } else if (kind === 'route' || kind === 'complete') {
+      if (target !== parent) return;
+      act.trigger = kind === 'complete' ? 'complete' : 'route';
+      act.routeId = kind === 'complete' ? '' : routeId;
+    } else {
+      return;
+    }
+    pState.sel = { kind: 'action', path: newPath };
+    applyPipelineSelection();
+    updateStepperBadges();
+    updatePipelineDirtyUi();
+  }
+
+
+  /* ---------- zoom / pan / fullscreen ---------- */
+
+  const ZOOM_MIN = 0.3;
+  const ZOOM_MAX = 1.6;
+
+  function updateZoomLabel() {
+    const el = document.getElementById('pipeZoomLabel');
+    if (el) el.textContent = `${Math.round(pState.zoom * 100)}%`;
+  }
+
+  /** Change zoom keeping the content point under (clientX, clientY) fixed; defaults to the view centre. */
+  function setPipelineZoom(z, clientX, clientY) {
+    const scroll = document.getElementById('pipeCanvasScroll');
+    const host = document.getElementById('pipeCanvas');
+    if (!scroll || !host) return;
+    const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
+    const prev = pState.zoom;
+    if (next === prev) { updateZoomLabel(); return; }
+    const sr = scroll.getBoundingClientRect();
+    const ax = (clientX ?? sr.left + scroll.clientWidth / 2) - sr.left;
+    const ay = (clientY ?? sr.top + scroll.clientHeight / 2) - sr.top;
+    const cx = (scroll.scrollLeft + ax) / prev;
+    const cy = (scroll.scrollTop + ay) / prev;
+    pState.zoom = next;
+    host.style.zoom = String(next);
+    scroll.scrollLeft = cx * next - ax;
+    scroll.scrollTop = cy * next - ay;
+    pState.centerPending = false;
+    updateZoomLabel();
+    requestAnimationFrame(updatePipelineMinimap);
+  }
+
+  function zoomPipelineCanvas(dir) {
+    setPipelineZoom(pState.zoom * (dir > 0 ? 1.2 : 1 / 1.2));
+  }
+
+  function resetPipelineZoom() {
+    setPipelineZoom(1);
+  }
+
+  function fitPipelineCanvas() {
+    const scroll = document.getElementById('pipeCanvasScroll');
+    const host = document.getElementById('pipeCanvas');
+    if (!scroll || !host) return;
+    // Measure the content itself at 100%: the canvas stretches to the viewport (min-width: 100%),
+    // so measuring it while zoomed out would shrink the result a little more on every click.
+    host.style.zoom = '1';
+    host.style.minWidth = '0';
+    const natW = host.scrollWidth;
+    const natH = host.scrollHeight;
+    host.style.minWidth = '';
+    const z = Math.min(1, (scroll.clientWidth - 16) / natW, (scroll.clientHeight - 16) / natH);
+    pState.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.floor(z * 100) / 100));
+    host.style.zoom = String(pState.zoom);
+    scroll.scrollTop = 0;
+    scroll.scrollLeft = Math.max(0, (scroll.scrollWidth - scroll.clientWidth) / 2);
+    pState.centerPending = false;
+    updateZoomLabel();
+    requestAnimationFrame(updatePipelineMinimap);
+  }
+
+  function setPipelineFullscreen(on) {
+    pState.fullscreen = !!on;
+    document.getElementById('pipeStudio')?.classList.toggle('is-fullscreen', pState.fullscreen);
+    document.body.classList.toggle('pipe-fullscreen-open', pState.fullscreen);
+    const btn = document.getElementById('pipeFullscreenBtn');
+    if (btn) {
+      btn.title = t(pState.fullscreen ? 'pipe.cvExitFullscreen' : 'pipe.cvFullscreen');
+      btn.setAttribute('aria-pressed', String(pState.fullscreen));
+      btn.classList.toggle('is-on', pState.fullscreen);
+    }
+    requestAnimationFrame(updatePipelineMinimap);
+  }
+
+  function togglePipelineFullscreen() {
+    setPipelineFullscreen(!pState.fullscreen);
+  }
+
+  function installCanvasViewport() {
+    const scroll = document.getElementById('pipeCanvasScroll');
+    if (!scroll || scroll.dataset.viewportReady) return;
+    scroll.dataset.viewportReady = '1';
+    // Ctrl / Cmd + wheel (and trackpad pinch) zooms around the cursor; plain wheel scrolls as usual.
+    scroll.addEventListener('wheel', ev => {
+      if (!(ev.ctrlKey || ev.metaKey)) return;
+      ev.preventDefault();
+      setPipelineZoom(pState.zoom * Math.exp(-ev.deltaY * 0.0025), ev.clientX, ev.clientY);
+    }, { passive: false });
+    // Drag on empty canvas space to pan.
+    scroll.addEventListener('pointerdown', ev => {
+      if (ev.button !== 0 && ev.button !== 1) return;
+      if (ev.button === 0 && ev.target.closest('button, input, select, textarea, a, [draggable="true"], .pc-chip')) return;
+      pState.pan = { x: ev.clientX, y: ev.clientY, l: scroll.scrollLeft, t: scroll.scrollTop, id: ev.pointerId };
+      scroll.setPointerCapture(ev.pointerId);
+      scroll.classList.add('is-panning');
+      ev.preventDefault();
+    });
+    scroll.addEventListener('pointermove', ev => {
+      const p = pState.pan;
+      if (!p || p.id !== ev.pointerId) return;
+      scroll.scrollLeft = p.l - (ev.clientX - p.x);
+      scroll.scrollTop = p.t - (ev.clientY - p.y);
+    });
+    const endPan = ev => {
+      if (!pState.pan || pState.pan.id !== ev.pointerId) return;
+      pState.pan = null;
+      scroll.classList.remove('is-panning');
+    };
+    scroll.addEventListener('pointerup', endPan);
+    scroll.addEventListener('pointercancel', endPan);
+    document.addEventListener('keydown', ev => {
+      if (!pState.fullscreen || ev.key !== 'Escape') return;
+      if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
+      setPipelineFullscreen(false);
+    });
+    updateZoomLabel();
+  }
+
+  /* ---------- pre-run check ---------- */
+
+  function collectPipelineIssues() {
+    const p = pState.pipeline;
+    const issues = [];
+    const push = (level, text, node, scope = 'all') => issues.push({ level, text, node, scope });
+    const srcType = p.input?.sourceType || 'folder';
+    if (srcType === 'folder' && !p.input?.folderPath && !pState.inlineFiles.length) {
+      push('error', t('pipe.chkNoFolder'), { kind: 'step', step: 'input' }, 'input');
+    } else if (srcType === 'files' && !(p.input?.filePaths?.length) && !pState.inlineFiles.length) {
+      push('error', t('pipe.chkNoFiles'), { kind: 'step', step: 'input' }, 'input');
+    } else if (srcType === 'previous-run' && !p.input?.previousRunId) {
+      push('error', t('pipe.chkNoPrevRun'), { kind: 'step', step: 'input' }, 'input');
+    }
+    if ((srcType === 'script' || p.preprocess?.enabled) && !(p.preprocess?.script || '').trim()) {
+      push('error', t('pipe.chkNoPreScript'), { kind: 'step', step: 'preprocess' }, 'input');
+    }
+    const items = getAllProfileItems();
+    if (!p.profileKey) {
+      push('error', t('pipe.chkNoProfile'), { kind: 'step', step: 'decision' });
+    } else if (items.length && !items.some(it => it.key === p.profileKey)) {
+      push('error', t('pipe.chkProfileMissing', { key: p.profileKey }), { kind: 'step', step: 'decision' });
+    }
+    const walk = (list, profKey, prefix, ancestors) => {
+      const routes = getProfileByKey(profKey)?.routes || [];
+      (list || []).forEach((a, i) => {
+        const path = prefix ? `${prefix}.${i}` : String(i);
+        if (a.enabled === false || (a.actionType || 'none') === 'none') return;
+        const node = { kind: 'action', path };
+        if (routes.length && (a.trigger || 'route') === 'route' && !routes.some(r => r.id.toLowerCase() === (a.routeId || '').toLowerCase())) {
+          push('warn', t('pipe.chkRouteMismatch', { route: a.routeId || '(empty)' }), node);
+        }
+        if (a.actionType === 'profile') {
+          if (!a.targetProfileKey) {
+            push('error', t('pipe.chkNoTarget'), node);
+          } else if (ancestors.has(a.targetProfileKey)) {
+            push('error', t('pipe.chkCycle', { profile: profileDisplayName(a.targetProfileKey) }), node);
+          } else if (items.length && !items.some(it => it.key === a.targetProfileKey)) {
+            push('error', t('pipe.chkProfileMissing', { key: a.targetProfileKey }), node);
+          } else {
+            const next = new Set(ancestors);
+            next.add(a.targetProfileKey);
+            walk(a.postActions, a.targetProfileKey, path, next);
+          }
+        } else if (a.actionType === 'script' && !(a.script || '').trim()) {
+          push('error', t('pipe.chkNoScriptAction'), node);
+        }
+      });
+    };
+    const anc = new Set();
+    if (p.profileKey) anc.add(p.profileKey);
+    walk(p.postActions, p.profileKey, '', anc);
+    return issues;
+  }
+
+  function renderPrecheck(issues = collectPipelineIssues()) {
+    const btn = document.getElementById('pipePrecheckBtn');
+    const pop = document.getElementById('pipePrecheckPopover');
+    if (!btn || !pop) return;
+    const e = issues.filter(i => i.level === 'error').length;
+    const w = issues.length - e;
+    btn.className = `pipe-precheck ${e ? 'is-error' : w ? 'is-warn' : 'is-ok'}`;
+    btn.textContent = issues.length ? t('pipe.chkSummary', { e, w }) : t('pipe.chkOk');
+    pop.innerHTML = `
+      <div class="pipe-precheck-title">${esc(t('pipe.chkTitle'))}</div>
+      ${issues.length ? issues.map((it, i) => `
+        <button type="button" class="pipe-precheck-item is-${it.level}" onclick="focusPipelineIssue(${i})">
+          <span class="pc-issue is-${it.level}">${it.level === 'error' ? '!' : '⚠'}</span>
+          <span>${esc(it.text)}</span>
+        </button>`).join('') : `<p class="muted small">${esc(t('pipe.chkAllGood'))}</p>`}`;
+    pState.lastIssues = issues;
+  }
+
+  function togglePrecheckPopover(force) {
+    const pop = document.getElementById('pipePrecheckPopover');
+    if (!pop) return;
+    const open = force ?? pop.classList.contains('hidden');
+    pop.classList.toggle('hidden', !open);
+  }
+
+  function focusPipelineIssue(i) {
+    const it = pState.lastIssues?.[i];
+    if (!it) return;
+    togglePrecheckPopover(false);
+    if (pState.view !== 'canvas') setPipelineView('canvas');
+    if (it.node.kind === 'action') {
+      // Make sure the node is visible: open the path and leave any unrelated "entered" view.
+      const segs = it.node.path.split('.');
+      if (pState.canvasRoot && !it.node.path.startsWith(pState.canvasRoot + '.') && it.node.path !== pState.canvasRoot) pState.canvasRoot = '';
+      for (let k = 1; k < segs.length; k++) {
+        const ap = segs.slice(0, k).join('.');
+        const a = getActionByPath(ap);
+        if (a) { pState.canvasClosed.delete(a.id); pState.canvasOpen.add(ensureActionId(a, ap)); }
+      }
+      selectPipelineNode('action', it.node.path);
+    } else {
+      selectPipelineNode('step', it.node.step);
+    }
+    const node = document.querySelector(`#pipeCanvas [data-node="${CSS.escape(selKey(it.node))}"]`);
+    if (node) flashElement(node);
+  }
+
+  /** Returns true when the run may proceed. */
+  function guardPipelineRun(scope) {
+    const issues = collectPipelineIssues();
+    renderPrecheck(issues);
+    const blocking = issues.filter(i => {
+      if (i.level !== 'error') return false;
+      if (scope === 'input') return i.scope === 'input';
+      // "Decision" scope never runs post-actions, so their problems must not block it.
+      if (scope === 'decision') return i.node.kind !== 'action';
+      return true;
+    });
+    if (!blocking.length) return true;
+    showToast(t('pipe.chkBlocked', { n: blocking.length }), true);
+    // Open after the current click finishes, so the outside-click handler does not close it at once.
+    setTimeout(() => togglePrecheckPopover(true), 0);
+    return false;
+  }
+
+  /* ---------- view / drawer ---------- */
+
+  function setPipelineView(view) {
+    pState.view = view === 'outline' ? 'outline' : 'canvas';
+    localStorage.setItem('ds.pipeView', pState.view);
+    const studio = document.getElementById('pipeStudio');
+    if (studio) studio.dataset.view = pState.view;
+    if (pState.view === 'canvas') pState.centerPending = true;
+    document.querySelectorAll('.pipe-view-switch .mode-btn').forEach(b => b.classList.toggle('active', b.dataset.view === pState.view));
+    applyOpenStepsToDom();
+    applyPipelineSelection();
+  }
+
+  function setPipelineDrawerOpen(open) {
+    pState.drawerOpen = !!open;
+    const d = document.getElementById('pipeDrawer');
+    d?.classList.toggle('is-collapsed', !open);
+    document.getElementById('pipeDrawerToggle')?.setAttribute('aria-expanded', String(!!open));
+    if (open && (!pState.activeSubTab || pState.activeSubTab === 'setup')) switchPipelineSubTab('results');
+  }
+
+  function togglePipelineDrawer() {
+    setPipelineDrawerOpen(!pState.drawerOpen);
+    if (pState.drawerOpen) document.getElementById('pipeDrawer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /* ---------- template completion & sample ---------- */
+
+  function templateFieldNames(forChain) {
+    const set = new Set();
+    const rec = pState.previewResult?.records?.[0] || pState.runResult?.records?.[0];
+    Object.keys(rec?.fields || {}).forEach(k => set.add(k));
+    (pState.runResult?.columns || []).forEach(c => set.add(c));
+    document.querySelectorAll('#pipeFieldChips .pipe-field-chip').forEach(b => set.add(b.textContent.replace(/[{}]/g, '')));
+    set.add('_source');
+    if (forChain) ['_prevRoute', '_prevRouteLabel', '_prevProbability', '_prevProfileKey'].forEach(k => set.add(k));
+    return [...set].filter(Boolean);
+  }
+
+  function tplTargetOf(el) {
+    return el && (el.id === 'pipeContextTemplate' || el.dataset?.tplField) ? el : null;
+  }
+
+  function hideTplSuggest() {
+    const box = document.getElementById('pipeTplSuggest');
+    if (box) box.classList.add('hidden');
+    pState.tplSuggest = null;
+  }
+
+  function updateTplSuggest(el) {
+    const caret = el.selectionStart ?? el.value.length;
+    const before = el.value.slice(0, caret);
+    const m = /\{\{\s*([\w.\-]*)$/.exec(before);
+    if (!m) { hideTplSuggest(); return; }
+    const partial = m[1].toLowerCase();
+    const names = templateFieldNames(!!el.dataset?.tplField).filter(n => n.toLowerCase().startsWith(partial)).slice(0, 12);
+    if (!names.length) { hideTplSuggest(); return; }
+    let box = document.getElementById('pipeTplSuggest');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'pipeTplSuggest';
+      box.className = 'pipe-tpl-suggest hidden';
+      box.setAttribute('role', 'listbox');
+      document.body.appendChild(box);
+    }
+    pState.tplSuggest = { el, start: caret - m[0].length, end: caret, names, active: 0 };
+    renderTplSuggest();
+    const r = el.getBoundingClientRect();
+    box.style.left = `${Math.max(8, r.left)}px`;
+    box.style.top = `${Math.min(window.innerHeight - 40, r.bottom + 4)}px`;
+    box.classList.remove('hidden');
+  }
+
+  function renderTplSuggest() {
+    const s = pState.tplSuggest;
+    const box = document.getElementById('pipeTplSuggest');
+    if (!s || !box) return;
+    box.innerHTML = s.names.map((n, i) =>
+      `<button type="button" role="option" class="pipe-tpl-opt ${i === s.active ? 'is-active' : ''}" onmousedown="event.preventDefault(); chooseTplSuggest(${i})">{{${esc(n)}}}</button>`
+    ).join('');
+  }
+
+  function chooseTplSuggest(i) {
+    const s = pState.tplSuggest;
+    if (!s) return;
+    const name = s.names[i];
+    const el = s.el;
+    const token = `{{${name}}}`;
+    const after = el.value.slice(s.end).replace(/^\s*\}\}/, '');
+    el.value = el.value.slice(0, s.start) + token + after;
+    const pos = s.start + token.length;
+    el.focus();
+    el.setSelectionRange(pos, pos);
+    hideTplSuggest();
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function installTemplateAssist() {
+    if (pState.tplAssistInstalled) return;
+    pState.tplAssistInstalled = true;
+    document.addEventListener('input', ev => {
+      const el = tplTargetOf(ev.target);
+      if (el) updateTplSuggest(el);
+    });
+    document.addEventListener('keydown', ev => {
+      const s = pState.tplSuggest;
+      if (!s || ev.target !== s.el) return;
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        s.active = (s.active + (ev.key === 'ArrowDown' ? 1 : -1) + s.names.length) % s.names.length;
+        renderTplSuggest();
+      } else if (ev.key === 'Enter' || ev.key === 'Tab') {
+        ev.preventDefault();
+        chooseTplSuggest(s.active);
+      } else if (ev.key === 'Escape') {
+        hideTplSuggest();
+      }
+    }, true);
+    document.addEventListener('focusout', ev => { if (tplTargetOf(ev.target)) setTimeout(hideTplSuggest, 120); });
+    const canvasScroll = document.getElementById('pipeCanvasScroll');
+    ['wheel', 'pointerdown', 'keydown', 'touchstart'].forEach(evName =>
+      canvasScroll?.addEventListener(evName, () => { pState.centerPending = false; }, { passive: true }));
+    canvasScroll?.addEventListener('scroll', () => {
+      placeMinimapView();
+    });
+    window.addEventListener('resize', () => requestAnimationFrame(updatePipelineMinimap));
+    document.addEventListener('click', ev => {
+      if (!ev.target.closest?.('.pipe-precheck-wrap')) togglePrecheckPopover(false);
+    });
+  }
+
+  function renderTemplateText(tpl, fields) {
+    const lookup = new Map(Object.entries(fields || {}).map(([k, v]) => [k.toLowerCase(), v]));
+    return String(tpl).replace(/\{\{\s*([\w.\-]+)\s*\}\}/g, (all, name) => {
+      const v = lookup.get(name.toLowerCase());
+      if (v == null) return `\u0000${name}\u0001`;
+      return typeof v === 'object' ? JSON.stringify(v) : String(v);
+    });
+  }
+
+  function renderTemplateSample() {
+    const box = document.getElementById('pipeTplSample');
+    if (!box) return;
+    const tpl = pState.pipeline.preprocess?.contextTemplate || '';
+    const rec = pState.previewResult?.records?.[0] || pState.runResult?.records?.[0];
+    if (!tpl.trim()) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    if (!rec) {
+      box.innerHTML = `<div class="pipe-tpl-sample-head">${esc(t('pipe.tplSampleTitle'))}</div><p class="muted small">${esc(t('pipe.tplSampleEmpty'))}</p>`;
+      return;
+    }
+    const fields = { ...(rec.fields || {}), _source: rec.source };
+    const text = esc(renderTemplateText(tpl, fields))
+      .replace(/\u0000([^\u0001]*)\u0001/g, (a, n) => `<mark class="pipe-tpl-missing" title="${esc(t('pipe.tplMissing'))}">{{${n}}}</mark>`);
+    box.innerHTML = `<div class="pipe-tpl-sample-head">${esc(t('pipe.tplSampleTitle'))} <span class="muted small mono">${esc(rec.source || '')}</span></div><pre class="pipe-tpl-sample-body">${text}</pre>`;
+  }
+
+  /* ---------- per-record trail ---------- */
+
+  function buildRecordTrail(rec) {
+    const steps = [];
+    const paths = new Set();
+    const routes = new Set();
+    const exec = rec.execution;
+    if (!exec) return { steps, paths, routes };
+    steps.push({ kind: 'decision', title: profileDisplayName(pState.pipeline.profileKey), route: exec.routeLabel || exec.route, color: exec.routeColor || 'info' });
+    routes.add(`|${(exec.route || '').toLowerCase()}`);
+    const walk = (list, prefix, routeId, depth) => {
+      (list || []).forEach((a, i) => {
+        const path = prefix ? `${prefix}.${i}` : String(i);
+        if (a.enabled === false || (a.actionType || 'none') === 'none') return;
+        const matches = a.trigger === 'complete' || (a.routeId || '').toLowerCase() === (routeId || '').toLowerCase();
+        if (!matches) return;
+        if (a.actionType === 'profile') {
+          const c = (rec.chainedResults || []).find(x => x.actionId === a.id);
+          if (!c) return;
+          paths.add(path);
+          const r = c.execution?.route || '';
+          routes.add(`${path}|${r.toLowerCase()}`);
+          steps.push({ kind: 'profile', depth, path, title: profileDisplayName(a.targetProfileKey) || c.targetProfileName, route: c.execution?.routeLabel || r, color: c.execution?.routeColor || 'info' });
+          walk(a.postActions, path, r, depth + 1);
+        } else if (a.actionType === 'script') {
+          const pr = postResultFor(a.id);
+          const hit = pr && (!pr.targetRecordIds?.length || pr.targetRecordIds.includes(rec.recordId));
+          if (!hit) return;
+          paths.add(path);
+          steps.push({ kind: 'script', depth, path, title: a.description || nodeTitleFor(a), status: pr.status });
+        }
+      });
+    };
+    walk(pState.pipeline.postActions, '', exec.route, 0);
+    return { steps, paths, routes };
+  }
+
+  function renderRecordTrail() {
+    const box = document.getElementById('pipeTrail');
+    if (!box) return;
+    const rec = pState.runResult?.records?.[pState.selectedRecordIndex];
+    if (!rec?.execution) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    const trail = buildRecordTrail(rec);
+    const label = rec.fields?.id || rec.source || `#${rec.index}`;
+    const stepHtml = trail.steps.map(s => {
+      if (s.kind === 'script') {
+        const cls = s.status === 'ok' ? 'badge-pass' : s.status === 'pending_approval' ? 'badge-warn' : s.status === 'skipped' ? '' : 'badge-fail';
+        const st = s.status === 'pending_approval' ? t('pipe.pendingApproval') : String(s.status || '').toUpperCase();
+        return `<button type="button" class="pipe-trail-step" onclick="showPipelineTrailNode('${esc(s.path)}')"><span class="muted small">⚙ ${esc(s.title)}</span> <span class="badge ${cls}">${esc(st)}</span></button>`;
+      }
+      const click = s.path ? `onclick="showPipelineTrailNode('${esc(s.path)}')"` : `onclick="showPipelineTrailNode('')"`;
+      return `<button type="button" class="pipe-trail-step" ${click}><span class="muted small">${s.kind === 'profile' ? '↗ ' : ''}${esc(s.title)}</span> <span class="badge badge-${esc(s.color)}">${esc(s.route)}</span></button>`;
+    }).join('<span class="pipe-trail-arrow">→</span>');
+    box.classList.remove('hidden');
+    box.innerHTML = `
+      <div class="pipe-trail-head">
+        <strong>${esc(t('pipe.trailTitle'))}</strong>
+        <span class="mono small">${esc(String(label))}</span>
+        <button type="button" class="btn btn-default btn-sm" onclick="showPipelineTrailOnCanvas()">${esc(t('pipe.trailShowOnCanvas'))}</button>
+      </div>
+      <div class="pipe-trail-steps">${stepHtml}${trail.steps.length <= 1 ? `<span class="muted small">${esc(t('pipe.trailNoPost'))}</span>` : ''}</div>`;
+  }
+
+  function showPipelineTrailOnCanvas() {
+    const rec = pState.runResult?.records?.[pState.selectedRecordIndex];
+    if (!rec) return;
+    const trail = buildRecordTrail(rec);
+    pState.trail = { paths: trail.paths, routes: trail.routes, label: String(rec.fields?.id || rec.source || `#${rec.index}`) };
+    pState.canvasRoot = '';
+    for (const p of trail.paths) {
+      const a = getActionByPath(p);
+      if (a?.actionType === 'profile') { pState.canvasClosed.delete(a.id); pState.canvasOpen.add(a.id); }
+    }
+    if (pState.view !== 'canvas') setPipelineView('canvas');
+    renderPipelineCanvas();
+    document.getElementById('pipeStudio')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function showPipelineTrailNode(path) {
+    showPipelineTrailOnCanvas();
+    if (path) selectPipelineNode('action', path);
+    else selectPipelineNode('step', 'decision');
+  }
+
+  function clearPipelineTrail() {
+    pState.trail = null;
+    renderPipelineCanvas();
+  }
+
   function togglePipelineFlowCard() {
     pState.flowVisible = !pState.flowVisible;
     document.getElementById('pipelineFlowCard')?.classList.toggle('is-collapsed', !pState.flowVisible);
@@ -2105,144 +3636,8 @@ output_records = rows`
   }
 
   function renderPipelineFlowDiagram() {
-    const svg = document.getElementById('pipelineFlowSvg');
-    const summaryEl = document.getElementById('pipelineFlowSummary');
-    if (!svg) return;
-
-    const p = pState.pipeline;
-    const preCount = pState.runResult?.totalRecords ?? pState.previewResult?.recordCount ?? null;
-    const routeCounts = pState.runResult?.routeCounts || {};
-    const targetProf = getProfileByKey(p.profileKey);
-    const routes = targetProf?.routes || [];
-    const actions = (p.postActions || []).filter(a => a.enabled !== false && a.actionType !== 'none');
-    const completeActions = actions.filter(a => a.trigger === 'complete');
-
-    if (summaryEl) {
-      summaryEl.textContent = preCount != null ? t('pipe.flowRecords', { n: preCount }) : '';
-    }
-
-    const routeRows = routes.length
-      ? routes.map(r => ({ id: r.id, label: r.label || r.id, color: r.color || 'info', count: routeCounts[r.id] }))
-      : Object.entries(routeCounts).map(([id, count]) => ({ id, label: id, color: 'info', count }));
-    const hasNested = actions.some(a =>
-      a.actionType === 'profile'
-      && (a.postActions || []).some(c => c.enabled !== false && c.actionType !== 'none'));
-    const totalRows = Math.max(1, routeRows.length + (completeActions.length ? 1 : 0));
-    const rowPitch = 58;
-    const height = Math.max(210, 32 + totalRows * rowPitch);
-    const svgWidth = hasNested ? 1360 : 1120;
-    svg.setAttribute('viewBox', `0 0 ${svgWidth} ${height}`);
-
-    const midY = height / 2;
-    const colorMap = {
-      danger: 'var(--danger-fg)',
-      warn: 'var(--warn-fg)',
-      success: 'var(--success-fg)',
-      info: 'var(--accent-fg)',
-      purple: 'var(--purple-fg)'
-    };
-
-    const clips = [];
-    let clipIdx = 0;
-    const nodeBox = (x, y, w, h, title, sub, stroke, onClickExpr, tooltipText) => {
-      const cid = `pfn-clip-${clipIdx++}`;
-      clips.push(`<clipPath id="${cid}"><rect x="${x + 8}" y="${y}" width="${w - 16}" height="${h}" /></clipPath>`);
-      const fitMax = w - 24;
-      const hasSub = Boolean(sub);
-      const titleY = hasSub ? (h >= 54 ? y + 23 : y + 20) : (y + h / 2 + 4.5);
-      const subY = h >= 54 ? y + 41 : y + 37;
-      return `
-      <g class="pipe-flow-node" tabindex="0" role="button" onclick="${onClickExpr}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${onClickExpr}}">
-        <title>${esc(tooltipText || title)}</title>
-        <rect class="pipe-flow-rect" x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="var(--bg-inset)" stroke="${stroke}" stroke-width="1.5"/>
-        <g clip-path="url(#${cid})">
-          <text x="${x + 12}" y="${titleY}" data-fit="${fitMax}" fill="var(--fg-default)" font-size="12.5" font-weight="600">${esc(title)}</text>
-          ${hasSub ? `<text x="${x + 12}" y="${subY}" data-fit="${fitMax}" fill="var(--fg-muted)" font-size="11">${esc(sub)}</text>` : ''}
-        </g>
-      </g>`;
-    };
-
-    const line = (x1, y1, x2, y2, stroke = 'var(--border-strong)', dashed = false) =>
-      `<path d="M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}" fill="none" stroke="${stroke}" stroke-width="1.6" ${dashed ? 'stroke-dasharray="4 3"' : ''}/>`;
-
-    const srcType = p.input?.sourceType || 'folder';
-    const srcDisplayMap = {
-      folder: t('pipe.srcFolder'),
-      files: t('pipe.srcFiles'),
-      script: t('pipe.srcScript'),
-      'previous-run': t('pipe.srcPrev')
-    };
-    const srcDisplayLabel = srcDisplayMap[srcType] || srcType;
-    const hasInput = !!(p.input?.folderPath || p.input?.filePaths?.length || pState.inlineFiles.length || p.input?.previousRunId || srcType === 'script');
-    const inputSub = srcType === 'folder'
-      ? (p.input?.folderPath ? (p.input.folderPath.split(/[\\/]/).filter(Boolean).pop() || p.input.folderPath) : (pState.inlineFiles.length ? t('pipe.stagedFiles', { n: pState.inlineFiles.length }) : t('pipe.folderMissing')))
-      : srcDisplayLabel;
-    const inputStroke = hasInput ? 'var(--border-strong)' : 'var(--warn-fg)';
-
-    const recSub = preCount != null ? t('pipe.flowRecords', { n: preCount }) : 'Ready';
-    const preOn = !!p.preprocess?.enabled || srcType === 'script';
-    const preSub = preOn
-      ? `${p.preprocess?.engine || 'powershell'} · ${recSub}`
-      : t('pipe.step2Direct');
-    const profTitle = targetProf?.name || (p.profileKey ? p.profileKey.split('/').pop() : '(no profile)');
-    const profSub = p.profileKey || '-';
-
-    let parts = [
-      line(176, midY, 212, midY),
-      line(376, midY, 412, midY),
-      nodeBox(16, midY - 28, 160, 56, `1. ${t('pipe.step1')} (${srcDisplayLabel})`, inputSub, inputStroke, "focusPipelineStep('input')", t('pipe.inputHeading')),
-      nodeBox(212, midY - 28, 164, 56, `2. ${t('pipe.step2')}`, preSub, preCount != null ? 'var(--accent-fg)' : 'var(--border-strong)', "focusPipelineStep('preprocess')", t('pipe.step2Title')),
-      nodeBox(412, midY - 28, 188, 56, `3. ${profTitle}`, profSub, p.profileKey ? 'var(--accent-fg)' : 'var(--warn-fg)', "focusPipelineStep('decision')", targetProf?.name || p.profileKey)
-    ];
-
-    routeRows.forEach((r, i) => {
-      const ry = 16 + i * rowPitch;
-      const stroke = colorMap[r.color] || 'var(--border-strong)';
-      const cntTxt = r.count != null ? t('pipe.recordsCountUnit', { n: r.count }) : r.id;
-      parts.push(line(600, midY, 648, ry + 24, stroke));
-      parts.push(nodeBox(648, ry, 200, 48, r.label, cntTxt, stroke, `focusPipelineStep('post', '${esc(r.id)}')`, t('pipe.flowClickRoute', { route: r.label })));
-
-      const routeActs = actions.filter(a => (a.trigger || 'route') === 'route' && (a.routeId || '').toLowerCase() === r.id.toLowerCase());
-      const act = routeActs[0] || null;
-      const extraSuffix = routeActs.length > 1 ? ` (+${routeActs.length - 1})` : '';
-      const postTitle = formatPostNodeTitle(act, extraSuffix);
-      const postSub = act ? (act.description || act.actionType) : '';
-      const postStroke = act ? stroke : 'var(--border-muted)';
-      parts.push(line(848, ry + 24, 886, ry + 24, act ? stroke : 'var(--border-muted)', !act));
-      parts.push(nodeBox(886, ry, 218, 48, postTitle, postSub, postStroke, `focusPipelineStep('post', '${esc(r.id)}', '${esc(act?.id || '')}')`, postTitle));
-
-      if (hasNested && act && act.actionType === 'profile') {
-        const nestedActs = (act.postActions || []).filter(c => c.enabled !== false && c.actionType !== 'none');
-        if (nestedActs.length) {
-          const firstChild = nestedActs[0];
-          const childProf = getProfileByKey(act.targetProfileKey);
-          const childRoute = (firstChild.trigger || 'route') === 'route'
-            ? childProf?.routes?.find(cr => cr.id.toLowerCase() === (firstChild.routeId || '').toLowerCase())
-            : null;
-          const childRouteLabel = childRoute?.label || (firstChild.trigger === 'complete' ? t('pipe.triggerComplete') : firstChild.routeId || '');
-          const childActionShort = formatPostNodeTitle(firstChild);
-          const nestedTitle = childRouteLabel ? `${childRouteLabel} → ${childActionShort}` : childActionShort;
-          const nestedSub = nestedActs.length > 1
-            ? t('pipe.nestedCountBadge', { n: nestedActs.length })
-            : (firstChild.description || t('pipe.nestedHeading', { profile: childProf?.name || '' }));
-          const nestedStroke = childRoute ? (colorMap[childRoute.color] || stroke) : stroke;
-          parts.push(line(1104, ry + 24, 1136, ry + 24, nestedStroke));
-          parts.push(nodeBox(1136, ry, 208, 48, nestedTitle, nestedSub, nestedStroke, `focusPipelineStep('post', '${esc(r.id)}', '${esc(act.id)}')`, nestedTitle));
-        }
-      }
-    });
-
-    if (completeActions.length) {
-      const cy = 16 + routeRows.length * rowPitch;
-      const cAct = completeActions[0];
-      const extra = completeActions.length > 1 ? ` (+${completeActions.length - 1})` : '';
-      const cTitle = formatPostNodeTitle(cAct, extra);
-      parts.push(line(600, midY, 886, cy + 24, 'var(--border-strong)', true));
-      parts.push(nodeBox(886, cy, 218, 48, cTitle, t('pipe.triggerComplete'), 'var(--border-strong)', "focusPipelineStep('post', '__complete__')", t('pipe.laneCompleteTitle')));
-    }
-
-    svg.innerHTML = `<defs>${clips.join('')}</defs>${parts.join('')}`;
-    if (typeof fitFlowTexts === 'function') fitFlowTexts(svg);
+    renderPipelineCanvas();
+    renderTemplateSample();
   }
 
   /* Exports */
@@ -2306,6 +3701,12 @@ output_records = rows`
 
   /* Subtabs, Accordions, Modals */
   function switchPipelineSubTab(name) {
+    if (name === 'setup') return;
+    if (!pState.drawerOpen) {
+      pState.drawerOpen = true;
+      document.getElementById('pipeDrawer')?.classList.remove('is-collapsed');
+      document.getElementById('pipeDrawerToggle')?.setAttribute('aria-expanded', 'true');
+    }
     pState.activeSubTab = name;
     document.querySelectorAll('.pipeline-mode-tabs .nav-tab').forEach(b => {
       const active = b.dataset.subtab === name;
@@ -2361,7 +3762,16 @@ output_records = rows`
   }
 
   function focusPipelineStep(stepId, routeId = '', expandActionId = '') {
-    switchPipelineSubTab('setup');
+    if (pState.view === 'canvas') {
+      const path = expandActionId ? findActionPathById(expandActionId) : '';
+      if (path) selectPipelineNode('action', path);
+      else if (stepId === 'post' && routeId === '__complete__') selectPipelineNode('complete', '');
+      else if (stepId === 'post' && routeId) selectPipelineNode('route', '', routeId);
+      else selectPipelineNode('step', stepId);
+      const node = document.querySelector(`#pipeCanvas [data-node="${CSS.escape(selKey(pState.sel))}"]`);
+      if (node) flashElement(node);
+      return;
+    }
     setPipelineStepOpen(stepId, true);
     if (expandActionId) {
       pState.expandedPostActions.add(expandActionId);
@@ -2483,6 +3893,12 @@ output_records = rows`
       ].join('\n');
     }
 
+    openModalById('pipelineAiModal');
+  }
+
+  function openPipelineScheduleModal() {
+    syncPipelineFromForm();
+    const key = pState.currentKey || pState.pipeline.id || 'my-pipeline';
     const cliCmd = state?.meta?.cliCommand || 'dotnet run --project src\\Decision.Cli --';
     const schedEl = document.getElementById('pipeCliSnippetPre');
     if (schedEl) {
@@ -2494,17 +3910,40 @@ output_records = rows`
         `${cliCmd} pipeline-schedule "${key}" --mode ${pState.pipeline.schedule?.mode || 'mock'}`
       ].join('\n');
     }
-    openModalById('pipelineAiModal');
+    openModalById('pipelineScheduleModal');
+  }
+
+  /* Header button shows whether the schedule is on, so it is visible without opening the dialog. */
+  function updateScheduleButton() {
+    const label = document.getElementById('pipelineScheduleLabel');
+    const btn = document.getElementById('pipelineScheduleBtn');
+    if (!label) return;
+    const sch = pState.pipeline?.schedule || {};
+    label.textContent = sch.enabled
+      ? t('pipe.schedBtnOn', { n: sch.intervalMinutes || 60, mode: sch.mode || 'mock' })
+      : t('pipe.schedBtnOff');
+    btn?.classList.toggle('is-on', !!sch.enabled);
+  }
+
+  function applyRunScopeUi() {
+    document.querySelectorAll('[data-run-scope]').forEach(b => {
+      const on = b.dataset.runScope === pState.runScope;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function setPipelineRunScope(scope) {
+    if (!['input', 'decision', 'post'].includes(scope)) return;
+    pState.runScope = scope;
+    try { localStorage.setItem('ds.pipeRunScope', scope); } catch { /* ignore */ }
+    applyRunScopeUi();
   }
 
   function openPipelinesTab() {
     if (typeof navigateTo === 'function') navigateTo('pipeline');
   }
 
-  document.fonts?.ready.then(() => {
-    const s = document.getElementById('pipelineFlowSvg');
-    if (s && typeof fitFlowTexts === 'function') fitFlowTexts(s);
-  });
 
   // Close column picker popover when clicking outside
   document.addEventListener('click', e => {
@@ -2517,6 +3956,26 @@ output_records = rows`
 
   // Expose hooks globally for inline HTML handlers & app.js
   Object.assign(window, {
+    zoomPipelineCanvas,
+    resetPipelineZoom,
+    fitPipelineCanvas,
+    togglePipelineFullscreen,
+    selectPipelineNode,
+    togglePipelineCanvasBranch,
+    enterPipelineCanvas,
+    onPipelineMinimapClick,
+    onPipelineCanvasDragStart,
+    onPipelineCanvasDragEnd,
+    onPipelineCanvasDragOver,
+    onPipelineCanvasDrop,
+    togglePrecheckPopover,
+    focusPipelineIssue,
+    setPipelineView,
+    togglePipelineDrawer,
+    chooseTplSuggest,
+    showPipelineTrailOnCanvas,
+    showPipelineTrailNode,
+    clearPipelineTrail,
     confirmLeavePipeline,
     initPipelineWorkspace,
     openPipelinesTab,
@@ -2525,6 +3984,15 @@ output_records = rows`
     reloadPipelineList,
     renderPipelineTree,
     newPipelineFromSidebar,
+    togglePipelineFolder,
+    collectPipelineFolderPaths,
+    submitPipelineFolderChange,
+    deletePipelineFolder,
+    submitPipelineTransfer,
+    confirmDeletePipelineKey,
+    setPipelineRunScope,
+    openPipelineScheduleModal,
+    openPendingApprovals,
     openPipelineProfile,
     pipelinesUsingProfile,
     currentPipelineKey: () => pState.currentKey,
@@ -2601,8 +4069,11 @@ output_records = rows`
       renderPreviewTable();
       renderPipelineResultsTable();
       renderPostResults();
+      renderInspectorHead();
       renderPipelineFlowDiagram();
+      renderRecordTrail();
       updateStepSummaries();
+      updateScheduleButton();
     }
   });
 

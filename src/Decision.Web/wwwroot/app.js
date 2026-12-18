@@ -1110,20 +1110,22 @@ function toggleFolder(path) {
 }
 
 /* Modal-based Folder & Profile Management (No browser prompt/confirm) */
-function openCreateFolderModal(parentPath) {
+function openCreateFolderModal(parentPath, scope = 'profile') {
   state.folderModalMode = 'create';
+  state.folderModalScope = scope;
   state.folderModalSource = parentPath || '';
   setI18nText(document.getElementById('folderModalTitle'), 'folder.createTitle');
   setI18nText(document.getElementById('folderModalLabel'), 'folder.createLabel');
   setI18nText(document.getElementById('folderModalSubmit'), 'common.create');
   const input = document.getElementById('folderModalInput');
-  input.value = parentPath ? `${parentPath}/new-folder` : 'daily-ops/new-case';
+  input.value = parentPath ? `${parentPath}/new-folder` : (scope === 'pipeline' ? 'new-folder' : 'daily-ops/new-case');
   document.getElementById('folderModal').classList.remove('hidden');
   setTimeout(() => { input.focus(); input.select(); }, 20);
 }
 
-function openRenameFolderModal(sourcePath) {
+function openRenameFolderModal(sourcePath, scope = 'profile') {
   state.folderModalMode = 'rename';
+  state.folderModalScope = scope;
   state.folderModalSource = sourcePath;
   setI18nText(document.getElementById('folderModalTitle'), 'folder.renameTitle');
   setI18nText(document.getElementById('folderModalLabel'), 'folder.renameLabel');
@@ -1139,6 +1141,16 @@ async function submitFolderModal(e) {
   const val = document.getElementById('folderModalInput').value.trim();
   if (!val) return;
   try {
+    if (state.folderModalScope === 'pipeline') {
+      if (state.folderModalMode === 'rename' && val === state.folderModalSource) {
+        closeModal('folderModal');
+        return;
+      }
+      const path = await submitPipelineFolderChange(state.folderModalMode, state.folderModalSource, val);
+      closeModal('folderModal');
+      showToast(t(state.folderModalMode === 'create' ? 'toast.folderCreated' : 'toast.folderRenamed', { path }));
+      return;
+    }
     if (state.folderModalMode === 'create') {
       const res = await api('/api/folders', { method: 'POST', body: JSON.stringify({ path: val }) });
       state.tree = res.tree;
@@ -1169,11 +1181,16 @@ async function submitFolderModal(e) {
   }
 }
 
-function confirmDeleteFolder(path) {
+function confirmDeleteFolder(path, scope = 'profile') {
   openConfirmModal(
     t('folder.deleteTitle'),
-    t('folder.deleteMessage', { path }),
+    t(scope === 'pipeline' ? 'pipe.folderDeleteMessage' : 'folder.deleteMessage', { path }),
     async () => {
+      if (scope === 'pipeline') {
+        await deletePipelineFolder(path);
+        showToast(t('toast.folderDeleted', { path }));
+        return;
+      }
       await api(`/api/folders?path=${encodeURIComponent(path)}&recursive=true`, { method: 'DELETE' });
       await loadTree(true);
       showToast(t('toast.folderDeleted', { path }));
@@ -1292,18 +1309,24 @@ async function submitNewProfileModal(e) {
   }
 }
 
-function openTransferProfileModal(mode, sourceKey) {
+function openTransferProfileModal(mode, sourceKey, scope = 'profile') {
   state.transferMode = mode;
+  state.transferScope = scope;
   state.transferSourceKey = sourceKey;
   const parts = sourceKey.split('/');
   const curId = parts.pop();
   const curFolder = parts.join('/');
 
-  setI18nText(document.getElementById('transferModalTitle'), mode === 'duplicate' ? 'transfer.titleDuplicate' : 'transfer.titleMove');
+  const isPipe = scope === 'pipeline';
+  setI18nText(document.getElementById('transferModalTitle'), mode === 'duplicate'
+    ? (isPipe ? 'pipe.transferTitleDuplicate' : 'transfer.titleDuplicate')
+    : (isPipe ? 'pipe.transferTitleMove' : 'transfer.titleMove'));
   setI18nText(document.getElementById('transferModalSubmit'), mode === 'duplicate' ? 'transfer.duplicate' : 'transfer.move');
-  document.getElementById('transferSourceHint').textContent = t('transfer.source', { key: sourceKey });
+  const newIdLabel = document.querySelector('#transferProfileModal [data-i18n="transfer.newId"], #transferProfileModal [data-i18n="pipe.transferNewId"]');
+  if (newIdLabel) setI18nText(newIdLabel, isPipe ? 'pipe.transferNewId' : 'transfer.newId');
+  document.getElementById('transferSourceHint').textContent = t(isPipe ? 'pipe.transferSource' : 'transfer.source', { key: sourceKey });
 
-  const folders = collectFolderPaths(state.tree);
+  const folders = scope === 'pipeline' ? collectPipelineFolderPaths() : collectFolderPaths(state.tree);
   const select = document.getElementById('transferFolderSelect');
   const opts = [`<option value="" data-i18n="transfer.root">${esc(t('transfer.root'))}</option>`, ...folders.map(f => `<option value="${esc(f)}">${esc(f)}/</option>`)];
   select.innerHTML = opts.join('');
@@ -1330,6 +1353,12 @@ async function submitTransferProfileModal(e) {
   }
 
   try {
+    if (state.transferScope === 'pipeline') {
+      const key = await submitPipelineTransfer(state.transferMode, state.transferSourceKey, targetKey);
+      closeModal('transferProfileModal');
+      if (key) showToast(t(state.transferMode === 'duplicate' ? 'toast.duplicated' : 'toast.moved', { key }));
+      return;
+    }
     const endpoint = state.transferMode === 'duplicate' ? '/api/profiles/duplicate' : '/api/profiles/move';
     const res = await api(endpoint, {
       method: 'POST',

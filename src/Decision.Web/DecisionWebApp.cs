@@ -530,7 +530,63 @@ namespace Decision.Web
                 }
             });
 
-            api.MapPost("/pipelines/preprocess", async (PipelinePreprocessRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
+            api.MapPost("/pipelines/move", (PipelineTransferRequest req, PipelineStore store) =>
+            {
+                try
+                {
+                    var moved = store.MovePipeline(req.SourceKey, req.TargetKey);
+                    return Results.Ok(new { document = moved, pipelines = store.ListAllPipelines(), folders = store.ListFolders() });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
+            api.MapGet("/pipeline-folders", (PipelineStore store) => Results.Ok(store.ListFolders()));
+
+            api.MapPost("/pipeline-folders", (FolderPathRequest req, PipelineStore store) =>
+            {
+                try
+                {
+                    var created = store.CreateFolder(req.Path);
+                    return Results.Ok(new { path = created, folders = store.ListFolders() });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
+            api.MapPost("/pipeline-folders/rename", (FolderRenameRequest req, PipelineStore store) =>
+            {
+                try
+                {
+                    var target = store.RenameFolder(req.SourcePath, req.TargetPath);
+                    return Results.Ok(new { path = target, folders = store.ListFolders(), pipelines = store.ListAllPipelines() });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
+            api.MapDelete("/pipeline-folders", (string path, bool? recursive, PipelineStore store) =>
+            {
+                try
+                {
+                    var deleted = store.DeleteFolder(path, recursive ?? false);
+                    return deleted
+                        ? Results.Ok(new { deleted = true, folders = store.ListFolders(), pipelines = store.ListAllPipelines() })
+                        : Results.NotFound(new { error = "Folder not found." });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
+            api.MapPost("/pipelines/preprocess",async (PipelinePreprocessRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
             {
                 try
                 {
