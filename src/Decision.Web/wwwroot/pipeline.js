@@ -1903,10 +1903,11 @@ output_records = rows`
     let chainedPreviewHtml = '';
     let nestedBadgeHtml = '';
     let targetName = '';
+    let chainedProf = null;
     if (actType === 'profile') {
       typeIcon = '↗';
       const targetProfMeta = profiles.find(p => p.key === act.targetProfileKey);
-      const chainedProf = act.targetProfileKey ? getProfileByKey(act.targetProfileKey) : null;
+      chainedProf = act.targetProfileKey ? getProfileByKey(act.targetProfileKey) : null;
       targetName = targetProfMeta?.name || chainedProf?.name || (act.targetProfileKey || '(未選択)');
       typeLabel = `${t('pipe.thenProfile')}: ${targetName}`;
       const childActions = (act.postActions || []).filter(c => c.enabled !== false && c.actionType !== 'none');
@@ -1935,13 +1936,33 @@ output_records = rows`
 
     let nestedHtml = '';
     if (insp && actType === 'profile') {
-      nestedHtml = !act.targetProfileKey
-        ? `<div class="muted small pipe-nested-note">${esc(t('pipe.nestedPickProfileFirst'))}</div>`
-        : `<div class="pipe-insp-nested">
-            <span class="muted small">${esc(t('pipe.inspNestedHint'))}</span>
-            ${chainedPreviewHtml}
-            <button class="btn btn-default btn-sm" type="button" onclick="enterPipelineCanvas('${safePath}')">${esc(t('pipe.inspEnter'))}</button>
+      if (!act.targetProfileKey) {
+        nestedHtml = `<div class="muted small pipe-nested-note">${esc(t('pipe.nestedPickProfileFirst'))}</div>`;
+      } else {
+        const childRoutes = chainedProf?.routes || [];
+        const childActs = act.postActions || [];
+        const ja = (document.documentElement.lang || '').startsWith('ja');
+        const routeRows = childRoutes.map(cr => {
+          const n = childActs.filter(ca => (ca.trigger || 'route') === 'route' && (ca.routeId || '').toLowerCase() === cr.id.toLowerCase()).length;
+          const statusTxt = n ? (ja ? `${n}件の処理` : `${n} action${n > 1 ? 's' : ''}`) : (ja ? '記録のみ' : 'Log only');
+          const dotColor = LANE_COLOR[cr.color] || 'var(--fg-muted)';
+          return `<div class="pipe-insp-route-row">
+            <button type="button" class="pipe-insp-route-main" onclick="selectPipelineNode('route', '${safePath}', '${esc(cr.id)}')">
+              <span class="pc-chip-dot" style="background:${dotColor}"></span>
+              <span class="pipe-insp-route-name">${esc(cr.label || cr.id)}</span>
+              <span class="pipe-insp-route-stat ${n ? 'has-act' : ''}">${esc(statusTxt)}</span>
+            </button>
+            <button type="button" class="pipe-insp-route-add" title="${esc(t('pipe.cvAdd'))}" onclick="addPipelinePostActionForRoute('route', '${esc(cr.id)}', '${safePath}', 'script')">+</button>
           </div>`;
+        }).join('');
+        nestedHtml = `<div class="pipe-insp-nested">
+          <div class="pipe-insp-nested-head">
+            <span class="pipe-insp-nested-title">${esc(ja ? `${targetName} の分岐` : `${targetName} routes`)}</span>
+            <button class="btn btn-ghost btn-sm" type="button" onclick="enterPipelineCanvas('${safePath}')">${esc(t('pipe.inspEnter'))}</button>
+          </div>
+          ${routeRows ? `<div class="pipe-insp-route-list">${routeRows}</div>` : ''}
+        </div>`;
+      }
     } else if (expanded && actType === 'profile') {
       if (!act.targetProfileKey) {
         nestedHtml = `<div class="muted small pipe-nested-note">${esc(t('pipe.nestedPickProfileFirst'))}</div>`;
@@ -1966,17 +1987,18 @@ output_records = rows`
     return `
       <div class="pipe-post-card ${insp ? 'is-inspector' : ''} ${expanded ? '' : 'is-collapsed'} ${enabled ? '' : 'is-disabled'} ${isUnmatched ? 'has-warning' : ''}" data-post-path="${safePath}">
         <div class="pipe-post-head">
-          <label class="pipe-post-enable" title="Enabled" onclick="event.stopPropagation()">
+          <label class="pipe-post-enable ${insp ? 'is-toggle' : ''}" title="${esc(enabled ? 'Enabled' : 'Disabled')}" onclick="event.stopPropagation()">
             <input type="checkbox" ${enabled ? 'checked' : ''} onchange="updatePostActionField('${safePath}', 'enabled', this.checked)" />
+            ${insp ? `<span class="pipe-enable-label">${esc((document.documentElement.lang || '').startsWith('ja') ? (enabled ? '有効' : '無効') : (enabled ? 'Enabled' : 'Disabled'))}</span>` : ''}
           </label>
-          <button type="button" class="pipe-post-summary-btn" onclick="${insp ? '' : `togglePostActionCard('${esc(aid)}')`}">
+          ${insp ? '<span style="flex:1"></span>' : `<button type="button" class="pipe-post-summary-btn" onclick="togglePostActionCard('${esc(aid)}')">
             <span class="pipe-post-branch" aria-hidden="true">↳</span>
             <span class="pipe-post-type-pill">${esc(typeIcon)} ${esc(typeLabel)}</span>
             ${nestedBadgeHtml}
             ${act.description ? `<span class="pipe-post-desc">${esc(act.description)}</span>` : ''}
             ${!enabled ? `<span class="pipe-opt-badge">${esc(t('pipe.disabledBadge'))}</span>` : ''}
-            ${insp ? '' : chainedPreviewHtml}
-          </button>
+            ${chainedPreviewHtml}
+          </button>`}
           <div class="panel-head-actions">
             ${insp ? '' : `<button class="btn btn-default btn-sm" type="button" onclick="togglePostActionCard('${esc(aid)}')">${esc(t(expanded ? 'pipe.closeAction' : 'pipe.editAction'))}</button>`}
             <button class="btn btn-default btn-sm" type="button" ${hasRunResults ? '' : 'disabled'} title="${esc(hasRunResults ? t('pipe.postRunNow') : t('pipe.runNowNeedResults'))}" onclick="runConfiguredPostActionNow('${safePath}')">${esc(t('pipe.postRunNow'))}</button>
@@ -2016,7 +2038,7 @@ output_records = rows`
               <input class="input input-sm" value="${esc(act.description || '')}" placeholder="${esc(t('pipe.postDescPh'))}" oninput="updatePostActionField('${safePath}', 'description', this.value)" />
             </label>
             ${actType === 'profile' ? `
-              <div class="form-grid-2">
+              <div class="${insp ? 'pipe-insp-stack' : 'form-grid-2'}">
                 <label class="field">
                   <span>${esc(t('pipe.targetProfile'))}</span>
                   <select class="input input-sm mono" data-act-field="targetProfileKey" onchange="updatePostActionField('${safePath}', 'targetProfileKey', this.value)">
@@ -2884,14 +2906,15 @@ output_records = rows`
           const cnt = counts ? (counts.get(r.id.toLowerCase()) || 0) : null;
           const selected = selKey(pState.sel) === key;
           const onTrail = pState.trail?.routes.has(`${prefix}|${r.id.toLowerCase()}`);
+          const logOnly = (document.documentElement.lang || '').startsWith('ja') ? '記録のみ' : 'Log only';
           chips.push(`
             <div class="pc-chip ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" data-node="${esc(key)}"
               ondragover="onPipelineCanvasDragOver(event, '${esc(prefix)}')"
               ondrop="onPipelineCanvasDrop(event, 'route', '${esc(prefix)}', '${esc(r.id)}')">
               <button type="button" class="pc-chip-main" onclick="selectPipelineNode('route', '${esc(prefix)}', '${esc(r.id)}')">
                 <span class="pc-chip-dot" style="background:${LANE_COLOR[r.color] || 'var(--fg-muted)'}"></span>
-                <span>${esc(r.label || r.id)}</span>
-                ${cnt != null ? `<span class="pc-count ${cnt ? '' : 'is-zero'}">${esc(String(cnt))}</span>` : ''}
+                <span class="pc-chip-label">${esc(r.label || r.id)}</span>
+                <span class="pc-chip-state">${cnt != null ? esc(String(cnt)) : esc(logOnly)}</span>
               </button>
               <button type="button" class="pc-chip-add" title="${esc(t('pipe.cvAdd'))}" onclick="addPipelinePostActionForRoute('route', '${esc(r.id)}', '${esc(prefix)}', 'script')">+</button>
             </div>`);
@@ -2921,8 +2944,6 @@ output_records = rows`
     if (chips.length) {
       cols.push(`
         <div class="pc-col pc-col-chips" style="--lane:var(--border-strong)">
-          <div class="pc-col-head"><span class="pc-chips-title">${esc(t('pipe.cvNoActionRoutes'))}</span></div>
-          <p class="pc-chips-hint">${esc(t('pipe.cvNoActionHint'))}</p>
           <div class="pc-chips">${chips.join('')}</div>
         </div>`);
     }

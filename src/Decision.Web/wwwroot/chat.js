@@ -32,6 +32,10 @@ function toggleChat(force) {
   chat.open = typeof force === 'boolean' ? force : !chat.open;
   chatEl('chatDrawer').classList.toggle('hidden', !chat.open);
   chatEl('chatNavBtn')?.classList.toggle('active', chat.open);
+  document.querySelectorAll('[data-chat-toggle]').forEach(el => {
+    el.classList.toggle('active', chat.open);
+    el.setAttribute('aria-pressed', String(chat.open));
+  });
   document.documentElement.classList.toggle('chat-open', chat.open);
   if (chat.open) {
     if (!chat.backends.length) loadChatBackends();
@@ -163,18 +167,126 @@ function renderChatContext() {
 }
 
 /* ---------- Rendering ---------- */
+function renderChatInline(raw) {
+  const tokens = [];
+  let s = String(raw ?? '').replace(/`([^`\n]+)`/g, (_, code) => {
+    const idx = tokens.length;
+    tokens.push(`<code>${esc(code)}</code>`);
+    return `\u0000CODE${idx}\u0000`;
+  });
+  s = esc(s)
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a class="chat-md-link" href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/g, '$1<em>$2</em>');
+  return s.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => tokens[Number(i)] || '');
+}
+
+function isMdTableSep(line) {
+  return /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+}
+
+function splitMdTableRow(line) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+}
+
+function renderChatMarkdownBlocks(chunk) {
+  const lines = chunk.replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+
+    // Heading (# .. ####)
+    const hm = line.match(/^(#{1,4})\s+(.+?)\s*#*$/);
+    if (hm) {
+      const lvl = hm[1].length;
+      out.push(`<h${lvl} class="chat-md-h chat-md-h${lvl}">${renderChatInline(hm[2])}</h${lvl}>`);
+      i++; continue;
+    }
+
+    // Horizontal rule
+    if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
+      out.push('<hr class="chat-md-hr" />');
+      i++; continue;
+    }
+
+    // GFM Table
+    if (line.includes('|') && i + 1 < lines.length && isMdTableSep(lines[i + 1])) {
+      const headers = splitMdTableRow(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        rows.push(splitMdTableRow(lines[i]));
+        i++;
+      }
+      const thead = `<thead><tr>${headers.map(h => `<th>${renderChatInline(h)}</th>`).join('')}</tr></thead>`;
+      const tbody = rows.length
+        ? `<tbody>${rows.map(r => `<tr>${headers.map((_, ci) => `<td>${renderChatInline(r[ci] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody>`
+        : '';
+      out.push(`<div class="chat-md-table-wrap"><table class="chat-md-table">${thead}${tbody}</table></div>`);
+      continue;
+    }
+
+    // Blockquote
+    if (/^\s*>\s?/.test(line)) {
+      const qLines = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        qLines.push(lines[i].replace(/^\s*>\s?/, ''));
+        i++;
+      }
+      out.push(`<blockquote class="chat-md-quote">${qLines.map(l => renderChatInline(l)).join('<br>')}</blockquote>`);
+      continue;
+    }
+
+    // Lists (unordered / ordered)
+    if (/^\s*([-*+]\s+|\d+\.\s+)/.test(line)) {
+      const isOl = /^\s*\d+\.\s+/.test(line);
+      const tag = isOl ? 'ol' : 'ul';
+      const items = [];
+      while (i < lines.length && /^\s*([-*+]\s+|\d+\.\s+)/.test(lines[i])) {
+        const curIsOl = /^\s*\d+\.\s+/.test(lines[i]);
+        const indent = (lines[i].match(/^(\s*)/)?.[1] || '').length;
+        const body = lines[i].replace(/^\s*(?:[-*+]|\d+\.)\s+/, '');
+        if (curIsOl !== isOl && indent === 0) break;
+        const subClass = indent >= 2 ? ' class="is-sub"' : '';
+        items.push(`<li${subClass}>${renderChatInline(body)}</li>`);
+        i++;
+      }
+      out.push(`<${tag} class="chat-md-list">${items.join('')}</${tag}>`);
+      continue;
+    }
+
+    // Paragraph
+    const pLines = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^#{1,4}\s+/.test(lines[i]) &&
+      !/^\s*([-*_])\1{2,}\s*$/.test(lines[i]) &&
+      !/^\s*>\s?/.test(lines[i]) &&
+      !/^\s*([-*+]\s+|\d+\.\s+)/.test(lines[i]) &&
+      !(lines[i].includes('|') && i + 1 < lines.length && isMdTableSep(lines[i + 1]))
+    ) {
+      pLines.push(renderChatInline(lines[i]));
+      i++;
+    }
+    if (pLines.length) out.push(`<p class="chat-md-p">${pLines.join('<br>')}</p>`);
+  }
+  return out.join('');
+}
+
 function renderChatMarkdown(text) {
-  // Escape first, then add a small subset: fenced code, inline code, bold, line breaks.
   const blocks = String(text ?? '').split(/```/);
   return blocks.map((part, i) => {
     if (i % 2 === 1) {
-      const body = part.replace(/^[\w-]*\n/, '');
-      return `<pre class="chat-code"><code>${esc(body)}</code></pre>`;
+      const m = part.match(/^([\w-]+)\n([\s\S]*)$/);
+      const lang = m ? m[1] : '';
+      const body = m ? m[2] : part.replace(/^\n/, '');
+      return `<pre class="chat-code">${lang ? `<span class="chat-code-lang">${esc(lang)}</span>` : ''}<code>${esc(body.replace(/\n$/, ''))}</code></pre>`;
     }
-    return esc(part)
-      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/\n/g, '<br>');
+    return renderChatMarkdownBlocks(part);
   }).join('');
 }
 
@@ -184,25 +296,70 @@ function toolLabel(name) {
   return label === key ? name : label;
 }
 
+function formatChatTime(ts) {
+  if (!ts) return '';
+  const d = ts instanceof Date ? ts : new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function copyChatMessage(idx, btn) {
+  const m = chat.messages[idx];
+  if (!m || !m.segments) return;
+  const text = m.segments.filter(s => s.type === 'text' && s.text.trim()).map(s => s.text.trim()).join('\n\n');
+  if (!text) return;
+  navigator.clipboard?.writeText(text).then(() => {
+    if (!btn) return;
+    btn.classList.add('is-done');
+    const prev = btn.innerHTML;
+    btn.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg>';
+    setTimeout(() => { btn.classList.remove('is-done'); btn.innerHTML = prev; }, 1400);
+  }).catch(() => {});
+}
+window.copyChatMessage = copyChatMessage;
+
 function renderChatMessages() {
   const box = chatEl('chatMessages');
   const empty = chatEl('chatEmpty');
   empty.classList.toggle('hidden', chat.messages.length > 0);
+  const asstName = currentBackend()?.name || 'Decision AI';
+  const avatarSvg = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="5" cy="12" r="2.4"></circle><circle cx="12" cy="5.5" r="2.4"></circle><circle cx="12" cy="18.5" r="2.4"></circle><circle cx="19" cy="12" r="2.4"></circle><path d="M7.2 10.6L9.9 7.4M7.2 13.4L9.9 16.6M14.1 7.4L16.8 10.6M14.1 16.6L16.8 13.4"></path></svg>';
+  const copySvg = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="8" height="8" rx="1.8"></rect><path d="M3.5 11H3a1.5 1.5 0 01-1.5-1.5v-6A1.5 1.5 0 013 2h6a1.5 1.5 0 011.5 1.5v.5"></path></svg>';
+
   box.innerHTML = chat.messages.map((m, idx) => {
     if (m.role === 'user') return `<div class="chat-msg chat-user">${renderChatMarkdown(m.text)}</div>`;
     if (m.role === 'notice') return `<div class="chat-notice">${esc(m.text)}</div>`;
     if (m.role === 'error') return `<div class="chat-notice is-error">${esc(m.text)}</div>`;
     const parts = [];
+    const timeStr = formatChatTime(m.at);
+    parts.push(`<div class="chat-asst-head"><span class="chat-asst-avatar" aria-hidden="true">${avatarSvg}</span><span class="chat-asst-name">${esc(m.modelName || asstName)}</span>${timeStr ? `<span class="chat-asst-time">${esc(timeStr)}</span>` : ''}</div>`);
+
+    let toolBuf = [];
+    const flushTools = () => {
+      if (!toolBuf.length) return;
+      parts.push(`<div class="chat-tools-row">${toolBuf.join('')}</div>`);
+      toolBuf = [];
+    };
+    let hasText = false;
     for (const seg of m.segments) {
-      if (seg.type === 'text' && seg.text.trim()) parts.push(`<div class="chat-text">${renderChatMarkdown(seg.text)}</div>`);
       if (seg.type === 'tool') {
         const st = seg.ok === undefined ? 'is-running' : seg.ok ? 'is-ok' : 'is-failed';
         const target = seg.target ? ` <span class="mono">${esc(seg.target)}</span>` : '';
-        parts.push(`<div class="chat-tool ${st}" title="${esc(seg.error || '')}"><span class="chat-tool-dot"></span>${esc(toolLabel(seg.name))}${target}${seg.ok === false ? ` · ${esc(t('chat.toolFailed'))}` : ''}</div>`);
+        toolBuf.push(`<div class="chat-tool ${st}" title="${esc(seg.error || '')}"><span class="chat-tool-dot"></span><span>${esc(toolLabel(seg.name))}</span>${target}${seg.ok === false ? ` · ${esc(t('chat.toolFailed'))}` : ''}</div>`);
+        continue;
+      }
+      flushTools();
+      if (seg.type === 'text' && seg.text.trim()) {
+        hasText = true;
+        parts.push(`<div class="chat-text">${renderChatMarkdown(seg.text)}</div>`);
       }
       if (seg.type === 'proposal') parts.push(renderProposalCard(seg.proposal));
     }
+    flushTools();
     if (m.pending) parts.push('<div class="chat-typing"><span></span><span></span><span></span></div>');
+    else if (hasText) {
+      parts.push(`<div class="chat-msg-actions"><button class="chat-action-btn" type="button" title="${esc(t('chat.copy'))}" aria-label="${esc(t('chat.copy'))}" onclick="copyChatMessage(${idx}, this)">${copySvg}</button></div>`);
+    }
     return `<div class="chat-msg chat-assistant" data-idx="${idx}">${parts.join('')}</div>`;
   }).join('');
   box.scrollTop = box.scrollHeight;
@@ -215,20 +372,29 @@ function renderProposalCard(p) {
   const r = p.profile?.routes?.length ?? 0;
   const c = p.testSuite?.cases?.length ?? 0;
   return `<div class="chat-proposal${applied ? ' is-applied' : ''}">
-    <div class="chat-proposal-head"><span class="chat-proposal-tag">${esc(t('chat.proposal'))}</span>
-      <span class="mono">${esc(p.profileKey)}</span>${exists ? '' : ` <span class="chat-proposal-new">${esc(t('chat.proposalNew'))}</span>`}</div>
-    ${p.text ? `<div class="chat-proposal-summary">${esc(p.text)}</div>` : ''}
-    <div class="chat-proposal-meta">questions ${q} · routes ${r} · tests ${c}</div>
-    ${applied
-      ? `<div class="chat-proposal-done">${esc(t('chat.proposalApplied'))}</div>`
-      : `<button class="btn btn-primary btn-sm" type="button" onclick="reviewChatProposal('${esc(p.toolId)}')">${esc(t('chat.proposalReview'))}</button>`}
+    <div class="chat-proposal-head">
+      <div class="chat-proposal-title">
+        <span class="mono">${esc(p.profileKey)}</span>
+        ${exists ? '' : `<span class="chat-proposal-new">${esc(t('chat.proposalNew'))}</span>`}
+      </div>
+      <span class="chat-proposal-tag">${esc(t('chat.proposal'))}</span>
+    </div>
+    <div class="chat-proposal-body">
+      ${p.text ? `<div class="chat-proposal-summary">${esc(p.text)}</div>` : ''}
+      <div class="chat-proposal-meta">questions ${q} · routes ${r} · tests ${c}</div>
+    </div>
+    <div class="chat-proposal-actions">
+      ${applied
+        ? `<div class="chat-proposal-done"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg>${esc(t('chat.proposalApplied'))}</div>`
+        : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${esc(p.toolId)}')">${esc(t('chat.proposalReview'))}</button>`}
+    </div>
   </div>`;
 }
 
 function lastAssistant() {
   let m = chat.messages[chat.messages.length - 1];
   if (!m || m.role !== 'assistant') {
-    m = { role: 'assistant', segments: [], pending: true };
+    m = { role: 'assistant', segments: [], pending: true, at: new Date() };
     chat.messages.push(m);
   }
   return m;
@@ -616,6 +782,91 @@ function prettyChatLog(text, raw) {
   }).join('\n');
 }
 
+/* ---------- Slash commands (UI Stacks mention-prompt style) ---------- */
+const chatSlashState = { open: false, activeIdx: 0, items: [] };
+
+function getChatSlashCommands() {
+  const ja = (document.documentElement.lang || '').startsWith('ja') || (typeof currentLang !== 'undefined' && currentLang === 'ja');
+  return [
+    {
+      cmd: '/new',
+      desc: ja ? '新しい判定プロファイルをゼロから作成' : 'Draft a new decision profile from scratch',
+      prompt: ja ? '新しい判定プロファイルを作成してください。対象業務: ' : 'Create a new decision profile for: ',
+      icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"></path></svg>'
+    },
+    {
+      cmd: '/tests',
+      desc: ja ? '現在のプロファイルに境界ケースの単体テストを追加' : 'Add edge-case unit tests for the current profile',
+      prompt: ja ? '現在のプロファイルに対して、境界値や迷いやすいケースを含む単体テストを追加してください。' : 'Add unit test cases covering boundary and ambiguous cases for the current profile.',
+      icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h10M3 8h7M3 12h5M11.5 10.5l1.5 1.5 2-2.5"></path></svg>'
+    },
+    {
+      cmd: '/review',
+      desc: ja ? '設問・しきい値・ルートの改善案を提案' : 'Review questions, thresholds, and routes for improvements',
+      prompt: ja ? '現在のプロファイルの設問設計・しきい値・ルート優先順をレビューして改善案を提案してください。' : 'Review the current profile questions, threshold, and route order, and propose improvements.',
+      icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l1.6 3.6L13.5 7l-3.9 1.4L8 12l-1.6-3.6L2.5 7l3.9-1.4z"></path></svg>'
+    },
+    {
+      cmd: '/route',
+      desc: ja ? '新しい分岐ルートや複合条件 (AND/OR) を追加' : 'Add a new route or compound AND/OR condition',
+      prompt: ja ? '現在のプロファイルに新しい分岐ルートを追加してください。条件: ' : 'Add a new route to the current profile with condition: ',
+      icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="4" r="1.5"></circle><circle cx="12" cy="4" r="1.5"></circle><circle cx="12" cy="12" r="1.5"></circle><path d="M5.5 4h5M4 5.5v4.5a2 2 0 002 2h4.5"></path></svg>'
+    },
+    {
+      cmd: '/explain',
+      desc: ja ? '現在の判定ロジックをわかりやすく説明' : 'Explain how the current decision profile evaluates inputs',
+      prompt: ja ? '現在のプロファイルの判定ロジックと各ルートの条件をわかりやすく説明してください。' : 'Explain the current decision profile logic and route conditions clearly.',
+      icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6"></circle><path d="M8 7.5v3.5M8 5h.01"></path></svg>'
+    }
+  ];
+}
+
+function closeChatSlashMenu() {
+  chatSlashState.open = false;
+  chatEl('chatSlashMenu')?.classList.add('hidden');
+  chatEl('chatSlashBtn')?.classList.remove('is-open');
+}
+
+function renderChatSlashMenu(filterText = '') {
+  const menu = chatEl('chatSlashMenu');
+  if (!menu) return;
+  const q = filterText.toLowerCase();
+  const list = getChatSlashCommands().filter(c => !q || c.cmd.includes(q) || c.desc.toLowerCase().includes(q));
+  chatSlashState.items = list;
+  if (!list.length) { closeChatSlashMenu(); return; }
+  if (chatSlashState.activeIdx >= list.length) chatSlashState.activeIdx = 0;
+  chatSlashState.open = true;
+  chatEl('chatSlashBtn')?.classList.add('is-open');
+  menu.classList.remove('hidden');
+  menu.innerHTML = `<div class="chat-slash-head">Commands</div>` +
+    list.map((c, i) => `<button type="button" class="chat-slash-item${i === chatSlashState.activeIdx ? ' is-active' : ''}" role="option" aria-selected="${i === chatSlashState.activeIdx}" onmousedown="event.preventDefault(); pickChatSlashCommand(${i})">
+      <span class="chat-slash-ico" aria-hidden="true">${c.icon}</span>
+      <span class="chat-slash-copy"><span class="chat-slash-cmd">${esc(c.cmd)}</span><span class="chat-slash-desc">${esc(c.desc)}</span></span>
+      <span class="chat-slash-enter" aria-hidden="true">↵</span>
+    </button>`).join('') +
+    `<div class="chat-slash-foot">↑↓ move · ↵ pick · esc close</div>`;
+}
+
+function toggleChatSlashMenu() {
+  if (chatSlashState.open) { closeChatSlashMenu(); return; }
+  chatSlashState.activeIdx = 0;
+  renderChatSlashMenu('');
+  chatEl('chatInput')?.focus();
+}
+window.toggleChatSlashMenu = toggleChatSlashMenu;
+
+function pickChatSlashCommand(idx) {
+  const item = chatSlashState.items[idx];
+  if (!item) return;
+  const input = chatEl('chatInput');
+  input.value = item.prompt;
+  closeChatSlashMenu();
+  autoSizeChatInput();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+window.pickChatSlashCommand = pickChatSlashCommand;
+
 /* ---------- Wiring ---------- */
 function renderChatUi() {
   if (!chatEl('chatDrawer')) return;
@@ -632,6 +883,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     toggleChat();
   } else if (e.key === 'Escape' && chat.open && !getTopOpenModal() && document.activeElement?.closest('#chatDrawer')) {
+    if (chatSlashState.open) { closeChatSlashMenu(); return; }
     toggleChat(false);
   }
 });
@@ -639,18 +891,99 @@ document.addEventListener('keydown', e => {
 document.addEventListener('DOMContentLoaded', () => {
   const input = chatEl('chatInput');
   if (!input) return;
-  input.addEventListener('input', autoSizeChatInput);
+  input.addEventListener('input', () => {
+    autoSizeChatInput();
+    const val = input.value;
+    if (val.startsWith('/') && !val.includes('\n') && !val.includes(' ')) {
+      chatSlashState.activeIdx = 0;
+      renderChatSlashMenu(val);
+    } else if (chatSlashState.open) {
+      closeChatSlashMenu();
+    }
+  });
   input.addEventListener('keydown', e => {
+    if (chatSlashState.open && !e.isComposing) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        chatSlashState.activeIdx = (chatSlashState.activeIdx + 1) % chatSlashState.items.length;
+        renderChatSlashMenu(input.value.startsWith('/') ? input.value : '');
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        chatSlashState.activeIdx = (chatSlashState.activeIdx - 1 + chatSlashState.items.length) % chatSlashState.items.length;
+        renderChatSlashMenu(input.value.startsWith('/') ? input.value : '');
+        return;
+      }
+      if ((e.key === 'Enter' || e.key === 'Tab') && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        pickChatSlashCommand(chatSlashState.activeIdx);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeChatSlashMenu();
+        return;
+      }
+    }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
       e.preventDefault();
       e.stopPropagation();
+      closeChatSlashMenu();
       sendChatMessage();
     }
   });
+  input.addEventListener('blur', () => setTimeout(closeChatSlashMenu, 120));
   chatEl('chatModelCustom').addEventListener('change', onChatModelChange);
   // Keep the context chip in step with the editor.
   const dirtyBadge = document.getElementById('dirtyBadge');
   if (dirtyBadge) new MutationObserver(renderChatContext).observe(dirtyBadge, { attributes: true, attributeFilter: ['class'] });
   const crumb = document.getElementById('headerBreadcrumb');
   if (crumb) new MutationObserver(renderChatContext).observe(crumb, { childList: true, characterData: true, subtree: true });
+
+  initChatResizer();
 });
+
+function initChatResizer() {
+  const handle = chatEl('chatResizer');
+  if (!handle) return;
+  const KEY = 'decision.chat.width';
+  const clamp = px => Math.round(Math.max(300, Math.min(Math.min(820, window.innerWidth - 260), px)));
+  const apply = px => {
+    const w = clamp(px);
+    document.documentElement.style.setProperty('--chat-width', `${w}px`);
+    return w;
+  };
+  try {
+    const saved = Number(localStorage.getItem(KEY));
+    if (saved >= 300) apply(saved);
+  } catch { /* ignore */ }
+
+  let dragging = false;
+  handle.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    dragging = true;
+    handle.setPointerCapture(e.pointerId);
+    document.documentElement.classList.add('chat-resizing');
+    e.preventDefault();
+  });
+  handle.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    apply(window.innerWidth - e.clientX);
+  });
+  const end = e => {
+    if (!dragging) return;
+    dragging = false;
+    document.documentElement.classList.remove('chat-resizing');
+    try {
+      const w = apply(window.innerWidth - e.clientX);
+      localStorage.setItem(KEY, String(w));
+    } catch { /* ignore */ }
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+  handle.addEventListener('dblclick', () => {
+    document.documentElement.style.removeProperty('--chat-width');
+    try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+  });
+}

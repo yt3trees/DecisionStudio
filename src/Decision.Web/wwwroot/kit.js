@@ -393,7 +393,7 @@
       <div class="kit-conf" data-tone="${tone(exec.routeColor)}" role="meter" aria-valuemin="0" aria-valuemax="1" aria-valuenow="${p}"
         aria-valuetext="${esc(`${exec.primaryQuestion || ''} ${fmtP(p)} · ${zones[zone]} · ${exec.routeLabel || exec.route}`)}">
         <div class="kit-conf-head">
-          <span class="kit-conf-word">${t('kit.conf.word', { q: esc(exec.primaryQuestion || q?.name || ''), zone: esc(zones[zone]), route: esc(exec.routeLabel || exec.route) })}</span>
+          <span class="kit-conf-word" title="${esc(`${exec.primaryQuestion || q?.name || ''}: ${zones[zone]} → ${exec.routeLabel || exec.route}`)}">${t('kit.conf.word', { q: esc(exec.primaryQuestion || q?.name || ''), zone: esc(zones[zone]), route: esc(exec.routeLabel || exec.route) })}</span>
           <span class="kit-conf-value kit-num" data-roll="${p}" data-roll-fmt="p2">${fmtP(p)}</span>
         </div>
         <div class="kit-conf-steps">

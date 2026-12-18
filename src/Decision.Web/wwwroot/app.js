@@ -4280,7 +4280,7 @@ function applyTheme() {
   const changed = document.documentElement.getAttribute('data-color-mode') !== mode;
   document.documentElement.setAttribute('data-color-mode', mode);
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', mode);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'light' ? '#f3f4f7' : '#0c0d10');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'light' ? '#f5f5f5' : '#111111');
   document.querySelectorAll('.theme-btn[data-theme]').forEach(b => {
     const on = b.dataset.theme === pref;
     b.classList.toggle('active', on);

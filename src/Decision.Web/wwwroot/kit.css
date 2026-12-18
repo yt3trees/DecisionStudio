@@ -8,11 +8,11 @@
   --kit-spring: linear(0, 0.021, 0.074, 0.148, 0.234, 0.323, 0.413, 0.498, 0.578, 0.65, 0.714, 0.77, 0.818, 0.859, 0.893, 0.921, 0.944, 0.962, 0.976, 0.986, 0.994, 1, 1.004, 1.007, 1.008, 1.009, 1.009, 1.009, 1.009, 1.008, 1.007, 1.006, 1.005, 1.005, 1.004, 1.003, 1.003, 1.002, 1.002, 1.001, 1.001);
   --kit-spring-ms: 425ms;
   --kit-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --kit-track: color-mix(in srgb, var(--fg-default) 9%, transparent);
-  --kit-line: color-mix(in srgb, var(--fg-default) 14%, transparent);
-  --kit-card: color-mix(in srgb, var(--fg-default) 3.5%, var(--bg-subtle));
-  --kit-raised: color-mix(in srgb, var(--fg-default) 6%, var(--bg-subtle));
-  --kit-radius: 14px;
+  --kit-track: color-mix(in srgb, var(--fg-default) 8%, transparent);
+  --kit-line: color-mix(in srgb, var(--fg-default) 12%, transparent);
+  --kit-card: var(--bg-elevated);
+  --kit-raised: var(--bg-hover);
+  --kit-radius: 12px;
 }
 
 /* Route colour as a custom property: set data-tone on any element. */
@@ -58,11 +58,11 @@
 .kit-enter { animation: kit-enter var(--kit-spring-ms) var(--kit-spring) both; }
 
 /* ---------- #4 Confidence band (Task confidence) ---------- */
-.kit-conf { margin-top: 10px; }
-.kit-conf-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.kit-conf-word { font-size: 13px; color: var(--fg-muted); }
+.kit-conf { margin-top: 8px; min-width: 0; max-width: 100%; }
+.kit-conf-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; min-width: 0; }
+.kit-conf-word { font-size: 12px; color: var(--fg-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kit-conf-word b { color: var(--tone); font-weight: 650; }
-.kit-conf-value { font: 600 20px/1 var(--font-mono); color: var(--fg-default); letter-spacing: -0.02em; }
+.kit-conf-value { font: 600 18px/1 var(--font-mono); color: var(--fg-default); letter-spacing: -0.02em; flex-shrink: 0; white-space: nowrap; }
 .kit-conf-steps { position: relative; display: flex; gap: 4px; height: 8px; }
 .kit-conf-step { position: relative; height: 100%; border-radius: 999px; background: var(--kit-track); overflow: hidden; }
 .kit-conf-step > i {
@@ -76,10 +76,12 @@
   background: var(--fg-default); box-shadow: 0 0 0 3px var(--bg-subtle);
   transition: left var(--kit-spring-ms) var(--kit-spring);
 }
-.kit-conf-labels { display: flex; gap: 4px; margin-top: 7px; }
-.kit-conf-labels span { font-size: 12px; color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kit-conf-labels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.kit-conf-labels span { font-size: 11px; color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kit-conf-labels span:nth-child(2) { text-align: center; }
+.kit-conf-labels span:last-child { text-align: right; }
 .kit-conf-labels span.is-on { color: var(--fg-default); font-weight: 600; }
-.kit-conf-labels small { display: block; font: 11px var(--font-mono); color: var(--fg-subtle); font-weight: 400; }
+.kit-conf-labels small { display: block; font: 10px var(--font-mono); color: var(--fg-subtle); font-weight: 400; }
 .kit-conf-why { margin: 8px 0 0; font-size: 12.5px; color: var(--fg-muted); }
 
 /* ---------- #13 Repeat runs (Attempt compare) ---------- */
