@@ -1003,6 +1003,7 @@ output_records = rows`
     setVal('pipePreScript', tpl.script);
     if (tpl.template) setVal('pipeContextTemplate', tpl.template);
     onPreprocessEnabledChanged(true);
+    syncCodeEditorModalFromState();
   }
 
   function insertTemplateField(fieldName) {
@@ -1182,6 +1183,7 @@ output_records = rows`
       setVal('pipePreScript', text);
       onPreprocessEnabledChanged(true);
     }
+    syncCodeEditorModalFromState();
   }
 
   /* Preprocess & Run */
@@ -2048,9 +2050,12 @@ output_records = rows`
                 <label class="field">
                   <span class="pipe-field-label-row">
                     <span>${esc(t('pipe.chainTemplate'))}</span>
+                    <button class="pipe-expand-btn pipe-expand-btn-xs" type="button" onclick="openCodeEditorModal('post-template', '${safePath}')" title="${esc(t('pipe.expandEditor'))}" aria-label="${esc(t('pipe.expandEditor'))}">
+                      <svg viewBox="0 0 20 20" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 3.5h4v4M16.5 3.5l-5 5M7.5 16.5h-4v-4M3.5 16.5l5-5"></path></svg>
+                    </button>
                     <button class="pipe-help-btn pipe-help-btn-xs" type="button" onclick="openScriptVarsHelp('template-chain', '${safePath}')" title="${esc(t('pipe.varsHelpBtnTitle'))}" aria-label="${esc(t('pipe.varsHelpBtnTitle'))}">?</button>
                   </span>
-                  <input class="input input-sm mono" value="${esc(act.contextTemplate || '')}" placeholder="{{name}} / {{_prevRoute}}" data-tpl-field="1" oninput="updatePostActionField('${safePath}', 'contextTemplate', this.value)" />
+                  <input class="input input-sm mono" value="${esc(act.contextTemplate || '')}" placeholder="{{name}} / {{_prevRoute}}" data-tpl-field="1" data-post-tpl-path="${safePath}" oninput="updatePostActionField('${safePath}', 'contextTemplate', this.value)" />
                 </label>
               </div>
               ${nestedHtml}
@@ -2072,6 +2077,9 @@ output_records = rows`
                     <span>${esc(t('pipe.confirmBeforeRun'))}</span>
                   </label>
                   <button class="btn btn-default btn-sm" type="button" onclick="pickScriptFile('post', '${safePath}')">${esc(t('pipe.loadScriptFile'))}</button>
+                  <button class="pipe-expand-btn" type="button" onclick="openCodeEditorModal('post-script', '${safePath}')" title="${esc(t('pipe.expandEditor'))}" aria-label="${esc(t('pipe.expandEditor'))}">
+                    <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 3.5h4v4M16.5 3.5l-5 5M7.5 16.5h-4v-4M3.5 16.5l5-5"></path></svg>
+                  </button>
                   <button class="pipe-help-btn" type="button" onclick="openScriptVarsHelp('post-script', '${safePath}')" title="${esc(t('pipe.varsHelpBtnTitle'))}" aria-label="${esc(t('pipe.varsHelpBtnTitle'))}">?</button>
                 </div>
                 ${buildPostScriptVarBarHtml(act, safePath, depth)}
@@ -3450,7 +3458,10 @@ output_records = rows`
   }
 
   function tplTargetOf(el) {
-    return el && (el.id === 'pipeContextTemplate' || el.dataset?.tplField) ? el : null;
+    if (!el) return null;
+    if (el.id === 'pipeContextTemplate' || el.dataset?.tplField) return el;
+    if (el.id === 'pipeCodeEditorTextarea' && (el.dataset?.modalEditorKind === 'template' || el.dataset?.modalEditorKind === 'post-template')) return el;
+    return null;
   }
 
   function hideTplSuggest() {
@@ -3532,21 +3543,33 @@ output_records = rows`
         }
         if (ev.key === 'Escape') {
           ev.preventDefault();
+          ev.stopPropagation();
           hideScriptSuggest();
           return;
         }
       }
       const s = pState.tplSuggest;
-      if (!s || ev.target !== s.el) return;
-      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      if (s && ev.target === s.el) {
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          s.active = (s.active + (ev.key === 'ArrowDown' ? 1 : -1) + s.names.length) % s.names.length;
+          renderTplSuggest();
+          return;
+        } else if (ev.key === 'Enter' || ev.key === 'Tab') {
+          ev.preventDefault();
+          chooseTplSuggest(s.active);
+          return;
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          hideTplSuggest();
+          return;
+        }
+      }
+      if (ev.target?.id === 'pipeCodeEditorTextarea' && ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
         ev.preventDefault();
-        s.active = (s.active + (ev.key === 'ArrowDown' ? 1 : -1) + s.names.length) % s.names.length;
-        renderTplSuggest();
-      } else if (ev.key === 'Enter' || ev.key === 'Tab') {
-        ev.preventDefault();
-        chooseTplSuggest(s.active);
-      } else if (ev.key === 'Escape') {
-        hideTplSuggest();
+        ev.stopPropagation();
+        closeCodeEditorModal();
       }
     }, true);
     document.addEventListener('focusout', ev => {
@@ -3574,8 +3597,7 @@ output_records = rows`
     });
   }
 
-  function renderTemplateSample() {
-    const box = document.getElementById('pipeTplSample');
+  function renderTemplateSampleInto(box) {
     if (!box) return;
     const tpl = pState.pipeline.preprocess?.contextTemplate || '';
     const rec = pState.previewResult?.records?.[0] || pState.runResult?.records?.[0];
@@ -3589,6 +3611,13 @@ output_records = rows`
     const text = esc(renderTemplateText(tpl, fields))
       .replace(/\u0000([^\u0001]*)\u0001/g, (a, n) => `<mark class="pipe-tpl-missing" title="${esc(t('pipe.tplMissing'))}">{{${n}}}</mark>`);
     box.innerHTML = `<div class="pipe-tpl-sample-head">${esc(t('pipe.tplSampleTitle'))} <span class="muted small mono">${esc(rec.source || '')}</span></div><pre class="pipe-tpl-sample-body">${text}</pre>`;
+  }
+
+  function renderTemplateSample() {
+    renderTemplateSampleInto(document.getElementById('pipeTplSample'));
+    if (pState.editorModal?.kind === 'template' && !document.getElementById('pipeCodeEditorModal')?.classList.contains('hidden')) {
+      renderTemplateSampleInto(document.getElementById('pipeCodeEditorSample'));
+    }
   }
 
   /* ---------- per-record trail ---------- */
@@ -4132,10 +4161,25 @@ output_records = rows`
     if (el.id === 'pipePreScript') return el;
     if (el.id === 'adhocScriptCode') return el;
     if (el.dataset?.scriptAssist === 'post') return el;
+    if (el.id === 'pipeCodeEditorTextarea' && (el.dataset?.modalEditorKind === 'preprocess' || el.dataset?.modalEditorKind === 'post-script')) return el;
     return null;
   }
 
   function getScriptAssistContext(el) {
+    if (el.id === 'pipeCodeEditorTextarea') {
+      const m = pState.editorModal;
+      if (m?.kind === 'preprocess') {
+        const engine = (document.getElementById('pipeCodeEditorEngine')?.value || pState.pipeline?.preprocess?.engine || 'powershell').toLowerCase();
+        return { kind: 'preprocess', engine, mode: 'batch', depth: 0 };
+      }
+      const act = m?.actionPath ? getActionByPath(m.actionPath) : null;
+      return {
+        kind: 'post',
+        engine: (document.getElementById('pipeCodeEditorEngine')?.value || act?.scriptEngine || 'powershell').toLowerCase(),
+        mode: (document.getElementById('pipeCodeEditorMode')?.value || act?.executionMode || 'batch') === 'per-item' ? 'per-item' : 'batch',
+        depth: m?.actionPath ? pathDepth(m.actionPath) : 0
+      };
+    }
     if (el.id === 'pipePreScript') {
       const engine = (document.getElementById('pipePreEngine')?.value || pState.pipeline?.preprocess?.engine || 'powershell').toLowerCase();
       return { kind: 'preprocess', engine, mode: 'batch', depth: 0 };
@@ -4450,6 +4494,366 @@ output_records = rows`
     navigator.clipboard?.writeText(pre.textContent || '').then(() => {
       if (typeof showToast === 'function') showToast(t('common.copied') || 'Copied');
     }).catch(() => {});
+  }
+
+  /* ---------- expanded script / template editor modal ---------- */
+
+  function isCodeEditorModalOpen() {
+    const modal = document.getElementById('pipeCodeEditorModal');
+    return !!(modal && !modal.classList.contains('hidden') && pState.editorModal);
+  }
+
+  function updateCodeEditorStats() {
+    const ta = document.getElementById('pipeCodeEditorTextarea');
+    const statsEl = document.getElementById('pipeCodeEditorStats');
+    const revertBtn = document.getElementById('pipeCodeEditorRevertBtn');
+    if (!ta) return;
+    const val = ta.value || '';
+    const lines = val ? val.split('\n').length : 0;
+    if (statsEl) {
+      statsEl.textContent = t('pipe.editorStats', { lines, chars: val.length });
+    }
+    if (revertBtn && pState.editorModal) {
+      revertBtn.disabled = val === pState.editorModal.initialValue;
+    }
+  }
+
+  function insertCodeEditorToken(token) {
+    const ta = document.getElementById('pipeCodeEditorTextarea');
+    if (!ta) return;
+    insertTextAtCursor(ta, token);
+    onCodeEditorInput();
+  }
+
+  function renderCodeEditorVarsBar() {
+    const box = document.getElementById('pipeCodeEditorVars');
+    const m = pState.editorModal;
+    if (!box || !m) return;
+
+    if (m.kind === 'preprocess') {
+      const engine = (document.getElementById('pipeCodeEditorEngine')?.value || pState.pipeline?.preprocess?.engine || 'powershell').toLowerCase();
+      const isPy = engine === 'python';
+      const vars = isPy
+        ? [
+            { token: 'InputFolder', tip: t('pipe.varDescInputFolder') },
+            { token: 'InputFiles', tip: t('pipe.varDescInputFiles') },
+            { token: 'InputRecords', tip: t('pipe.varDescInputRecords') },
+            { token: 'output_records = []', tip: t('pipe.varDescPyOutput') }
+          ]
+        : [
+            { token: '$InputFolder', tip: t('pipe.varDescInputFolder') },
+            { token: '$InputFiles', tip: t('pipe.varDescInputFiles') },
+            { token: '$InputRecords', tip: t('pipe.varDescInputRecords') }
+          ];
+      box.innerHTML = `
+        <div class="pipe-var-bar">
+          <div class="pipe-var-row">
+            <span class="pipe-var-label">${esc(t('pipe.varInsertLabel'))}</span>
+            ${vars.map(v => `<button type="button" class="pipe-field-chip" title="${esc(v.tip)}" onclick="insertCodeEditorToken('${esc(v.token).replace(/'/g, "\\'")}')">${esc(v.token)}</button>`).join('')}
+            <span class="pipe-var-slash-hint">${esc(t('pipe.slashHintShort'))}</span>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (m.kind === 'post-script') {
+      const act = getActionByPath(m.actionPath);
+      if (!act) { box.innerHTML = ''; return; }
+      const engine = (act.scriptEngine || 'powershell').toLowerCase();
+      const isPy = engine === 'python';
+      const mode = act.executionMode === 'per-item' ? 'per-item' : 'batch';
+      const depth = pathDepth(m.actionPath);
+      const rootVar = isPy
+        ? (mode === 'per-item' ? 'Record' : 'Records')
+        : (mode === 'per-item' ? '$Record' : '$Records');
+      const upstream = inferUpstreamRecordFields();
+      const decisionFields = ['_route', '_routeLabel', '_primaryProbability', '_source', '_answers'];
+      const chainFields = depth > 0 ? ['_chainedRoute', '_chainedRouteLabel', '_chained'] : [];
+      const chipBtn = (label, token, cls, tip) =>
+        `<button type="button" class="pipe-field-chip ${cls || ''}" title="${esc(tip || token)}" onclick="insertCodeEditorToken('${esc(token).replace(/'/g, "\\'")}')">${esc(label)}</button>`;
+      const upstreamChips = upstream.fields.slice(0, 14).map(f => {
+        const tok = formatRecordFieldToken(f, engine, mode);
+        return chipBtn(f, tok, 'is-upstream', `${tok} — ${t('pipe.varGroupUpstream')}`);
+      }).join('');
+      const decisionChips = decisionFields.map(f => {
+        const tok = formatRecordFieldToken(f, engine, mode);
+        return chipBtn(f, tok, 'is-decision', `${tok} — ${t('pipe.varDesc_' + f) || f}`);
+      }).join('');
+      const chainChips = chainFields.map(f => {
+        const tok = formatRecordFieldToken(f, engine, mode);
+        return chipBtn(f, tok, 'is-chain', `${tok} — ${t('pipe.varDesc_' + f) || f}`);
+      }).join('');
+      box.innerHTML = `
+        <div class="pipe-var-bar">
+          <div class="pipe-var-row">
+            <span class="pipe-var-label">${esc(t('pipe.varRootLabel'))}</span>
+            ${chipBtn(rootVar, rootVar, 'is-root', t(mode === 'per-item' ? 'pipe.varDescRecord' : 'pipe.varDescRecords'))}
+            <span class="pipe-var-slash-hint">${esc(t('pipe.slashHintShort'))}</span>
+          </div>
+          ${upstreamChips ? `
+            <div class="pipe-var-row">
+              <span class="pipe-var-label">${esc(t(upstream.source === 'detected' ? 'pipe.varGroupUpstreamDetected' : 'pipe.varGroupUpstream'))}</span>
+              ${upstreamChips}
+            </div>
+          ` : ''}
+          <div class="pipe-var-row">
+            <span class="pipe-var-label">${esc(t('pipe.varGroupDecision'))}</span>
+            ${decisionChips}
+          </div>
+          ${chainChips ? `
+            <div class="pipe-var-row">
+              <span class="pipe-var-label">${esc(t('pipe.varGroupChain'))}</span>
+              ${chainChips}
+            </div>
+          ` : ''}
+        </div>
+      `;
+      return;
+    }
+
+    const isChain = m.kind === 'post-template';
+    const names = templateFieldNames(isChain);
+    box.innerHTML = names.length ? `
+      <div class="pipe-var-bar">
+        <div class="pipe-var-row">
+          <span class="pipe-var-label">${esc(t('pipe.varInsertLabel'))}</span>
+          ${names.map(f => `<button type="button" class="pipe-field-chip" onclick="insertCodeEditorToken('{{${esc(f).replace(/'/g, "\\'")}}}')">{{${esc(f)}}}</button>`).join('')}
+        </div>
+      </div>
+    ` : '';
+  }
+
+  function openCodeEditorModal(kind, actionPath = '') {
+    const modal = document.getElementById('pipeCodeEditorModal');
+    const ta = document.getElementById('pipeCodeEditorTextarea');
+    const titleEl = document.getElementById('pipeCodeEditorTitle');
+    const subEl = document.getElementById('pipeCodeEditorSubtitle');
+    const toolbarEl = document.getElementById('pipeCodeEditorToolbar');
+    const engineEl = document.getElementById('pipeCodeEditorEngine');
+    const modeEl = document.getElementById('pipeCodeEditorMode');
+    const preTplEl = document.getElementById('pipeCodeEditorPreTpl');
+    const fmtWrapEl = document.getElementById('pipeCodeEditorFormatWrap');
+    const fmtEl = document.getElementById('pipeCodeEditorFormat');
+    const loadBtn = document.getElementById('pipeCodeEditorLoadBtn');
+    const sampleEl = document.getElementById('pipeCodeEditorSample');
+    if (!modal || !ta) return;
+
+    const safeActionPath = String(actionPath ?? '');
+    let initialValue = '';
+    let title = '';
+    let subtitle = '';
+    let placeholder = '';
+    const isScript = kind === 'preprocess' || kind === 'post-script';
+
+    if (kind === 'preprocess') {
+      initialValue = document.getElementById('pipePreScript')?.value ?? pState.pipeline?.preprocess?.script ?? '';
+      title = t('pipe.editorTitlePre');
+      const engine = document.getElementById('pipePreEngine')?.value || pState.pipeline?.preprocess?.engine || 'powershell';
+      if (engineEl) engineEl.value = engine;
+      subtitle = engine;
+    } else if (kind === 'template') {
+      initialValue = document.getElementById('pipeContextTemplate')?.value ?? pState.pipeline?.preprocess?.contextTemplate ?? '';
+      title = t('pipe.editorTitleTpl');
+      const fmt = document.getElementById('pipeContextKind')?.value || pState.pipeline?.preprocess?.contextKind || 'text';
+      if (fmtEl) fmtEl.value = fmt;
+      subtitle = fmt;
+      placeholder = t('pipe.templatePh');
+    } else if (kind === 'post-script') {
+      const act = getActionByPath(safeActionPath);
+      if (!act) return;
+      initialValue = act.script || '';
+      title = t('pipe.editorTitlePostScript');
+      const engine = act.scriptEngine || 'powershell';
+      const mode = act.executionMode || 'batch';
+      if (engineEl) engineEl.value = engine;
+      if (modeEl) modeEl.value = mode;
+      subtitle = act.description ? `${act.description} (${engine})` : engine;
+    } else if (kind === 'post-template') {
+      const act = getActionByPath(safeActionPath);
+      if (!act) return;
+      initialValue = act.contextTemplate || '';
+      title = t('pipe.editorTitlePostTpl');
+      subtitle = act.description || act.targetProfileKey || '';
+      placeholder = '{{name}} / {{_prevRoute}}';
+    } else {
+      return;
+    }
+
+    pState.editorModal = { kind, actionPath: safeActionPath, initialValue };
+
+    if (titleEl) titleEl.textContent = title;
+    if (subEl) subEl.textContent = subtitle;
+    engineEl?.classList.toggle('hidden', !isScript);
+    modeEl?.classList.toggle('hidden', kind !== 'post-script');
+    preTplEl?.classList.toggle('hidden', kind !== 'preprocess');
+    fmtWrapEl?.classList.toggle('hidden', kind !== 'template');
+    loadBtn?.classList.toggle('hidden', !isScript);
+    toolbarEl?.classList.toggle('hidden', kind === 'post-template');
+
+    ta.dataset.modalEditorKind = kind;
+    if (kind === 'post-template') ta.dataset.tplField = '1';
+    else delete ta.dataset.tplField;
+    ta.placeholder = placeholder;
+    ta.value = initialValue;
+
+    enhanceScriptEditor(ta);
+    const wrap = ta.closest('.pipe-code-editor');
+    const pre = wrap?.querySelector('.pipe-code-hl');
+    if (isScript) {
+      ta.classList.add('pipe-code-input');
+      pre?.classList.remove('hidden');
+      syncCodeHighlight(ta);
+    } else {
+      ta.classList.remove('pipe-code-input');
+      if (pre) {
+        pre.classList.add('hidden');
+        pre.innerHTML = '';
+      }
+    }
+
+    renderCodeEditorVarsBar();
+    if (kind === 'template') {
+      renderTemplateSampleInto(sampleEl);
+    } else {
+      sampleEl?.classList.add('hidden');
+    }
+    updateCodeEditorStats();
+
+    modal.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      if (isScript) syncCodeHighlight(ta);
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  }
+
+  function closeCodeEditorModal() {
+    hideScriptSuggest();
+    hideTplSuggest();
+    document.getElementById('pipeCodeEditorModal')?.classList.add('hidden');
+    pState.editorModal = null;
+  }
+
+  function revertCodeEditorModal() {
+    const m = pState.editorModal;
+    const ta = document.getElementById('pipeCodeEditorTextarea');
+    if (!m || !ta) return;
+    ta.value = m.initialValue;
+    onCodeEditorInput();
+    ta.focus();
+  }
+
+  function onCodeEditorInput() {
+    const m = pState.editorModal;
+    const ta = document.getElementById('pipeCodeEditorTextarea');
+    if (!m || !ta) return;
+    const val = ta.value;
+
+    if (m.kind === 'preprocess') {
+      const srcTa = document.getElementById('pipePreScript');
+      if (srcTa && srcTa.value !== val) srcTa.value = val;
+      syncPipelineFromForm();
+      syncCodeHighlight(ta);
+    } else if (m.kind === 'template') {
+      const srcTa = document.getElementById('pipeContextTemplate');
+      if (srcTa && srcTa.value !== val) srcTa.value = val;
+      syncPipelineFromForm();
+      renderTemplateSampleInto(document.getElementById('pipeCodeEditorSample'));
+    } else if (m.kind === 'post-script') {
+      updatePostActionField(m.actionPath, 'script', val);
+      document.querySelectorAll(`textarea[data-post-script-path="${CSS.escape(m.actionPath)}"]`).forEach(el => {
+        if (el.value !== val) el.value = val;
+        syncCodeHighlight(el);
+      });
+      syncCodeHighlight(ta);
+    } else if (m.kind === 'post-template') {
+      updatePostActionField(m.actionPath, 'contextTemplate', val);
+      document.querySelectorAll(`input[data-post-tpl-path="${CSS.escape(m.actionPath)}"]`).forEach(el => {
+        if (el.value !== val) el.value = val;
+      });
+    }
+    updateCodeEditorStats();
+  }
+
+  function onCodeEditorEngineChanged(engine) {
+    const m = pState.editorModal;
+    const ta = document.getElementById('pipeCodeEditorTextarea');
+    const subEl = document.getElementById('pipeCodeEditorSubtitle');
+    if (!m) return;
+    if (m.kind === 'preprocess') {
+      setVal('pipePreEngine', engine);
+      syncPipelineFromForm();
+      if (subEl) subEl.textContent = engine;
+    } else if (m.kind === 'post-script') {
+      const act = getActionByPath(m.actionPath);
+      updatePostActionField(m.actionPath, 'scriptEngine', engine);
+      if (subEl) subEl.textContent = act?.description ? `${act.description} (${engine})` : engine;
+    }
+    renderCodeEditorVarsBar();
+    if (ta) syncCodeHighlight(ta);
+  }
+
+  function onCodeEditorModeChanged(mode) {
+    const m = pState.editorModal;
+    if (!m || m.kind !== 'post-script') return;
+    updatePostActionField(m.actionPath, 'executionMode', mode);
+    renderCodeEditorVarsBar();
+  }
+
+  function onCodeEditorFormatChanged(fmt) {
+    const m = pState.editorModal;
+    const subEl = document.getElementById('pipeCodeEditorSubtitle');
+    if (!m || m.kind !== 'template') return;
+    setVal('pipeContextKind', fmt);
+    syncPipelineFromForm();
+    if (subEl) subEl.textContent = fmt;
+  }
+
+  function pickScriptFileFromEditor() {
+    const m = pState.editorModal;
+    if (!m) return;
+    if (m.kind === 'preprocess') pickScriptFile('preprocess');
+    else if (m.kind === 'post-script') pickScriptFile('post', m.actionPath);
+  }
+
+  function openCodeEditorHelp() {
+    const m = pState.editorModal;
+    if (!m) return;
+    if (m.kind === 'preprocess') openScriptVarsHelp('preprocess');
+    else if (m.kind === 'template') openScriptVarsHelp('template');
+    else if (m.kind === 'post-script') openScriptVarsHelp('post-script', m.actionPath);
+    else if (m.kind === 'post-template') openScriptVarsHelp('template-chain', m.actionPath);
+  }
+
+  function syncCodeEditorModalFromState() {
+    if (!isCodeEditorModalOpen()) return;
+    const m = pState.editorModal;
+    const ta = document.getElementById('pipeCodeEditorTextarea');
+    const engineEl = document.getElementById('pipeCodeEditorEngine');
+    const subEl = document.getElementById('pipeCodeEditorSubtitle');
+    if (!ta) return;
+
+    if (m.kind === 'preprocess') {
+      const engine = document.getElementById('pipePreEngine')?.value || pState.pipeline?.preprocess?.engine || 'powershell';
+      const val = document.getElementById('pipePreScript')?.value ?? pState.pipeline?.preprocess?.script ?? '';
+      if (engineEl) engineEl.value = engine;
+      if (subEl) subEl.textContent = engine;
+      ta.value = val;
+      renderCodeEditorVarsBar();
+      syncCodeHighlight(ta);
+      updateCodeEditorStats();
+    } else if (m.kind === 'post-script') {
+      const act = getActionByPath(m.actionPath);
+      if (!act) return;
+      const engine = act.scriptEngine || 'powershell';
+      if (engineEl) engineEl.value = engine;
+      if (subEl) subEl.textContent = act.description ? `${act.description} (${engine})` : engine;
+      ta.value = act.script || '';
+      renderCodeEditorVarsBar();
+      syncCodeHighlight(ta);
+      updateCodeEditorStats();
+    }
   }
 
   function openScriptVarsHelp(context, actionPath) {
@@ -4774,6 +5178,16 @@ output_records = rows`
     insertPostScriptVar,
     chooseScriptSuggest,
     openScriptVarsHelp,
+    openCodeEditorModal,
+    closeCodeEditorModal,
+    revertCodeEditorModal,
+    onCodeEditorInput,
+    onCodeEditorEngineChanged,
+    onCodeEditorModeChanged,
+    onCodeEditorFormatChanged,
+    pickScriptFileFromEditor,
+    openCodeEditorHelp,
+    insertCodeEditorToken,
     copyGuideSnippet,
     pickScriptFile,
     onScriptFileLoaded,

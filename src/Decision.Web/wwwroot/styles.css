@@ -2891,3 +2891,68 @@ body.pipe-fullscreen-open { overflow: hidden; }
 [data-color-mode="light"] .pipe-code-hl .hl-kw { color: #cf222e; }
 [data-color-mode="light"] .pipe-code-hl .hl-num { color: #0550ae; }
 [data-color-mode="light"] .pipe-code-hl .hl-op { color: #cf222e; }
+
+/* Expanded script / template editor modal */
+.pipe-expand-btn {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border-radius: 6px; border: 1px solid var(--border-default);
+  background: var(--bg-elevated); color: var(--fg-muted);
+  cursor: pointer; flex-shrink: 0;
+  transition: border-color 140ms, color 140ms, background-color 140ms;
+}
+.pipe-expand-btn:hover { border-color: var(--accent-fg); color: var(--accent-fg); background: var(--accent-subtle); }
+.pipe-expand-btn-xs { width: 18px; height: 18px; border-radius: 4px; }
+
+.pipe-editor-modal { z-index: 500; }
+#pipelineVarsHelpModal { z-index: 550; }
+
+.pipe-editor-dialog {
+  max-width: min(1160px, 94vw);
+  height: min(86vh, 860px);
+  max-height: 92vh;
+}
+.pipe-editor-head-title {
+  display: flex; align-items: baseline; gap: 10px; min-width: 0;
+}
+.pipe-editor-head-title h3 { white-space: nowrap; }
+.pipe-editor-head-title .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pipe-editor-body {
+  flex: 1; min-height: 0;
+  display: flex; flex-direction: column; gap: 10px;
+  overflow: hidden;
+}
+.pipe-editor-toolbar { flex-shrink: 0; }
+.pipe-editor-vars { flex-shrink: 0; }
+.pipe-editor-vars:empty { display: none; }
+
+.pipe-editor-stage {
+  flex: 1; min-height: 220px;
+  display: flex; flex-direction: column;
+}
+.pipe-editor-stage > .pipe-code-editor {
+  flex: 1; min-height: 0; height: 100%;
+  display: flex;
+}
+.pipe-editor-stage .pipe-code-hl,
+.pipe-editor-stage .pipe-editor-textarea {
+  font-size: 13px; line-height: 1.6;
+  padding: 12px 14px;
+}
+.pipe-editor-stage .pipe-editor-textarea {
+  flex: 1; width: 100%; height: 100%; min-height: 0;
+  resize: none; overflow: auto;
+}
+
+.pipe-editor-sample {
+  flex-shrink: 0; max-height: 150px; overflow: auto; margin-top: 0;
+}
+.pipe-editor-footer {
+  flex-shrink: 0; margin-top: 0; padding-top: 10px;
+  border-top: 1px solid var(--border-muted);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.pipe-editor-meta {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.pipe-editor-hint { opacity: 0.78; }
