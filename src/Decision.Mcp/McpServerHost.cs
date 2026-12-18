@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Decision.Core.Chat;
 using Decision.Core.Engine;
 using Decision.Core.Models;
 using Decision.Core.Storage;
@@ -23,17 +24,9 @@ public sealed class McpServerHost
     private readonly string _defaultMode;
     private readonly bool _chatMode;
 
-    // Tools that the in-app chat may use. The chat never writes files: it proposes a profile and
-    // the user applies it in the GUI and saves it there.
-    public static readonly IReadOnlySet<string> ChatTools = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "get_authoring_guide",
-        "list_decision_profiles",
-        "get_decision_profile",
-        "run_decision_tests",
-        "test_draft_profile",
-        "propose_decision_profile"
-    };
+    // Tools that the in-app chat may use. The chat never writes files: it proposes changes and
+    // the user applies them in the GUI and saves there.
+    public static readonly IReadOnlySet<string> ChatTools = new HashSet<string>(ChatToolNames.AllowedChatTools, StringComparer.Ordinal);
 
     public McpServerHost(
         DecisionProfileStore store,
@@ -135,8 +128,9 @@ public sealed class McpServerHost
                 ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
                 ["serverInfo"] = new JsonObject { ["name"] = "decision-studio-mcp", ["version"] = "0.3.0" },
                 ["instructions"] =
-                    "Decision Studio in-app chat. You cannot save files. Read profiles with list_decision_profiles / get_decision_profile, " +
-                    "check a draft with test_draft_profile (mode='mock'), and hand the finished profile to the user with propose_decision_profile. " +
+                    "Decision Studio in-app chat. You cannot save files. Read profiles/pipelines with list/get tools, " +
+                    "check profile drafts with test_draft_profile (mode='mock'), and hand finished edits to the user with " +
+                    "propose_decision_profile, propose_decision_pipeline, or propose_try_input. " +
                     "The user reviews the diff in the GUI and saves it there."
             };
         }
@@ -210,6 +204,41 @@ public sealed class McpServerHost
                 ["type"] = "object",
                 ["required"] = new JsonArray("profileKey", "profile", "summary"),
                 ["properties"] = proposeProps
+            }
+        });
+
+        tools.Add(new JsonObject
+        {
+            ["name"] = "propose_decision_pipeline",
+            ["description"] = "Hands a complete pipeline definition (.pipeline.json: input, preprocess script/template, profileKey, postActions, tableConfig, schedule) to the user as a proposal. The GUI shows the diff and applies it to the Pipeline editor as unsaved edits. Nothing is written to disk.",
+            ["inputSchema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["required"] = new JsonArray("pipelineKey", "pipeline", "summary"),
+                ["properties"] = new JsonObject
+                {
+                    ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Pipeline key (e.g. design-review or folder/design-review). Use the current key when editing an existing pipeline." },
+                    ["pipeline"] = new JsonObject { ["type"] = "object", ["description"] = "Complete PipelineDefinition JSON (id, name, description, profileKey, input, preprocess, postActions, tableConfig, schedule)" },
+                    ["summary"] = new JsonObject { ["type"] = "string", ["description"] = "One or two sentences, in the user's language, on what changed and why" }
+                }
+            }
+        });
+
+        tools.Add(new JsonObject
+        {
+            ["name"] = "propose_try_input",
+            ["description"] = "Hands sample input (contextKind and contextText) for the Profile screen's Try tab to the user as a proposal. The user reviews and applies it to the Try input box.",
+            ["inputSchema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["required"] = new JsonArray("contextText", "summary"),
+                ["properties"] = new JsonObject
+                {
+                    ["profileKey"] = new JsonObject { ["type"] = "string", ["description"] = "Optional target profile key (defaults to the currently open profile)" },
+                    ["contextKind"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("text", "json"), ["description"] = "Input type: 'text' or 'json' (default: 'text')" },
+                    ["contextText"] = new JsonObject { ["type"] = "string", ["description"] = "The input text or JSON string to put into the Try tab" },
+                    ["summary"] = new JsonObject { ["type"] = "string", ["description"] = "One or two sentences, in the user's language, describing this sample input" }
+                }
             }
         });
 
@@ -511,6 +540,8 @@ public sealed class McpServerHost
         {
             "test_draft_profile" when _chatMode => await HandleTestDraftAsync(id, args, cancellationToken),
             "propose_decision_profile" when _chatMode => await HandleProposeProfileAsync(id, args, cancellationToken),
+            "propose_decision_pipeline" when _chatMode => HandleProposePipeline(id, args),
+            "propose_try_input" when _chatMode => HandleProposeTryInput(id, args),
             "get_authoring_guide" => HandleGetAuthoringGuide(id, args),
             "list_decision_profiles" => HandleListProfiles(id, args),
             "get_decision_profile" => HandleGetProfile(id, args),
@@ -1009,6 +1040,81 @@ public sealed class McpServerHost
             warnings,
             mockTests = tests,
             note = "Shown to the user as a proposal. Nothing is saved until the user applies and saves it in the GUI."
+        }, JsonOptions), isError: false);
+    }
+
+    private string HandleProposePipeline(JsonNode? id, JsonObject args)
+    {
+        var key = (args["pipelineKey"] ?? args["id"])?.GetValue<string>()?.Trim().Replace('\\', '/').Trim('/');
+        if (string.IsNullOrWhiteSpace(key) || args["pipeline"] is not JsonObject node)
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"pipelineKey and pipeline are required\"}", isError: true);
+        }
+
+        try
+        {
+            var pipeline = JsonSerializer.Deserialize<PipelineDefinition>(node.ToJsonString(), JsonOptions);
+            if (pipeline is null)
+            {
+                return BuildToolTextSuccess(id, "{\"error\":\"Invalid pipeline object\"}", isError: true);
+            }
+
+            if (string.IsNullOrWhiteSpace(pipeline.Id))
+            {
+                pipeline.Id = key.Split('/').Last();
+            }
+
+            var warnings = _pipelineService.ValidatePipeline(pipeline);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new
+            {
+                proposed = true,
+                pipelineKey = key,
+                exists = _pipelineStore.GetPipeline(key) is not null,
+                warnings,
+                note = "Shown to the user as a proposal. Nothing is saved until the user applies and saves it in the Pipeline GUI."
+            }, JsonOptions), isError: false);
+        }
+        catch (Exception ex)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+    }
+
+    private string HandleProposeTryInput(JsonNode? id, JsonObject args)
+    {
+        var contextText = args["contextText"]?.GetValue<string>();
+        if (contextText is null)
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"contextText is required\"}", isError: true);
+        }
+
+        var contextKind = (args["contextKind"]?.GetValue<string>() ?? "text").Trim().ToLowerInvariant();
+        if (contextKind is not ("text" or "json"))
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"contextKind must be 'text' or 'json'\"}", isError: true);
+        }
+
+        var warnings = new List<string>();
+        if (contextKind == "json")
+        {
+            try { JsonDocument.Parse(contextText); }
+            catch (JsonException ex) { warnings.Add("contextText is not valid JSON: " + ex.Message); }
+        }
+
+        var profileKey = args["profileKey"]?.GetValue<string>()?.Trim().Replace('\\', '/').Trim('/');
+        if (!string.IsNullOrWhiteSpace(profileKey) && _store.ResolveProfileKey(profileKey) is null)
+        {
+            warnings.Add($"Profile '{profileKey}' was not found on disk (may be an unsaved draft).");
+        }
+
+        return BuildToolTextSuccess(id, JsonSerializer.Serialize(new
+        {
+            proposed = true,
+            profileKey,
+            contextKind,
+            length = contextText.Length,
+            warnings,
+            note = "Shown to the user as a proposal. Nothing is applied until the user clicks Apply in the GUI."
         }, JsonOptions), isError: false);
     }
 

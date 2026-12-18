@@ -17,11 +17,7 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
     public const string BackendId = "claude";
     public static readonly string[] Efforts = ["low", "medium", "high", "xhigh", "max"];
 
-    private static readonly string[] AllowedTools =
-    [
-        "get_authoring_guide", "list_decision_profiles", "get_decision_profile",
-        "run_decision_tests", "test_draft_profile", "propose_decision_profile"
-    ];
+    private static readonly string[] AllowedTools = ChatToolNames.AllowedChatTools;
 
     private readonly string? _configuredPath;
 

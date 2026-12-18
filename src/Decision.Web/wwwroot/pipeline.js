@@ -5114,6 +5114,65 @@ output_records = rows`
     switchPipelineSubTab
   };
 
+  // Bridge for chat.js: reads current pipeline draft and applies AI proposals as unsaved edits.
+  function formatPipelineSelection(sel) {
+    if (!sel) return '';
+    if (sel.kind === 'step') return `step:${sel.step || 'decision'}`;
+    if (sel.kind === 'post') return `postAction:${sel.path || ''}`;
+    if (sel.kind === 'schedule') return 'schedule';
+    return String(sel.kind || '');
+  }
+
+  window.chatPipelineBridge = {
+    getContext() {
+      if (!pState.initialized) {
+        return { pipelineKey: pState.currentKey || '', dirty: false, pipeline: null, selection: '' };
+      }
+      syncPipelineFromForm();
+      return {
+        pipelineKey: pState.currentKey || '',
+        dirty: isPipelineDirty(),
+        pipeline: cloneJson(pState.pipeline),
+        selection: formatPipelineSelection(pState.sel)
+      };
+    },
+    exists(key) {
+      return !!pState.pipelines.find(d => d.pipelineKey === key);
+    },
+    getCurrentPipeline() {
+      if (!pState.initialized) return null;
+      syncPipelineFromForm();
+      return cloneJson(pState.pipeline);
+    },
+    applyProposal(pipelineKey, proposedPipeline, isNew) {
+      const blank = createBlankPipeline();
+      const next = cloneJson(proposedPipeline || {});
+      const cleanKey = String(pipelineKey || next.id || 'new-pipeline').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      next.id = next.id || cleanKey.split('/').pop();
+      next.name = next.name ?? '';
+      next.description = next.description ?? '';
+      next.profileKey = next.profileKey ?? blank.profileKey;
+      next.input = Object.assign({}, blank.input, next.input || {});
+      next.preprocess = Object.assign({}, blank.preprocess, next.preprocess || {});
+      next.postActions = Array.isArray(next.postActions) ? next.postActions : [];
+      next.tableConfig = Object.assign({}, blank.tableConfig, next.tableConfig || {});
+      next.schedule = Object.assign({}, blank.schedule, next.schedule || {});
+
+      pState.currentKey = cleanKey;
+      pState.pipeline = next;
+      pState.hiddenColumns = new Set(next.tableConfig.hiddenColumns || []);
+      if (isNew) {
+        pState.savedSnapshot = '';
+      }
+      renderPipelineSelect();
+      renderPipelineForm();
+      applyPipelineSelection();
+      updatePipelineDirtyUi();
+      ensurePipelineProfilesLoaded();
+      window.renderChatContext?.();
+    }
+  };
+
   // Expose hooks globally for inline HTML handlers & app.js
   Object.assign(window, {
     zoomPipelineCanvas,

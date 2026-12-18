@@ -1036,6 +1036,7 @@ function showView(view) {
   const panelHost = document.getElementById('historyPanel')?.parentElement?.id;
   if (view === 'history' && panelHost !== 'historyHostGlobal') mountHistory('global');
   else if (view === 'profile' && state.profileMode === 'history' && panelHost !== 'historyHostProfile') mountHistory('profile');
+  window.renderChatContext?.();
 }
 
 function renderSidebarChrome() {
@@ -1112,6 +1113,7 @@ window.addEventListener('popstate', () => applyRoute(parseHash()));
 window.onPipelineSelectionChanged = () => {
   if (state.view === 'pipeline') syncHash(true);
   renderProfilePipelines();
+  window.renderChatContext?.();
 };
 
 function renderProfilePipelines() {
@@ -4300,6 +4302,7 @@ function switchMode(name) {
   // Editing needs room: the flow shrinks, but stays visible next to the result.
   document.querySelector('.canvas-card')?.classList.toggle('is-compact', name === 'editor');
   if (name === 'history') mountHistory('profile');
+  window.renderChatContext?.();
 }
 // Older callers (pipeline.js, chat.js, desktop shell) still say "tab".
 const switchTab = name => switchMode(name === 'batch' ? 'try' : name);

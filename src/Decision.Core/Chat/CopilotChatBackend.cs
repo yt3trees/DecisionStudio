@@ -16,11 +16,7 @@ public sealed class CopilotChatBackend : IChatAgentBackend, IAsyncDisposable
 {
     public const string BackendId = "copilot";
 
-    private static readonly string[] ChatTools =
-    [
-        "get_authoring_guide", "list_decision_profiles", "get_decision_profile",
-        "run_decision_tests", "test_draft_profile", "propose_decision_profile"
-    ];
+    private static readonly string[] ChatTools = ChatToolNames.AllowedChatTools;
 
     private readonly SemaphoreSlim _initLock = new(1, 1);
     private readonly ConcurrentDictionary<string, LiveSession> _sessions = new();

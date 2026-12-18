@@ -161,10 +161,35 @@ function renderChatStatus() {
 function renderChatContext() {
   const el = chatEl('chatContext');
   if (!el) return;
-  if (!state.selectedKey || !state.doc) el.textContent = t('chat.contextNone');
-  else el.textContent = t(state.dirty ? 'chat.contextDirty' : 'chat.contextSaved', { key: state.selectedKey });
+  if (state.view === 'pipeline') {
+    const pCtx = window.chatPipelineBridge?.getContext?.();
+    if (pCtx?.pipelineKey) {
+      el.textContent = t(pCtx.dirty ? 'chat.contextPipelineDirty' : 'chat.contextPipelineSaved', { key: pCtx.pipelineKey });
+      el.classList.toggle('is-dirty', !!pCtx.dirty);
+    } else {
+      el.textContent = t('chat.contextPipelineNew');
+      el.classList.add('is-dirty');
+    }
+    return;
+  }
+  if (state.view === 'history') {
+    el.textContent = t('chat.contextHistory');
+    el.classList.remove('is-dirty');
+    return;
+  }
+  if (!state.selectedKey || !state.doc) {
+    el.textContent = t('chat.contextNone');
+    el.classList.remove('is-dirty');
+    return;
+  }
+  const isTry = state.profileMode === 'try';
+  const msgKey = isTry
+    ? (state.dirty ? 'chat.contextTryDirty' : 'chat.contextTry')
+    : (state.dirty ? 'chat.contextDirty' : 'chat.contextSaved');
+  el.textContent = t(msgKey, { key: state.selectedKey });
   el.classList.toggle('is-dirty', !!state.dirty);
 }
+window.renderChatContext = renderChatContext;
 
 /* ---------- Rendering ---------- */
 function renderChatInline(raw) {
@@ -365,8 +390,65 @@ function renderChatMessages() {
   box.scrollTop = box.scrollHeight;
 }
 
+function proposalKindOf(p) {
+  if (p?.proposalKind) return p.proposalKind;
+  if (p?.pipeline) return 'pipeline';
+  if (p?.contextText != null) return 'tryInput';
+  return 'profile';
+}
+
 function renderProposalCard(p) {
+  const kind = proposalKindOf(p);
   const applied = chat.appliedProposals.has(p.toolId);
+
+  if (kind === 'pipeline') {
+    const exists = !!window.chatPipelineBridge?.exists?.(p.pipelineKey);
+    const src = p.pipeline?.input?.sourceType || 'folder';
+    const pre = p.pipeline?.preprocess?.enabled ? `preprocess:${p.pipeline.preprocess.engine || 'powershell'}` : 'preprocess:off';
+    const acts = p.pipeline?.postActions?.length ?? 0;
+    return `<div class="chat-proposal${applied ? ' is-applied' : ''}">
+      <div class="chat-proposal-head">
+        <div class="chat-proposal-title">
+          <span class="mono">${esc(p.pipelineKey)}</span>
+          ${exists ? '' : `<span class="chat-proposal-new">${esc(t('chat.proposalNewPipeline'))}</span>`}
+        </div>
+        <span class="chat-proposal-tag">${esc(t('chat.proposalPipeline'))}</span>
+      </div>
+      <div class="chat-proposal-body">
+        ${p.text ? `<div class="chat-proposal-summary">${esc(p.text)}</div>` : ''}
+        <div class="chat-proposal-meta">input:${esc(src)} · ${esc(pre)} · postActions ${acts}</div>
+      </div>
+      <div class="chat-proposal-actions">
+        ${applied
+          ? `<div class="chat-proposal-done"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg>${esc(t('chat.proposalApplied'))}</div>`
+          : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${esc(p.toolId)}')">${esc(t('chat.proposalReview'))}</button>`}
+      </div>
+    </div>`;
+  }
+
+  if (kind === 'tryInput') {
+    const targetKey = p.profileKey || state.selectedKey || '';
+    const cKind = p.contextKind || 'text';
+    const len = (p.contextText || '').length;
+    return `<div class="chat-proposal${applied ? ' is-applied' : ''}">
+      <div class="chat-proposal-head">
+        <div class="chat-proposal-title">
+          <span class="mono">${esc(targetKey || 'Try')}</span>
+        </div>
+        <span class="chat-proposal-tag">${esc(t('chat.proposalTry'))}</span>
+      </div>
+      <div class="chat-proposal-body">
+        ${p.text ? `<div class="chat-proposal-summary">${esc(p.text)}</div>` : ''}
+        <div class="chat-proposal-meta">${esc(cKind)} · ${len} chars</div>
+      </div>
+      <div class="chat-proposal-actions">
+        ${applied
+          ? `<div class="chat-proposal-done"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg>${esc(t('chat.proposalAppliedTry'))}</div>`
+          : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${esc(p.toolId)}')">${esc(t('chat.proposalReview'))}</button>`}
+      </div>
+    </div>`;
+  }
+
   const exists = !!findProfileInTree(state.tree, p.profileKey);
   const q = p.profile?.questions?.length ?? 0;
   const r = p.profile?.routes?.length ?? 0;
@@ -402,17 +484,27 @@ function lastAssistant() {
 
 function toolTarget(name, input) {
   if (!input || typeof input !== 'object') return '';
-  return input.profileKey || input.profileId || input.folder || input.template || '';
+  return input.pipelineKey || input.profileKey || input.profileId || input.folder || input.template || '';
 }
 
 /* ---------- Sending ---------- */
 function editorContext() {
-  if (!state.doc) return null;
+  const pCtx = window.chatPipelineBridge?.getContext?.() || null;
+  const tryKindEl = document.getElementById('playContextKind');
+  const tryTextEl = document.getElementById('playContextText');
   return {
-    selectedKey: state.selectedKey,
-    dirty: !!state.dirty,
-    profile: state.dirty ? state.doc.profile : undefined,
-    testSuite: state.dirty ? state.doc.testSuite : undefined
+    view: state.view || 'profile',
+    profileTab: state.profileMode || 'try',
+    selectedKey: state.doc ? state.selectedKey : null,
+    dirty: !!(state.doc && state.dirty),
+    profile: state.doc && state.dirty ? state.doc.profile : undefined,
+    testSuite: state.doc && state.dirty ? state.doc.testSuite : undefined,
+    tryContextKind: tryKindEl?.value || 'text',
+    tryContextText: tryTextEl?.value ?? '',
+    pipelineKey: pCtx?.pipelineKey || null,
+    pipelineDirty: !!pCtx?.dirty,
+    pipeline: pCtx?.pipeline && (pCtx.dirty || !pCtx.pipelineKey) ? pCtx.pipeline : undefined,
+    pipelineSelection: pCtx?.selection || null
   };
 }
 
@@ -578,10 +670,25 @@ function cloneJson(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
 async function reviewChatProposal(toolId) {
   const p = chat.proposals.get(toolId);
   if (!p) return;
+  const kind = proposalKindOf(p);
+
+  if (kind === 'pipeline') {
+    await reviewPipelineProposal(p);
+    return;
+  }
+  if (kind === 'tryInput') {
+    await reviewTryInputProposal(p);
+    return;
+  }
+
   const key = p.profileKey;
   const exists = !!findProfileInTree(state.tree, key);
 
-  // Bring the target into the editor first (asks about unsaved edits when switching).
+  // Switch to profile view and bring the target into the editor first (asks about unsaved edits when switching).
+  if (state.view !== 'profile') {
+    const ok = await navigateTo('profile', exists ? key : '');
+    if (ok === false) return;
+  }
   if (state.selectedKey !== key) {
     if (exists) {
       await selectProfile(key);
@@ -603,6 +710,81 @@ async function reviewChatProposal(toolId) {
     okLabel: t('chat.proposalApply'),
     okVariant: 'primary'
   });
+}
+
+async function reviewPipelineProposal(p) {
+  const key = p.pipelineKey;
+  await window.ensurePipelineList?.();
+  const exists = !!window.chatPipelineBridge?.exists?.(key);
+
+  if (state.view !== 'pipeline') {
+    const ok = await navigateTo('pipeline', exists ? key : '');
+    if (ok === false) return;
+  } else {
+    const curKey = window.chatPipelineBridge?.getContext?.()?.pipelineKey || '';
+    if (exists && curKey !== key) {
+      const ok = await window.openPipelineView?.(key);
+      if (ok === false) return;
+    } else if (!exists && curKey && curKey !== key) {
+      if (!(await window.confirmLeavePipeline?.())) return;
+    }
+  }
+
+  const curCtx = window.chatPipelineBridge?.getContext?.();
+  const isNew = !exists && curCtx?.pipelineKey !== key;
+  const before = isNew ? '' : JSON.stringify(curCtx?.pipeline ?? null, null, 2);
+  const after = JSON.stringify(p.pipeline, null, 2);
+  if (before === after) { showToast(t('chat.proposalNoChange')); return; }
+
+  openConfirmModal(t('chat.proposalPipelineTitle', { key }), '', () => applyPipelineProposal(p, isNew), {
+    html: `<div class="json-diff-intro">${esc(t('chat.proposalPipelineIntro'))}</div><div class="json-diff">${buildLineDiff(before, after)}</div>`,
+    wide: true,
+    okLabel: t('chat.proposalApply'),
+    okVariant: 'primary'
+  });
+}
+
+function applyPipelineProposal(p, isNew) {
+  window.chatPipelineBridge?.applyProposal?.(p.pipelineKey, p.pipeline, isNew);
+  chat.appliedProposals.add(p.toolId);
+  renderChatMessages();
+  renderChatContext();
+  showToast(t('chat.proposalApplied'));
+}
+
+async function reviewTryInputProposal(p) {
+  const targetKey = p.profileKey && findProfileInTree(state.tree, p.profileKey) ? p.profileKey : '';
+  if (state.view !== 'profile' || (targetKey && state.selectedKey !== targetKey)) {
+    const ok = await navigateTo('profile', targetKey);
+    if (ok === false) return;
+  }
+  switchMode('try');
+  const curKind = document.getElementById('playContextKind')?.value || 'text';
+  const curText = document.getElementById('playContextText')?.value ?? '';
+  const nextKind = p.contextKind === 'json' ? 'json' : 'text';
+  const nextText = p.contextText ?? '';
+  const before = `[${curKind}]\n${curText}`;
+  const after = `[${nextKind}]\n${nextText}`;
+  if (before === after) { showToast(t('chat.proposalNoChange')); return; }
+
+  openConfirmModal(t('chat.proposalTryTitle'), '', () => applyTryInputProposal(p, nextKind, nextText), {
+    html: `<div class="json-diff-intro">${esc(t('chat.proposalTryIntro'))}</div><div class="json-diff">${buildLineDiff(before, after)}</div>`,
+    wide: true,
+    okLabel: t('chat.proposalApplyTry'),
+    okVariant: 'primary'
+  });
+}
+
+function applyTryInputProposal(p, nextKind, nextText) {
+  const kindEl = document.getElementById('playContextKind');
+  const textEl = document.getElementById('playContextText');
+  if (kindEl) kindEl.value = nextKind;
+  if (textEl) textEl.value = nextText;
+  if (typeof playInputChanged === 'function') playInputChanged();
+  chat.appliedProposals.add(p.toolId);
+  renderChatMessages();
+  renderChatContext();
+  showToast(t('chat.proposalAppliedTry'));
 }
 
 function applyChatProposal(p, suite, isNewDoc) {
@@ -708,7 +890,18 @@ async function openChatSession(chatId) {
           break;
         }
         case 'proposal': {
-          const p = { toolId: e.toolId, profileKey: e.profileKey, text: e.text, profile: e.profile, testSuite: e.testSuite };
+          const p = {
+            toolId: e.toolId,
+            proposalKind: e.proposalKind,
+            profileKey: e.profileKey,
+            text: e.text,
+            profile: e.profile,
+            testSuite: e.testSuite,
+            pipelineKey: e.pipelineKey,
+            pipeline: e.pipeline,
+            contextKind: e.contextKind,
+            contextText: e.contextText
+          };
           chat.proposals.set(e.toolId, p);
           assistant?.segments.push({ type: 'proposal', proposal: p });
           break;
@@ -811,6 +1004,18 @@ function getChatSlashCommands() {
       desc: ja ? '新しい分岐ルートや複合条件 (AND/OR) を追加' : 'Add a new route or compound AND/OR condition',
       prompt: ja ? '現在のプロファイルに新しい分岐ルートを追加してください。条件: ' : 'Add a new route to the current profile with condition: ',
       icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="4" r="1.5"></circle><circle cx="12" cy="4" r="1.5"></circle><circle cx="12" cy="12" r="1.5"></circle><path d="M5.5 4h5M4 5.5v4.5a2 2 0 002 2h4.5"></path></svg>'
+    },
+    {
+      cmd: '/pipeline',
+      desc: ja ? '開いているパイプラインの入力・前処理・後続処理を編集' : 'Edit the open pipeline input, preprocess script, or post-actions',
+      prompt: ja ? '開いているパイプラインを編集してください。変更内容: ' : 'Edit the open pipeline to: ',
+      icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="3.5" height="3" rx="0.8"></rect><rect x="6.5" y="6.5" width="3.5" height="3" rx="0.8"></rect><rect x="11" y="10" width="3.5" height="3" rx="0.8"></rect><path d="M5.5 4.5h2v2M10 8h2v2"></path></svg>'
+    },
+    {
+      cmd: '/try',
+      desc: ja ? '「試す」タブ用のサンプル入力を作成してセット' : 'Draft sample input for the Try tab',
+      prompt: ja ? '現在のプロファイルを試すためのサンプル入力を作って「試す」タブに提案してください。想定ケース: ' : 'Create sample input for the Try tab of the current profile for case: ',
+      icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="4,3 13,8 4,13"></polygon></svg>'
     },
     {
       cmd: '/explain',
@@ -935,9 +1140,11 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   input.addEventListener('blur', () => setTimeout(closeChatSlashMenu, 120));
   chatEl('chatModelCustom').addEventListener('change', onChatModelChange);
-  // Keep the context chip in step with the editor.
+  // Keep the context chip in step with the editor and pipeline screen.
   const dirtyBadge = document.getElementById('dirtyBadge');
   if (dirtyBadge) new MutationObserver(renderChatContext).observe(dirtyBadge, { attributes: true, attributeFilter: ['class'] });
+  const pipeDirtyBadge = document.getElementById('pipelineDirtyBadge');
+  if (pipeDirtyBadge) new MutationObserver(renderChatContext).observe(pipeDirtyBadge, { attributes: true, attributeFilter: ['class'] });
   const crumb = document.getElementById('headerBreadcrumb');
   if (crumb) new MutationObserver(renderChatContext).observe(crumb, { childList: true, characterData: true, subtree: true });
 

@@ -9,10 +9,18 @@ namespace Decision.Core.Chat;
 /// <summary>What the GUI shows right now. Sent with every message so the agent edits the user's draft, not a stale file.</summary>
 public sealed class ChatEditorContext
 {
+    [JsonPropertyName("view")] public string? View { get; set; }
+    [JsonPropertyName("profileTab")] public string? ProfileTab { get; set; }
     [JsonPropertyName("selectedKey")] public string? SelectedKey { get; set; }
     [JsonPropertyName("dirty")] public bool Dirty { get; set; }
     [JsonPropertyName("profile")] public JsonElement? Profile { get; set; }
     [JsonPropertyName("testSuite")] public JsonElement? TestSuite { get; set; }
+    [JsonPropertyName("tryContextKind")] public string? TryContextKind { get; set; }
+    [JsonPropertyName("tryContextText")] public string? TryContextText { get; set; }
+    [JsonPropertyName("pipelineKey")] public string? PipelineKey { get; set; }
+    [JsonPropertyName("pipelineDirty")] public bool PipelineDirty { get; set; }
+    [JsonPropertyName("pipeline")] public JsonElement? Pipeline { get; set; }
+    [JsonPropertyName("pipelineSelection")] public string? PipelineSelection { get; set; }
 }
 
 public sealed class ChatSendRequest
@@ -93,7 +101,16 @@ public sealed class ChatService
             }
 
             var prompt = BuildPrompt(request);
-            _logs.Append(chatId, new { kind = "user", text = request.Message, editorKey = request.Editor?.SelectedKey, editorDirty = request.Editor?.Dirty });
+            _logs.Append(chatId, new
+            {
+                kind = "user",
+                text = request.Message,
+                view = request.Editor?.View,
+                editorKey = request.Editor?.SelectedKey,
+                editorDirty = request.Editor?.Dirty,
+                pipelineKey = request.Editor?.PipelineKey,
+                pipelineDirty = request.Editor?.PipelineDirty
+            });
 
             var turn = new ChatTurnRequest
             {
@@ -163,12 +180,26 @@ public sealed class ChatService
 
                 // A proposal is the tool call's arguments; surface it once the tool has validated it.
                 if (ev.Type == "toolResult" && ev.Ok == true && ev.ToolId is not null
-                    && tools.TryGetValue(ev.ToolId, out var toolName) && toolName == "propose_decision_profile")
+                    && tools.TryGetValue(ev.ToolId, out var toolName)
+                    && toolName is "propose_decision_profile" or "propose_decision_pipeline" or "propose_try_input")
                 {
-                    var proposal = PendingProposal(chatId, ev.ToolId);
+                    var proposal = PendingProposal(chatId, ev.ToolId, toolName);
                     if (proposal is not null)
                     {
-                        _logs.Append(chatId, new { kind = "proposal", toolId = ev.ToolId, profileKey = proposal.ProfileKey, text = proposal.Text, profile = proposal.Profile, testSuite = proposal.TestSuite });
+                        _logs.Append(chatId, new
+                        {
+                            kind = "proposal",
+                            toolId = ev.ToolId,
+                            proposalKind = proposal.ProposalKind,
+                            profileKey = proposal.ProfileKey,
+                            text = proposal.Text,
+                            profile = proposal.Profile,
+                            testSuite = proposal.TestSuite,
+                            pipelineKey = proposal.PipelineKey,
+                            pipeline = proposal.Pipeline,
+                            contextKind = proposal.ContextKind,
+                            contextText = proposal.ContextText
+                        });
                         yield return proposal;
                     }
                 }
@@ -198,16 +229,51 @@ public sealed class ChatService
         }
     }
 
-    private ChatEvent? PendingProposal(string chatId, string toolId)
+    private ChatEvent? PendingProposal(string chatId, string toolId, string toolName)
     {
         // Read the arguments back from the tool entry we just logged; this keeps one code path for both backends.
         var entry = _logs.Read(chatId).LastOrDefault(x => x["kind"]?.GetValue<string>() == "tool" && x["toolId"]?.GetValue<string>() == toolId);
         if (entry?["input"] is not System.Text.Json.Nodes.JsonObject input) return null;
+
+        if (toolName == "propose_decision_pipeline")
+        {
+            var pKey = (input["pipelineKey"] ?? input["id"])?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(pKey) || input["pipeline"] is not System.Text.Json.Nodes.JsonObject pipeline) return null;
+            return new ChatEvent
+            {
+                Type = "proposal",
+                ProposalKind = "pipeline",
+                ToolId = toolId,
+                PipelineKey = pKey.Trim().Replace('\\', '/').Trim('/'),
+                Text = input["summary"]?.GetValue<string>(),
+                Pipeline = JsonDocument.Parse(pipeline.ToJsonString()).RootElement.Clone()
+            };
+        }
+
+        if (toolName == "propose_try_input")
+        {
+            var contextText = input["contextText"]?.GetValue<string>();
+            if (contextText is null) return null;
+            var contextKind = (input["contextKind"]?.GetValue<string>() ?? "text").Trim().ToLowerInvariant();
+            var profKey = input["profileKey"]?.GetValue<string>()?.Trim().Replace('\\', '/').Trim('/');
+            return new ChatEvent
+            {
+                Type = "proposal",
+                ProposalKind = "tryInput",
+                ToolId = toolId,
+                ProfileKey = string.IsNullOrWhiteSpace(profKey) ? null : profKey,
+                ContextKind = contextKind is "json" ? "json" : "text",
+                ContextText = contextText,
+                Text = input["summary"]?.GetValue<string>()
+            };
+        }
+
         var key = input["profileKey"]?.GetValue<string>();
         if (string.IsNullOrWhiteSpace(key) || input["profile"] is not System.Text.Json.Nodes.JsonObject profile) return null;
         return new ChatEvent
         {
             Type = "proposal",
+            ProposalKind = "profile",
             ToolId = toolId,
             ProfileKey = key.Trim().Replace('\\', '/').Trim('/'),
             Text = input["summary"]?.GetValue<string>(),
@@ -235,26 +301,77 @@ public sealed class ChatService
     {
         var sb = new StringBuilder();
         var editor = request.Editor;
+        var view = string.IsNullOrWhiteSpace(editor?.View) ? "profile" : editor!.View!;
         sb.AppendLine("[Screen]");
-        if (editor?.SelectedKey is { Length: > 0 } key)
+        sb.AppendLine($"Active screen: {view}" + (view == "profile" && !string.IsNullOrWhiteSpace(editor?.ProfileTab) ? $" (tab: {editor!.ProfileTab})" : string.Empty));
+
+        if (view == "pipeline")
         {
-            sb.AppendLine($"Selected profile: {key}");
-            if (editor.Dirty && editor.Profile is not null)
+            if (editor?.PipelineKey is { Length: > 0 } pKey)
             {
-                sb.AppendLine("The user has UNSAVED edits. Use this draft (not the saved file) as the base for any change:");
-                sb.AppendLine("```json");
-                sb.AppendLine(JsonSerializer.Serialize(new { profile = editor.Profile, testSuite = editor.TestSuite }));
-                sb.AppendLine("```");
+                sb.AppendLine($"Selected pipeline: {pKey}");
             }
             else
             {
-                sb.AppendLine("No unsaved edits. Read it with get_decision_profile when you need its contents.");
+                sb.AppendLine("Selected pipeline: (new unsaved pipeline draft)");
+            }
+            if (!string.IsNullOrWhiteSpace(editor?.PipelineSelection))
+            {
+                sb.AppendLine($"Focused pipeline node: {editor!.PipelineSelection}");
+            }
+            if (editor?.Pipeline is not null && (editor.PipelineDirty || string.IsNullOrWhiteSpace(editor.PipelineKey)))
+            {
+                sb.AppendLine("The user has UNSAVED pipeline edits. Use this draft (not the saved file) as the base for any change:");
+                sb.AppendLine("```json");
+                sb.AppendLine(JsonSerializer.Serialize(editor.Pipeline));
+                sb.AppendLine("```");
+            }
+            else if (editor?.PipelineKey is { Length: > 0 })
+            {
+                sb.AppendLine("No unsaved pipeline edits. Read it with get_decision_pipeline when you need its contents.");
+            }
+            if (editor?.SelectedKey is { Length: > 0 } bgProf)
+            {
+                sb.AppendLine($"Background selected profile: {bgProf}");
             }
         }
         else
         {
-            sb.AppendLine("No profile is selected.");
+            if (editor?.SelectedKey is { Length: > 0 } key)
+            {
+                sb.AppendLine($"Selected profile: {key}");
+                if (editor.Dirty && editor.Profile is not null)
+                {
+                    sb.AppendLine("The user has UNSAVED edits. Use this draft (not the saved file) as the base for any change:");
+                    sb.AppendLine("```json");
+                    sb.AppendLine(JsonSerializer.Serialize(new { profile = editor.Profile, testSuite = editor.TestSuite }));
+                    sb.AppendLine("```");
+                }
+                else
+                {
+                    sb.AppendLine("No unsaved edits. Read it with get_decision_profile when you need its contents.");
+                }
+            }
+            else
+            {
+                sb.AppendLine("No profile is selected.");
+            }
+
+            if (view == "profile" && editor?.ProfileTab == "try" && !string.IsNullOrEmpty(editor.TryContextText))
+            {
+                var tryKind = string.IsNullOrWhiteSpace(editor.TryContextKind) ? "text" : editor.TryContextKind;
+                sb.AppendLine($"Current Try tab input ({tryKind}):");
+                sb.AppendLine("```");
+                sb.AppendLine(Truncate(editor.TryContextText, 4000));
+                sb.AppendLine("```");
+            }
+
+            if (editor?.PipelineKey is { Length: > 0 } bgPipe)
+            {
+                sb.AppendLine($"Background selected pipeline: {bgPipe}");
+            }
         }
+
         sb.AppendLine($"UI language: {(request.Lang == "ja" ? "Japanese" : "English")}");
         sb.AppendLine();
         sb.AppendLine("[Message]");
@@ -264,27 +381,40 @@ public sealed class ChatService
 
     public static string BuildSystemPrompt() =>
         """
-        You are the assistant built into Decision Studio, a desktop/web app for designing AI decision flows.
-        A decision profile asks parallel questions (boolean / choice / score) about an input, applies a gate
-        (threshold / warnBand) to the primary question, and picks the first matching route from top to bottom.
+        You are the assistant built into Decision Studio, a desktop/web app for designing AI decision flows and pipelines.
+        The app has two main authoring screens (Profiles and Pipelines) plus Run History:
+        - Profiles screen: asks parallel questions (boolean / choice / score) about an input, applies a gate
+          (threshold / warnBand) to the primary question, picks the first matching route from top to bottom,
+          manages unit tests (Tests tab), and lets users test single inputs (Try tab).
+        - Pipelines screen: configures end-to-end batch workflows (input source, PowerShell/Python preprocessing
+          script & {{field}} contextTemplate, target profileKey, postActions, tableConfig, and schedule).
 
         # How the app works with you
-        - Each user message starts with a [Screen] block: the profile the user has open, and their unsaved draft if any.
-          "this profile" means that one. When a draft is present, base every change on it.
-        - You cannot save files. To create or change a profile:
+        - Each user message starts with a [Screen] block showing the active screen, open tab/node, selected
+          profile or pipeline, and any unsaved draft. "this" / "current" refers to what is active on screen.
+          When an unsaved draft is present, always base your changes on it.
+        - You cannot save files directly. Every edit is handed to the user as a proposal; the GUI shows a diff,
+          and the user applies and saves it themselves. Never claim a file is saved.
+        - To create or edit a **Profile** (Edit / Tests / JSON tabs):
           1. Read get_authoring_guide (once per conversation) and, for edits, the current profile.
-          2. Build the complete profile JSON and its unit tests (keep the user's existing cases unless asked otherwise;
+          2. Build the complete profile JSON and its unit tests (keep existing cases unless asked otherwise;
              give 2-4 cases with expectedRoute and deterministic mockAnswers).
           3. Check it with test_draft_profile (mode "mock") and fix warnings or failures.
-          4. Hand it over with propose_decision_profile exactly once, with a short summary.
-          The app shows the user a diff; they apply it and save it themselves. Do not claim it is saved.
-        - Keep the profile id equal to the last segment of profileKey. For a new profile, choose a folder that fits
-          the existing ones (list_decision_profiles).
-        - Run live mode only when the user asks: it calls a real model and costs money.
+          4. Hand it over with propose_decision_profile once, with a short summary.
+          Keep profile.id equal to the last segment of profileKey. For a new profile, choose a fitting folder (list_decision_profiles).
+        - To edit or create a **Pipeline** (Input / Preprocess / Decision / Post-actions / Schedule):
+          1. Read get_authoring_guide (pipelineSchema / preprocessConventions) and, for edits, the current pipeline
+             (get_decision_pipeline or the unsaved draft in [Screen]) and target profile (get_decision_profile) if needed.
+          2. Build the complete PipelineDefinition JSON (preserve fields you are not changing).
+          3. Hand it over with propose_decision_pipeline once, with a short summary.
+          Keep pipeline.id equal to the last segment of pipelineKey.
+        - To populate or update the **Try tab input** (sample text/JSON to test a profile):
+          Hand it over with propose_try_input (contextKind, contextText, summary).
+        - Run live mode only when the user explicitly asks: it calls a real model and costs money.
 
         # Style
         - Answer in the UI language given in [Screen], briefly. Ask a short clarifying question when the business
           rule is unclear instead of guessing.
-        - Refer to questions and routes by their name / id.
+        - Refer to questions, routes, and pipeline steps by their name / id.
         """;
 }

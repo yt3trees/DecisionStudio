@@ -137,3 +137,27 @@ GUI のルート編集では、分岐条件の種類で「複合条件 (AND / OR
 - `run_decision_pipeline`: パイプラインを実行 (`dryRun: true` で前処理プレビューのみ)
 - `list_pipeline_runs`: 保存されたパイプライン実行履歴を取得
 
+## アプリ改修時の必須ルール (AI チャット編集対応の担保)
+
+Decision Studio の GUI 画面・タブ・編集可能項目・データモデルを追加・変更するときは、必ず同じ変更の中でアプリ内 AI チャットからもその画面や項目を読み取り・編集提案できるように同期してください。アプリ本体の改修にチャット側が追いつかない状態を残してはいけません。
+
+### 改修チェックリスト
+
+新しい画面・タブ・設定項目・スキーマを追加または変更したら、以下を必ず確認・更新すること:
+
+1. 画面コンテキスト送信 (`src/Decision.Web/wwwroot/chat.js` の `editorContext()` / `renderChatContext()`, `src/Decision.Core/Chat/ChatService.cs` の `ChatEditorContext` / `BuildPrompt`)
+   - 現在開いている画面・タブ・選択中アイテム・未保存ドラフトが `[Screen]` ブロックとして AI に渡ること
+   - 画面やタブを切り替えたときにチャット下部のコンテキスト表示 (`renderChatContext`) が追従すること
+2. チャット用 MCP ツールと許可リスト (`src/Decision.Core/Chat/ChatModels.cs` の `ChatToolNames.AllowedChatTools`, `src/Decision.Mcp/McpServerHost.cs`)
+   - 読み取り・検証ツールと、ディスクへ直接書き込まない提案ツール (`propose_*`) を用意し、`AllowedChatTools` に登録すること (Claude Code / GitHub Copilot / MCP サーバーはすべてこの定数を参照する)
+   - `get_authoring_guide` のスキーマ説明も最新モデルに合わせて更新すること
+3. 提案イベント配信・ログ保存・システムプロンプト (`src/Decision.Core/Chat/ChatModels.cs`, `src/Decision.Core/Chat/ChatService.cs`)
+   - `SendAsync` と `PendingProposal` で新しい提案ツールを `proposal` イベントとして処理・ログ保存すること
+   - `BuildSystemPrompt` にその画面の編集手順とツール名を明記すること
+4. GUI への差分確認と反映 (`src/Decision.Web/wwwroot/chat.js`, `chat-i18n.js`, 各画面の JS)
+   - チャットカード (`renderProposalCard`)、差分確認モーダル (`reviewChatProposal`)、未保存状態でのエディタ反映 (`apply*Proposal`)、および過去チャット復元 (`openChatSession`) が新しい提案種別に対応すること
+   - 新しい画面ヘッダーにも AI チャット開閉ボタン (`data-chat-toggle`) を配置すること
+5. 自動テスト (`src/Decision.Tests/ChatTests.cs`)
+   - 提案ツールのバリデーションとディスク非書き込み、`BuildPrompt` のコンテキスト出力、SSE ストリーム配信のテストを追加し、`dotnet test` が全件 PASS することを確認すること
+
+

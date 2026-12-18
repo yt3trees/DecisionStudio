@@ -105,6 +105,45 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public async Task ProposePipelineAndTryInput_ValidateWithoutWritingFiles()
+    {
+        var host = CreateHost(chatMode: true);
+        var pipeline = new
+        {
+            id = "daily-check",
+            name = "Daily check",
+            profileKey = "risk/chat-draft",
+            input = new { sourceType = "folder", folderPath = "C:\\Temp", searchPattern = "*.txt" },
+            preprocess = new { enabled = false, engine = "powershell", script = "", contextKind = "text", contextTemplate = "" },
+            postActions = Array.Empty<object>(),
+            schedule = new { enabled = false, intervalMinutes = 60, mode = "mock", allowAutoScripts = false }
+        };
+
+        var pipeRes = await SendAsync(host, Call("propose_decision_pipeline", new { pipelineKey = "ops/daily-check", pipeline, summary = "add pipeline" }));
+        Assert.False(pipeRes.GetProperty("result").GetProperty("isError").GetBoolean());
+        var pipePayload = JsonDocument.Parse(pipeRes.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!).RootElement;
+        Assert.True(pipePayload.GetProperty("proposed").GetBoolean());
+        Assert.Equal("ops/daily-check", pipePayload.GetProperty("pipelineKey").GetString());
+        Assert.False(pipePayload.GetProperty("exists").GetBoolean());
+
+        var tryRes = await SendAsync(host, Call("propose_try_input", new { profileKey = "risk/chat-draft", contextKind = "json", contextText = "{\"a\":1}", summary = "sample json" }));
+        Assert.False(tryRes.GetProperty("result").GetProperty("isError").GetBoolean());
+        var tryPayload = JsonDocument.Parse(tryRes.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!).RootElement;
+        Assert.True(tryPayload.GetProperty("proposed").GetBoolean());
+        Assert.Equal("json", tryPayload.GetProperty("contextKind").GetString());
+        Assert.Equal(7, tryPayload.GetProperty("length").GetInt32());
+
+        var badJson = await SendAsync(host, Call("propose_try_input", new { contextKind = "json", contextText = "{broken", summary = "bad json" }));
+        var badPayload = JsonDocument.Parse(badJson.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!).RootElement;
+        Assert.Contains(badPayload.GetProperty("warnings").EnumerateArray(), w => w.GetString()!.Contains("not valid JSON"));
+
+        // Neither proposal writes files to disk.
+        var pipeDir = PipelineStore.DefaultDirectoryFor(ProfilesDir);
+        Assert.False(File.Exists(Path.Combine(pipeDir, "ops", "daily-check.pipeline.json")));
+        Assert.Empty(Directory.Exists(pipeDir) ? Directory.GetFiles(pipeDir, "*.pipeline.json", SearchOption.AllDirectories) : []);
+    }
+
+    [Fact]
     public void ClaudeStreamParser_MapsTextToolsAndResult()
     {
         var parser = new ClaudeStreamParser();
@@ -143,6 +182,45 @@ public sealed class ChatTests : IDisposable
         Assert.Contains("0.42", dirty);
         var clean = ChatService.BuildPrompt(new ChatSendRequest { Message = "hi", Editor = new ChatEditorContext { SelectedKey = "a/x", Dirty = false, Profile = draft } });
         Assert.DoesNotContain("0.42", clean);
+    }
+
+    [Fact]
+    public void Prompt_IncludesPipelineDraftAndTryInput()
+    {
+        var pipeDraft = JsonDocument.Parse("""{"id":"p1","name":"My Pipe"}""").RootElement;
+        var pipePrompt = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "update script",
+            Editor = new ChatEditorContext
+            {
+                View = "pipeline",
+                PipelineKey = "ops/p1",
+                PipelineDirty = true,
+                Pipeline = pipeDraft,
+                PipelineSelection = "step:input"
+            }
+        });
+        Assert.Contains("Active screen: pipeline", pipePrompt);
+        Assert.Contains("Selected pipeline: ops/p1", pipePrompt);
+        Assert.Contains("Focused pipeline node: step:input", pipePrompt);
+        Assert.Contains("UNSAVED pipeline edits", pipePrompt);
+        Assert.Contains("My Pipe", pipePrompt);
+
+        var tryPrompt = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "check input",
+            Editor = new ChatEditorContext
+            {
+                View = "profile",
+                ProfileTab = "try",
+                SelectedKey = "a/x",
+                TryContextKind = "json",
+                TryContextText = "{\"amount\":50000}"
+            }
+        });
+        Assert.Contains("Active screen: profile (tab: try)", tryPrompt);
+        Assert.Contains("Current Try tab input (json):", tryPrompt);
+        Assert.Contains("50000", tryPrompt);
     }
 
     [Fact]
@@ -191,6 +269,30 @@ public sealed class ChatTests : IDisposable
         Assert.True(deleted.IsSuccessStatusCode);
         using var badId = await client.GetAsync("/api/chat/sessions/..%2Fsecret/log");
         Assert.False(badId.IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task SendEndpoint_StreamsPipelineAndTryProposals()
+    {
+        Directory.CreateDirectory(ProfilesDir);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
+            .UseSetting("ProfilesDir", ProfilesDir)
+            .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl"))
+            .UseSetting("ChatDir", ChatDir)
+            .UseSetting("Chat:EnableMock", "true"));
+        using var client = factory.CreateClient();
+
+        var pipeEvents = await SendChatAsync(client, new { backend = "mock", message = "please propose-pipeline", lang = "ja" });
+        var pipeProp = Assert.Single(pipeEvents, e => e.GetProperty("type").GetString() == "proposal");
+        Assert.Equal("pipeline", pipeProp.GetProperty("proposalKind").GetString());
+        Assert.Equal("mock-pipe", pipeProp.GetProperty("pipelineKey").GetString());
+        Assert.Equal("Mock pipeline", pipeProp.GetProperty("pipeline").GetProperty("name").GetString());
+
+        var tryEvents = await SendChatAsync(client, new { backend = "mock", message = "please propose-try", lang = "ja" });
+        var tryProp = Assert.Single(tryEvents, e => e.GetProperty("type").GetString() == "proposal");
+        Assert.Equal("tryInput", tryProp.GetProperty("proposalKind").GetString());
+        Assert.Equal("text", tryProp.GetProperty("contextKind").GetString());
+        Assert.Equal("サンプル入力テキスト", tryProp.GetProperty("contextText").GetString());
     }
 
     [Fact]

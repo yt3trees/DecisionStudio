@@ -21,9 +21,14 @@ public sealed class ChatEvent
     [JsonPropertyName("durationMs")] public long? DurationMs { get; init; }
     [JsonPropertyName("chatId")] public string? ChatId { get; init; }
     [JsonPropertyName("title")] public string? Title { get; init; }
+    [JsonPropertyName("proposalKind")] public string? ProposalKind { get; init; }
     [JsonPropertyName("profileKey")] public string? ProfileKey { get; init; }
     [JsonPropertyName("profile")] public JsonElement? Profile { get; init; }
     [JsonPropertyName("testSuite")] public JsonElement? TestSuite { get; init; }
+    [JsonPropertyName("pipelineKey")] public string? PipelineKey { get; init; }
+    [JsonPropertyName("pipeline")] public JsonElement? Pipeline { get; init; }
+    [JsonPropertyName("contextKind")] public string? ContextKind { get; init; }
+    [JsonPropertyName("contextText")] public string? ContextText { get; init; }
 
     public static ChatEvent TextDelta(string text) => new() { Type = "text", Text = text };
     public static ChatEvent Error(string message) => new() { Type = "error", Text = message };
@@ -74,6 +79,23 @@ public interface IChatAgentBackend
 public static class ChatToolNames
 {
     public const string ServerKey = "decision-studio";
+
+    /// <summary>Tools allowed in the in-app chat across all backends and the MCP server.</summary>
+    public static readonly string[] AllowedChatTools =
+    [
+        "get_authoring_guide",
+        "list_decision_profiles",
+        "get_decision_profile",
+        "run_decision_profile",
+        "run_decision_tests",
+        "test_draft_profile",
+        "propose_decision_profile",
+        "propose_try_input",
+        "list_decision_pipelines",
+        "get_decision_pipeline",
+        "list_pipeline_runs",
+        "propose_decision_pipeline"
+    ];
 
     /// <summary>Strips the backend prefix: Claude uses mcp__decision-studio__name, Copilot decision-studio-name.</summary>
     public static string Normalize(string? name)

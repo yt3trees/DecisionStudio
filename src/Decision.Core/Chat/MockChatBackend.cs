@@ -28,7 +28,39 @@ public sealed class MockChatBackend : IChatAgentBackend
             yield return ChatEvent.TextDelta(word + " ");
         }
 
-        if (message.Contains("propose", StringComparison.OrdinalIgnoreCase))
+        if (message.Contains("propose-pipeline", StringComparison.OrdinalIgnoreCase))
+        {
+            var input = JsonSerializer.SerializeToElement(new
+            {
+                pipelineKey = "mock-pipe",
+                summary = "Mock pipeline proposal",
+                pipeline = new
+                {
+                    id = "mock-pipe",
+                    name = "Mock pipeline",
+                    profileKey = "mock/mock-proposal",
+                    input = new { sourceType = "folder", folderPath = "C:\\Temp", searchPattern = "*.txt" },
+                    preprocess = new { enabled = false, engine = "powershell", script = "", contextKind = "text", contextTemplate = "" },
+                    postActions = Array.Empty<object>(),
+                    schedule = new { enabled = false, intervalMinutes = 60, mode = "mock", allowAutoScripts = false }
+                }
+            });
+            yield return new ChatEvent { Type = "tool", ToolId = "mock-tool-pipe", Tool = "propose_decision_pipeline", Input = input };
+            yield return new ChatEvent { Type = "toolResult", ToolId = "mock-tool-pipe", Ok = true, Text = "{\"proposed\":true}" };
+        }
+        else if (message.Contains("propose-try", StringComparison.OrdinalIgnoreCase))
+        {
+            var input = JsonSerializer.SerializeToElement(new
+            {
+                profileKey = "mock/mock-proposal",
+                contextKind = "text",
+                contextText = "サンプル入力テキスト",
+                summary = "Mock try input proposal"
+            });
+            yield return new ChatEvent { Type = "tool", ToolId = "mock-tool-try", Tool = "propose_try_input", Input = input };
+            yield return new ChatEvent { Type = "toolResult", ToolId = "mock-tool-try", Ok = true, Text = "{\"proposed\":true}" };
+        }
+        else if (message.Contains("propose", StringComparison.OrdinalIgnoreCase))
         {
             var input = JsonSerializer.SerializeToElement(new
             {
