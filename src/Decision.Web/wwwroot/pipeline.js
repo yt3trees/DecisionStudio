@@ -888,6 +888,7 @@ output_records = rows`
     renderPipelineRunsSelects();
     renderPreprocessVarChips();
     renderPostActionsEditor();
+    enhanceAllScriptEditors();
     if (typeof renderBatchFilterChips === 'function') renderBatchFilterChips();
     updateStepperBadges();
   }
@@ -958,6 +959,7 @@ output_records = rows`
     updateProfileSummaryLabel();
     updateStepperBadges();
     renderPreprocessVarChips();
+    syncCodeHighlight(document.getElementById('pipePreScript'));
     renderPipelineFlowDiagram();
     updatePipelineDirtyUi();
   }
@@ -1006,12 +1008,7 @@ output_records = rows`
   function insertTemplateField(fieldName) {
     const ta = document.getElementById('pipeContextTemplate');
     if (!ta) return;
-    const token = `{{${fieldName}}}`;
-    const start = ta.selectionStart ?? ta.value.length;
-    const end = ta.selectionEnd ?? ta.value.length;
-    ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
-    ta.focus();
-    ta.setSelectionRange(start + token.length, start + token.length);
+    insertTextAtCursor(ta, `{{${fieldName}}}`);
     syncPipelineFromForm();
   }
 
@@ -1735,6 +1732,7 @@ output_records = rows`
 
   function openAdhocScriptModal() {
     openModalById('adhocScriptModal');
+    enhanceScriptEditor(document.getElementById('adhocScriptCode'));
   }
 
   function submitAdhocScriptModal() {
@@ -2212,6 +2210,7 @@ output_records = rows`
       validateSelection();
       inspBox.innerHTML = renderInspectorPostHtml();
       syncPostActionSelects(inspBox, actions, '');
+      enhanceAllScriptEditors();
       return;
     }
     if (inspBox) inspBox.innerHTML = '';
@@ -2220,6 +2219,7 @@ output_records = rows`
 
     list.innerHTML = renderRouteLanesHtml(actions, pState.pipeline.profileKey, '', 0, ancestors);
     syncPostActionSelects(list, actions, '');
+    enhanceAllScriptEditors();
   }
 
   function updatePostActionField(path, field, val) {
@@ -3498,13 +3498,10 @@ output_records = rows`
     const name = s.names[i];
     const el = s.el;
     const token = `{{${name}}}`;
-    const after = el.value.slice(s.end).replace(/^\s*\}\}/, '');
-    el.value = el.value.slice(0, s.start) + token + after;
-    const pos = s.start + token.length;
-    el.focus();
-    el.setSelectionRange(pos, pos);
+    const closeMatch = /^\s*\}\}/.exec(el.value.slice(s.end));
+    const replaceEnd = s.end + (closeMatch ? closeMatch[0].length : 0);
+    replaceTextUndoable(el, s.start, replaceEnd, token);
     hideTplSuggest();
-    el.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   function installTemplateAssist() {
@@ -3514,7 +3511,10 @@ output_records = rows`
       const el = tplTargetOf(ev.target);
       if (el) { updateTplSuggest(el); return; }
       const sc = scriptAssistTargetOf(ev.target);
-      if (sc) updateScriptSuggest(sc);
+      if (sc) {
+        syncCodeHighlight(sc);
+        updateScriptSuggest(sc);
+      }
     });
     document.addEventListener('keydown', ev => {
       const ss = pState.scriptSuggest;
@@ -4007,15 +4007,29 @@ output_records = rows`
     return /^[A-Za-z_]\w*$/.test(field) ? `${prefix}.${field}` : `${prefix}.'${field}'`;
   }
 
+  function replaceTextUndoable(el, start, end, text) {
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(start, end);
+    let inserted = false;
+    try {
+      inserted = document.execCommand('insertText', false, text);
+    } catch {
+      inserted = false;
+    }
+    if (!inserted) {
+      el.value = el.value.slice(0, start) + text + el.value.slice(end);
+      const pos = start + text.length;
+      el.setSelectionRange(pos, pos);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+
   function insertTextAtCursor(el, text) {
     if (!el) return;
     const start = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? el.value.length;
-    el.value = el.value.slice(0, start) + text + el.value.slice(end);
-    const pos = start + text.length;
-    el.focus();
-    el.setSelectionRange(pos, pos);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
+    replaceTextUndoable(el, start, end, text);
   }
 
   function renderPreprocessVarChips() {
@@ -4330,17 +4344,104 @@ output_records = rows`
     activeEl?.scrollIntoView({ block: 'nearest' });
   }
 
+  /* ---------- lightweight syntax highlight overlay (PowerShell / Python) ---------- */
+
+  function highlightScriptCode(code, engine) {
+    const src = String(code || '');
+    const isPy = (engine || 'powershell').toLowerCase() === 'python';
+    let out = '';
+    if (isPy) {
+      const re = /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|\b(Records|Record|InputFolder|InputFiles|InputRecords|output_records)\b|\b(import|from|as|def|class|return|if|elif|else|for|in|while|with|try|except|finally|raise|pass|break|continue|and|or|not|is|None|True|False|lambda|yield)\b|\b(print|open|len|range|str|int|float|dict|list|set|sorted|enumerate|zip|isinstance)\b|\b(\d+(?:\.\d+)?)\b/g;
+      let last = 0;
+      let m;
+      while ((m = re.exec(src)) !== null) {
+        if (m.index > last) out += esc(src.slice(last, m.index));
+        const tok = esc(m[0]);
+        if (m[1]) out += `<span class="hl-cmt">${tok}</span>`;
+        else if (m[2]) out += `<span class="hl-str">${tok}</span>`;
+        else if (m[3]) out += `<span class="hl-var">${tok}</span>`;
+        else if (m[4]) out += `<span class="hl-kw">${tok}</span>`;
+        else if (m[5]) out += `<span class="hl-fn">${tok}</span>`;
+        else if (m[6]) out += `<span class="hl-num">${tok}</span>`;
+        else out += tok;
+        last = re.lastIndex;
+      }
+      if (last < src.length) out += esc(src.slice(last));
+    } else {
+      const re = /(#[^\n]*)|("(?:`[\s\S]|[^"])*"|'(?:''|[^'])*')|(\$[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*|\$_\.[A-Za-z_][\w]*|\$_)|\b([A-Z][a-z]+-[A-Z][A-Za-z0-9]+)\b|(^|[\s(])(-[A-Za-z][A-Za-z0-9]*)\b|\b(if|elseif|else|foreach|for|while|switch|try|catch|finally|function|param|return|break|continue|in|begin|process|end)\b|\b(\d+(?:\.\d+)?)\b|(\|)/gi;
+      let last = 0;
+      let m;
+      while ((m = re.exec(src)) !== null) {
+        if (m.index > last) out += esc(src.slice(last, m.index));
+        if (m[1]) out += `<span class="hl-cmt">${esc(m[0])}</span>`;
+        else if (m[2]) out += `<span class="hl-str">${esc(m[0])}</span>`;
+        else if (m[3]) out += `<span class="hl-var">${esc(m[0])}</span>`;
+        else if (m[4]) out += `<span class="hl-fn">${esc(m[0])}</span>`;
+        else if (m[6]) out += `${esc(m[5] || '')}<span class="hl-param">${esc(m[6])}</span>`;
+        else if (m[7]) out += `<span class="hl-kw">${esc(m[0])}</span>`;
+        else if (m[8]) out += `<span class="hl-num">${esc(m[0])}</span>`;
+        else if (m[9]) out += `<span class="hl-op">${esc(m[0])}</span>`;
+        else out += esc(m[0]);
+        last = re.lastIndex;
+      }
+      if (last < src.length) out += esc(src.slice(last));
+    }
+    return src.endsWith('\n') ? `${out}\n` : out;
+  }
+
+  function syncCodeHighlight(ta) {
+    if (!ta) return;
+    const wrap = ta.closest('.pipe-code-editor');
+    const pre = wrap?.querySelector('.pipe-code-hl');
+    if (!pre) return;
+    const ctx = getScriptAssistContext(ta);
+    pre.innerHTML = highlightScriptCode(ta.value, ctx.engine);
+    pre.scrollTop = ta.scrollTop;
+    pre.scrollLeft = ta.scrollLeft;
+    if (ta.clientWidth > 0) pre.style.width = `${ta.clientWidth}px`;
+  }
+
+  function enhanceScriptEditor(ta) {
+    if (!ta) return;
+    if (ta.dataset.hlBound === '1') {
+      syncCodeHighlight(ta);
+      return;
+    }
+    ta.dataset.hlBound = '1';
+    const wrap = document.createElement('div');
+    wrap.className = 'pipe-code-editor';
+    const pre = document.createElement('pre');
+    pre.className = 'pipe-code-hl';
+    pre.setAttribute('aria-hidden', 'true');
+    ta.parentNode?.insertBefore(wrap, ta);
+    wrap.appendChild(pre);
+    wrap.appendChild(ta);
+    ta.classList.add('pipe-code-input');
+    ta.addEventListener('scroll', () => {
+      pre.scrollTop = ta.scrollTop;
+      pre.scrollLeft = ta.scrollLeft;
+    });
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => {
+        if (ta.clientWidth > 0) pre.style.width = `${ta.clientWidth}px`;
+        pre.scrollTop = ta.scrollTop;
+      });
+      ro.observe(ta);
+    }
+    syncCodeHighlight(ta);
+  }
+
+  function enhanceAllScriptEditors() {
+    document.querySelectorAll('#pipePreScript, #adhocScriptCode, textarea[data-script-assist="post"]').forEach(enhanceScriptEditor);
+  }
+
   function chooseScriptSuggest(i) {
     const s = pState.scriptSuggest;
     if (!s || !s.items[i]) return;
     const item = s.items[i];
     const el = s.el;
-    el.value = el.value.slice(0, s.start) + item.insert + el.value.slice(s.end);
-    const pos = s.start + item.insert.length;
-    el.focus();
-    el.setSelectionRange(pos, pos);
+    replaceTextUndoable(el, s.start, s.end, item.insert);
     hideScriptSuggest();
-    el.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   function copyGuideSnippet(btn) {
@@ -4727,6 +4828,7 @@ output_records = rows`
       renderPipelineRunsSelects();
       renderPreprocessVarChips();
       renderPostActionsEditor();
+      enhanceAllScriptEditors();
       renderPreviewTable();
       renderPipelineResultsTable();
       renderPostResults();

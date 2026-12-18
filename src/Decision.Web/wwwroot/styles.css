@@ -2848,3 +2848,46 @@ body.pipe-fullscreen-open { overflow: hidden; }
 .pipe-guide-note strong { display: block; margin-bottom: 4px; color: var(--warn-fg); }
 .pipe-guide-note ul { margin: 0; padding-left: 18px; }
 .pipe-guide-note li { margin: 2px 0; }
+
+/* Lightweight syntax highlight overlay for script textareas */
+.pipe-code-editor {
+  position: relative; width: 100%; border-radius: var(--radius-control);
+  background: var(--bg-inset);
+}
+.pipe-code-hl {
+  position: absolute; inset: 0; margin: 0;
+  padding: 8px 10px; border: 1px solid transparent; border-radius: var(--radius-control);
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.5; tab-size: 4;
+  white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;
+  overflow: hidden; pointer-events: none; user-select: none; box-sizing: border-box;
+  color: var(--fg-default); background: transparent;
+}
+.pipe-code-editor > .pipe-code-input {
+  position: relative; z-index: 1; display: block; width: 100%;
+  padding: 8px 10px; margin: 0; box-sizing: border-box;
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.5; tab-size: 4;
+  white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;
+  color: transparent !important; -webkit-text-fill-color: transparent;
+  caret-color: var(--fg-default);
+  background: transparent !important;
+}
+.pipe-code-editor > .pipe-code-input::selection {
+  background: color-mix(in srgb, var(--accent-fg) 32%, transparent);
+  color: transparent;
+}
+.pipe-code-hl .hl-cmt { color: var(--fg-subtle); font-style: italic; }
+.pipe-code-hl .hl-str { color: #7ee787; }
+.pipe-code-hl .hl-var { color: #79c0ff; font-weight: 500; }
+.pipe-code-hl .hl-fn { color: #d2a8ff; }
+.pipe-code-hl .hl-param { color: #ffa657; }
+.pipe-code-hl .hl-kw { color: #ff7b72; font-weight: 500; }
+.pipe-code-hl .hl-num { color: #79c0ff; }
+.pipe-code-hl .hl-op { color: #ff7b72; }
+
+[data-color-mode="light"] .pipe-code-hl .hl-str { color: #116329; }
+[data-color-mode="light"] .pipe-code-hl .hl-var { color: #0550ae; }
+[data-color-mode="light"] .pipe-code-hl .hl-fn { color: #8250df; }
+[data-color-mode="light"] .pipe-code-hl .hl-param { color: #953800; }
+[data-color-mode="light"] .pipe-code-hl .hl-kw { color: #cf222e; }
+[data-color-mode="light"] .pipe-code-hl .hl-num { color: #0550ae; }
+[data-color-mode="light"] .pipe-code-hl .hl-op { color: #cf222e; }
