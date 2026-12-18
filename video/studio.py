@@ -96,6 +96,32 @@ void main(){
   vec2 q=max(abs(uv-.5)-vec2(.235,.21),vec2(0.));
   a*=exp(-71.*dot(q,q))*(1.-smoothstep(.41,.5,max(abs(uv.x-.5),abs(uv.y-.5))));
  }
+ // Product lighting for the film cut. Two softboxes, a moving edge light,
+ // and an anodised metal backing catch the bevels as the camera moves.
+ if(mode>=6){
+  float u=r.x*.79-r.y*.61+.16*sin(t*1.6);
+  float panel=strip(u+.28,24.)+.67*strip(u-.68,68.);
+  float edge=strip(u+.46,1700.)+.7*strip(u-.59,480.)+strip(r.y+.27,1800.);
+  vec3 cool=vec3(.57,.76,1.);
+  vec3 lights=cool*panel+vec3(1.,.93,.84)*edge;
+  float grain=fract(sin(dot(floor(uv*vec2(470.,1700.)),vec2(4.21,7.83)))*384.32);
+  c=col*(.18+.69*l)+(.32*lights+.19*b+.22*fr)*col+.53*fr*cool+.013*grain;
+  if(mode==6)c=col*(.11+.63*lights+.32*b+.48*fr+.025*grain);
+  if(mode==7){
+   vec2 h=vec2(abs(uv.x-.5),uv.y);
+   float fold=h.y-.615+.99*sqrt(h.x*h.x+.0007);
+   float seam=min(abs(fold),max(abs(h.y-.43-h.x),-fold));
+   float aa=max(fwidth(fold)*.55,.0006);
+   float border=length(max(abs(uv-.5)-vec2(.427,.394),0.)*vec2(1.45,1.));
+   c=col*(.23+.43*l+.33*panel+.13*edge+.13*b+.23*fr)+.28*fr*cool;
+   c*=1.04-.16*smoothstep(-.01,.02,fold);
+   c*=1.-.65*exp(-abs(fold)*23.)*step(0.,fold);
+   c+=col*.55*strip(fold+.015,20500.);
+   c=mix(c,vec3(.016,.021,.03),1.-smoothstep(.007-aa,.007+aa,seam));
+   c+=col*.37*strip(border-.085,11000.);
+  }
+  if(mode==8)c=col*(.54+.34*l)+lights*.085+.028*b+.26*fr*cool+.012*grain;
+ }
  if(mapped==1){
   vec4 m=texture(art,uv);
   if(mode==3){c=m.rgb;a*=m.a;}
@@ -230,6 +256,9 @@ def shot(name, crop=None):
 
 @cache(None)
 def font(f, size):
+    if f in ('black', 'bold', 'medium', 'light'):
+        path = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts'
+        return ImageFont.truetype(str(path / f'NotoSansJP-{f.title()}.otf'), size)
     return ImageFont.truetype(str(Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts' / dict(j='YuGothB.ttc', r='YuGothM.ttc', e='segoeuib.ttf', m='consolab.ttf', l='segoeui.ttf', n='bahnschrift.ttf')[f]), size)
 
 @cache(None)

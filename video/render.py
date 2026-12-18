@@ -1,5 +1,5 @@
 """Decision Studio, Reveal Mode edition. Scene arguments are time in seconds and local beat."""
-import argparse, subprocess, time
+import argparse, subprocess, tempfile, time
 from tools_video import ffmpeg
 WORKFLOW = False
 STORY = False
@@ -477,6 +477,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     global WORKFLOW, STORY
     versions = parser.add_mutually_exclusive_group()
+    versions.add_argument('--film', action='store_true', help='Render the product film with stereo sound design')
     versions.add_argument('--story', action='store_true', help='Render the 100-inquiry story cut')
     versions.add_argument('--workflow', action='store_true', help='Render the business workflow cut')
     versions.add_argument('--original', action='store_true', help='Render the first version without kick sync')
@@ -488,19 +489,35 @@ def main():
     st.ORIGINAL = args.original
     args.out.mkdir(parents=True, exist_ok=True)
     name = 'Decision-Studio-Story' if STORY else 'Decision-Studio-Workflow' if WORKFLOW else 'Decision-Studio' if args.original else 'Decision-Studio-Sync'
+    render_frame = render
+    if args.film:
+        import film
+        name = 'Decision-Studio-Film'
+        render_frame = film.render
     fps, frames = 60, 2840
     if args.frame is not None:
         if not 0 <= args.frame < frames/fps:
             parser.error('Frame must be within the 47.33 second timeline')
         path = args.out / f'{name}-{args.frame:g}s.png'
-        Image.frombytes('RGB', (W, H), render(args.frame)).save(path)
+        Image.frombytes('RGB', (W, H), render_frame(args.frame)).save(path)
         print(path)
         return
     output = args.out / (name + '.mp4')
+    if args.film:
+        import soundtrack
+        with tempfile.TemporaryDirectory(dir=args.out) as tmp:
+            mix = Path(tmp) / 'mix.wav'
+            soundtrack.build(mix, film.landing_cues())
+            encode(output, render_frame, mix, fps, frames)
+    else:
+        encode(output, render_frame, ROOT / 'Reveal Mode.mp3', fps, frames)
+
+
+def encode(output, render_frame, music, fps, frames):
     cmd = [
         ffmpeg(), '-v', 'error', '-y', '-f', 'rawvideo', '-pixel_format', 'rgb24',
         '-video_size', f'{W}x{H}', '-framerate', str(fps), '-i', '-',
-        '-i', str(ROOT / 'Reveal Mode.mp3'), '-map', '0:v:0', '-map', '1:a:0',
+        '-i', str(music), '-map', '0:v:0', '-map', '1:a:0',
         '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
         '-c:v', 'libx264', '-threads', '10', '-preset', 'fast', '-crf', '15',
         '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
@@ -511,7 +528,7 @@ def main():
     start = time.monotonic()
     with subprocess.Popen(cmd, stdin=subprocess.PIPE) as proc:
         for i in range(frames):
-            proc.stdin.write(render(i/fps))
+            proc.stdin.write(render_frame(i/fps))
             if i % 240 == 0:
                 print(f'{i}/{frames}  {time.monotonic()-start:.1f}s', flush=True)
     if proc.returncode:

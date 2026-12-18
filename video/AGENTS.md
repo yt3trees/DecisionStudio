@@ -4,17 +4,19 @@
 
 ## すぐに試す
 
-この PC には `.venv` を作成済みです。まず 40.5 秒の構図を PNG で確認し、次のコマンドで業務活用版の全編を生成できます。
+この PC には `.venv` を作成済みです。まず 15.5 秒の振り分け場面を PNG で確認し、次のコマンドで最新版の全編を生成できます。
 
 ```powershell
-.\render.cmd --workflow --frame 40.5
-.\render.cmd --workflow
+.\render.cmd --film --frame 15.5
+.\render.cmd --film
 ```
 
 生成先は `output/` です。同じ名前の生成物は再実行で置き換わります。残しておきたい試作には `--out output/take2` のように別のフォルダを指定します。`video` 直下の完成版 MP4 と元の MP3 は通常の再生成では変わりません。
 
 | コマンド | 内容 | 出力ファイル |
 | --- | --- | --- |
+| `.\render.cmd --film` | 最新版。100 件の問い合わせの一括振り分け、AI と作るルール、テスト、他の業務での活用と外部連携 | `Decision-Studio-Film.mp4` |
+| `.\render.cmd --story` | 旧ストーリー版。100 件を振り分ける例 | `Decision-Studio-Story.mp4` |
 | `.\render.cmd --workflow` | 業務活用版。問い合わせの一括判定、ほかの業務例、画面と Claude Code からの実行を紹介 | `Decision-Studio-Workflow.mp4` |
 | `.\render.cmd` | キック連動版。しきい値を調整してテストする流れを紹介 | `Decision-Studio-Sync.mp4` |
 | `.\render.cmd --original` | 初版。一定の拍に合わせた背景 | `Decision-Studio.mp4` |
@@ -35,6 +37,16 @@ python -m venv .venv
 ```
 
 ## 映像を編集する
+
+`--film` のシーンは `film.py` の `camera()` で切り替えます。照明やピント、モーションブラーは `optics.py` で調整します。別の PC では Windows の Fonts フォルダに NotoSansJP-Black.otf、NotoSansJP-Bold.otf、NotoSansJP-Medium.otf が必要です。
+
+- 0〜13.4 秒は営業時間の質問とサービス停止の報告を見せ、実画面の判定フローに寄ります。
+- 13.4〜21.1 秒は `inbox.py` の説明用データ 100 件を 3 列に振り分け、それぞれの具体例を見せます。`film.py` の `mail_delay()` が各封筒の動きと着地音を同期します。
+- 21.1〜26.7 秒は AI がルールとテストを提案します。`assets/chat-routing.png` はアプリのチャット画面に会話例を表示した 4 倍解像度の素材です。
+- 26.7〜31.1 秒は `assets/tests-75.png` に収めたサンプルの Mock テスト 4 件です。31.1〜35.5 秒は議事録とコードレビューでの活用例です。
+- 35.5 秒以降は Claude Code からの呼び出し例とロゴです。レンダリング中に外部サービスへの問い合わせや通知は行いません。
+
+### 旧版の構成
 
 `render.py` の `render(t)` がシーンを選びます。各シーンの `t` は曲の先頭からの秒数、`b` はそのシーン内の拍数です。`WORKFLOW` は `--workflow` のときだけ有効です。共通関数の変更はほかの版にも反映されます。
 
@@ -57,7 +69,7 @@ python -m venv .venv
 
 ## BGM と書き出し
 
-音声は `Reveal Mode.mp3` のみです。`assets/kick-track.json` にはキックの時刻と強さが 74 組あります。通常はそのまま使います。再検出する場合は次を実行します。既存の JSON が更新されます。
+最新版は `soundtrack.py` がステレオ効果音を合成し、`Reveal Mode.mp3` とミックスします。旧版は同曲のみです。`assets/kick-track.json` にはキックの時刻と強さが 74 組あります。通常はそのまま使います。再検出する場合は次を実行します。既存の JSON が更新されます。
 
 ```powershell
 .\.venv\Scripts\python.exe kicks.py
