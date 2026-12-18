@@ -2,6 +2,7 @@
 import argparse, subprocess, time
 from tools_video import ffmpeg
 WORKFLOW = False
+STORY = False
 import studio as st
 from studio import *
 
@@ -47,7 +48,8 @@ def opener(t, b):
     a = sm((b - 3.46) / 1.12)
     text(I, 'Decision Studio', -230 + 100 * (1 - a), -48, 118, white, 'e', 'l', a, space=-4)
     a = sm((b - 4.12) / 1.38)
-    text(I, '日々の業務に、AIの判定を。' if WORKFLOW else 'AIの判断基準を、設計する。', -216, 78 + 26 * (1 - a), 46, silver, 'j', 'l', a, space=2)
+    if not STORY:
+        text(I, '日々の業務に、AIの判定を。' if WORKFLOW else 'AIの判断基準を、設計する。', -216, 78 + 26 * (1 - a), 46, silver, 'j', 'l', a, space=2)
 
 def monitor(m, name, w, crop=None, r=24):
     img = shot(name, crop)
@@ -263,7 +265,10 @@ def closer(t, b):
     a = sm((b - 1.15) / 1.9)
     text(I, 'Decision Studio', 0, 127 + 65 * (1 - a), 103, white, 'e', 'c', a, space=-3)
     a = sm((b - 3.1) / 1.28)
-    text(I, 'いつもの仕事に、AIの判定を組み込む。' if WORKFLOW else 'AIの判断基準を、チームで共有。', 0, 258 + 23 * (1 - a), 41, silver, 'j', 'c', a, space=1)
+    if STORY:
+        text(I, 'AIの判断基準を、あなたの手で。', 0, 269 + 23 * (1 - a), 55, white, 'j', 'c', a, space=2)
+    else:
+        text(I, 'いつもの仕事に、AIの判定を組み込む。' if WORKFLOW else 'AIの判断基準を、チームで共有。', 0, 258 + 23 * (1 - a), 41, silver, 'j', 'c', a, space=1)
 
 def batch(t, b):
     """Apply the revised 65% threshold to three sample inputs."""
@@ -345,11 +350,121 @@ def access(t, b):
     text(I,'Claude Code からは MCP 経由で呼び出す',0,476,31,silver,a=sm((b-3.15)/1.3))
 
 
+def chat_demo(b):
+    # Reveal the actual user bubble, reply and proposal in three separate beats.
+    monitor(T(0, 0, -460, ry=-9, s=1.36), 'ja', 1830)
+    shade(T(z=-90), 3390, 2120, .89)
+    enter = ease(b/1.35)
+    m = T(0, 45+1150*(1-enter), ry=12*(1-enter), s=.97+.055*cl(b/10))
+    edge(m, 1218, 820, 40, 23, 6, '#141414')
+    for top, bottom, delay in [(0,132,0), (132,246,2.6), (246,596,4.55)]:
+        a = ease((b-delay)/1.05)
+        if a:
+            img = shot('chat-demo',(0,top,878,bottom))
+            slab(m @ T(0,(top+bottom-596)*.65+30*(1-a),5), 878*1.3,
+                 (bottom-top)*1.3,0,0,0,white,3,img,a)
+    text(I,'AIチャットで、振り分けの基準を調整',0,-442,55,white,a=enter)
+    text(I,'会話例',765,452,25,gray,a=enter)
+    # Highlight review, before cutting to a simulation of the proposed change.
+    click = sm((b-7.5)/1.4)
+    if click:
+        q = m @ T(420-220*click,416-136*click,10)
+        glow(q,145,'#ffffff',.34*click)
+        disk(q,14,4,1,'#1a1a1a',3)
+        draw(ring(18,2),q @ T(z=3),white,3,a=click)
+        ripple = cl((b-8.95)/.92)
+        draw(ring(20,1.2),q @ T(z=4,s=1+3*ripple),'#1a1a1a',3,a=1-ripple)
+
+
+def changed_route(b):
+    # Match the vertical offset caused by the unsaved-changes bar.
+    k = ease(b/1.3)
+    m = T(540*(1-k), 46, ry=-17*(1-k), s=.91+.095*cl(b/5))
+    crop = (280,260,1272,572)
+    monitor(m,'change',1630,crop,16)
+    lift(m,'change',crop,1630,(985,309,1254,380),sm((b-.65)/1.45),298)
+    text(I,'同じ問い合わせ。変わるのは、振り分け先。',0,-369,62,white)
+    text(I,'要確認',-329,405,58,amber)
+    text(I,'→',-108,405,48,gray)
+    text(I,'担当者に即時通知',230,405,58,red)
+
+
+def verify(b):
+    # Captured from the test table with the CLI's two mock suite results.
+    changed = b >= 2.5
+    name = 'tests-65' if changed else 'tests-75'
+    intro = ease(b/1.1)
+    m = T(0, 68+1010*(1-intro), ry=6*(1-intro), s=.96+.06*cl(b/9.5))
+    crop = (0,0,994,395 if changed else 360)
+    monitor(m,name,1630,crop,14)
+    if changed:
+        lift(m,name,crop,1630,(15,217,979,317),sm((b-3.9)/1.65),170)
+    text(I,'保存する前に、4件のテストで確認。',0,-405,65,white)
+    text(I,'変更前   75%' if not changed else '変更後   65%',0,-307,39,
+         red if changed else gray)
+    a = ease((b-3.5)/1.2)
+    text(I,'元の想定と異なるのは、管理者権限の変更だけ。',0,458,38,white,a=a)
+
+
+def agent_call(b):
+    text(I,'同じルールを、Claude Codeからも。',0,-395,72,white)
+    a = ease(b/1.8)
+    q = T(-270-1530*(1-a),36,ry=-7+8*cl(b/12))
+    edge(q,1120,512,33,28,5,'#161616')
+    for i,c in enumerate([red,amber,mint]):
+        disk(q @ T(-498+i*36,-202,8),9,3,1,c,2)
+    text(q,'Claude Code',0,-207,34,silver,'m',z=4)
+    line(q,0,-152,1116,2,'#3c3c3c',z=4)
+    text(q,'>',-501,-56,48,white,'m','l',z=4)
+    cmd = '今日中の管理者権限変更、どこに回す？'
+    n = int(cl((b-1.1)/3.1)*len(cmd))
+    if n:
+        text(q,cmd[:n],-443,-55,46,white,align='l',z=4)
+    if b < 4.8:
+        line(q,-439+46*n,-52,4,52,white,z=5)
+    ping = ease((b-4.2)/1.7)
+    flow(T(z=-22),237,36,633,36,b,white,4.25)
+    text(I,'MCP',419,-28,35,silver,'m',a=ping)
+    mark = T(653,36,ry=-26+26*ping,s=.74+.08*ping)
+    emblem(mark)
+    text(I,'Decision Studio',648,270,40,white,'e')
+    a = ease((b-6.35)/.86)
+    text(q,'引き継ぎ',-494,113,35,gray,align='l',a=a,z=5)
+    text(q,'67%',-311,110,53,white,'e','l',a=a,z=5)
+    text(q,'→',-144,110,42,gray,a=a,z=5)
+    text(q,'担当者に即時通知',-51,110,56,red,align='l',a=a,z=5)
+    text(I,'呼び出し例   /   問い合わせ振り分け   /   即時通知の基準 65%',0,449,30,gray)
+
+
+def story(t, b):
+    from inbox import flood, dispatch
+    if b < 12:
+        flood(t,b)
+    elif b < 16:
+        opener(t, (b-12)*2.4)
+    elif b < 22:
+        screen(t, (b-16)*8/6)
+    elif b < 32:
+        dispatch(t,b,False)
+    elif b < 42:
+        chat_demo(b-32)
+    elif b < 50:
+        dispatch(t,b,True)
+    elif b < 54.5:
+        changed_route(b-50)
+    elif b < 64:
+        verify(b-54.5)
+    else:
+        agent_call(b-64)
+
+
 def render(t):
     begin(t)
     b = max(0, st.beat)
     j = int(b / 8)
-    if b >= 76:
+    if STORY and b < 76:
+        story(t, b)
+    elif b >= 76:
         closer(t, b - 76)
     elif b >= 64:
         (access if WORKFLOW else integration)(t, b - 64)
@@ -360,17 +475,19 @@ def render(t):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    global WORKFLOW
+    global WORKFLOW, STORY
     versions = parser.add_mutually_exclusive_group()
+    versions.add_argument('--story', action='store_true', help='Render the 100-inquiry story cut')
     versions.add_argument('--workflow', action='store_true', help='Render the business workflow cut')
     versions.add_argument('--original', action='store_true', help='Render the first version without kick sync')
     parser.add_argument('--frame', type=float, help='Preview a frame at a time in seconds')
     parser.add_argument('--out', type=Path, default=ROOT / 'output', help='Output directory')
     args = parser.parse_args()
     WORKFLOW = args.workflow
+    STORY = args.story
     st.ORIGINAL = args.original
     args.out.mkdir(parents=True, exist_ok=True)
-    name = 'Decision-Studio-Workflow' if WORKFLOW else 'Decision-Studio' if args.original else 'Decision-Studio-Sync'
+    name = 'Decision-Studio-Story' if STORY else 'Decision-Studio-Workflow' if WORKFLOW else 'Decision-Studio' if args.original else 'Decision-Studio-Sync'
     fps, frames = 60, 2840
     if args.frame is not None:
         if not 0 <= args.frame < frames/fps:
