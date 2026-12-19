@@ -155,7 +155,9 @@ public sealed class PipelineRunStore
                     ProcessedCount = run.ProcessedCount,
                     ErrorCount = run.ErrorCount,
                     RouteCounts = run.RouteCounts,
-                    DurationMs = run.DurationMs
+                    DurationMs = run.DurationMs,
+                    HasBranches = run.HasBranches,
+                    BranchCount = run.BranchSummaries?.Count ?? 0
                 });
             }
             catch

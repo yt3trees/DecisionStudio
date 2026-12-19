@@ -132,6 +132,250 @@ public static class RouteEvaluator
         return values;
     }
 
+    /// <summary>
+    /// Evaluate a deterministic input-only condition (such as a pipeline branch condition) without any AI answers.
+    /// </summary>
+    public static bool MatchesInputOnly(
+        DecisionRouteCondition? condition,
+        IReadOnlyDictionary<string, JsonElement>? inputValues)
+    {
+        if (condition is null)
+        {
+            return false;
+        }
+
+        if (condition.IsDefault)
+        {
+            return true;
+        }
+
+        return MatchesCondition(condition, EmptyAnswers, 0.0, 0.0, inputValues);
+    }
+
+    /// <summary>
+    /// Select the first enabled pipeline branch whose deterministic condition matches the preprocessed record.
+    /// Default branches (condition.isDefault) are tried only if no non-default branch matches.
+    /// Returns null when no branch matches.
+    /// </summary>
+    public static PipelineBranchDef? EvaluateBranch(
+        IReadOnlyList<PipelineBranchDef>? branches,
+        PipelineRecord record)
+    {
+        if (branches is null || branches.Count == 0)
+        {
+            return null;
+        }
+
+        var enabled = branches.Where(b => b.Enabled).ToList();
+        if (enabled.Count == 0)
+        {
+            return null;
+        }
+
+        var paths = enabled
+            .Where(b => b.Condition is not null && !b.Condition.IsDefault)
+            .SelectMany(b => b.Condition.ReferencedInputs())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        var inputValues = paths.Count > 0 ? ExtractRecordInputValues(paths, record) : null;
+        PipelineBranchDef? defaultBranch = null;
+
+        foreach (var branch in enabled)
+        {
+            var cond = branch.Condition;
+            if (cond is null)
+            {
+                continue;
+            }
+
+            if (cond.IsDefault)
+            {
+                defaultBranch ??= branch;
+                continue;
+            }
+
+            if (MatchesInputOnly(cond, inputValues))
+            {
+                return branch;
+            }
+        }
+
+        return defaultBranch;
+    }
+
+    /// <summary>
+    /// Extract input values referenced by dot-paths from a preprocessed pipeline record.
+    /// Resolves against record.Fields (plus _source / _recordId / _index) first, then falls back to JSON contextText.
+    /// </summary>
+    public static Dictionary<string, JsonElement> ExtractRecordInputValues(
+        IEnumerable<string> paths,
+        PipelineRecord record)
+    {
+        var pathList = paths.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).Distinct(StringComparer.Ordinal).ToList();
+        var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (pathList.Count == 0)
+        {
+            return values;
+        }
+
+        JsonElement? fieldsRoot = null;
+        if (record.Fields is { Count: > 0 })
+        {
+            try
+            {
+                fieldsRoot = JsonSerializer.SerializeToElement(record.Fields);
+            }
+            catch
+            {
+                fieldsRoot = null;
+            }
+        }
+
+        JsonElement? contextRoot = null;
+        if (string.Equals(record.ContextKind, "json", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(record.ContextText))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(record.ContextText);
+                contextRoot = doc.RootElement.Clone();
+            }
+            catch (JsonException)
+            {
+                contextRoot = null;
+            }
+        }
+
+        foreach (var path in pathList)
+        {
+            if (string.Equals(path, "_source", StringComparison.OrdinalIgnoreCase))
+            {
+                values[path] = JsonSerializer.SerializeToElement(record.Source);
+                continue;
+            }
+            if (string.Equals(path, "_recordId", StringComparison.OrdinalIgnoreCase))
+            {
+                values[path] = JsonSerializer.SerializeToElement(record.RecordId);
+                continue;
+            }
+            if (string.Equals(path, "_index", StringComparison.OrdinalIgnoreCase))
+            {
+                values[path] = JsonSerializer.SerializeToElement(record.Index);
+                continue;
+            }
+
+            if (fieldsRoot.HasValue && TryResolvePathFlexible(fieldsRoot.Value, path, out var fromFields))
+            {
+                values[path] = fromFields;
+                continue;
+            }
+
+            if (contextRoot.HasValue && TryResolvePathFlexible(contextRoot.Value, path, out var fromContext))
+            {
+                values[path] = fromContext;
+            }
+        }
+
+        return values;
+    }
+
+    private static readonly IReadOnlyDictionary<string, DecisionAnswerDto> EmptyAnswers =
+        new Dictionary<string, DecisionAnswerDto>(StringComparer.OrdinalIgnoreCase);
+
+    private static bool TryResolvePathFlexible(JsonElement root, string path, out JsonElement value)
+    {
+        value = root;
+        var trimmedPath = path.Trim();
+        if (string.IsNullOrEmpty(trimmedPath))
+        {
+            return false;
+        }
+
+        // First try direct property lookup on root (handles CSV headers containing literal dots like "v1.0").
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            if (root.TryGetProperty(trimmedPath, out var directExact))
+            {
+                value = directExact;
+                return true;
+            }
+            if (trimmedPath.Contains('.'))
+            {
+                foreach (var prop in root.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, trimmedPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        value = prop.Value;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        var segments = trimmedPath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (segments.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var segment in segments)
+        {
+            if (value.ValueKind == JsonValueKind.String)
+            {
+                var raw = value.GetString();
+                if (!string.IsNullOrWhiteSpace(raw) && (raw.TrimStart().StartsWith('{') || raw.TrimStart().StartsWith('[')))
+                {
+                    try
+                    {
+                        using var parsed = JsonDocument.Parse(raw);
+                        value = parsed.RootElement.Clone();
+                    }
+                    catch (JsonException)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                if (value.TryGetProperty(segment, out var exact))
+                {
+                    value = exact;
+                    continue;
+                }
+
+                var found = false;
+                foreach (var prop in value.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, segment, StringComparison.OrdinalIgnoreCase))
+                    {
+                        value = prop.Value;
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found)
+                {
+                    return false;
+                }
+            }
+            else if (value.ValueKind == JsonValueKind.Array
+                     && int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                     && index < value.GetArrayLength())
+            {
+                value = value[index];
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static bool TryResolvePath(JsonElement root, string path, out JsonElement value)
     {
         value = root;
@@ -167,6 +411,17 @@ public static class RouteEvaluator
         var op = (condition.Operator ?? (condition.StringValue is not null ? "eq" : "gte")).ToLowerInvariant();
         if (condition.StringValue is not null)
         {
+            if (op is "contains" or "not_contains" && string.IsNullOrEmpty(condition.StringValue))
+            {
+                return false;
+            }
+            if (op is "eq" or "neq"
+                && value.ValueKind == JsonValueKind.Number
+                && double.TryParse(condition.StringValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var expectedNum)
+                && double.IsFinite(expectedNum))
+            {
+                return Compare(value.GetDouble(), op, expectedNum);
+            }
             var actual = value.ValueKind switch
             {
                 JsonValueKind.String => value.GetString() ?? string.Empty,
@@ -178,6 +433,8 @@ public static class RouteEvaluator
             {
                 "eq" => string.Equals(actual, condition.StringValue, StringComparison.OrdinalIgnoreCase),
                 "neq" => !string.Equals(actual, condition.StringValue, StringComparison.OrdinalIgnoreCase),
+                "contains" => actual.Contains(condition.StringValue, StringComparison.OrdinalIgnoreCase),
+                "not_contains" => !actual.Contains(condition.StringValue, StringComparison.OrdinalIgnoreCase),
                 _ => false
             };
         }
@@ -188,7 +445,7 @@ public static class RouteEvaluator
             JsonValueKind.True => 1,
             JsonValueKind.False => 0,
             JsonValueKind.Array => value.GetArrayLength(),
-            JsonValueKind.String when double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) => d,
+            JsonValueKind.String when double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) => d,
             _ => null
         };
         if (number is null) return false;

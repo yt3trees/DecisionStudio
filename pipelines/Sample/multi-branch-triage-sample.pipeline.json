@@ -1,0 +1,210 @@
+{
+  "id": "multi-branch-triage-sample",
+  "name": "社内申請・問い合わせ 機械分岐＆AIトリアージ (サンプル)",
+  "description": "前処理スクリプトで重複・必須欠落・少額規定を機械計算し、AIを使わずに5分岐へ振り分けます。機械確定の2分岐はAIを一切呼ばず直接後続処理へ流し、残りの経費申請・障害報告・問い合わせだけをそれぞれの専用AIプロファイルで判定します。",
+  "profileKey": "",
+  "concurrency": 4,
+  "stepNotes": {
+    "input": "外部ファイル不要で即試せるスクリプト入力です。実運用ではフォルダや CSV に差し替えます。",
+    "preprocess": "重複・必須項目欠落・少額規定を機械計算 (checks) し、経費チェック用 JSON も同時に組み立てます。",
+    "decision": "上から順に AI なしで機械分岐します。機械確定の 2 分岐は AI をスキップしてコストと時間を削減します。",
+    "post": "各ブランチ個別の処理が終わったあと、全件完了時スクリプトで AI 判定分と AI スキップ分をまとめて集計します。"
+  },
+  "input": {
+    "sourceType": "script",
+    "folderPath": "",
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "powershell",
+    "script": "$raw = @(\n    [PSCustomObject]@{ id = 'REQ-001'; ticketType = 'expense'; title = '取引先訪問の電車代'; employee = 'E101'; date = '2026-12-16'; category = '交通費'; amount = 1800; hasReceipt = $true; duplicate = $false; purpose = 'A社定例訪問の往復運賃'; body = '渋谷〜品川 往復IC運賃。領収書添付済み。' },\n    [PSCustomObject]@{ id = 'REQ-002'; ticketType = 'expense'; title = '展示会ランチ代 (重複申請)'; employee = 'E102'; date = '2026-12-15'; category = '会議費'; amount = 4500; hasReceipt = $true; duplicate = $true; purpose = '展示会打ち合わせ昼食'; body = '前日申請済みの同額・同内容の重複提出。' },\n    [PSCustomObject]@{ id = 'REQ-003'; ticketType = 'expense'; title = '備品購入 (目的未記入)'; employee = 'E103'; date = '2026-12-16'; category = '消耗品費'; amount = 6200; hasReceipt = $true; duplicate = $false; purpose = ''; body = 'USBハブとケーブルを購入。' },\n    [PSCustomObject]@{ id = 'REQ-004'; ticketType = 'expense'; title = '高額会食費の申請'; employee = 'E104'; date = '2026-12-14'; category = '接待交際費'; amount = 48000; hasReceipt = $true; duplicate = $false; purpose = '顧客との関係構築'; body = '日曜夜に友人同席の可能性あり。詳細な参加者名簿の記載なし。' },\n    [PSCustomObject]@{ id = 'REQ-005'; ticketType = 'bug'; title = '本番ログイン画面で500エラー'; employee = 'E201'; date = '2026-12-17'; category = 'auth'; amount = 0; hasReceipt = $false; duplicate = $false; purpose = '障害報告'; body = 'SSO認証後に500 Internal Server Errorが発生し全ユーザーがログイン不可。再現率100%。' },\n    [PSCustomObject]@{ id = 'REQ-006'; ticketType = 'bug'; title = 'ダークモード切替ショートカットの要望'; employee = 'E202'; date = '2026-12-17'; category = 'editor'; amount = 0; hasReceipt = $false; duplicate = $false; purpose = '改善要望'; body = 'キーボードショートカットでテーマを切り替えられると便利です。' },\n    [PSCustomObject]@{ id = 'REQ-007'; ticketType = 'inquiry'; title = '請求書の二重引き落としについて至急確認'; employee = 'C901'; date = '2026-12-17'; category = 'billing'; amount = 0; hasReceipt = $false; duplicate = $false; purpose = '顧客問い合わせ'; body = '今月分の請求金額が2回引き落とされています。本日中に返金手続きの状況を確認したいです。' }\n)\n\n$raw | ForEach-Object {\n    $missing = @()\n    if ($_.ticketType -eq 'expense' -and [string]::IsNullOrWhiteSpace($_.purpose)) { $missing += 'purpose' }\n    $checks = [ordered]@{\n        overLimit            = ($_.ticketType -eq 'expense' -and $_.amount -gt 30000)\n        receiptMissing       = ($_.ticketType -eq 'expense' -and -not $_.hasReceipt)\n        duplicateClaim       = [bool]$_.duplicate\n        weekendOrHoliday     = $false\n        amountMatchesReceipt = $true\n        missingFields        = $missing\n        issues               = @()\n    }\n    $expensePayload = [ordered]@{\n        file   = $_.id\n        checks = $checks\n        claim  = [ordered]@{\n            employee    = $_.employee\n            date        = $_.date\n            category    = $_.category\n            amountYen   = $_.amount\n            purpose     = $_.purpose\n            description = $_.body\n        }\n    }\n    [PSCustomObject]@{\n        source             = $_.id\n        id                 = $_.id\n        ticketType         = $_.ticketType\n        title              = $_.title\n        category           = $_.category\n        amount             = $_.amount\n        hasReceipt         = $_.hasReceipt\n        checks             = $checks\n        body               = $_.body\n        expensePayloadJson = ($expensePayload | ConvertTo-Json -Depth 6 -Compress)\n    }\n}",
+    "timeoutSec": 60,
+    "contextKind": "text",
+    "contextTemplate": "[{{id}}] {{title}}\n種別: {{ticketType}} / カテゴリ: {{category}}\n内容: {{body}}"
+  },
+  "branches": [
+    {
+      "id": "mechanical-reject",
+      "label": "機械差し戻し (AIなし)",
+      "color": "danger",
+      "description": "重複申請または必須項目欠落を前処理で検知し、AIを呼ばず即差し戻し",
+      "note": "明らかな不備は AI コスト 0 で即時返却",
+      "enabled": true,
+      "condition": {
+        "any": [
+          { "input": "checks.duplicateClaim", "operator": "eq", "stringValue": "true" },
+          { "input": "checks.missingFields", "operator": "gte", "value": 1 }
+        ]
+      },
+      "profileKey": null,
+      "postActions": [
+        {
+          "id": "reject-notice",
+          "trigger": "complete",
+          "actionType": "script",
+          "executionMode": "batch",
+          "enabled": true,
+          "requireConfirmation": true,
+          "scriptEngine": "powershell",
+          "script": "$Records | ForEach-Object { Write-Output \"[機械差し戻し(AIなし)] $($_.id) $($_.title) (branch=$($_._branchLabel))\" }",
+          "timeoutSec": 60,
+          "description": "機械確定の差し戻し一覧を出力"
+        }
+      ]
+    },
+    {
+      "id": "auto-approve-small",
+      "label": "少額・規定内自動承認 (AIなし)",
+      "color": "success",
+      "description": "3,000円未満かつ領収書ありの経費はAIを呼ばず自動承認",
+      "note": "AND 条件で少額定型経費をショートカット",
+      "enabled": true,
+      "condition": {
+        "all": [
+          { "input": "ticketType", "operator": "eq", "stringValue": "expense" },
+          { "input": "amount", "operator": "lt", "value": 3000 },
+          { "input": "hasReceipt", "operator": "eq", "stringValue": "true" }
+        ]
+      },
+      "profileKey": null,
+      "postActions": [
+        {
+          "id": "auto-approve-log",
+          "trigger": "complete",
+          "actionType": "script",
+          "executionMode": "batch",
+          "enabled": true,
+          "requireConfirmation": true,
+          "scriptEngine": "powershell",
+          "script": "$Records | ForEach-Object { Write-Output \"[自動承認(AIなし)] $($_.id) $($_.title) ¥$($_.amount)\" }",
+          "timeoutSec": 60,
+          "description": "AIスキップ自動承認リストを出力"
+        }
+      ]
+    },
+    {
+      "id": "expense-ai",
+      "label": "経費精算チェック (AI)",
+      "color": "warn",
+      "description": "機械確定しなかった経費申請だけを JSON 形式で経費精算プロファイルへ渡す",
+      "note": "ブランチ固有の JSON テンプレート上書きを使用",
+      "enabled": true,
+      "condition": {
+        "input": "ticketType",
+        "operator": "eq",
+        "stringValue": "expense"
+      },
+      "profileKey": "Sample/finance/expense-claim-check-ja",
+      "contextKind": "json",
+      "contextTemplate": "{{expensePayloadJson}}",
+      "postActions": [
+        {
+          "id": "expense-hold-list",
+          "trigger": "route",
+          "routeId": "hold",
+          "actionType": "script",
+          "executionMode": "batch",
+          "enabled": true,
+          "requireConfirmation": true,
+          "scriptEngine": "powershell",
+          "script": "$Records | ForEach-Object { Write-Output \"[経費HOLD] $($_.id) $($_.title) -> $($_._routeLabel)\" }",
+          "timeoutSec": 60,
+          "description": "経理差し戻し対象を出力"
+        },
+        {
+          "id": "expense-review-list",
+          "trigger": "route",
+          "routeId": "review",
+          "actionType": "script",
+          "executionMode": "batch",
+          "enabled": true,
+          "requireConfirmation": true,
+          "scriptEngine": "powershell",
+          "script": "$Records | ForEach-Object { Write-Output \"[経費REVIEW] $($_.id) $($_.title) -> $($_._routeLabel)\" }",
+          "timeoutSec": 60,
+          "description": "経理担当の確認リストを出力"
+        }
+      ]
+    },
+    {
+      "id": "bug-ai",
+      "label": "障害トリアージ (AI)",
+      "color": "purple",
+      "description": "障害・機能要望チケットを障害トリアージプロファイルへ渡す",
+      "enabled": true,
+      "condition": {
+        "input": "ticketType",
+        "operator": "eq",
+        "stringValue": "bug"
+      },
+      "profileKey": "Sample/engineering/bug-triage-ja",
+      "postActions": [
+        {
+          "id": "bug-ticket-list",
+          "trigger": "route",
+          "routeId": "bug",
+          "actionType": "script",
+          "executionMode": "batch",
+          "enabled": true,
+          "requireConfirmation": true,
+          "scriptEngine": "powershell",
+          "script": "$Records | ForEach-Object { Write-Output \"[不具合起票] $($_.id) $($_.title) -> $($_._routeLabel)\" }",
+          "timeoutSec": 60,
+          "description": "開発チーム向け起票リストを出力"
+        }
+      ]
+    },
+    {
+      "id": "inquiry-default",
+      "label": "その他・問い合わせ (既定)",
+      "color": "info",
+      "description": "上記以外の問い合わせを問い合わせ振り分けプロファイルへ渡す",
+      "enabled": true,
+      "condition": {
+        "isDefault": true
+      },
+      "profileKey": "Sample/customer-ops/inquiry-routing-ja",
+      "postActions": [
+        {
+          "id": "inquiry-escalate-list",
+          "trigger": "route",
+          "routeId": "escalate",
+          "actionType": "script",
+          "executionMode": "batch",
+          "enabled": true,
+          "requireConfirmation": true,
+          "scriptEngine": "powershell",
+          "script": "$Records | ForEach-Object { Write-Output \"[即時エスカレーション] $($_.id) $($_.title) -> $($_._routeLabel)\" }",
+          "timeoutSec": 60,
+          "description": "緊急問い合わせの通知リストを出力"
+        }
+      ]
+    }
+  ],
+  "postActions": [
+    {
+      "id": "all-branches-summary",
+      "trigger": "complete",
+      "actionType": "script",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "scriptEngine": "powershell",
+      "script": "$Records | ForEach-Object {\n    $dest = if ($_._skippedAi) { 'AIスキップ' } else { $_._routeLabel }\n    Write-Output \"$($_.id) | $($_._branchLabel) | $dest\"\n}",
+      "timeoutSec": 60,
+      "description": "全ブランチ (AI判定 + AIスキップ) の処理結果を一覧出力"
+    }
+  ],
+  "tableConfig": {
+    "hiddenColumns": [],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}

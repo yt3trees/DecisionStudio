@@ -139,6 +139,8 @@ output_records = rows`
     inlineFiles: [],
     selectedRecordIds: new Set(),
     hiddenColumns: new Set(),
+    resultBranchFilter: '',
+    previewBranchesStale: false,
     activeSubTab: 'setup',
     selectedRecordIndex: -1,
     flowVisible: true,
@@ -319,8 +321,8 @@ output_records = rows`
     createNewPipelineDraft();
   }
 
-  function openPipelineProfile() {
-    const key = document.getElementById('pipeProfileSelect')?.value || pState.pipeline.profileKey;
+  function openPipelineProfile(explicitKey = '') {
+    const key = explicitKey || document.getElementById('pipeProfileSelect')?.value || pState.pipeline.profileKey;
     if (key && typeof navigateTo === 'function') navigateTo('profile', key);
   }
 
@@ -331,6 +333,31 @@ output_records = rows`
         walkAllPostActions(act.postActions, fn, act);
       }
     }
+  }
+
+  function isBranchedPipeline(p = pState.pipeline) {
+    return Array.isArray(p?.branches) && p.branches.length > 0;
+  }
+
+  function parseBranchPath(path) {
+    const s = String(path ?? '');
+    const m = /^b(\d+)(?:\.(.*))?$/.exec(s);
+    if (!m) return null;
+    return { branchIdx: Number(m[1]), rest: m[2] || '' };
+  }
+
+  function isBranchNodePath(path) {
+    return /^b\d+$/.test(String(path ?? ''));
+  }
+
+  function getBranchByPath(path) {
+    const parsed = parseBranchPath(path);
+    if (!parsed) return null;
+    return pState.pipeline?.branches?.[parsed.branchIdx] || null;
+  }
+
+  function branchIdForPath(path) {
+    return getBranchByPath(path)?.id || null;
   }
 
   function findPostActionById(actions, id, parent = null) {
@@ -344,10 +371,34 @@ output_records = rows`
     return null;
   }
 
+  function findPipelinePostActionById(id) {
+    const p = pState.pipeline || {};
+    if (isBranchedPipeline(p)) {
+      for (let bi = 0; bi < p.branches.length; bi++) {
+        const b = p.branches[bi];
+        const hit = findPostActionById(b.postActions || [], id, null);
+        if (hit) return { ...hit, branch: b, branchIdx: bi };
+      }
+    }
+    const top = findPostActionById(p.postActions || [], id, null);
+    return top ? { ...top, branch: null, branchIdx: -1 } : null;
+  }
+
   function getActionListAndIndex(path) {
-    const parts = String(path ?? '').split('.').filter(Boolean).map(Number);
+    const parsed = parseBranchPath(path);
+    let list;
+    let parts;
+    if (parsed) {
+      const branch = pState.pipeline?.branches?.[parsed.branchIdx];
+      if (!branch || !parsed.rest) return { list: null, idx: -1, parent: null };
+      branch.postActions = branch.postActions || [];
+      list = branch.postActions;
+      parts = parsed.rest.split('.').filter(Boolean).map(Number);
+    } else {
+      list = pState.pipeline.postActions || [];
+      parts = String(path ?? '').split('.').filter(Boolean).map(Number);
+    }
     if (!parts.length || parts.some(Number.isNaN)) return { list: null, idx: -1, parent: null };
-    let list = pState.pipeline.postActions || [];
     let parent = null;
     for (let i = 0; i < parts.length - 1; i++) {
       parent = list[parts[i]];
@@ -369,6 +420,12 @@ output_records = rows`
       const p = doc.pipeline || {};
       if (p.profileKey === profileKey) return true;
       let used = false;
+      for (const b of p.branches || []) {
+        if (b.profileKey === profileKey) used = true;
+        walkAllPostActions(b.postActions || [], a => {
+          if (a.targetProfileKey === profileKey) used = true;
+        });
+      }
       walkAllPostActions(p.postActions || [], a => {
         if (a.targetProfileKey === profileKey) used = true;
       });
@@ -646,7 +703,7 @@ output_records = rows`
       const cur = pState.pipeline.profileKey || state?.selectedKey || profiles[0]?.key || '';
       pipeSel.innerHTML = profiles.map(p => `<option value="${esc(p.key)}">${esc(p.name)} (${esc(p.key)})</option>`).join('');
       if (cur) pipeSel.value = cur;
-      if (!pState.pipeline.profileKey && pipeSel.value) pState.pipeline.profileKey = pipeSel.value;
+      if (!isBranchedPipeline() && !pState.pipeline.profileKey && pipeSel.value) pState.pipeline.profileKey = pipeSel.value;
     }
 
     const chainSel = document.getElementById('chainModalProfileSelect');
@@ -691,16 +748,25 @@ output_records = rows`
     const p = pState.pipeline;
     const keys = new Set();
     if (p?.profileKey) keys.add(p.profileKey);
+    for (const b of p?.branches || []) {
+      if (b?.profileKey) keys.add(b.profileKey);
+      walkAllPostActions(b?.postActions || [], act => {
+        if (act?.actionType === 'profile' && act.targetProfileKey) {
+          keys.add(act.targetProfileKey);
+        }
+      });
+    }
     walkAllPostActions(p?.postActions || [], act => {
       if (act?.actionType === 'profile' && act.targetProfileKey) {
         keys.add(act.targetProfileKey);
       }
     });
     if (!keys.size) return;
-    const loadedForKey = p?.profileKey;
+    const loadedForPipe = p;
     await Promise.all(Array.from(keys).map(k => ensureProfileLoaded(k)));
-    if (pState.pipeline.profileKey !== loadedForKey) return;
+    if (pState.pipeline !== loadedForPipe) return;
     updateProfileSummaryLabel();
+    renderStep3DecisionUi();
     renderPostActionsEditor();
     renderPipelineFlowDiagram();
     updateStepSummaries();
@@ -1070,6 +1136,7 @@ output_records = rows`
     updateScheduleButton();
 
     refreshProfileSelects();
+    renderStep3DecisionUi();
     renderPipelineRunsSelects();
     renderPreprocessVarChips();
     renderPostActionsEditor();
@@ -1102,7 +1169,7 @@ output_records = rows`
     const headDesc = document.getElementById('pipelineHeadDesc');
     if (headDesc) headDesc.textContent = p.description || '';
     const profSel = document.getElementById('pipeProfileSelect');
-    if (profSel && profSel.value) p.profileKey = profSel.value;
+    if (!isBranchedPipeline() && profSel && profSel.value) p.profileKey = profSel.value;
 
     const minKb = document.getElementById('batchMinSizeKb')?.value;
     const maxKb = document.getElementById('batchMaxSizeKb')?.value;
@@ -1394,6 +1461,7 @@ output_records = rows`
         })
       });
       pState.previewResult = res;
+      pState.previewBranchesStale = false;
       if (!res.success) {
         showToast(t('pipe.toastPreErr', { msg: res.errorMessage || 'Error' }), true);
       } else {
@@ -1427,12 +1495,14 @@ output_records = rows`
     cancelBtn?.classList.remove('hidden');
     pState.abortController = new AbortController();
 
-    const useProfileDraft = state?.doc && state.doc.profileKey === pState.pipeline.profileKey ? state.doc.profile : null;
+    const branched = isBranchedPipeline();
+    const useProfileDraft = !branched && state?.doc && state.doc.profileKey === pState.pipeline.profileKey ? state.doc.profile : null;
     const autoPost = pState.runScope !== 'decision';
 
     try {
       /* Live runs show the estimate first (kit.js); Cancel stops here. */
       if (typeof window.kitGateLiveRun === 'function' && !(await window.kitGateLiveRun())) return;
+      const canUsePreloaded = pState.previewResult?.success && !(branched && pState.previewBranchesStale);
       const runBody = {
           pipelineKey: pState.currentKey || pState.pipeline.id,
           pipeline: pState.pipeline,
@@ -1442,7 +1512,7 @@ output_records = rows`
           dryRun: false,
           autoRunPostActions: autoPost,
           allowAutoScripts: false,
-          preloadedRecords: pState.previewResult?.success ? pState.previewResult.records : null,
+          preloadedRecords: canUsePreloaded ? pState.previewResult.records : null,
           inlineFiles: pState.inlineFiles.length ? pState.inlineFiles : null
       };
       /* Stream records as they are judged when kit.js is loaded; fall back to the one-shot call. */
@@ -1470,7 +1540,7 @@ output_records = rows`
       switchPipelineSubTab('results');
       await loadPipelineRunsList();
 
-      const firstOk = (res.records || []).findIndex(r => r.execution);
+      const firstOk = (res.records || []).findIndex(r => r.execution || r.skippedAi);
       if (firstOk >= 0) selectPipelineRecord(firstOk);
     } catch (e) {
       if (e.name !== 'AbortError') {
@@ -1496,7 +1566,16 @@ output_records = rows`
       const run = await api(`/api/pipeline-runs/${encodeURIComponent(runId)}`);
       pState.runResult = run;
       pState.currentRunId = run.runId;
+      pState.resultBranchFilter = '';
       pState.selectedRecordIds.clear();
+      const extraKeys = new Set();
+      if (run.profileKey) extraKeys.add(run.profileKey);
+      for (const bs of run.branchSummaries || []) {
+        if (bs.profileKey) extraKeys.add(bs.profileKey);
+      }
+      if (extraKeys.size) {
+        await Promise.all(Array.from(extraKeys).map(k => ensureProfileLoaded(k)));
+      }
       renderDetectedFieldChips(run.columns || []);
       renderPipelineResultsTable();
       renderPostResults();
@@ -1546,21 +1625,36 @@ output_records = rows`
     wrapEl?.classList.remove('hidden');
 
     const cols = (pre.columns || []).filter(c => c.toLowerCase() !== 'content' || pre.columns.length === 1).slice(0, 8);
+    const showBranchCol = isBranchedPipeline() || records.some(r => r.branchId);
+    updateBranchFieldSuggestions(pre.columns || []);
+
     thead.innerHTML = `<tr>
       <th style="width:46px;">#</th>
+      ${showBranchCol ? `<th>${esc(t('pipe.colBranch'))}</th>` : ''}
       <th>${esc(t('pipe.colSource'))}</th>
       ${cols.map(c => `<th>${esc(c)}</th>`).join('')}
       <th>${esc(t('pipe.colPromptPreview'))}</th>
     </tr>`;
 
-    tbody.innerHTML = records.map((rec, idx) => `
+    tbody.innerHTML = records.map((rec, idx) => {
+      let branchCell = '';
+      if (showBranchCol) {
+        if (rec.branchId) {
+          const skipTag = rec.branchSkippedAi ? ` <span class="muted small">(${esc(t('pipe.branchSkipBadge'))})</span>` : '';
+          branchCell = `<td><span class="badge badge-${esc(rec.branchColor || 'info')}">${esc(rec.branchLabel || rec.branchId)}</span>${skipTag}</td>`;
+        } else {
+          branchCell = `<td><span class="badge badge-warn">${esc(t('pipe.branchUnmatched'))}</span></td>`;
+        }
+      }
+      return `
       <tr class="batch-row-clickable" onclick="inspectPreviewRecord(${idx})">
         <td class="mono">${rec.index}</td>
+        ${branchCell}
         <td class="mono">${esc(rec.source)}</td>
         ${cols.map(c => `<td>${esc(formatFieldVal(rec.fields, c))}</td>`).join('')}
         <td class="pipe-cell-wrap small muted">${esc(rec.contextPreview || '')}</td>
-      </tr>
-    `).join('');
+      </tr>`;
+    }).join('');
   }
 
   function inspectPreviewRecord(idx) {
@@ -1610,8 +1704,16 @@ output_records = rows`
     toolbar?.classList.remove('hidden');
     wrapEl?.classList.remove('hidden');
 
-    // Summary bar + clickable route badges
-    const targetProf = getProfileByKey(pState.pipeline.profileKey);
+    const hasBranches = !!(run.hasBranches || (run.branchSummaries && run.branchSummaries.length) || records.some(r => r.branchId));
+    if (!hasBranches) pState.resultBranchFilter = '';
+    const activeBranchId = hasBranches ? (pState.resultBranchFilter || '') : '';
+    const activeBranchSummary = activeBranchId && activeBranchId !== '__unmatched__'
+      ? (run.branchSummaries || []).find(s => (s.branchId || '').toLowerCase() === activeBranchId.toLowerCase()) || null
+      : null;
+
+    // Summary bar + clickable branch & route badges
+    const targetProfKey = activeBranchSummary?.profileKey || pState.pipeline.profileKey;
+    const targetProf = getProfileByKey(targetProfKey);
     const routeColors = new Map((targetProf?.routes || []).map(r => [r.id, r.color || 'info']));
     for (const r of records) {
       if (r.execution?.route && !routeColors.has(r.execution.route)) {
@@ -1619,20 +1721,46 @@ output_records = rows`
       }
     }
 
+    const scopedRouteCounts = activeBranchSummary
+      ? (activeBranchSummary.routeCounts || {})
+      : activeBranchId === '__unmatched__'
+        ? {}
+        : (run.routeCounts || {});
+
     const routeSelect = document.getElementById('pipeRouteFilterSelect');
     const prevFilter = routeSelect?.value || '';
     if (routeSelect) {
-      const routeOpts = Object.keys(run.routeCounts || {}).map(rid => `<option value="${esc(rid)}">${esc(rid)} (${run.routeCounts[rid]})</option>`);
+      const routeOpts = Object.keys(scopedRouteCounts).map(rid => `<option value="${esc(rid)}">${esc(rid)} (${scopedRouteCounts[rid]})</option>`);
       routeSelect.innerHTML = `<option value="">${esc(t('pipe.allRoutes'))}</option>` + routeOpts.join('');
-      routeSelect.value = prevFilter;
+      routeSelect.value = Object.keys(scopedRouteCounts).some(k => k.toLowerCase() === prevFilter.toLowerCase()) ? prevFilter : '';
     }
 
-    const routeBadges = Object.entries(run.routeCounts || {}).map(([rid, cnt]) => {
+    const routeBadges = Object.entries(scopedRouteCounts).map(([rid, cnt]) => {
       const col = routeColors.get(rid) || 'info';
       return `<button type="button" class="pipe-route-chip-btn" onclick="filterByRouteBadge('${jsAttr(esc(rid))}')"><span class="badge badge-${esc(col)}">${esc(rid)}: ${cnt}</span></button>`;
     }).join('');
 
+    let branchBarHtml = '';
+    if (hasBranches) {
+      const summaries = run.branchSummaries || [];
+      const bChips = [
+        `<button type="button" class="pipe-branch-chip-btn ${!activeBranchId ? 'is-active' : ''}" onclick="setPipelineResultBranchFilter('')">${esc(t('pipe.branchAllFilter'))} <span class="mono small">${records.length}</span></button>`,
+        ...summaries.map(s => {
+          const isAct = activeBranchId.toLowerCase() === (s.branchId || '').toLowerCase();
+          const dotColor = LANE_COLOR[s.color] || 'var(--accent-fg)';
+          const skipTxt = s.skippedAi ? ` · ${t('pipe.branchSkipBadge')}` : '';
+          return `<button type="button" class="pipe-branch-chip-btn ${isAct ? 'is-active' : ''}" onclick="setPipelineResultBranchFilter('${jsAttr(esc(s.branchId))}')"><span class="pipe-branch-chip-dot" style="background:${dotColor}"></span>${esc(s.label || s.branchId)}${esc(skipTxt)} <span class="mono small">${s.recordCount || 0}</span></button>`;
+        })
+      ];
+      const unmatchedN = run.unmatchedCount || records.filter(r => r.status === 'unmatched').length;
+      if (unmatchedN > 0) {
+        bChips.push(`<button type="button" class="pipe-branch-chip-btn ${activeBranchId === '__unmatched__' ? 'is-active' : ''}" onclick="setPipelineResultBranchFilter('__unmatched__')"><span class="pipe-branch-chip-dot" style="background:var(--warn-fg)"></span>${esc(t('pipe.branchUnmatched'))} <span class="mono small">${unmatchedN}</span></button>`);
+      }
+      branchBarHtml = `<div class="pipe-branch-filter-bar" style="width:100%;">${bChips.join('')}</div>`;
+    }
+
     summaryBar.innerHTML = `
+      ${branchBarHtml}
       <span class="badge">${esc(t('pipe.totalCount', { n: run.totalRecords }))}</span>
       <span class="badge">${esc(t('batch.processed'))}: ${run.processedCount}</span>
       ${run.errorCount > 0 ? `<span class="badge badge-fail">${esc(t('batch.errors'))}: ${run.errorCount}</span>` : ''}
@@ -1641,7 +1769,11 @@ output_records = rows`
     `;
 
     const inputCols = (run.columns || []).filter(c => c.toLowerCase() !== 'content' || (run.columns || []).length === 1);
-    const qCols = run.questionColumns || [];
+    const qCols = activeBranchSummary
+      ? (activeBranchSummary.questionColumns || [])
+      : activeBranchId === '__unmatched__'
+        ? []
+        : (run.questionColumns || []);
     const hasChained = records.some(r => r.chainedResults?.length > 0);
     renderColumnsPopover(inputCols, qCols, hasChained);
 
@@ -1655,9 +1787,14 @@ output_records = rows`
     const filtered = records
       .map((r, idx) => ({ r, idx }))
       .filter(({ r }) => {
+        if (activeBranchId === '__unmatched__') {
+          if (r.status !== 'unmatched' && r.branchId) return false;
+        } else if (activeBranchId) {
+          if ((r.branchId || '').toLowerCase() !== activeBranchId.toLowerCase()) return false;
+        }
         if (routeFilter && (r.execution?.route || '').toLowerCase() !== routeFilter.toLowerCase()) return false;
         if (!keyword) return true;
-        const blob = `${r.source} ${r.execution?.route || ''} ${r.execution?.routeLabel || ''} ${JSON.stringify(r.fields || {})}`.toLowerCase();
+        const blob = `${r.source} ${r.branchLabel || ''} ${r.branchId || ''} ${r.execution?.route || ''} ${r.execution?.routeLabel || ''} ${JSON.stringify(r.fields || {})}`.toLowerCase();
         return blob.includes(keyword);
       });
 
@@ -1666,6 +1803,7 @@ output_records = rows`
     thead.innerHTML = `<tr>
       <th style="width:34px;"><input type="checkbox" ${allFilteredSelected ? 'checked' : ''} onchange="toggleSelectAllFiltered(this.checked)" aria-label="Select all" /></th>
       <th style="width:42px;">#</th>
+      ${hasBranches ? `<th>${esc(t('pipe.colBranch'))}</th>` : ''}
       <th>${esc(t('pipe.colRoute'))}</th>
       ${showChained ? `<th>${esc(t('pipe.colChained'))}</th>` : ''}
       <th>${esc(t('pipe.colStatus'))}</th>
@@ -1680,17 +1818,27 @@ output_records = rows`
       const exec = r.execution;
       const checked = pState.selectedRecordIds.has(r.recordId);
       const selected = idx === pState.selectedRecordIndex ? 'batch-row-selected' : '';
+      const branchCell = hasBranches
+        ? (r.branchId
+          ? `<td><span class="badge badge-${esc(r.branchColor || 'info')}">${esc(r.branchLabel || r.branchId)}</span></td>`
+          : `<td><span class="badge badge-warn">${esc(t('pipe.branchUnmatched'))}</span></td>`)
+        : '';
       const routeHtml = exec
         ? `<span class="badge badge-${esc(exec.routeColor || 'info')}">${esc(exec.routeLabel || exec.route)}</span>`
-        : '-';
+        : r.skippedAi
+          ? `<span class="badge badge-success">${esc(t('pipe.branchSkipBadge'))}</span>`
+          : r.status === 'unmatched'
+            ? `<span class="badge badge-warn">${esc(t('pipe.branchUnmatched'))}</span>`
+            : '-';
       const chainedHtml = (r.chainedResults || [])
         .map(c => `<span class="badge badge-${esc(c.execution?.routeColor || 'info')}" title="${esc(c.targetProfileKey)}">${esc(c.execution?.routeLabel || c.execution?.route)}</span>`)
         .join(' ');
-      const statusBadge = r.status === 'ok' ? 'badge-pass' : r.status === 'ready' ? 'badge-info' : 'badge-fail';
+      const statusBadge = r.status === 'ok' ? 'badge-pass' : (r.status === 'ready' || r.status === 'unmatched') ? 'badge-warn' : 'badge-fail';
 
       return `<tr class="batch-row-clickable ${selected}" onclick="openPipelineRecordFromTable(${idx})">
         <td onclick="event.stopPropagation()"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleSelectPipelineRecord('${jsAttr(esc(r.recordId))}', this.checked)" /></td>
         <td class="mono">${r.index}</td>
+        ${branchCell}
         <td>${routeHtml}</td>
         ${showChained ? `<td>${chainedHtml || '-'}</td>` : ''}
         <td><span class="badge ${statusBadge}">${esc(r.status.toUpperCase())}</span></td>
@@ -1698,8 +1846,8 @@ output_records = rows`
         ${visibleInputCols.map(c => `<td title="${esc(formatFieldVal(r.fields, c))}">${esc(formatFieldVal(r.fields, c))}</td>`).join('')}
         ${visibleQCols.map(q => `<td class="mono">${esc(formatQuestionCell(exec, q.name))}</td>`).join('')}
         <td onclick="event.stopPropagation()">
-          ${exec ? `<button class="btn btn-default btn-sm" type="button" onclick="selectPipelineRecord(${idx})">${esc(t('batch.showFlow'))}</button>
-                    <button class="btn btn-default btn-sm" type="button" onclick="addPipelineRecordAsTest(${idx})">${esc(t('batch.addTest'))}</button>` : '-'}
+          ${(exec || r.skippedAi) ? `<button class="btn btn-default btn-sm" type="button" onclick="selectPipelineRecord(${idx})">${esc(t('batch.showFlow'))}</button>` : ''}
+          ${exec ? `<button class="btn btn-default btn-sm" type="button" onclick="addPipelineRecordAsTest(${idx})">${esc(t('batch.addTest'))}</button>` : (r.skippedAi ? '' : '-')}
         </td>
       </tr>`;
     }).join('');
@@ -1731,6 +1879,13 @@ output_records = rows`
     const sel = document.getElementById('pipeRouteFilterSelect');
     if (!sel) return;
     sel.value = sel.value === routeId ? '' : routeId;
+    renderPipelineResultsTable();
+  }
+
+  function setPipelineResultBranchFilter(branchId) {
+    pState.resultBranchFilter = pState.resultBranchFilter === branchId ? '' : (branchId || '');
+    const sel = document.getElementById('pipeRouteFilterSelect');
+    if (sel) sel.value = '';
     renderPipelineResultsTable();
   }
 
@@ -1770,13 +1925,21 @@ output_records = rows`
   }
 
   function toggleSelectAllFiltered(checked) {
-    const records = pState.runResult?.records || [];
+    const run = pState.runResult;
+    const records = run?.records || [];
+    const hasBranches = !!(run?.hasBranches || (run?.branchSummaries && run.branchSummaries.length) || records.some(r => r.branchId));
+    const activeBranchId = hasBranches ? (pState.resultBranchFilter || '') : '';
     const routeFilter = document.getElementById('pipeRouteFilterSelect')?.value || '';
     const keyword = (document.getElementById('pipeResultSearchInput')?.value || '').trim().toLowerCase();
     for (const r of records) {
+      if (activeBranchId === '__unmatched__') {
+        if (r.status !== 'unmatched' && r.branchId) continue;
+      } else if (activeBranchId) {
+        if ((r.branchId || '').toLowerCase() !== activeBranchId.toLowerCase()) continue;
+      }
       if (routeFilter && (r.execution?.route || '').toLowerCase() !== routeFilter.toLowerCase()) continue;
       if (keyword) {
-        const blob = `${r.source} ${r.execution?.route || ''} ${r.execution?.routeLabel || ''} ${JSON.stringify(r.fields || {})}`.toLowerCase();
+        const blob = `${r.source} ${r.branchLabel || ''} ${r.branchId || ''} ${r.execution?.route || ''} ${r.execution?.routeLabel || ''} ${JSON.stringify(r.fields || {})}`.toLowerCase();
         if (!blob.includes(keyword)) continue;
       }
       if (checked) pState.selectedRecordIds.add(r.recordId);
@@ -1874,13 +2037,25 @@ output_records = rows`
     const posEl = document.getElementById('recordDetailPos');
     if (!rec || !head || !body) return;
     const ex = rec.execution;
-    const profile = getProfileByKey(ex?.profileKey) || getProfileByKey(pState.pipeline.profileKey);
+    const profile = getProfileByKey(ex?.profileKey || rec.profileKey) || getProfileByKey(pState.pipeline.profileKey);
     const questions = profile?.questions || [];
     if (posEl) posEl.textContent = `${d.list.indexOf(d.idx) + 1} / ${d.list.length}`;
 
+    const branchBadge = rec.branchId
+      ? `<span class="badge badge-${esc(rec.branchColor || 'info')}">${esc(rec.branchLabel || rec.branchId)}</span>`
+      : '';
+    const statusHeadBadge = ex
+      ? `<span class="badge badge-${esc(ex.routeColor || 'info')}">${esc(ex.routeLabel || ex.route)}</span>`
+      : rec.skippedAi
+        ? `<span class="badge badge-success">${esc(t('pipe.branchSkipBadge'))}</span>`
+        : rec.status === 'unmatched'
+          ? `<span class="badge badge-warn">${esc(t('pipe.branchUnmatched'))}</span>`
+          : `<span class="badge badge-fail">${esc(rec.status)}</span>`;
+
     head.innerHTML = `
       <h3 class="mono">${esc(rec.source || rec.recordId)}</h3>
-      ${ex ? `<span class="badge badge-${esc(ex.routeColor || 'info')}">${esc(ex.routeLabel || ex.route)}</span>` : `<span class="badge badge-fail">${esc(rec.status)}</span>`}`;
+      ${branchBadge}
+      ${statusHeadBadge}`;
 
     const p = ex?.primaryProbability;
     const gauge = ex && p != null ? `
@@ -1912,7 +2087,7 @@ output_records = rows`
         <table class="rec-detail-fields">${fieldEntries.map(([k, v]) => `<tr><th class="mono">${esc(k)}</th><td class="mono">${esc(fmt(v))}</td></tr>`).join('')}</table>
       </div>` : '';
 
-    const trail = ex ? buildRecordTrail(rec) : { steps: [] };
+    const trail = (ex || rec.skippedAi) ? buildRecordTrail(rec) : { steps: [] };
     const after = trail.steps.filter(s => s.kind === 'script').map(s => {
       const cls = s.status === 'ok' ? 'badge-pass' : s.status === 'pending_approval' ? 'badge-warn' : s.status === 'skipped' ? '' : 'badge-fail';
       const st = s.status === 'pending_approval' ? t('pipe.pendingApproval') : String(s.status || '').toUpperCase();
@@ -1935,7 +2110,7 @@ output_records = rows`
       </div>
       <div class="modal-footer">
         <span class="muted small">${esc(t('pipe.detailKeys'))}</span>
-        ${state?.doc ? `<button class="btn btn-default btn-sm" type="button" onclick="addPipelineRecordAsTest(${d.idx})">${esc(t('pipe.detailAddTest'))}</button>` : ''}
+        ${state?.doc && ex ? `<button class="btn btn-default btn-sm" type="button" onclick="addPipelineRecordAsTest(${d.idx})">${esc(t('pipe.detailAddTest'))}</button>` : ''}
         <button class="btn btn-default btn-sm" type="button" onclick="closeModal('recordDetailModal')">${esc(t('common.close'))}</button>
       </div>`;
   }
@@ -1950,7 +2125,12 @@ output_records = rows`
 
   function addPipelineRecordAsTest(idx) {
     const rec = pState.runResult?.records?.[idx];
-    if (!state?.doc || !rec) return;
+    if (!state?.doc || !rec?.execution) return;
+    const recProfKey = rec.execution.profileKey || rec.profileKey || '';
+    if (recProfKey && state.doc.profileKey && recProfKey.toLowerCase() !== state.doc.profileKey.toLowerCase()) {
+      showToast(`Target profile mismatch: record used "${recProfKey}", but "${state.doc.profileKey}" is open.`, true);
+      return;
+    }
     const cases = state.doc.testSuite.cases;
     const nextNo = String(cases.length + 1).padStart(2, '0');
     cases.push({
@@ -1979,9 +2159,42 @@ output_records = rows`
   async function rerunSelectedPipelineRecords() {
     const selected = getSelectedPipelineRecords();
     if (!selected.length) return;
-    const profileKey = pState.pipeline.profileKey || state?.selectedKey;
-    const profileDraft = state?.doc && state.doc.profileKey === profileKey ? state.doc.profile : null;
     try {
+      if (isBranchedPipeline() || pState.runResult?.hasBranches) {
+        const aiSelected = selected.filter(r => !r.skippedAi && r.status !== 'unmatched' && (r.profileKey || r.execution?.profileKey));
+        if (!aiSelected.length) return;
+        const groups = new Map();
+        for (const r of aiSelected) {
+          const b = (pState.pipeline.branches || []).find(x => (x.id || '').toLowerCase() === (r.branchId || '').toLowerCase());
+          const key = r.profileKey || r.execution?.profileKey || b?.profileKey || '';
+          if (!key) continue;
+          const gKey = `${b?.id || ''}::${key}`;
+          if (!groups.has(gKey)) groups.set(gKey, { key, branch: b || null, records: [] });
+          groups.get(gKey).records.push(r);
+        }
+        const merged = [];
+        for (const g of groups.values()) {
+          const res = await api('/api/pipelines/rerun-records', {
+            method: 'POST',
+            body: JSON.stringify({
+              profileKey: g.key,
+              profile: null,
+              mode: state?.mode || 'mock',
+              contextTemplate: g.branch?.contextTemplate || pState.pipeline.preprocess?.contextTemplate || null,
+              contextKind: g.branch?.contextKind || pState.pipeline.preprocess?.contextKind || 'text',
+              concurrency: pipelineConcurrency(),
+              records: g.records
+            })
+          });
+          merged.push(...(res.records || []));
+        }
+        mergeUpdatedRecords(merged);
+        showToast(t('pipe.toastRerunOk', { n: merged.length }));
+        return;
+      }
+
+      const profileKey = pState.pipeline.profileKey || state?.selectedKey;
+      const profileDraft = state?.doc && state.doc.profileKey === profileKey ? state.doc.profile : null;
       const res = await api('/api/pipelines/rerun-records', {
         method: 'POST',
         body: JSON.stringify({
@@ -2007,17 +2220,51 @@ output_records = rows`
     const counts = {};
     let errors = 0;
     let processed = 0;
-    pState.runResult.records = pState.runResult.records.map(r => map.get(r.recordId) || r);
+    let unmatched = 0;
+    pState.runResult.records = pState.runResult.records.map(r => {
+      const upd = map.get(r.recordId);
+      if (!upd) return r;
+      return {
+        ...upd,
+        branchId: upd.branchId ?? r.branchId,
+        branchLabel: upd.branchLabel ?? r.branchLabel,
+        branchColor: upd.branchColor ?? r.branchColor,
+        profileKey: upd.profileKey ?? r.profileKey,
+        skippedAi: upd.skippedAi ?? r.skippedAi
+      };
+    });
+    const bMap = new Map();
+    for (const s of pState.runResult.branchSummaries || []) {
+      s.recordCount = 0;
+      s.processedCount = 0;
+      s.errorCount = 0;
+      s.routeCounts = {};
+      bMap.set((s.branchId || '').toLowerCase(), s);
+    }
     for (const r of pState.runResult.records) {
-      if (r.status === 'error') errors++;
-      else if (r.execution) {
+      const bs = r.branchId ? bMap.get(r.branchId.toLowerCase()) : null;
+      if (bs) bs.recordCount++;
+      if (r.status === 'error') {
+        errors++;
+        if (bs) bs.errorCount++;
+      } else if (r.status === 'unmatched') {
+        unmatched++;
+      } else if (r.skippedAi && r.status === 'ok') {
+        processed++;
+        if (bs) bs.processedCount++;
+      } else if (r.execution) {
         processed++;
         counts[r.execution.route] = (counts[r.execution.route] || 0) + 1;
+        if (bs) {
+          bs.processedCount++;
+          bs.routeCounts[r.execution.route] = (bs.routeCounts[r.execution.route] || 0) + 1;
+        }
       }
     }
     pState.runResult.routeCounts = counts;
     pState.runResult.errorCount = errors;
     pState.runResult.processedCount = processed;
+    if (pState.runResult.hasBranches) pState.runResult.unmatchedCount = unmatched;
     renderPipelineResultsTable();
     renderPipelineFlowDiagram();
   }
@@ -2131,7 +2378,17 @@ output_records = rows`
   function addPipelinePostActionForRoute(trigger = 'route', routeId = '', parentPath = '', actionType = 'script') {
     let targetList;
     let profileKey;
-    if (parentPath) {
+    let isAiSkipParent = false;
+    if (isBranchNodePath(parentPath)) {
+      const branch = getBranchByPath(parentPath);
+      if (!branch) return;
+      branch.postActions = branch.postActions || [];
+      targetList = branch.postActions;
+      profileKey = branch.profileKey || '';
+      isAiSkipParent = !profileKey;
+      pState.canvasClosed.delete(`branch:${branch.id || parentPath}`);
+      pState.canvasOpen.add(`branch:${branch.id || parentPath}`);
+    } else if (parentPath) {
       const parentAct = getActionByPath(parentPath);
       if (!parentAct) return;
       parentAct.postActions = parentAct.postActions || [];
@@ -2142,6 +2399,11 @@ output_records = rows`
       pState.pipeline.postActions = pState.pipeline.postActions || [];
       targetList = pState.pipeline.postActions;
       profileKey = pState.pipeline.profileKey;
+      if (isBranchedPipeline()) trigger = 'complete';
+    }
+    if (isAiSkipParent) {
+      trigger = 'complete';
+      routeId = '';
     }
     const routes = getProfileByKey(profileKey)?.routes || [];
     const resolvedRouteId = trigger === 'route' ? (routeId || routes[0]?.id || '') : '';
@@ -2157,7 +2419,9 @@ output_records = rows`
       targetProfileKey: '',
       contextTemplate: '',
       scriptEngine: 'powershell',
-      script: actionType === 'profile' ? '' : '$Records |\n  Select-Object _source, _routeLabel, _primaryProbability |\n  Export-Csv -Path "C:\\temp\\decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"',
+      script: actionType === 'profile' ? '' : (isAiSkipParent
+        ? '$Records |\n  Select-Object _source, _branchLabel, _status |\n  Export-Csv -Path "C:\\temp\\branch-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"'
+        : '$Records |\n  Select-Object _source, _routeLabel, _primaryProbability |\n  Export-Csv -Path "C:\\temp\\decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"'),
       timeoutSec: 60,
       description: '',
       postActions: []
@@ -2165,7 +2429,7 @@ output_records = rows`
     pState.openSteps.add('post');
     applyOpenStepsToDom();
     pState.expandedPostActions.add(newId);
-    if (parentPath) {
+    if (parentPath && !isBranchNodePath(parentPath)) {
       const parentAct = getActionByPath(parentPath);
       if (parentAct) { pState.canvasClosed.delete(parentAct.id); pState.canvasOpen.add(parentAct.id); }
     }
@@ -2201,9 +2465,13 @@ output_records = rows`
     };
     if (pState.canvasRoot && under(pState.canvasRoot)) pState.canvasRoot = parent && getActionByPath(parent) ? parent : '';
     if (pState.sel?.kind === 'action' && under(pState.sel.path)) {
-      pState.sel = removed?.trigger === 'complete'
-        ? { kind: 'complete', parentPath: parent }
-        : { kind: 'route', parentPath: parent, routeId: removed?.routeId || '' };
+      if (isBranchNodePath(parent) && !getBranchByPath(parent)?.profileKey) {
+        pState.sel = { kind: 'branch', path: parent };
+      } else {
+        pState.sel = removed?.trigger === 'complete'
+          ? { kind: 'complete', parentPath: parent }
+          : { kind: 'route', parentPath: parent, routeId: removed?.routeId || '' };
+      }
     }
     pState.trail = null;
     applyPipelineSelection();
@@ -2230,6 +2498,18 @@ output_records = rows`
     const actType = act.actionType || 'none';
     const hasRunResults = !!(pState.runResult?.records?.length);
     const safePath = esc(actionPath);
+    const cardParentPath = parentPathOf(actionPath);
+    const cardParentBranch = isBranchNodePath(cardParentPath) ? getBranchByPath(cardParentPath) : null;
+    const forceCompleteOnly = !!(cardParentBranch && !cardParentBranch.profileKey) || (!cardParentPath && isBranchedPipeline());
+    const triggerHtml = forceCompleteOnly
+      ? `<div class="field"><span>${esc(t('pipe.triggerLabel'))}</span><div class="pipe-static-val muted small">${esc(cardParentBranch ? t('pipe.branchSkipLane') : t('pipe.branchGlobalComplete'))}</div></div>`
+      : `<label class="field">
+                <span>${esc(t('pipe.triggerLabel'))}</span>
+                <select class="input input-sm" data-act-field="trigger" onchange="updatePostActionField('${jsAttr(safePath)}', 'trigger', this.value)">
+                  <option value="route" ${isRoute ? 'selected' : ''}>${esc(t('pipe.triggerRoute'))}</option>
+                  <option value="complete" ${!isRoute ? 'selected' : ''}>${esc(t('pipe.triggerComplete'))}</option>
+                </select>
+              </label>`;
 
     let typeLabel = t('pipe.thenNone');
     let typeIcon = '•';
@@ -2342,14 +2622,8 @@ output_records = rows`
           <div class="pipe-post-body">
             ${isUnmatched ? `<div class="pipe-post-warn">⚠ ${esc(t('pipe.routeMismatchWarn', { route: act.routeId || '(empty)' }))}</div>` : ''}
             <div class="pipe-post-form-grid">
-              <label class="field">
-                <span>${esc(t('pipe.triggerLabel'))}</span>
-                <select class="input input-sm" data-act-field="trigger" onchange="updatePostActionField('${jsAttr(safePath)}', 'trigger', this.value)">
-                  <option value="route" ${isRoute ? 'selected' : ''}>${esc(t('pipe.triggerRoute'))}</option>
-                  <option value="complete" ${!isRoute ? 'selected' : ''}>${esc(t('pipe.triggerComplete'))}</option>
-                </select>
-              </label>
-              ${isRoute ? `
+              ${triggerHtml}
+              ${(!forceCompleteOnly && isRoute) ? `
                 <label class="field">
                   <span>${esc(t('pipe.routeLabel'))}</span>
                   ${routes.length
@@ -2557,10 +2831,67 @@ output_records = rows`
       validateSelection();
       inspBox.innerHTML = renderInspectorPostHtml();
       syncPostActionSelects(inspBox, actions, '');
+      if (isBranchedPipeline()) {
+        (pState.pipeline.branches || []).forEach((b, bi) => {
+          syncPostActionSelects(inspBox, b.postActions || [], `b${bi}`);
+        });
+      }
       enhanceAllScriptEditors();
       return;
     }
     if (inspBox) inspBox.innerHTML = '';
+    if (isBranchedPipeline()) {
+      const parts = (pState.pipeline.branches || []).map((b, bi) => {
+        const bp = `b${bi}`;
+        const anc = new Set();
+        if (b.profileKey) anc.add(b.profileKey);
+        const head = `<div class="pipe-insp-sub" style="margin:10px 0 4px;">
+          <span class="badge badge-${esc(b.color || 'info')}">${esc(b.label || b.id)}</span>
+          <span class="muted small">${esc(b.profileKey ? profileDisplayName(b.profileKey) : t('pipe.branchSkipBadge'))}</span>
+        </div>`;
+        if (!b.profileKey) {
+          const bActs = (b.postActions || []).map((act, idx) => ({ act, path: `${bp}.${idx}` }));
+          return head + `
+            <div class="pipe-route-lanes">
+              <div class="pipe-route-lane is-success">
+                <div class="pipe-route-lane-head">
+                  <div class="pipe-route-lane-title"><span class="badge badge-success">${esc(t('pipe.branchSkipLane'))}</span></div>
+                  <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${bp}')">${esc(t('pipe.addForRoute'))}</button>
+                </div>
+                <div class="pipe-route-lane-body">
+                  ${bActs.length
+                    ? bActs.map(({ act, path }) => renderPostActionCardHtml(act, path, [], getAllProfileItems(), false, 0, anc)).join('')
+                    : `<div class="pipe-lane-end">↳ ${esc(t('pipe.laneEndOnly'))}</div>`}
+                </div>
+              </div>
+            </div>`;
+        }
+        return head + renderRouteLanesHtml(b.postActions || [], b.profileKey || '', bp, 0, anc);
+      });
+      const globalIndexed = actions.map((act, idx) => ({ act, path: String(idx) })).filter(({ act }) => act.trigger === 'complete');
+      parts.push(`
+        <div class="pipe-insp-sub" style="margin:14px 0 4px;"><span class="badge badge-purple">${esc(t('pipe.branchGlobalComplete'))}</span></div>
+        <div class="pipe-route-lanes">
+          <div class="pipe-route-lane is-complete">
+            <div class="pipe-route-lane-head">
+              <div class="pipe-route-lane-title"><span class="badge badge-purple">${esc(t('pipe.branchGlobalComplete'))}</span></div>
+              <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '')">${esc(t('pipe.addForRoute'))}</button>
+            </div>
+            <div class="pipe-route-lane-body">
+              ${globalIndexed.length
+                ? globalIndexed.map(({ act, path }) => renderPostActionCardHtml(act, path, [], getAllProfileItems(), false, 0, new Set())).join('')
+                : `<div class="pipe-lane-end">↳ ${esc(t('pipe.laneCompleteEmpty'))}</div>`}
+            </div>
+          </div>
+        </div>`);
+      list.innerHTML = parts.join('');
+      syncPostActionSelects(list, actions, '');
+      (pState.pipeline.branches || []).forEach((b, bi) => {
+        syncPostActionSelects(list, b.postActions || [], `b${bi}`);
+      });
+      enhanceAllScriptEditors();
+      return;
+    }
     const ancestors = new Set();
     if (pState.pipeline.profileKey) ancestors.add(pState.pipeline.profileKey);
 
@@ -2641,23 +2972,32 @@ output_records = rows`
   function runConfiguredPostActionNow(path) {
     const { list, idx, parent } = getActionListAndIndex(path);
     const act = list && idx >= 0 ? list[idx] : null;
-    const records = pState.runResult?.records || [];
-    if (!act || !records.length) return;
+    const allRecords = pState.runResult?.records || [];
+    if (!act || !allRecords.length) return;
+    const branchId = branchIdForPath(path);
+    const branch = branchId ? getBranchByPath(path) : null;
+    const isAiSkipBranch = !!(branch && !branch.profileKey && !parent);
+    const records = branchId
+      ? allRecords.filter(r => (r.branchId || '').toLowerCase() === branchId.toLowerCase())
+      : allRecords;
     const resolveExec = r => parent
       ? r.chainedResults?.find(c => c.actionId === parent.id)?.execution
       : r.execution;
-    const targets = act.trigger === 'complete'
-      ? records.filter(r => resolveExec(r))
-      : records.filter(r => (resolveExec(r)?.route || '').toLowerCase() === (act.routeId || '').toLowerCase());
+    const targets = (act.trigger === 'complete' || isAiSkipBranch)
+      ? records.filter(r => (!parent && r.skippedAi && r.status === 'ok') || (resolveExec(r) && !resolveExec(r).errorKind))
+      : records.filter(r => {
+          const ex = resolveExec(r);
+          return ex && !ex.errorKind && (ex.route || '').toLowerCase() === (act.routeId || '').toLowerCase();
+        });
     if (act.actionType === 'script' && act.requireConfirmation !== false) {
-      openScriptConfirmModal(act, targets, parent?.id || null);
+      openScriptConfirmModal(act, targets, parent?.id || null, branchId || null);
     } else {
-      executePostActionDirect(act, targets, parent?.id || null);
+      executePostActionDirect(act, targets, parent?.id || null, { branchId: branchId || null });
     }
   }
 
-  function openScriptConfirmModal(action, targetRecords, parentActionId = null) {
-    pState.pendingScriptConfirm = { action, targetRecords, parentActionId };
+  function openScriptConfirmModal(action, targetRecords, parentActionId = null, branchId = null) {
+    pState.pendingScriptConfirm = { action, targetRecords, parentActionId, branchId };
     const meta = document.getElementById('scriptConfirmMeta');
     const code = document.getElementById('scriptConfirmCode');
     if (meta) {
@@ -2676,7 +3016,7 @@ output_records = rows`
     if (!pending) return;
     closeModal('scriptConfirmModal');
     pState.pendingScriptConfirm = null;
-    await executePostActionDirect(pending.action, pending.targetRecords, pending.parentActionId || null);
+    await executePostActionDirect(pending.action, pending.targetRecords, pending.parentActionId || null, { branchId: pending.branchId || null });
   }
 
   async function executePostActionDirect(action, targetRecords, parentActionId = null, opts = {}) {
@@ -2690,7 +3030,8 @@ output_records = rows`
           concurrency: pipelineConcurrency(),
           pipelineKey: pState.currentKey || pState.pipeline.id,
           runId: pState.currentRunId || null,
-          parentActionId
+          parentActionId,
+          branchId: opts.branchId || null
         })
       });
       if (pState.runResult) {
@@ -2698,7 +3039,8 @@ output_records = rows`
         pState.runResult.records = pState.runResult.records.map(r => updatedMap.get(r.recordId) || r);
         const toMerge = [res.actionResult, ...(res.childActionResults || [])].filter(Boolean);
         for (const item of toMerge) {
-          const existingIdx = (pState.runResult.postActionResults || []).findIndex(p => p.actionId === item.actionId);
+          const existingIdx = (pState.runResult.postActionResults || []).findIndex(p =>
+            p.actionId === item.actionId && String(p.branchId || '') === String(item.branchId || ''));
           if (existingIdx >= 0) pState.runResult.postActionResults[existingIdx] = item;
           else pState.runResult.postActionResults = [...(pState.runResult.postActionResults || []), item];
         }
@@ -2714,23 +3056,31 @@ output_records = rows`
   }
 
   /* Post-action results as a tree that mirrors the configured chain, so each result shows where it hangs. */
-  function postRouteContextHtml(parentAct, act) {
-    const profileKey = parentAct ? parentAct.targetProfileKey : pState.pipeline.profileKey;
+  function postRouteContextHtml(parentAct, act, branch = null) {
+    const profileKey = parentAct
+      ? parentAct.targetProfileKey
+      : branch
+        ? (branch.profileKey || '')
+        : pState.pipeline.profileKey;
     const prof = getProfileByKey(profileKey);
-    const profName = prof?.name || profileKey || '-';
+    const branchPrefix = branch ? `<span class="badge badge-${esc(branch.color || 'info')}">${esc(branch.label || branch.id)}</span> <span class="pipe-post-ctx-sep">›</span> ` : '';
+    if (branch && !branch.profileKey && !parentAct) {
+      return `<span class="pipe-post-ctx">${branchPrefix}<span class="badge badge-success">${esc(t('pipe.branchSkipBadge'))}</span></span>`;
+    }
+    const profName = prof?.name || profileKey || (isBranchedPipeline() && !branch ? t('pipe.branchGlobalComplete') : '-');
     if (act.trigger === 'complete') {
-      return `<span class="pipe-post-ctx">${esc(profName)} <span class="pipe-post-ctx-sep">›</span> <span class="badge badge-purple">${esc(t('pipe.triggerComplete'))}</span></span>`;
+      return `<span class="pipe-post-ctx">${branchPrefix}${esc(profName)} <span class="pipe-post-ctx-sep">›</span> <span class="badge badge-purple">${esc(t('pipe.triggerComplete'))}</span></span>`;
     }
     const route = (prof?.routes || []).find(r => (r.id || '').toLowerCase() === (act.routeId || '').toLowerCase());
-    return `<span class="pipe-post-ctx">${esc(profName)} <span class="pipe-post-ctx-sep">›</span> <span class="badge badge-${esc(route?.color || 'info')}">${esc(route?.label || act.routeId || '-')}</span></span>`;
+    return `<span class="pipe-post-ctx">${branchPrefix}${esc(profName)} <span class="pipe-post-ctx-sep">›</span> <span class="badge badge-${esc(route?.color || 'info')}">${esc(route?.label || act.routeId || '-')}</span></span>`;
   }
 
-  function postResultCardHtml(pr, idx, act, parentAct) {
+  function postResultCardHtml(pr, idx, act, parentAct, branch = null) {
     const badgeCls = pr.status === 'ok' ? 'badge-pass' : pr.status === 'pending_approval' ? 'badge-warn' : pr.status === 'skipped' ? '' : 'badge-fail';
     const statusTxt = pr.status === 'pending_approval' ? t('pipe.pendingApproval') : pr.status.toUpperCase();
     const ctx = act
-      ? postRouteContextHtml(parentAct, act)
-      : `<span class="pipe-post-ctx mono">${esc(pr.trigger)}${pr.routeId ? `=${esc(pr.routeId)}` : ''}</span>`;
+      ? postRouteContextHtml(parentAct, act, branch)
+      : `<span class="pipe-post-ctx mono">${pr.branchId ? `[${esc(pr.branchId)}] ` : ''}${esc(pr.trigger)}${pr.routeId ? `=${esc(pr.routeId)}` : ''}</span>`;
     const kind = pr.actionType === 'profile'
       ? `↗ ${esc(getProfileByKey(pr.targetProfileKey || act?.targetProfileKey)?.name || pr.targetProfileKey || act?.targetProfileKey || 'profile')}`
       : pr.actionType === 'script' ? '⚙ script' : esc(pr.actionType);
@@ -2767,22 +3117,30 @@ output_records = rows`
       return;
     }
 
-    const byId = new Map(results.map((pr, idx) => [pr.actionId, { pr, idx }]));
+    const prKey = (bid, aid) => `${String(bid || '').toLowerCase()}|${String(aid || '').toLowerCase()}`;
+    const byKey = new Map(results.map((pr, idx) => [prKey(pr.branchId, pr.actionId), { pr, idx }]));
     const used = new Set();
-    const renderLevel = (actions, parentAct) => (actions || []).map(act => {
-      const hit = byId.get(act.id);
-      const childHtml = renderLevel(act.postActions, act);
+    const renderLevel = (actions, parentAct, branch) => (actions || []).map(act => {
+      const k = prKey(branch?.id || '', act.id);
+      const hit = byKey.get(k);
+      const childHtml = renderLevel(act.postActions, act, branch);
       if (!hit && !childHtml) return '';
-      if (hit) used.add(act.id);
+      if (hit) used.add(hit.idx);
       const card = hit
-        ? postResultCardHtml(hit.pr, hit.idx, act, parentAct)
-        : `<div class="pipe-post-result-card is-ghost"><div class="pipe-post-result-title">${postRouteContextHtml(parentAct, act)}<strong>${esc(act.description || act.id)}</strong></div></div>`;
+        ? postResultCardHtml(hit.pr, hit.idx, act, parentAct, branch)
+        : `<div class="pipe-post-result-card is-ghost"><div class="pipe-post-result-title">${postRouteContextHtml(parentAct, act, branch)}<strong>${esc(act.description || act.id)}</strong></div></div>`;
       return `<div class="pipe-post-tree-node">${card}${childHtml ? `<div class="pipe-post-tree-children">${childHtml}</div>` : ''}</div>`;
     }).join('');
 
-    let html = renderLevel(pState.pipeline.postActions, null);
+    let html = '';
+    if (isBranchedPipeline()) {
+      for (const b of pState.pipeline.branches || []) {
+        html += renderLevel(b.postActions, null, b);
+      }
+    }
+    html += renderLevel(pState.pipeline.postActions, null, null);
     // Results whose action is no longer in the configuration (edited since the run) go last, flat.
-    html += results.map((pr, idx) => used.has(pr.actionId) ? '' : `<div class="pipe-post-tree-node">${postResultCardHtml(pr, idx, null, null)}</div>`).join('');
+    html += results.map((pr, idx) => used.has(idx) ? '' : `<div class="pipe-post-tree-node">${postResultCardHtml(pr, idx, null, null, null)}</div>`).join('');
     list.innerHTML = html;
   }
 
@@ -2812,7 +3170,7 @@ output_records = rows`
   function approvePendingPostAction(idx) {
     const entry = resolvePendingEntry(idx);
     if (!entry) return;
-    openScriptConfirmModal(entry.action, entry.targets, entry.parentActionId);
+    openScriptConfirmModal(entry.action, entry.targets, entry.parentActionId, entry.branchId);
   }
 
   /* Bulk approval: review every pending post-action in one dialog and run the checked ones in order. */
@@ -2821,13 +3179,15 @@ output_records = rows`
     const entries = results
       .map((pr, idx) => pr.status === 'pending_approval' ? resolvePendingEntry(idx) : null)
       .filter(Boolean);
-    // Configured order (route lanes first, "on complete" last) so summary steps see the copies done.
+    // Configured order (branch actions first, global "on complete" last) so summary steps see the copies done.
     const order = [];
     const walk = list => (list || []).forEach(a => { order.push(a.id); walk(a.postActions); });
+    for (const b of pState.pipeline.branches || []) walk(b.postActions);
     walk(pState.pipeline.postActions);
     const rank = e => {
       const i = order.indexOf(e.pr.actionId);
-      return (e.action.trigger === 'complete' ? 100000 : 0) + (i < 0 ? 50000 + e.idx : i);
+      const isGlobalComplete = !e.branchId && e.action.trigger === 'complete';
+      return (isGlobalComplete ? 100000 : 0) + (i < 0 ? 50000 + e.idx : i);
     };
     return entries.sort((a, b) => rank(a) - rank(b));
   }
@@ -2840,10 +3200,11 @@ output_records = rows`
     if (list) {
       list.innerHTML = entries.map((e, i) => {
         const { pr, action } = e;
-        const parentAct = e.parentActionId ? findPostActionById(pState.pipeline.postActions || [], e.parentActionId)?.action : null;
-        const ctx = action && findPostActionById(pState.pipeline.postActions || [], pr.actionId)
-          ? postRouteContextHtml(parentAct, action)
-          : `<span class="pipe-post-ctx mono">${esc(pr.trigger)}${pr.routeId ? `=${esc(pr.routeId)}` : ''}</span>`;
+        const found = findPipelinePostActionById(pr.actionId);
+        const parentAct = found?.parent || null;
+        const ctx = action && found
+          ? postRouteContextHtml(parentAct, action, found.branch)
+          : `<span class="pipe-post-ctx mono">${pr.branchId ? `[${esc(pr.branchId)}] ` : ''}${esc(pr.trigger)}${pr.routeId ? `=${esc(pr.routeId)}` : ''}</span>`;
         const allRecs = pState.runResult?.records || [];
         const idxs = e.targets.map(r => allRecs.indexOf(r)).filter(x => x >= 0);
         const shown = idxs.slice(0, 80);
@@ -2912,7 +3273,7 @@ output_records = rows`
       // Re-resolve targets from the latest records: an earlier step may have updated them.
       const idSet = new Set(e.targets.map(r => r.recordId));
       const targets = (pState.runResult?.records || []).filter(r => idSet.has(r.recordId));
-      const success = await executePostActionDirect(e.action, targets, e.parentActionId, { silent: true });
+      const success = await executePostActionDirect(e.action, targets, e.parentActionId, { silent: true, branchId: e.branchId || null });
       if (success) ok++; else failed++;
     }
     showToast(t('pipe.bulkApproveDone', { ok, failed }), failed > 0);
@@ -2921,7 +3282,7 @@ output_records = rows`
   function resolvePendingEntry(idx) {
     const pr = pState.runResult?.postActionResults?.[idx];
     if (!pr) return null;
-    const found = findPostActionById(pState.pipeline.postActions || [], pr.actionId);
+    const found = findPipelinePostActionById(pr.actionId);
     const configured = found?.action || null;
     const action = configured || {
       id: pr.actionId,
@@ -2936,7 +3297,7 @@ output_records = rows`
     };
     const idSet = new Set(pr.targetRecordIds || []);
     const targets = (pState.runResult?.records || []).filter(r => idSet.has(r.recordId));
-    return { idx, pr, action, targets, parentActionId: found?.parent?.id || null };
+    return { idx, pr, action, targets, parentActionId: found?.parent?.id || null, branchId: pr.branchId || found?.branch?.id || null };
   }
 
   /* Logs */
@@ -2979,11 +3340,15 @@ output_records = rows`
   }
 
   function pathDepth(path) {
-    return path === '' || path == null ? 0 : String(path).split('.').length;
+    if (path === '' || path == null) return 0;
+    const parsed = parseBranchPath(path);
+    if (parsed) return parsed.rest ? parsed.rest.split('.').length : 0;
+    return String(path).split('.').length;
   }
 
   function profileKeyForParent(parentPath) {
     if (!parentPath) return pState.pipeline.profileKey || '';
+    if (isBranchNodePath(parentPath)) return getBranchByPath(parentPath)?.profileKey || '';
     return getActionByPath(parentPath)?.targetProfileKey || '';
   }
 
@@ -2996,6 +3361,17 @@ output_records = rows`
 
   function ancestorProfilesOf(path) {
     const set = new Set();
+    const parsed = parseBranchPath(path);
+    if (parsed) {
+      const b = getBranchByPath(path);
+      if (b?.profileKey) set.add(b.profileKey);
+      const segs = parsed.rest ? parsed.rest.split('.').filter(Boolean) : [];
+      for (let i = 1; i <= segs.length; i++) {
+        const a = getActionByPath(`b${parsed.branchIdx}.${segs.slice(0, i).join('.')}`);
+        if (a?.actionType === 'profile' && a.targetProfileKey) set.add(a.targetProfileKey);
+      }
+      return set;
+    }
     if (pState.pipeline.profileKey) set.add(pState.pipeline.profileKey);
     const segs = String(path || '').split('.').filter(s => s !== '');
     for (let i = 1; i <= segs.length; i++) {
@@ -3015,18 +3391,30 @@ output_records = rows`
         walk(a.postActions, p);
       });
     };
-    walk(pState.pipeline.postActions, '');
+    if (isBranchedPipeline()) {
+      (pState.pipeline.branches || []).forEach((b, bi) => {
+        if (!found) walk(b.postActions, `b${bi}`);
+      });
+    }
+    if (!found) walk(pState.pipeline.postActions, '');
     return found;
   }
 
   function countProfileUses() {
     const uses = new Map();
     const add = k => { if (k) uses.set(k, (uses.get(k) || 0) + 1); };
-    add(pState.pipeline.profileKey);
     const walk = list => (list || []).forEach(a => {
       if (a.enabled !== false && a.actionType === 'profile') add(a.targetProfileKey);
       walk(a.postActions);
     });
+    if (isBranchedPipeline()) {
+      (pState.pipeline.branches || []).forEach(b => {
+        if (b.enabled !== false && b.profileKey) add(b.profileKey);
+        walk(b.postActions);
+      });
+    } else {
+      add(pState.pipeline.profileKey);
+    }
     walk(pState.pipeline.postActions);
     return uses;
   }
@@ -3037,11 +3425,24 @@ output_records = rows`
     return m;
   }
 
-  /** Route counts for the fan under parentPath ('' = the pipeline's own profile). */
+  /** Route counts for the fan under parentPath ('' = the pipeline's own profile, 'b0' = branch 0). */
   function routeCountsFor(parentPath) {
     const run = pState.runResult;
     if (!run) return null;
     if (!parentPath) return lowerCountMap(run.routeCounts);
+    if (isBranchNodePath(parentPath)) {
+      const branch = getBranchByPath(parentPath);
+      if (!branch) return null;
+      const summary = (run.branchSummaries || []).find(s => (s.branchId || '').toLowerCase() === (branch.id || '').toLowerCase());
+      if (summary?.routeCounts) return lowerCountMap(summary.routeCounts);
+      const m = new Map();
+      for (const r of run.records || []) {
+        if ((r.branchId || '').toLowerCase() !== (branch.id || '').toLowerCase()) continue;
+        const rid = (r.execution?.route || '').toLowerCase();
+        if (rid) m.set(rid, (m.get(rid) || 0) + 1);
+      }
+      return m;
+    }
     const act = getActionByPath(parentPath);
     if (!act) return null;
     const m = new Map();
@@ -3053,10 +3454,28 @@ output_records = rows`
     return m;
   }
 
-  function postResultFor(actionId) {
+  function branchRecordCountFor(branchId) {
+    if (!branchId) return null;
+    const idLow = branchId.toLowerCase();
+    const run = pState.runResult;
+    if (run?.hasBranches) {
+      const s = (run.branchSummaries || []).find(x => (x.branchId || '').toLowerCase() === idLow);
+      if (s) return s.recordCount || 0;
+      return (run.records || []).filter(r => (r.branchId || '').toLowerCase() === idLow).length;
+    }
+    const pre = pState.previewResult;
+    if (pre?.success && (pre.records || []).length) {
+      return pre.records.filter(r => (r.branchId || '').toLowerCase() === idLow).length;
+    }
+    return null;
+  }
+
+  function postResultFor(actionId, branchId = null) {
     const list = pState.runResult?.postActionResults || [];
     for (let i = list.length - 1; i >= 0; i--) {
-      if (list[i].actionId === actionId) return list[i];
+      if (list[i].actionId === actionId && (branchId == null || String(list[i].branchId || '').toLowerCase() === String(branchId || '').toLowerCase())) {
+        return list[i];
+      }
     }
     return null;
   }
@@ -3098,6 +3517,7 @@ output_records = rows`
   function selKey(sel) {
     if (!sel) return '';
     if (sel.kind === 'step') return `step:${sel.step}`;
+    if (sel.kind === 'branch') return `branch:${sel.path}`;
     if (sel.kind === 'action') return `action:${sel.path}`;
     if (sel.kind === 'route') return `route:${sel.parentPath}|${(sel.routeId || '').toLowerCase()}`;
     if (sel.kind === 'complete') return `complete:${sel.parentPath}`;
@@ -3107,6 +3527,7 @@ output_records = rows`
   function selectPipelineNode(kind, a = '', b = '') {
     pState.userPicked = true;
     if (kind === 'step') pState.sel = { kind, step: a || 'decision' };
+    else if (kind === 'branch') pState.sel = { kind, path: String(a) };
     else if (kind === 'action') pState.sel = { kind, path: String(a) };
     else if (kind === 'route') pState.sel = { kind, parentPath: String(a || ''), routeId: b || '' };
     else if (kind === 'complete') pState.sel = { kind, parentPath: String(a || '') };
@@ -3116,10 +3537,16 @@ output_records = rows`
   function validateSelection() {
     const sel = pState.sel;
     if (!sel) { pState.sel = { kind: 'step', step: 'decision' }; return; }
-    if (sel.kind === 'action' && !getActionByPath(sel.path)) {
-      pState.sel = { kind: 'step', step: 'post' };
-    } else if ((sel.kind === 'route' || sel.kind === 'complete') && sel.parentPath && !getActionByPath(sel.parentPath)) {
-      pState.sel = { kind: 'step', step: 'post' };
+    if (sel.kind === 'branch' && !getBranchByPath(sel.path)) {
+      pState.sel = { kind: 'step', step: 'decision' };
+    } else if (sel.kind === 'action' && !getActionByPath(sel.path)) {
+      pState.sel = { kind: 'step', step: isBranchedPipeline() ? 'decision' : 'post' };
+    } else if ((sel.kind === 'route' || sel.kind === 'complete') && sel.parentPath) {
+      if (isBranchNodePath(sel.parentPath)) {
+        if (!getBranchByPath(sel.parentPath)) pState.sel = { kind: 'step', step: 'decision' };
+      } else if (!getActionByPath(sel.parentPath)) {
+        pState.sel = { kind: 'step', step: 'post' };
+      }
     }
   }
 
@@ -3130,6 +3557,7 @@ output_records = rows`
     document.querySelectorAll('#pipeSubPanel-setup .pipe-acc-card').forEach(c => {
       c.classList.toggle('is-insp-active', c.dataset.accStep === stepOf);
     });
+    renderStep3DecisionUi();
     renderInspectorHead();
     renderPostActionsEditor();
     renderPipelineCanvas();
@@ -3155,10 +3583,19 @@ output_records = rows`
       const map = {
         input: ['STEP 1', t('pipe.inputHeading')],
         preprocess: ['STEP 2', t('pipe.step2Title')],
-        decision: ['STEP 3', t('pipe.step3Title')],
+        decision: ['STEP 3', isBranchedPipeline() ? t('pipe.modeBranched') : t('pipe.step3Title')],
         post: ['STEP 4', t('pipe.step4Title')]
       };
       [kicker, title] = map[sel.step] || map.decision;
+    } else if (sel.kind === 'branch') {
+      const b = getBranchByPath(sel.path);
+      const parsed = parseBranchPath(sel.path);
+      const idxLabel = b?.condition?.isDefault ? t('pipe.branchDefaultBadge') : t('pipe.branchOrder', { n: (parsed?.branchIdx ?? 0) + 1 });
+      kicker = `${t('pipe.inspBranch')} · ${idxLabel}`;
+      title = b ? (b.label || b.id || '-') : '';
+      const condSum = b ? formatBranchConditionSummary(b.condition) : '';
+      const dest = b ? (b.profileKey ? profileDisplayName(b.profileKey) : t('pipe.branchSkipBadge')) : '';
+      ctx = `<span class="pipe-post-ctx"><button type="button" class="btn-link small" onclick="selectPipelineNode('step', 'decision')">${esc(t('pipe.modeBranched'))}</button> <span class="pipe-post-ctx-sep">›</span> <code>${esc(condSum)}</code> <span class="pipe-post-ctx-sep">→</span> ${esc(dest)}</span>`;
     } else if (sel.kind === 'action') {
       const act = getActionByPath(sel.path);
       kicker = t('pipe.inspAction');
@@ -3169,11 +3606,15 @@ output_records = rows`
       const r = (prof?.routes || []).find(x => x.id.toLowerCase() === sel.routeId.toLowerCase());
       kicker = t('pipe.inspRoute');
       title = r?.label || sel.routeId || t('pipe.triggerRoute');
-      ctx = `<span class="pipe-post-ctx">${esc(profileDisplayName(profileKeyForParent(sel.parentPath)) || '-')}</span>`;
+      const b = isBranchNodePath(sel.parentPath) ? getBranchByPath(sel.parentPath) : null;
+      const bCrumb = b ? `<button type="button" class="btn-link small" onclick="selectPipelineNode('branch', '${jsAttr(esc(sel.parentPath))}')">${esc(b.label || b.id)}</button> <span class="pipe-post-ctx-sep">›</span> ` : '';
+      ctx = `<span class="pipe-post-ctx">${bCrumb}${esc(profileDisplayName(profileKeyForParent(sel.parentPath)) || '-')}</span>`;
     } else if (sel.kind === 'complete') {
       kicker = t('pipe.inspRoute');
-      title = t('pipe.laneCompleteTitle');
-      ctx = `<span class="pipe-post-ctx">${esc(profileDisplayName(profileKeyForParent(sel.parentPath)) || '-')}</span>`;
+      const b = isBranchNodePath(sel.parentPath) ? getBranchByPath(sel.parentPath) : null;
+      title = (b && !b.profileKey) ? t('pipe.branchSkipLane') : (!sel.parentPath && isBranchedPipeline() ? t('pipe.branchGlobalComplete') : t('pipe.laneCompleteTitle'));
+      const bCrumb = b ? `<button type="button" class="btn-link small" onclick="selectPipelineNode('branch', '${jsAttr(esc(sel.parentPath))}')">${esc(b.label || b.id)}</button>` : esc(isBranchedPipeline() ? t('pipe.modeBranched') : (profileDisplayName(profileKeyForParent(sel.parentPath)) || '-'));
+      ctx = `<span class="pipe-post-ctx">${bCrumb}</span>`;
     }
     head.innerHTML = `
       <span class="pipe-insp-kicker">${esc(kicker)}</span>
@@ -3182,15 +3623,27 @@ output_records = rows`
   }
 
   function inspectorContextHtml(parentPath, act) {
-    const parentAct = parentPath ? getActionByPath(parentPath) : null;
+    const parsed = parseBranchPath(parentPath);
+    const branch = parsed ? getBranchByPath(parentPath) : null;
+    const parentAct = (parentPath && !isBranchNodePath(parentPath)) ? getActionByPath(parentPath) : null;
     const crumbs = [];
-    const segs = String(parentPath || '').split('.').filter(s => s !== '');
-    crumbs.push(esc(profileDisplayName(pState.pipeline.profileKey) || '-'));
-    for (let i = 1; i <= segs.length; i++) {
-      const a = getActionByPath(segs.slice(0, i).join('.'));
-      if (a) crumbs.push(esc(profileDisplayName(a.targetProfileKey)));
+    if (branch) {
+      const bp = `b${parsed.branchIdx}`;
+      crumbs.push(`<button type="button" class="btn-link small" onclick="selectPipelineNode('branch', '${bp}')">${esc(branch.label || branch.id)}</button>`);
+      const restSegs = parsed.rest ? parsed.rest.split('.').filter(Boolean) : [];
+      for (let i = 1; i <= restSegs.length; i++) {
+        const a = getActionByPath(`b${parsed.branchIdx}.${restSegs.slice(0, i).join('.')}`);
+        if (a) crumbs.push(esc(profileDisplayName(a.targetProfileKey)));
+      }
+    } else {
+      const segs = String(parentPath || '').split('.').filter(s => s !== '');
+      crumbs.push(esc(isBranchedPipeline() ? t('pipe.branchGlobalComplete') : (profileDisplayName(pState.pipeline.profileKey) || '-')));
+      for (let i = 1; i <= segs.length; i++) {
+        const a = getActionByPath(segs.slice(0, i).join('.'));
+        if (a) crumbs.push(esc(profileDisplayName(a.targetProfileKey)));
+      }
     }
-    const last = postRouteContextHtml(parentAct, act);
+    const last = postRouteContextHtml(parentAct, act, branch);
     return crumbs.length > 1
       ? `<span class="pipe-post-ctx">${crumbs.slice(0, -1).join(' <span class="pipe-post-ctx-sep">›</span> ')} <span class="pipe-post-ctx-sep">›</span></span> ${last}`
       : last;
@@ -3208,25 +3661,622 @@ output_records = rows`
     return `• ${t('pipe.actNone')}`;
   }
 
+  /* ---------- Step 3: conditional branches (no AI) ---------- */
+
+  const NUMERIC_BRANCH_OPS = new Set(['gte', 'gt', 'lte', 'lt']);
+
+  function isNumericBranchOp(op) {
+    return NUMERIC_BRANCH_OPS.has(String(op || '').toLowerCase());
+  }
+
+  function updateBranchFieldSuggestions(cols = []) {
+    const dl = document.getElementById('pipeBranchFieldSuggestions');
+    if (!dl) return;
+    const set = new Set(cols || []);
+    const preCols = pState.previewResult?.columns || pState.runResult?.columns || [];
+    for (const c of preCols) set.add(c);
+    try {
+      const inferred = typeof inferUpstreamRecordFields === 'function' ? inferUpstreamRecordFields() : null;
+      for (const f of inferred?.fields || []) set.add(f);
+    } catch { /* ignore */ }
+    set.add('_source');
+    set.add('_recordId');
+    set.add('_index');
+    dl.innerHTML = Array.from(set).map(c => `<option value="${esc(c)}"></option>`).join('');
+  }
+
+  function formatLeafConditionSummary(c) {
+    if (!c) return t('pipe.branchCondEmpty');
+    if (c.isDefault) return t('pipe.branchDefaultBadge');
+    const path = (c.input || '').trim();
+    if (!path) return t('pipe.branchCondEmpty');
+    const op = (c.operator || (c.stringValue != null ? 'eq' : 'gte')).toLowerCase();
+    const sym = { eq: '=', neq: '≠', contains: '∋', not_contains: '∌', gte: '>=', gt: '>', lte: '<=', lt: '<' }[op] || op;
+    const val = c.stringValue != null ? `"${c.stringValue}"` : (c.value != null ? String(c.value) : '');
+    return `${path} ${sym} ${val}`;
+  }
+
+  function formatBranchConditionSummary(cond) {
+    if (!cond) return t('pipe.branchCondEmpty');
+    if (cond.isDefault) return t('pipe.branchDefaultLabel');
+    if (Array.isArray(cond.all) && cond.all.length) {
+      if (cond.all.length === 1) return formatLeafConditionSummary(cond.all[0]);
+      return `AND (${cond.all.length}): ${cond.all.slice(0, 2).map(formatLeafConditionSummary).join(' & ')}${cond.all.length > 2 ? ' …' : ''}`;
+    }
+    if (Array.isArray(cond.any) && cond.any.length) {
+      if (cond.any.length === 1) return formatLeafConditionSummary(cond.any[0]);
+      return `OR (${cond.any.length}): ${cond.any.slice(0, 2).map(formatLeafConditionSummary).join(' | ')}${cond.any.length > 2 ? ' …' : ''}`;
+    }
+    return formatLeafConditionSummary(cond);
+  }
+
+  function branchCondModeOf(cond) {
+    if (!cond) return 'single';
+    if (cond.isDefault) return 'default';
+    if (Array.isArray(cond.all) && cond.all.length) return 'all';
+    if (Array.isArray(cond.any) && cond.any.length) return 'any';
+    return 'single';
+  }
+
+  function makeUniqueBranchId(base) {
+    const existing = new Set((pState.pipeline.branches || []).map(b => (b.id || '').toLowerCase()));
+    if (!existing.has(base.toLowerCase())) return base;
+    for (let i = 2; i < 1000; i++) {
+      const cand = `${base}-${i}`;
+      if (!existing.has(cand.toLowerCase())) return cand;
+    }
+    return `${base}-${Date.now().toString(36)}`;
+  }
+
+  function setPipelineDecisionMode(mode) {
+    const p = pState.pipeline;
+    if (mode === 'branched') {
+      if (!isBranchedPipeline(p)) {
+        const routeActs = (p.postActions || []).filter(a => (a.trigger || 'route') === 'route');
+        const completeActs = (p.postActions || []).filter(a => a.trigger === 'complete');
+        p.branches = [
+          {
+            id: 'default',
+            label: t('pipe.branchDefaultLabel'),
+            color: 'info',
+            enabled: true,
+            condition: { isDefault: true },
+            profileKey: p.profileKey || '',
+            postActions: routeActs
+          }
+        ];
+        p.postActions = completeActs;
+        pState.sel = { kind: 'step', step: 'decision' };
+      }
+    } else {
+      if (isBranchedPipeline(p)) {
+        const firstAi = (p.branches || []).find(b => b.profileKey) || p.branches[0];
+        if (p.branches.length > 1 && !confirm(t('pipe.branchConfirmSingle'))) return;
+        p.profileKey = firstAi?.profileKey || p.profileKey || '';
+        const mergedActs = [...(firstAi?.postActions || []), ...(p.postActions || []).filter(a => a.trigger === 'complete')];
+        delete p.branches;
+        p.postActions = mergedActs;
+        pState.resultBranchFilter = '';
+        pState.sel = { kind: 'step', step: 'decision' };
+      }
+    }
+    pState.previewBranchesStale = true;
+    refreshProfileSelects();
+    applyPipelineSelection();
+    updateStepSummaries();
+    updatePipelineDirtyUi();
+    ensurePipelineProfilesLoaded();
+  }
+
+  function addPipelineBranch(skipAi = false) {
+    const p = pState.pipeline;
+    p.branches = p.branches || [];
+    const n = p.branches.length + 1;
+    const isDefaultPos = p.branches.findIndex(b => b.condition?.isDefault);
+    const id = makeUniqueBranchId(skipAi ? 'direct-skip' : `branch-${n}`);
+    const newBranch = {
+      id,
+      label: skipAi ? t('pipe.branchNewSkipLabel') : t('pipe.branchNewLabel', { n }),
+      color: skipAi ? 'success' : (['info', 'warn', 'purple', 'danger'][p.branches.length % 4]),
+      enabled: true,
+      condition: { input: '', operator: 'eq', stringValue: '' },
+      profileKey: skipAi ? null : (p.profileKey || state?.selectedKey || ''),
+      postActions: []
+    };
+    let insertAt;
+    if (isDefaultPos >= 0) {
+      p.branches.splice(isDefaultPos, 0, newBranch);
+      insertAt = isDefaultPos;
+    } else {
+      p.branches.push(newBranch);
+      insertAt = p.branches.length - 1;
+    }
+    pState.previewBranchesStale = true;
+    pState.sel = { kind: 'branch', path: `b${insertAt}` };
+    applyPipelineSelection();
+    updateStepSummaries();
+    updatePipelineDirtyUi();
+    if (!skipAi && newBranch.profileKey) ensurePipelineProfilesLoaded();
+  }
+
+  function removePipelineBranch(idx) {
+    const p = pState.pipeline;
+    if (!Array.isArray(p.branches) || idx < 0 || idx >= p.branches.length) return;
+    p.branches.splice(idx, 1);
+    if (p.branches.length === 0) {
+      delete p.branches;
+    }
+    pState.previewBranchesStale = true;
+    pState.sel = { kind: 'step', step: 'decision' };
+    pState.trail = null;
+    applyPipelineSelection();
+    updateStepSummaries();
+    updatePipelineDirtyUi();
+  }
+
+  function movePipelineBranch(idx, delta) {
+    const branches = pState.pipeline.branches;
+    if (!Array.isArray(branches)) return;
+    const next = idx + delta;
+    if (next < 0 || next >= branches.length) return;
+    const [item] = branches.splice(idx, 1);
+    branches.splice(next, 0, item);
+    const swapPath = p => {
+      const parsed = parseBranchPath(p);
+      if (!parsed) return p;
+      const newBi = parsed.branchIdx === idx ? next : parsed.branchIdx === next ? idx : parsed.branchIdx;
+      return parsed.rest ? `b${newBi}.${parsed.rest}` : `b${newBi}`;
+    };
+    if (pState.sel?.path) pState.sel = { ...pState.sel, path: swapPath(pState.sel.path) };
+    if (pState.sel?.parentPath) pState.sel = { ...pState.sel, parentPath: swapPath(pState.sel.parentPath) };
+    if (pState.canvasRoot) pState.canvasRoot = swapPath(pState.canvasRoot);
+    pState.previewBranchesStale = true;
+    applyPipelineSelection();
+    updatePipelineDirtyUi();
+  }
+
+  function updatePipelineBranchField(idx, field, val) {
+    const b = pState.pipeline.branches?.[idx];
+    if (!b) return;
+    if (field === 'note') {
+      if (String(val || '').trim()) b.note = val;
+      else delete b.note;
+    } else if (field === 'contextKind' || field === 'contextTemplate') {
+      if (String(val || '').trim()) b[field] = val;
+      else delete b[field];
+    } else if (field === 'profileKey') {
+      b.profileKey = val || null;
+      if (val) ensurePipelineProfilesLoaded();
+    } else {
+      b[field] = val;
+    }
+    if (field === 'label' || field === 'id' || field === 'color' || field === 'enabled' || field === 'profileKey') {
+      renderInspectorHead();
+      renderStep3DecisionUi();
+      if (field === 'profileKey' || field === 'color' || field === 'enabled') renderPostActionsEditor();
+    }
+    pState.previewBranchesStale = true;
+    renderPipelineCanvas();
+    updateStepSummaries();
+    updatePipelineDirtyUi();
+  }
+
+  function setPipelineBranchTargetMode(idx, mode) {
+    const b = pState.pipeline.branches?.[idx];
+    if (!b) return;
+    if (mode === 'skip') {
+      b.profileKey = null;
+      (b.postActions || []).forEach(a => {
+        if ((a.trigger || 'route') === 'route') {
+          a.trigger = 'complete';
+          a.routeId = '';
+        }
+      });
+    } else {
+      if (!b.profileKey) {
+        b.profileKey = pState.pipeline.profileKey || state?.selectedKey || getAllProfileItems()[0]?.key || '';
+      }
+      if (b.profileKey) ensurePipelineProfilesLoaded();
+    }
+    pState.previewBranchesStale = true;
+    applyPipelineSelection();
+    updateStepSummaries();
+    updatePipelineDirtyUi();
+  }
+
+  function setPipelineBranchCondMode(idx, mode) {
+    const b = pState.pipeline.branches?.[idx];
+    if (!b) return;
+    const prev = b.condition || {};
+    const existingLeaf = () => {
+      if (prev.input) return { input: prev.input, operator: prev.operator || 'eq', ...(prev.value != null ? { value: prev.value } : { stringValue: prev.stringValue ?? '' }) };
+      const firstChild = (prev.all || prev.any || [])[0];
+      if (firstChild?.input) return cloneJson(firstChild);
+      return { input: '', operator: 'eq', stringValue: '' };
+    };
+    if (mode === 'default') {
+      b.condition = { isDefault: true };
+    } else if (mode === 'single') {
+      b.condition = existingLeaf();
+    } else if (mode === 'all' || mode === 'any') {
+      const items = Array.isArray(prev.all) && prev.all.length ? cloneJson(prev.all)
+        : Array.isArray(prev.any) && prev.any.length ? cloneJson(prev.any)
+          : [existingLeaf(), { input: '', operator: 'eq', stringValue: '' }];
+      b.condition = mode === 'all' ? { all: items } : { any: items };
+    }
+    pState.previewBranchesStale = true;
+    applyPipelineSelection();
+    updatePipelineDirtyUi();
+  }
+
+  function updatePipelineBranchCondLeaf(idx, itemIdx, field, val) {
+    const b = pState.pipeline.branches?.[idx];
+    if (!b) return;
+    b.condition = b.condition || { input: '', operator: 'eq', stringValue: '' };
+    const mode = branchCondModeOf(b.condition);
+    let leaf;
+    if (mode === 'all') {
+      b.condition.all = b.condition.all || [];
+      leaf = b.condition.all[itemIdx];
+    } else if (mode === 'any') {
+      b.condition.any = b.condition.any || [];
+      leaf = b.condition.any[itemIdx];
+    } else {
+      leaf = b.condition;
+    }
+    if (!leaf) return;
+
+    if (field === 'input') {
+      leaf.input = val;
+    } else if (field === 'operator') {
+      const prevVal = leaf.stringValue != null ? leaf.stringValue : (leaf.value != null ? String(leaf.value) : '');
+      leaf.operator = val;
+      if (isNumericBranchOp(val)) {
+        delete leaf.stringValue;
+        const num = Number(prevVal);
+        leaf.value = prevVal !== '' && Number.isFinite(num) ? num : 0;
+      } else {
+        delete leaf.value;
+        leaf.stringValue = prevVal;
+      }
+      renderPostActionsEditor();
+    } else if (field === 'rawValue') {
+      if (isNumericBranchOp(leaf.operator)) {
+        delete leaf.stringValue;
+        const num = Number(val);
+        leaf.value = val !== '' && Number.isFinite(num) ? num : 0;
+      } else {
+        delete leaf.value;
+        leaf.stringValue = val;
+      }
+    }
+    pState.previewBranchesStale = true;
+    renderInspectorHead();
+    if (pState.view !== 'outline') renderStep3DecisionUi();
+    renderPipelineCanvas();
+    updatePipelineDirtyUi();
+  }
+
+  function addPipelineBranchCondItem(idx) {
+    const b = pState.pipeline.branches?.[idx];
+    if (!b?.condition) return;
+    const mode = branchCondModeOf(b.condition);
+    const list = mode === 'all' ? b.condition.all : mode === 'any' ? b.condition.any : null;
+    if (!list) return;
+    list.push({ input: '', operator: 'eq', stringValue: '' });
+    pState.previewBranchesStale = true;
+    renderStep3DecisionUi();
+    renderPostActionsEditor();
+    renderPipelineCanvas();
+    updatePipelineDirtyUi();
+  }
+
+  function removePipelineBranchCondItem(idx, itemIdx) {
+    const b = pState.pipeline.branches?.[idx];
+    if (!b?.condition) return;
+    const mode = branchCondModeOf(b.condition);
+    const list = mode === 'all' ? b.condition.all : mode === 'any' ? b.condition.any : null;
+    if (!list || list.length <= 1) return;
+    list.splice(itemIdx, 1);
+    pState.previewBranchesStale = true;
+    renderStep3DecisionUi();
+    renderPostActionsEditor();
+    renderPipelineCanvas();
+    updatePipelineDirtyUi();
+  }
+
+  function isPipelineBranchSectionOpen(branch, branchPath) {
+    const id = `branch:${branch?.id || branchPath}`;
+    if (pState.canvasOpen.has(id)) return true;
+    if (pState.canvasClosed.has(id)) return false;
+    const count = (pState.pipeline.branches || []).length;
+    const hasActs = (branch?.postActions || []).length > 0;
+    return count <= 3 || hasActs;
+  }
+
+  function togglePipelineBranchSection(branchPath) {
+    const branch = getBranchByPath(branchPath);
+    if (!branch) return;
+    const id = `branch:${branch.id || branchPath}`;
+    const open = isPipelineBranchSectionOpen(branch, branchPath);
+    pState.canvasOpen.delete(id);
+    pState.canvasClosed.delete(id);
+    (open ? pState.canvasClosed : pState.canvasOpen).add(id);
+    renderPipelineCanvas();
+  }
+
+  function renderStep3DecisionUi() {
+    const branched = isBranchedPipeline();
+    document.getElementById('pipeModeSingleBtn')?.classList.toggle('is-active', !branched);
+    document.getElementById('pipeModeBranchBtn')?.classList.toggle('is-active', branched);
+    document.getElementById('pipeSingleDecisionBox')?.classList.toggle('hidden', branched);
+    const box = document.getElementById('pipeBranchesBox');
+    if (!box) return;
+    box.classList.toggle('hidden', !branched);
+    if (!branched) {
+      box.innerHTML = '';
+      return;
+    }
+    updateBranchFieldSuggestions();
+    const branches = pState.pipeline.branches || [];
+    const selectedBranchPath = pState.sel?.kind === 'branch'
+      ? pState.sel.path
+      : (pState.view === 'outline' && branches.length ? 'b0' : '');
+    const rows = branches.map((b, i) => {
+      const bp = `b${i}`;
+      const isSel = selectedBranchPath === bp;
+      const condTxt = formatBranchConditionSummary(b.condition);
+      const isSkip = !b.profileKey;
+      const destBadge = isSkip
+        ? `<span class="badge badge-success">${esc(t('pipe.branchSkipBadge'))}</span>`
+        : `<span class="badge badge-info">${esc(profileDisplayName(b.profileKey) || t('pipe.chkNoProfile'))}</span>`;
+      const orderLbl = b.condition?.isDefault ? t('pipe.branchDefaultBadge') : `#${i + 1}`;
+      const cnt = branchRecordCountFor(b.id);
+      const inlineEditor = (pState.view === 'outline' && isSel)
+        ? `<div class="pipe-branch-inline-edit" style="margin:6px 0 8px;">${renderBranchInspectorHtml(bp)}</div>`
+        : '';
+      return `
+        <div class="pipe-branch-item ${isSel ? 'is-selected' : ''} ${b.enabled === false ? 'is-disabled' : ''}" onclick="selectPipelineNode('branch', '${bp}')">
+          <div class="pipe-branch-item-main">
+            <div class="pipe-branch-item-head">
+              <span class="pipe-branch-order">${esc(orderLbl)}</span>
+              <span class="badge badge-${esc(b.color || 'info')}">${esc(b.label || b.id || '-')}</span>
+              ${destBadge}
+              ${cnt != null ? `<span class="pc-count ${cnt ? '' : 'is-zero'}">${esc(t('pipe.recordsCountUnit', { n: cnt }))}</span>` : ''}
+            </div>
+            <span class="pipe-branch-cond-chip" title="${esc(condTxt)}">${esc(condTxt)}</span>
+          </div>
+          <div class="pipe-branch-item-actions" onclick="event.stopPropagation()">
+            <button type="button" class="icon-btn" title="${esc(t('pipe.branchMoveUp'))}" ${i === 0 ? 'disabled' : ''} onclick="movePipelineBranch(${i}, -1)">▲</button>
+            <button type="button" class="icon-btn" title="${esc(t('pipe.branchMoveDown'))}" ${i === branches.length - 1 ? 'disabled' : ''} onclick="movePipelineBranch(${i}, 1)">▼</button>
+            <button type="button" class="icon-btn" title="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${i})">✕</button>
+          </div>
+        </div>${inlineEditor}`;
+    }).join('');
+
+    box.innerHTML = `
+      <p class="muted small" style="margin:0;">${esc(t('pipe.branchesHint'))}</p>
+      <div class="pipe-branch-list">${rows}</div>
+      <div class="pipe-branch-add-row">
+        <button type="button" class="btn btn-default btn-sm" onclick="addPipelineBranch(false)">${esc(t('pipe.branchAddAi'))}</button>
+        <button type="button" class="btn btn-default btn-sm" onclick="addPipelineBranch(true)">${esc(t('pipe.branchAddSkip'))}</button>
+      </div>`;
+  }
+
+  function renderBranchCondLeafRowHtml(branchIdx, itemIdx, leaf, removable) {
+    const op = (leaf?.operator || (leaf?.value != null ? 'gte' : 'eq')).toLowerCase();
+    const isNum = isNumericBranchOp(op);
+    const val = isNum
+      ? (leaf?.value != null ? String(leaf.value) : '')
+      : (leaf?.stringValue != null ? leaf.stringValue : (leaf?.value != null ? String(leaf.value) : ''));
+    const ops = [
+      ['eq', t('pipe.opEq')],
+      ['neq', t('pipe.opNeq')],
+      ['contains', t('pipe.opContains')],
+      ['not_contains', t('pipe.opNotContains')],
+      ['gte', t('pipe.opGte')],
+      ['gt', t('pipe.opGt')],
+      ['lte', t('pipe.opLte')],
+      ['lt', t('pipe.opLt')]
+    ];
+    return `
+      <div class="pipe-cond-row">
+        <input class="input input-sm mono" list="pipeBranchFieldSuggestions" value="${esc(leaf?.input || '')}" placeholder="category / checks.totalMatches" oninput="updatePipelineBranchCondLeaf(${branchIdx}, ${itemIdx}, 'input', this.value)" />
+        <select class="input input-sm" onchange="updatePipelineBranchCondLeaf(${branchIdx}, ${itemIdx}, 'operator', this.value)">
+          ${ops.map(([k, lbl]) => `<option value="${k}" ${op === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+        </select>
+        <input class="input input-sm mono" type="${isNum ? 'number' : 'text'}" step="any" value="${esc(val)}" placeholder="${isNum ? '0' : 'value'}" oninput="updatePipelineBranchCondLeaf(${branchIdx}, ${itemIdx}, 'rawValue', this.value)" />
+        ${removable ? `<button type="button" class="icon-btn" onclick="removePipelineBranchCondItem(${branchIdx}, ${itemIdx})" aria-label="Remove">✕</button>` : '<span></span>'}
+      </div>`;
+  }
+
+  function renderBranchInspectorHtml(branchPath) {
+    const parsed = parseBranchPath(branchPath);
+    const b = getBranchByPath(branchPath);
+    if (!parsed || !b) return '';
+    const idx = parsed.branchIdx;
+    const branches = pState.pipeline.branches || [];
+    const cond = b.condition || { input: '', operator: 'eq', stringValue: '' };
+    const condMode = branchCondModeOf(cond);
+    const isSkip = !b.profileKey;
+    const profiles = getAllProfileItems();
+    const profileOpts = profiles.map(it => `<option value="${esc(it.key)}" ${it.key === b.profileKey ? 'selected' : ''}>${esc(it.name || it.key)} (${esc(it.key)})</option>`).join('');
+    const colors = ['info', 'success', 'warn', 'danger', 'purple'];
+    const hasNestedCompound = (cond.all || cond.any || []).some(c => (c.all && c.all.length) || (c.any && c.any.length));
+
+    let condBodyHtml = '';
+    if (condMode === 'single') {
+      condBodyHtml = `
+        <div class="muted small">${esc(t('pipe.branchCondField'))}</div>
+        ${renderBranchCondLeafRowHtml(idx, 0, cond, false)}`;
+    } else if (condMode === 'all' || condMode === 'any') {
+      const items = condMode === 'all' ? (cond.all || []) : (cond.any || []);
+      condBodyHtml = `
+        ${hasNestedCompound ? `<p class="muted small" style="margin:0;">${esc(t('pipe.branchCondComplexNote'))}</p>` : ''}
+        <div class="muted small">${esc(t('pipe.branchCondField'))}</div>
+        <div class="pipe-cond-list">
+          ${items.map((c, ci) => renderBranchCondLeafRowHtml(idx, ci, c, items.length > 1)).join('')}
+        </div>
+        <div><button type="button" class="btn btn-default btn-sm" onclick="addPipelineBranchCondItem(${idx})">${esc(t('pipe.branchCondAddItem'))}</button></div>`;
+    } else {
+      condBodyHtml = `<p class="muted small" style="margin:0;">${esc(t('pipe.branchDefaultLabel'))}</p>`;
+    }
+
+    const bProf = b.profileKey ? getProfileByKey(b.profileKey) : null;
+    const bRoutes = bProf?.routes || [];
+    const acts = b.postActions || [];
+    let postQuickHtml = '';
+    if (isSkip) {
+      postQuickHtml = `
+        ${acts.length
+          ? `<div class="pipe-insp-lane">${acts.map((a, ai) => `
+              <button type="button" class="pipe-insp-lane-item ${a.enabled === false ? 'is-disabled' : ''}" onclick="selectPipelineNode('action', '${branchPath}.${ai}')">
+                <span class="pc-node-title">${esc(nodeTitleFor(a))}</span>
+                <span class="muted small">${esc(a.description || '')}</span>
+              </button>`).join('')}</div>`
+          : `<p class="muted small" style="margin:0;">${esc(t('pipe.inspRouteEmpty'))}</p>`}
+        <div class="pipe-insp-add">
+          <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${branchPath}', 'script')">${esc(t('pipe.cvAddScript'))}</button>
+          <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${branchPath}', 'profile')">${esc(t('pipe.cvAddProfile'))}</button>
+        </div>`;
+    } else {
+      const routeItems = bRoutes.map(r => {
+        const n = acts.filter(a => (a.trigger || 'route') === 'route' && (a.routeId || '').toLowerCase() === r.id.toLowerCase()).length;
+        return `<button type="button" class="pipe-insp-lane-item" onclick="selectPipelineNode('route', '${branchPath}', '${jsAttr(esc(r.id))}')">
+          <span><span class="badge badge-${esc(r.color || 'info')}">${esc(r.label || r.id)}</span></span>
+          <span class="muted small">${n ? esc(t('pipe.actionCount', { n })) : esc(t('pipe.cvRecordOnly'))}</span>
+        </button>`;
+      }).join('');
+      const nComplete = acts.filter(a => a.trigger === 'complete').length;
+      postQuickHtml = `
+        <div class="pipe-insp-lane">
+          ${routeItems}
+          <button type="button" class="pipe-insp-lane-item" onclick="selectPipelineNode('complete', '${branchPath}')">
+            <span><span class="badge badge-purple">${esc(t('pipe.laneCompleteTitle'))}</span></span>
+            <span class="muted small">${nComplete ? esc(t('pipe.actionCount', { n: nComplete })) : '-'}</span>
+          </button>
+        </div>`;
+    }
+
+    const overrideOpen = !!(b.contextKind || b.contextTemplate);
+    return `
+      <div class="pipe-branch-editor">
+        <div class="pipe-branch-editor-bar">
+          <button type="button" class="btn btn-default btn-sm" onclick="selectPipelineNode('step', 'decision')">← ${esc(t('pipe.modeBranched'))}</button>
+          <div class="pipe-branch-item-actions">
+            <label class="checkbox-inline small">
+              <input type="checkbox" ${b.enabled !== false ? 'checked' : ''} onchange="updatePipelineBranchField(${idx}, 'enabled', this.checked)" />
+              <span>${esc(t('pipe.branchEnabled'))}</span>
+            </label>
+            <button type="button" class="btn btn-default btn-sm" title="${esc(t('pipe.branchMoveUp'))}" ${idx === 0 ? 'disabled' : ''} onclick="movePipelineBranch(${idx}, -1)">▲</button>
+            <button type="button" class="btn btn-default btn-sm" title="${esc(t('pipe.branchMoveDown'))}" ${idx === branches.length - 1 ? 'disabled' : ''} onclick="movePipelineBranch(${idx}, 1)">▼</button>
+            <button type="button" class="btn btn-default btn-sm" title="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${idx})">✕</button>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <label class="field">
+            <span>${esc(t('pipe.branchLabel'))}</span>
+            <input class="input input-sm" value="${esc(b.label || '')}" oninput="updatePipelineBranchField(${idx}, 'label', this.value)" />
+          </label>
+          <label class="field">
+            <span>${esc(t('pipe.branchId'))}</span>
+            <input class="input input-sm mono" value="${esc(b.id || '')}" oninput="updatePipelineBranchField(${idx}, 'id', this.value)" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>${esc(t('pipe.branchColor'))}</span>
+          <select class="input input-sm" onchange="updatePipelineBranchField(${idx}, 'color', this.value)">
+            ${colors.map(c => `<option value="${c}" ${(b.color || 'info') === c ? 'selected' : ''}>${c}</option>`).join('')}
+          </select>
+        </label>
+
+        <div class="pipe-branch-section">
+          <span class="pipe-branch-section-title">${esc(t('pipe.branchCondHeading'))}</span>
+          <select class="input input-sm" onchange="setPipelineBranchCondMode(${idx}, this.value)">
+            <option value="single" ${condMode === 'single' ? 'selected' : ''}>${esc(t('pipe.branchCondSingle'))}</option>
+            <option value="all" ${condMode === 'all' ? 'selected' : ''}>${esc(t('pipe.branchCondAll'))}</option>
+            <option value="any" ${condMode === 'any' ? 'selected' : ''}>${esc(t('pipe.branchCondAny'))}</option>
+            <option value="default" ${condMode === 'default' ? 'selected' : ''}>${esc(t('pipe.branchCondDefault'))}</option>
+          </select>
+          ${condBodyHtml}
+        </div>
+
+        <div class="pipe-branch-section">
+          <span class="pipe-branch-section-title">${esc(t('pipe.branchTargetHeading'))}</span>
+          <div class="pipe-mode-seg" role="tablist">
+            <button type="button" class="pipe-mode-seg-btn ${!isSkip ? 'is-active' : ''}" onclick="setPipelineBranchTargetMode(${idx}, 'ai')">${esc(t('pipe.branchTargetAi'))}</button>
+            <button type="button" class="pipe-mode-seg-btn ${isSkip ? 'is-active' : ''}" onclick="setPipelineBranchTargetMode(${idx}, 'skip')">${esc(t('pipe.branchTargetSkip'))}</button>
+          </div>
+          ${isSkip ? `
+            <div class="pipe-branch-skip-callout">${esc(t('pipe.branchSkipDesc'))}</div>
+          ` : `
+            <label class="field">
+              <span>${esc(t('pipe.targetProfile'))}</span>
+              <span class="input-with-btn">
+                <select class="input input-sm mono" onchange="updatePipelineBranchField(${idx}, 'profileKey', this.value)">
+                  <option value="">(select)</option>
+                  ${profileOpts}
+                </select>
+                ${b.profileKey ? `<button class="btn btn-default btn-sm" type="button" onclick="openPipelineProfile('${jsAttr(esc(b.profileKey))}')">${esc(t('pipe.openProfile'))}</button>` : ''}
+              </span>
+            </label>
+            <details class="pipe-branch-override" ${overrideOpen ? 'open' : ''}>
+              <summary>${esc(t('pipe.branchOverrideSummary'))}</summary>
+              <label class="field">
+                <span>${esc(t('pipe.branchOverrideKind'))}</span>
+                <select class="input input-sm" onchange="updatePipelineBranchField(${idx}, 'contextKind', this.value)">
+                  <option value="" ${!b.contextKind ? 'selected' : ''}>${esc(t('pipe.branchOverrideInherit'))}</option>
+                  <option value="text" ${b.contextKind === 'text' ? 'selected' : ''}>text</option>
+                  <option value="json" ${b.contextKind === 'json' ? 'selected' : ''}>json</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>${esc(t('pipe.branchOverrideTpl'))}</span>
+                <textarea class="input input-sm mono" rows="3" placeholder="{{_json}} / {{body}}" oninput="updatePipelineBranchField(${idx}, 'contextTemplate', this.value)">${esc(b.contextTemplate || '')}</textarea>
+              </label>
+            </details>
+          `}
+        </div>
+
+        <label class="field pipe-memo-field">
+          <span>${esc(t('memo.label'))} <span class="field-key">note</span></span>
+          <textarea class="input input-sm" rows="2" placeholder="${esc(t('memo.ph'))}" oninput="updatePipelineBranchField(${idx}, 'note', this.value)">${esc(b.note || '')}</textarea>
+        </label>
+
+        <div class="pipe-branch-section">
+          <span class="pipe-branch-section-title">${esc(t('pipe.branchPostHeading'))}</span>
+          ${postQuickHtml}
+        </div>
+      </div>`;
+  }
+
   /* ---------- inspector: post-action content ---------- */
 
   function renderInspectorPostHtml() {
     const sel = pState.sel || {};
     const profiles = getAllProfileItems();
+    if (sel.kind === 'branch') {
+      return renderBranchInspectorHtml(sel.path);
+    }
     if (sel.kind === 'action') {
       const act = getActionByPath(sel.path);
       if (!act) return '';
       const parentPath = parentPathOf(sel.path);
+      const parentBranch = isBranchNodePath(parentPath) ? getBranchByPath(parentPath) : null;
       const routes = getProfileByKey(profileKeyForParent(parentPath))?.routes || [];
       const isRoute = (act.trigger || 'route') === 'route';
-      const unmatched = isRoute && routes.length && !routes.some(r => r.id.toLowerCase() === (act.routeId || '').toLowerCase());
+      const unmatched = !(parentBranch && !parentBranch.profileKey) && isRoute && routes.length && !routes.some(r => r.id.toLowerCase() === (act.routeId || '').toLowerCase());
       return renderPostActionCardHtml(act, sel.path, routes, profiles, !!unmatched, pathDepth(parentPath), ancestorProfilesOf(parentPath), { inspector: true });
     }
     if (sel.kind === 'route' || sel.kind === 'complete') {
       const parentPath = sel.parentPath || '';
-      const parentAct = parentPath ? getActionByPath(parentPath) : null;
-      const list = parentAct ? (parentAct.postActions || []) : (pState.pipeline.postActions || []);
+      const parentBranch = isBranchNodePath(parentPath) ? getBranchByPath(parentPath) : null;
+      const parentAct = (parentPath && !parentBranch) ? getActionByPath(parentPath) : null;
+      const list = parentBranch ? (parentBranch.postActions || []) : parentAct ? (parentAct.postActions || []) : (pState.pipeline.postActions || []);
       const isComplete = sel.kind === 'complete';
+      const isAiSkipBranch = !!(parentBranch && !parentBranch.profileKey);
       const prof = getProfileByKey(profileKeyForParent(parentPath));
       const r = isComplete ? null : (prof?.routes || []).find(x => x.id.toLowerCase() === (sel.routeId || '').toLowerCase());
       const counts = routeCountsFor(parentPath);
@@ -3234,16 +4284,17 @@ output_records = rows`
       const lane = list
         .map((a, i) => ({ a, path: parentPath ? `${parentPath}.${i}` : String(i) }))
         .filter(({ a }) => isComplete
-          ? a.trigger === 'complete'
+          ? (isAiSkipBranch ? true : a.trigger === 'complete')
           : (a.trigger || 'route') === 'route' && (a.routeId || '').toLowerCase() === (sel.routeId || '').toLowerCase());
       const trig = isComplete ? 'complete' : 'route';
       const rid = esc(isComplete ? '' : (sel.routeId || ''));
       const pp = esc(parentPath);
+      const completeBadgeTxt = isAiSkipBranch ? t('pipe.branchSkipLane') : (!parentPath && isBranchedPipeline() ? t('pipe.branchGlobalComplete') : t('pipe.laneCompleteTitle'));
       return `
         <div class="pipe-insp-route">
           <div class="pipe-insp-route-head">
             ${isComplete
-              ? `<span class="badge badge-purple">${esc(t('pipe.laneCompleteTitle'))}</span>`
+              ? `<span class="badge badge-${isAiSkipBranch ? 'success' : 'purple'}">${esc(completeBadgeTxt)}</span>`
               : `<span class="badge badge-${esc(r?.color || 'info')}">${esc(r?.label || sel.routeId)}</span> <code class="pipe-route-id-code">${esc(sel.routeId)}</code>`}
             ${cnt != null ? `<span class="pc-count">${esc(t('pipe.recordsCountUnit', { n: cnt }))}</span>` : ''}
           </div>
@@ -3264,6 +4315,27 @@ output_records = rows`
         </div>`;
     }
     // STEP 4 overview
+    if (isBranchedPipeline()) {
+      const branches = pState.pipeline.branches || [];
+      const bRows = branches.map((b, bi) => {
+        const n = (b.postActions || []).length;
+        return `<button type="button" class="pipe-insp-lane-item" onclick="selectPipelineNode('branch', 'b${bi}')">
+          <span><span class="badge badge-${esc(b.color || 'info')}">${esc(b.label || b.id)}</span></span>
+          <span class="muted small">${n ? esc(t('pipe.actionCount', { n })) : esc(t('pipe.cvRecordOnly'))}</span>
+        </button>`;
+      }).join('');
+      const nGlobal = (pState.pipeline.postActions || []).filter(a => a.trigger === 'complete').length;
+      return `
+        <div class="pipe-insp-route">
+          <div class="pipe-insp-sub">${esc(t('pipe.inspPostOverview'))}</div>
+          <div class="pipe-insp-lane">${bRows}
+            <button type="button" class="pipe-insp-lane-item" onclick="selectPipelineNode('complete', '')">
+              <span><span class="badge badge-purple">${esc(t('pipe.branchGlobalComplete'))}</span></span>
+              <span class="muted small">${nGlobal ? esc(t('pipe.actionCount', { n: nGlobal })) : '-'}</span>
+            </button>
+          </div>
+        </div>`;
+    }
     const routes = getProfileByKey(pState.pipeline.profileKey)?.routes || [];
     const acts = pState.pipeline.postActions || [];
     const rows = routes.map(r => {
@@ -3326,7 +4398,7 @@ output_records = rows`
     const selected = selKey(pState.sel) === key;
     const enabled = act.enabled !== false;
     const type = act.actionType || 'none';
-    const pr = postResultFor(aid);
+    const pr = postResultFor(aid, branchIdForPath(path));
     const uses = type === 'profile' && act.targetProfileKey ? (ctx.uses.get(act.targetProfileKey) || 0) : 0;
     const metas = [];
     if (!enabled) metas.push(`<span class="pc-tag">${esc(t('pipe.disabledBadge'))}</span>`);
@@ -3485,6 +4557,121 @@ output_records = rows`
     return `<div class="pc-fan-wrap">${title}<div class="pc-fan ${cols.length === 1 ? 'is-single' : ''}">${cols.join('')}</div>${completeBtn}</div>`;
   }
 
+  function skipBranchActionsHtml(branch, branchPath, ctx) {
+    const acts = (branch.postActions || []).map((act, idx) => ({ act, idx, path: `${branchPath}.${idx}` }));
+    const cKey = `complete:${branchPath}`;
+    const selected = selKey(pState.sel) === cKey;
+    const head = `<button type="button" class="pc-route ${selected ? 'is-selected' : ''}" data-node="${esc(cKey)}" onclick="selectPipelineNode('complete', '${jsAttr(esc(branchPath))}')"><span class="badge badge-success">${esc(t('pipe.branchSkipLane'))}</span></button>`;
+    if (!acts.length) {
+      return `
+        <div class="pc-branch-sub">
+          <div class="pc-col-foot">
+            <span class="muted small" style="margin-bottom:4px;">${esc(t('pipe.cvRecordOnly'))}</span>
+            <button type="button" class="pc-add" onclick="addPipelinePostActionForRoute('complete', '', '${jsAttr(esc(branchPath))}', 'script')">${esc(t('pipe.cvAdd'))}</button>
+          </div>
+        </div>`;
+    }
+    return `
+      <div class="pc-branch-sub">
+        <div class="pc-fan is-single">
+          ${laneColumnHtml(head, 'var(--success-fg)', acts, branchPath, ctx, 'complete', '', 'complete', '')}
+        </div>
+      </div>`;
+  }
+
+  function renderBranchedCanvasBody(p, ctx) {
+    const branches = p.branches || [];
+    const cols = branches.map((b, bi) => {
+      const bp = `b${bi}`;
+      const key = `branch:${bp}`;
+      const selected = selKey(pState.sel) === key;
+      const onTrail = pState.trail?.branches?.has(bp);
+      const isSkip = !b.profileKey;
+      const laneColor = LANE_COLOR[b.color] || (isSkip ? 'var(--success-fg)' : 'var(--accent-fg)');
+      const orderLbl = b.condition?.isDefault ? t('pipe.branchDefaultBadge') : `#${bi + 1}`;
+      const condSum = formatBranchConditionSummary(b.condition);
+      const cnt = branchRecordCountFor(b.id);
+      const prof = b.profileKey ? getProfileByKey(b.profileKey) : null;
+      const qs = prof?.questions?.length || 0;
+      const nodeTitle = isSkip ? t('pipe.branchSkipBadge') : (prof?.name || profileDisplayName(b.profileKey) || t('pipe.chkNoProfile'));
+      const nodeSub = isSkip
+        ? (b.description || t('pipe.branchSkipDesc'))
+        : (b.profileKey ? `${b.profileKey}${qs ? ` · ${t('pipe.cvQuestions', { n: qs })}` : ''}` : t('pipe.chkNoProfile'));
+      const metas = [];
+      if (b.enabled === false) metas.push(`<span class="pc-tag">${esc(t('pipe.disabledBadge'))}</span>`);
+      if (b.contextTemplate) metas.push(`<span class="pc-tag">template</span>`);
+      const uses = !isSkip && b.profileKey ? (ctx.uses.get(b.profileKey) || 0) : 0;
+      if (uses > 1) metas.push(`<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>`);
+
+      const open = isPipelineBranchSectionOpen(b, bp);
+      const subCount = isSkip ? (b.postActions || []).length : ((prof?.routes?.length || 0) || (b.postActions || []).length);
+      let below = `
+        <div class="pc-branch-bar">
+          <button type="button" class="pc-mini" onclick="togglePipelineBranchSection('${bp}')">${esc(open ? t('pipe.cvBranchClose') : t('pipe.cvBranchOpen', { n: subCount }))}</button>
+        </div>`;
+      if (open) {
+        if (isSkip) {
+          below += skipBranchActionsHtml(b, bp, { ...ctx, ancestors: new Set() });
+        } else {
+          const bAnc = new Set();
+          if (b.profileKey) bAnc.add(b.profileKey);
+          below += `<div class="pc-branch-sub">${fanHtml(b.postActions || [], b.profileKey || '', bp, { ...ctx, ancestors: bAnc, fanTitle: false })}</div>`;
+        }
+      }
+
+      return `
+        <div class="pc-col pc-branch-col" style="--lane:${laneColor}">
+          <div class="pc-col-head">
+            <button type="button" class="pc-branch-cond-pill ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" onclick="selectPipelineNode('branch', '${bp}')" title="${esc(condSum)}">
+              <span class="pc-branch-cond-top">
+                <span class="pipe-branch-order">${esc(orderLbl)}</span>
+                <span class="badge badge-${esc(b.color || 'info')}">${esc(b.label || b.id || '-')}</span>
+                ${cnt != null ? `<span class="pc-count ${cnt ? '' : 'is-zero'}">${esc(t('pipe.recordsCountUnit', { n: cnt }))}</span>` : ''}
+              </span>
+              <span class="pc-branch-cond-expr">${esc(condSum)}</span>
+            </button>
+          </div>
+          ${wireHtml()}
+          <button type="button" class="pc-node pc-branch-node ${isSkip ? 'is-skip-ai' : 'is-accent'} ${b.enabled === false ? 'is-disabled' : ''} ${!isSkip && !b.profileKey ? 'is-warn' : ''} ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('branch', '${bp}')">
+            <span class="pc-node-kicker">${esc(isSkip ? t('pipe.branchSkipBadge') : `3 · ${t('pipe.cvDecision')}`)}</span>
+            <span class="pc-node-title">${esc(nodeTitle)}</span>
+            ${nodeSub ? `<span class="pc-node-sub">${esc(nodeSub)}</span>` : ''}
+            ${metas.length ? `<span class="pc-node-meta">${metas.join('')}</span>` : ''}
+            ${memoHtml(b.note)}
+            ${canvasIssueDot(ctx.issues.get(key))}
+          </button>
+          ${below}
+        </div>`;
+    });
+
+    cols.push(`
+      <div class="pc-col pc-branch-add-col" style="--lane:var(--border-strong)">
+        <div class="pc-branch-add-box">
+          <button type="button" class="pc-add" onclick="addPipelineBranch(false)">${esc(t('pipe.branchAddAi'))}</button>
+          <button type="button" class="pc-add" onclick="addPipelineBranch(true)">${esc(t('pipe.branchAddSkip'))}</button>
+        </div>
+      </div>`);
+
+    const globalCompleteActs = (p.postActions || [])
+      .map((act, idx) => ({ act, idx, path: String(idx) }))
+      .filter(({ act }) => act.trigger === 'complete');
+    const cKey = 'complete:';
+    const globalHtml = globalCompleteActs.length
+      ? `<div class="pc-global-complete-wrap">
+          <span class="pc-global-complete-label">${esc(t('pipe.branchGlobalComplete'))}</span>
+          <div class="pc-fan is-single">
+            ${laneColumnHtml(
+              `<button type="button" class="pc-route is-complete ${selKey(pState.sel) === cKey ? 'is-selected' : ''}" data-node="${esc(cKey)}" onclick="selectPipelineNode('complete', '')"><span class="badge badge-purple">${esc(t('pipe.branchGlobalComplete'))}</span></button>`,
+              'var(--purple-fg)', globalCompleteActs, '', { ...ctx, ancestors: new Set() }, 'complete', '', 'complete', '')}
+          </div>
+        </div>`
+      : `<div class="pc-global-complete-wrap">
+          <button type="button" class="pc-add-complete ${selKey(pState.sel) === cKey ? 'is-selected' : ''}" data-node="${esc(cKey)}" onclick="addPipelinePostActionForRoute('complete', '', '', 'script')">${esc(t('pipe.cvAddComplete'))}</button>
+        </div>`;
+
+    return `<div class="pc-fan-wrap"><div class="pc-fan pc-branch-fan ${cols.length === 1 ? 'is-single' : ''}">${cols.join('')}</div>${globalHtml}</div>`;
+  }
+
   function renderPipelineCanvas() {
     const host = document.getElementById('pipeCanvas');
     if (!host) return;
@@ -3512,22 +4699,44 @@ output_records = rows`
         ? `${p.preprocess?.engine || 'powershell'}${p.preprocess?.contextTemplate ? ' + template' : ''}`
         : (p.preprocess?.contextTemplate ? 'template' : t('pipe.step2Direct'));
       const recCount = run?.totalRecords ?? pState.previewResult?.recordCount ?? null;
-      const prof = getProfileByKey(p.profileKey);
-      const qs = prof?.questions?.length || 0;
-      const decSub = p.profileKey ? `${p.profileKey}${qs ? ` · ${t('pipe.cvQuestions', { n: qs })}` : ''}` : t('pipe.chkNoProfile');
-      const uses = ctx.uses.get(p.profileKey) || 0;
-      const decMeta = uses > 1 ? `<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>` : '';
-      const ancestors = new Set();
-      if (p.profileKey) ancestors.add(p.profileKey);
-      html += `<div class="pc-trunk">
-        ${stepNodeHtml('input', inSub, srcName, `1 · ${t('pipe.cvInput')}`, { issue: ctx.issues.get('step:input') })}
-        ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
-        ${stepNodeHtml('preprocess', preSub, preOn ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `2 · ${t('pipe.cvPre')}`, { issue: ctx.issues.get('step:preprocess') })}
-        ${wireHtml()}
-        ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || '-', `3 · ${t('pipe.cvDecision')}`, { accent: true, warn: !p.profileKey, meta: decMeta, issue: ctx.issues.get('step:decision') })}
-        ${wireHtml('', 'is-fan-in')}
-      </div>`;
-      html += fanHtml(p.postActions || [], p.profileKey, '', { ...ctx, ancestors });
+
+      if (isBranchedPipeline(p)) {
+        const bCount = (p.branches || []).filter(b => b.enabled !== false).length;
+        const hubKey = 'step:decision';
+        const hubSel = selKey(pState.sel) === hubKey;
+        html += `<div class="pc-trunk">
+          ${stepNodeHtml('input', inSub, srcName, `1 · ${t('pipe.cvInput')}`, { issue: ctx.issues.get('step:input') })}
+          ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
+          ${stepNodeHtml('preprocess', preSub, preOn ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `2 · ${t('pipe.cvPre')}`, { issue: ctx.issues.get('step:preprocess') })}
+          ${wireHtml()}
+          <button type="button" class="pc-node pc-step is-router ${hubSel ? 'is-selected' : ''} ${bCount === 0 ? 'is-warn' : ''}" data-node="${hubKey}" onclick="selectPipelineNode('step', 'decision')">
+            <span class="pc-node-kicker">${esc(t('pipe.branchHubKicker'))}</span>
+            <span class="pc-node-title">${esc(t('pipe.branchHubTitle', { n: bCount }))}</span>
+            <span class="pc-node-sub">${esc(t('pipe.branchHubSub'))}</span>
+            ${memoHtml(stepNoteOf('decision'))}
+            ${canvasIssueDot(ctx.issues.get('step:decision'))}
+          </button>
+          ${wireHtml('', 'is-fan-in')}
+        </div>`;
+        html += renderBranchedCanvasBody(p, ctx);
+      } else {
+        const prof = getProfileByKey(p.profileKey);
+        const qs = prof?.questions?.length || 0;
+        const decSub = p.profileKey ? `${p.profileKey}${qs ? ` · ${t('pipe.cvQuestions', { n: qs })}` : ''}` : t('pipe.chkNoProfile');
+        const uses = ctx.uses.get(p.profileKey) || 0;
+        const decMeta = uses > 1 ? `<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>` : '';
+        const ancestors = new Set();
+        if (p.profileKey) ancestors.add(p.profileKey);
+        html += `<div class="pc-trunk">
+          ${stepNodeHtml('input', inSub, srcName, `1 · ${t('pipe.cvInput')}`, { issue: ctx.issues.get('step:input') })}
+          ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
+          ${stepNodeHtml('preprocess', preSub, preOn ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `2 · ${t('pipe.cvPre')}`, { issue: ctx.issues.get('step:preprocess') })}
+          ${wireHtml()}
+          ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || '-', `3 · ${t('pipe.cvDecision')}`, { accent: true, warn: !p.profileKey, meta: decMeta, issue: ctx.issues.get('step:decision') })}
+          ${wireHtml('', 'is-fan-in')}
+        </div>`;
+        html += fanHtml(p.postActions || [], p.profileKey, '', { ...ctx, ancestors });
+      }
     } else {
       const path = pState.canvasRoot;
       const key = `action:${path}`;
@@ -3570,6 +4779,13 @@ output_records = rows`
     const segs = String(pState.canvasRoot || '').split('.').filter(s => s !== '');
     for (let i = 1; i <= segs.length; i++) {
       const path = segs.slice(0, i).join('.');
+      if (isBranchNodePath(path)) {
+        const b = getBranchByPath(path);
+        if (!b) continue;
+        const cur = i === segs.length;
+        parts.push(`<span class="pipe-crumb-sep">›</span><button type="button" class="pipe-crumb ${cur ? 'is-current' : ''}" onclick="enterPipelineCanvas(''); selectPipelineNode('branch', '${jsAttr(esc(path))}')">${esc(b.label || b.id)}</button>`);
+        continue;
+      }
       const a = getActionByPath(path);
       if (!a) continue;
       const cur = i === segs.length;
@@ -3831,18 +5047,13 @@ output_records = rows`
       push('error', t('pipe.chkNoPreScript'), { kind: 'step', step: 'preprocess' }, 'input');
     }
     const items = getAllProfileItems();
-    if (!p.profileKey) {
-      push('error', t('pipe.chkNoProfile'), { kind: 'step', step: 'decision' });
-    } else if (items.length && !items.some(it => it.key === p.profileKey)) {
-      push('error', t('pipe.chkProfileMissing', { key: p.profileKey }), { kind: 'step', step: 'decision' });
-    }
-    const walk = (list, profKey, prefix, ancestors) => {
+    const walk = (list, profKey, prefix, ancestors, isSkip = false) => {
       const routes = getProfileByKey(profKey)?.routes || [];
       (list || []).forEach((a, i) => {
         const path = prefix ? `${prefix}.${i}` : String(i);
         if (a.enabled === false || (a.actionType || 'none') === 'none') return;
         const node = { kind: 'action', path };
-        if (routes.length && (a.trigger || 'route') === 'route' && !routes.some(r => r.id.toLowerCase() === (a.routeId || '').toLowerCase())) {
+        if (!isSkip && routes.length && (a.trigger || 'route') === 'route' && !routes.some(r => r.id.toLowerCase() === (a.routeId || '').toLowerCase())) {
           push('warn', t('pipe.chkRouteMismatch', { route: a.routeId || '(empty)' }), node);
         }
         if (a.actionType === 'profile') {
@@ -3855,16 +5066,82 @@ output_records = rows`
           } else {
             const next = new Set(ancestors);
             next.add(a.targetProfileKey);
-            walk(a.postActions, a.targetProfileKey, path, next);
+            walk(a.postActions, a.targetProfileKey, path, next, false);
           }
         } else if (a.actionType === 'script' && !(a.script || '').trim()) {
           push('error', t('pipe.chkNoScriptAction'), node);
         }
       });
     };
+
+    const condHasQuestion = c => {
+      if (!c) return false;
+      if (!c.input && c.question) return true;
+      return [...(c.all || []), ...(c.any || [])].some(condHasQuestion);
+    };
+    const condIsEmpty = c => {
+      if (!c) return true;
+      if (c.isDefault) return false;
+      if (Array.isArray(c.all) && c.all.length) return c.all.some(condIsEmpty);
+      if (Array.isArray(c.any) && c.any.length) return c.any.some(condIsEmpty);
+      return !(c.input || '').trim();
+    };
+
+    if (isBranchedPipeline(p)) {
+      const branches = p.branches || [];
+      const enabledBranches = branches.filter(b => b.enabled !== false);
+      if (!enabledBranches.length) {
+        push('error', t('pipe.chkNoEnabledBranch'), { kind: 'step', step: 'decision' });
+      }
+      const seenIds = new Set();
+      branches.forEach((b, bi) => {
+        const bp = `b${bi}`;
+        const node = { kind: 'branch', path: bp };
+        const name = b.label || b.id || `#${bi + 1}`;
+        const idLow = (b.id || '').trim().toLowerCase();
+        if (idLow) {
+          if (seenIds.has(idLow)) push('error', t('pipe.chkBranchDupId', { id: b.id }), node);
+          else seenIds.add(idLow);
+        }
+        if (b.enabled === false) return;
+        if (condIsEmpty(b.condition)) {
+          push('warn', t('pipe.chkBranchNoCond', { name }), node);
+        } else if (condHasQuestion(b.condition)) {
+          push('error', t('pipe.chkBranchQuestionRef', { name }), node);
+        }
+        const anc = new Set();
+        if (b.profileKey) {
+          if (items.length && !items.some(it => it.key === b.profileKey)) {
+            push('error', t('pipe.chkBranchMissingProfile', { name, key: b.profileKey }), node);
+          }
+          anc.add(b.profileKey);
+        }
+        walk(b.postActions, b.profileKey || '', bp, anc, !b.profileKey);
+      });
+      // Walk top-level complete actions preserving original indexes for accurate node paths:
+      (p.postActions || []).forEach((a, i) => {
+        if (a.trigger !== 'complete' || a.enabled === false || (a.actionType || 'none') === 'none') return;
+        const path = String(i);
+        const node = { kind: 'action', path };
+        if (a.actionType === 'profile') {
+          if (!a.targetProfileKey) push('error', t('pipe.chkNoTarget'), node);
+          else if (items.length && !items.some(it => it.key === a.targetProfileKey)) push('error', t('pipe.chkProfileMissing', { key: a.targetProfileKey }), node);
+          else walk(a.postActions, a.targetProfileKey, path, new Set([a.targetProfileKey]), false);
+        } else if (a.actionType === 'script' && !(a.script || '').trim()) {
+          push('error', t('pipe.chkNoScriptAction'), node);
+        }
+      });
+      return issues;
+    }
+
+    if (!p.profileKey) {
+      push('error', t('pipe.chkNoProfile'), { kind: 'step', step: 'decision' });
+    } else if (items.length && !items.some(it => it.key === p.profileKey)) {
+      push('error', t('pipe.chkProfileMissing', { key: p.profileKey }), { kind: 'step', step: 'decision' });
+    }
     const anc = new Set();
     if (p.profileKey) anc.add(p.profileKey);
-    walk(p.postActions, p.profileKey, '', anc);
+    walk(p.postActions, p.profileKey, '', anc, false);
     return issues;
   }
 
@@ -3898,10 +5175,18 @@ output_records = rows`
     if (!it) return;
     togglePrecheckPopover(false);
     if (pState.view !== 'canvas') setPipelineView('canvas');
-    if (it.node.kind === 'action') {
+    if (it.node.kind === 'branch') {
+      pState.canvasRoot = '';
+      selectPipelineNode('branch', it.node.path);
+    } else if (it.node.kind === 'action') {
       // Make sure the node is visible: open the path and leave any unrelated "entered" view.
       const segs = it.node.path.split('.');
       if (pState.canvasRoot && !it.node.path.startsWith(pState.canvasRoot + '.') && it.node.path !== pState.canvasRoot) pState.canvasRoot = '';
+      const bp = parseBranchPath(it.node.path);
+      if (bp) {
+        const b = getBranchByPath(`b${bp.branchIdx}`);
+        if (b) { pState.canvasClosed.delete(`branch:${b.id || `b${bp.branchIdx}`}`); pState.canvasOpen.add(`branch:${b.id || `b${bp.branchIdx}`}`); }
+      }
       for (let k = 1; k < segs.length; k++) {
         const ap = segs.slice(0, k).join('.');
         const a = getActionByPath(ap);
@@ -4176,15 +5461,13 @@ output_records = rows`
     const steps = [];
     const paths = new Set();
     const routes = new Set();
+    const branches = new Set();
     const exec = rec.execution;
-    if (!exec) return { steps, paths, routes };
-    steps.push({ kind: 'decision', title: profileDisplayName(pState.pipeline.profileKey), route: exec.routeLabel || exec.route, color: exec.routeColor || 'info' });
-    routes.add(`|${(exec.route || '').toLowerCase()}`);
-    const walk = (list, prefix, routeId, depth) => {
+    const walk = (list, prefix, routeId, depth, isSkip = false) => {
       (list || []).forEach((a, i) => {
         const path = prefix ? `${prefix}.${i}` : String(i);
         if (a.enabled === false || (a.actionType || 'none') === 'none') return;
-        const matches = a.trigger === 'complete' || (a.routeId || '').toLowerCase() === (routeId || '').toLowerCase();
+        const matches = a.trigger === 'complete' || isSkip || (a.routeId || '').toLowerCase() === (routeId || '').toLowerCase();
         if (!matches) return;
         if (a.actionType === 'profile') {
           const c = (rec.chainedResults || []).find(x => x.actionId === a.id);
@@ -4193,9 +5476,9 @@ output_records = rows`
           const r = c.execution?.route || '';
           routes.add(`${path}|${r.toLowerCase()}`);
           steps.push({ kind: 'profile', depth, path, title: profileDisplayName(a.targetProfileKey) || c.targetProfileName, route: c.execution?.routeLabel || r, color: c.execution?.routeColor || 'info' });
-          walk(a.postActions, path, r, depth + 1);
+          walk(a.postActions, path, r, depth + 1, false);
         } else if (a.actionType === 'script') {
-          const pr = postResultFor(a.id);
+          const pr = postResultFor(a.id, branchIdForPath(path));
           const hit = pr && (!pr.targetRecordIds?.length || pr.targetRecordIds.includes(rec.recordId));
           if (!hit) return;
           paths.add(path);
@@ -4203,15 +5486,47 @@ output_records = rows`
         }
       });
     };
-    walk(pState.pipeline.postActions, '', exec.route, 0);
-    return { steps, paths, routes };
+
+    if (isBranchedPipeline() && rec.branchId) {
+      const bi = (pState.pipeline.branches || []).findIndex(b => (b.id || '').toLowerCase() === rec.branchId.toLowerCase());
+      const bp = bi >= 0 ? `b${bi}` : '';
+      const b = bi >= 0 ? pState.pipeline.branches[bi] : null;
+      if (bp) branches.add(bp);
+      if (rec.skippedAi) {
+        steps.push({ kind: 'branch', path: bp, title: rec.branchLabel || rec.branchId, route: t('pipe.branchSkipBadge'), color: 'success' });
+        if (b) walk(b.postActions, bp, '', 0, true);
+      } else if (exec) {
+        steps.push({ kind: 'branch', path: bp, title: `${rec.branchLabel || rec.branchId} · ${profileDisplayName(rec.profileKey || b?.profileKey)}`, route: exec.routeLabel || exec.route, color: exec.routeColor || 'info' });
+        if (bp) routes.add(`${bp}|${(exec.route || '').toLowerCase()}`);
+        if (b) walk(b.postActions, bp, exec.route, 0, false);
+      }
+      (pState.pipeline.postActions || []).forEach((a, i) => {
+        if (a.trigger !== 'complete' || a.enabled === false || (a.actionType || 'none') === 'none') return;
+        const path = String(i);
+        if (a.actionType === 'script') {
+          const pr = postResultFor(a.id, '');
+          const hit = pr && (!pr.targetRecordIds?.length || pr.targetRecordIds.includes(rec.recordId));
+          if (hit) {
+            paths.add(path);
+            steps.push({ kind: 'script', depth: 0, path, title: a.description || nodeTitleFor(a), status: pr.status });
+          }
+        }
+      });
+      return { steps, paths, routes, branches };
+    }
+
+    if (!exec) return { steps, paths, routes, branches };
+    steps.push({ kind: 'decision', title: profileDisplayName(pState.pipeline.profileKey), route: exec.routeLabel || exec.route, color: exec.routeColor || 'info' });
+    routes.add(`|${(exec.route || '').toLowerCase()}`);
+    walk(pState.pipeline.postActions, '', exec.route, 0, false);
+    return { steps, paths, routes, branches };
   }
 
   function renderRecordTrail() {
     const box = document.getElementById('pipeTrail');
     if (!box) return;
     const rec = pState.runResult?.records?.[pState.selectedRecordIndex];
-    if (!rec?.execution) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    if (!rec || (!rec.execution && !rec.skippedAi)) { box.classList.add('hidden'); box.innerHTML = ''; return; }
     const trail = buildRecordTrail(rec);
     const label = rec.fields?.id || rec.source || `#${rec.index}`;
     const stepHtml = trail.steps.map(s => {
@@ -4237,8 +5552,12 @@ output_records = rows`
     const rec = pState.runResult?.records?.[pState.selectedRecordIndex];
     if (!rec) return;
     const trail = buildRecordTrail(rec);
-    pState.trail = { paths: trail.paths, routes: trail.routes, label: String(rec.fields?.id || rec.source || `#${rec.index}`) };
+    pState.trail = { paths: trail.paths, routes: trail.routes, branches: trail.branches, label: String(rec.fields?.id || rec.source || `#${rec.index}`) };
     pState.canvasRoot = '';
+    for (const bp of trail.branches || []) {
+      const b = getBranchByPath(bp);
+      if (b) { pState.canvasClosed.delete(`branch:${b.id || bp}`); pState.canvasOpen.add(`branch:${b.id || bp}`); }
+    }
     for (const p of trail.paths) {
       const a = getActionByPath(p);
       if (a?.actionType === 'profile') { pState.canvasClosed.delete(a.id); pState.canvasOpen.add(a.id); }
@@ -4250,7 +5569,8 @@ output_records = rows`
 
   function showPipelineTrailNode(path) {
     showPipelineTrailOnCanvas();
-    if (path) selectPipelineNode('action', path);
+    if (path && isBranchNodePath(path)) selectPipelineNode('branch', path);
+    else if (path) selectPipelineNode('action', path);
     else selectPipelineNode('step', 'decision');
   }
 
@@ -4290,12 +5610,19 @@ output_records = rows`
     const csvEsc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const inputCols = (run.columns || []).filter(c => !pState.hiddenColumns.has(`in:${c}`) && (c.toLowerCase() !== 'content' || run.columns.length === 1));
     const qCols = (run.questionColumns || []).filter(q => !pState.hiddenColumns.has(`q:${q.name}`));
-    const headers = ['index', 'source', ...inputCols, ...qCols.map(q => q.name), 'route', 'routeLabel', 'primaryProbability', 'status', 'latencyMs'];
+    const hasBranches = !!(run.hasBranches || run.records.some(r => r.branchId));
+    const headers = hasBranches
+      ? ['index', 'source', 'branch', 'profile', ...inputCols, ...qCols.map(q => q.name), 'route', 'routeLabel', 'primaryProbability', 'status', 'latencyMs']
+      : ['index', 'source', ...inputCols, ...qCols.map(q => q.name), 'route', 'routeLabel', 'primaryProbability', 'status', 'latencyMs'];
     const rows = [headers.map(csvEsc).join(',')];
     for (const r of run.records) {
+      const branchVals = hasBranches
+        ? [csvEsc(r.branchLabel || r.branchId || ''), csvEsc(r.skippedAi ? '(AI skipped)' : (r.profileKey || ''))]
+        : [];
       const vals = [
         r.index,
         csvEsc(r.source),
+        ...branchVals,
         ...inputCols.map(c => csvEsc(formatFieldVal(r.fields, c))),
         ...qCols.map(q => csvEsc(formatQuestionCell(r.execution, q.name))),
         csvEsc(r.execution?.route ?? ''),
@@ -4475,27 +5802,34 @@ output_records = rows`
     const preDot = preEnabled ? 'is-ok' : 'is-idle';
 
     const targetProf = getProfileByKey(p.profileKey);
-    const decSummary = targetProf
-      ? `${targetProf.name} (${(targetProf.routes || []).length} routes)`
-      : (p.profileKey || '-');
-    const decDot = p.profileKey ? 'is-ok' : 'is-warn';
+    const decSummary = isBranchedPipeline(p)
+      ? t('pipe.branchHubTitle', { n: (p.branches || []).filter(b => b.enabled !== false).length })
+      : (targetProf ? `${targetProf.name} (${(targetProf.routes || []).length} routes)` : (p.profileKey || '-'));
+    const decDot = isBranchedPipeline(p)
+      ? ((p.branches || []).some(b => b.enabled !== false) ? 'is-ok' : 'is-warn')
+      : (p.profileKey ? 'is-ok' : 'is-warn');
 
     let activeCount = 0;
     let mismatchCount = 0;
-    const countTree = (actions, profKey) => {
+    const countTree = (actions, profKey, isSkip = false) => {
       const profRoutes = getProfileByKey(profKey)?.routes || [];
       const routeIdsLower = new Set(profRoutes.map(r => r.id.toLowerCase()));
       for (const a of actions || []) {
         if (a.enabled !== false && a.actionType !== 'none') activeCount++;
-        if (profRoutes.length && (a.trigger || 'route') === 'route' && !routeIdsLower.has((a.routeId || '').toLowerCase())) {
+        if (!isSkip && profRoutes.length && (a.trigger || 'route') === 'route' && !routeIdsLower.has((a.routeId || '').toLowerCase())) {
           mismatchCount++;
         }
         if (a.actionType === 'profile' && a.targetProfileKey && a.postActions?.length) {
-          countTree(a.postActions, a.targetProfileKey);
+          countTree(a.postActions, a.targetProfileKey, false);
         }
       }
     };
-    countTree(p.postActions || [], p.profileKey);
+    if (isBranchedPipeline(p)) {
+      for (const b of p.branches || []) countTree(b.postActions || [], b.profileKey || '', !b.profileKey);
+      countTree(p.postActions || [], '', true);
+    } else {
+      countTree(p.postActions || [], p.profileKey, false);
+    }
     const postSummary = mismatchCount > 0
       ? `${t('pipe.actionCount', { n: activeCount })} · ${t('pipe.actionWarnCount', { n: mismatchCount })}`
       : (activeCount ? t('pipe.actionCount', { n: activeCount }) : t('pipe.actionNone'));
@@ -5195,10 +6529,24 @@ output_records = rows`
     out._index = rec?.index ?? 1;
     out._source = rec?.source ?? (out.source || 'sample-1');
     out._status = rec?.status ?? 'ok';
-    out._route = rec?.execution?.route ?? (fallbackRouteId || 'approve');
-    out._routeLabel = rec?.execution?.routeLabel ?? out._route;
-    out._primaryProbability = rec?.execution?.primaryProbability ?? 0.85;
-    out._answers = rec?.execution?.answers ?? [];
+    const isSkip = !!(rec?.skippedAi || rec?.branchSkippedAi);
+    if (rec?.branchId) {
+      out._branch = rec.branchId;
+      out._branchLabel = rec.branchLabel || rec.branchId;
+      out._profileKey = rec.profileKey ?? rec.branchProfileKey ?? null;
+      out._skippedAi = isSkip;
+    }
+    if (isSkip && !rec?.execution) {
+      out._route = null;
+      out._routeLabel = null;
+      out._primaryProbability = null;
+      out._answers = null;
+    } else {
+      out._route = rec?.execution?.route ?? (fallbackRouteId || 'approve');
+      out._routeLabel = rec?.execution?.routeLabel ?? out._route;
+      out._primaryProbability = rec?.execution?.primaryProbability ?? 0.85;
+      out._answers = rec?.execution?.answers ?? [];
+    }
     const chained = Array.isArray(rec?.chainedResults) ? rec.chainedResults : [];
     if (chained.length > 0) {
       const last = chained[chained.length - 1];
@@ -5272,15 +6620,19 @@ output_records = rows`
   }
 
   function getPostScriptSampleContext(act, actionPath) {
-    const depth = pathDepth(actionPath || '');
+    const depth = Math.max(0, pathDepth(actionPath || '') - 1);
+    const branchId = branchIdForPath(actionPath || '');
     const runRecs = Array.isArray(pState.runResult?.records) ? pState.runResult.records : [];
-    if (runRecs.length > 0) {
-      let filtered = runRecs;
+    const scopedRunRecs = branchId
+      ? runRecs.filter(r => (r.branchId || '').toLowerCase() === branchId.toLowerCase())
+      : runRecs;
+    if (scopedRunRecs.length > 0) {
+      let filtered = scopedRunRecs;
       let isFiltered = false;
       if (act && act.trigger === 'route' && act.routeId) {
-        const parentPath = String(actionPath || '').includes('.') ? String(actionPath).split('.').slice(0, -1).join('.') : '';
-        const parentAct = parentPath ? getActionByPath(parentPath) : null;
-        const matched = runRecs.filter(r => {
+        const parentPath = parentPathOf(actionPath || '');
+        const parentAct = (parentPath && !isBranchNodePath(parentPath)) ? getActionByPath(parentPath) : null;
+        const matched = scopedRunRecs.filter(r => {
           const exec = parentAct
             ? (r.chainedResults || []).slice().reverse().find(c => String(c.actionId || '').toLowerCase() === String(parentAct.id || '').toLowerCase())?.execution
             : r.execution;
@@ -5300,9 +6652,12 @@ output_records = rows`
     }
 
     const prevRecs = Array.isArray(pState.previewResult?.records) ? pState.previewResult.records : [];
-    if (prevRecs.length > 0) {
+    const scopedPrevRecs = branchId
+      ? prevRecs.filter(r => (r.branchId || '').toLowerCase() === branchId.toLowerCase())
+      : prevRecs;
+    if (scopedPrevRecs.length > 0) {
       return {
-        payloads: prevRecs.map(r => recordToScriptPayload(r, act?.routeId || '', depth > 0)),
+        payloads: scopedPrevRecs.map(r => recordToScriptPayload(r, act?.routeId || '', depth > 0)),
         source: 'preview',
         routeId: act?.routeId || '',
         isReal: true
@@ -6814,7 +8169,7 @@ output_records = rows`
         engine = (act.scriptEngine || 'powershell').toLowerCase();
         mode = act.executionMode === 'per-item' ? 'per-item' : 'batch';
       }
-      depth = String(actionPath).split('.').length - 1;
+      depth = Math.max(0, pathDepth(actionPath) - 1);
     } else if (context === 'adhoc') {
       engine = (document.getElementById('adhocScriptEngine')?.value || 'powershell').toLowerCase();
       mode = document.getElementById('adhocScriptMode')?.value === 'per-item' ? 'per-item' : 'batch';
@@ -7062,6 +8417,13 @@ output_records = rows`
   function formatPipelineSelection(sel) {
     if (!sel) return '';
     if (sel.kind === 'step') return `step:${sel.step || 'decision'}`;
+    if (sel.kind === 'branch') {
+      const b = getBranchByPath(sel.path);
+      return `branch:${sel.path}${b?.id ? ` (${b.id})` : ''}`;
+    }
+    if (sel.kind === 'action') return `postAction:${sel.path || ''}`;
+    if (sel.kind === 'route') return `route:${sel.parentPath || 'root'}|${sel.routeId || ''}`;
+    if (sel.kind === 'complete') return `complete:${sel.parentPath || 'root'}`;
     if (sel.kind === 'post') return `postAction:${sel.path || ''}`;
     if (sel.kind === 'schedule') return 'schedule';
     return String(sel.kind || '');
@@ -7110,6 +8472,23 @@ output_records = rows`
       next.name = next.name ?? '';
       next.description = next.description ?? '';
       next.profileKey = next.profileKey ?? blank.profileKey;
+      if (Array.isArray(next.branches) && next.branches.length) {
+        next.branches = next.branches.map(b => ({
+          id: b.id || '',
+          label: b.label || '',
+          color: b.color || 'info',
+          enabled: b.enabled !== false,
+          condition: b.condition || { isDefault: true },
+          profileKey: b.profileKey || null,
+          ...(b.description ? { description: b.description } : {}),
+          ...(b.note ? { note: b.note } : {}),
+          ...(b.contextKind ? { contextKind: b.contextKind } : {}),
+          ...(b.contextTemplate ? { contextTemplate: b.contextTemplate } : {}),
+          postActions: Array.isArray(b.postActions) ? b.postActions : []
+        }));
+      } else {
+        delete next.branches;
+      }
       next.input = Object.assign({}, blank.input, next.input || {});
       next.preprocess = Object.assign({}, blank.preprocess, next.preprocess || {});
       next.postActions = Array.isArray(next.postActions) ? next.postActions : [];
@@ -7146,6 +8525,18 @@ output_records = rows`
     togglePipelineFullscreen,
     selectPipelineNode,
     togglePipelineCanvasBranch,
+    togglePipelineBranchSection,
+    setPipelineDecisionMode,
+    addPipelineBranch,
+    removePipelineBranch,
+    movePipelineBranch,
+    updatePipelineBranchField,
+    setPipelineBranchTargetMode,
+    setPipelineBranchCondMode,
+    updatePipelineBranchCondLeaf,
+    addPipelineBranchCondItem,
+    removePipelineBranchCondItem,
+    setPipelineResultBranchFilter,
     enterPipelineCanvas,
     onPipelineMinimapClick,
     onPipelineCanvasDragStart,
@@ -7288,6 +8679,7 @@ output_records = rows`
       renderPipelineTree();
       if (!pState.initialized) return;
       renderPipelineSelect();
+      renderStep3DecisionUi();
       renderPipelineRunsSelects();
       renderPreprocessVarChips();
       renderPostActionsEditor();

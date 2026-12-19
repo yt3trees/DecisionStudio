@@ -113,8 +113,14 @@ public sealed class PipelineExecutionService
                         ["_prevRoute"] = item.Execution?.Route ?? string.Empty,
                         ["_prevRouteLabel"] = item.Execution?.RouteLabel ?? string.Empty,
                         ["_prevProbability"] = item.Execution?.PrimaryProbability,
-                        ["_prevProfileKey"] = prevRun.ProfileKey
+                        ["_prevProfileKey"] = !string.IsNullOrWhiteSpace(item.ProfileKey) ? item.ProfileKey : prevRun.ProfileKey
                     };
+                    if (!string.IsNullOrWhiteSpace(item.BranchId))
+                    {
+                        dict["_prevBranch"] = item.BranchId;
+                        dict["_prevBranchLabel"] = item.BranchLabel ?? item.BranchId;
+                        dict["_prevSkippedAi"] = item.SkippedAi == true;
+                    }
                     if (!dict.ContainsKey("source"))
                     {
                         dict["source"] = item.Source;
@@ -359,6 +365,38 @@ public sealed class PipelineExecutionService
 
                 pRecord.ContextText = rendered;
                 pRecord.ContextPreview = rendered.Length > 400 ? rendered[..400] : rendered;
+                if (pipeline.HasBranches)
+                {
+                    var matchedBranch = RouteEvaluator.EvaluateBranch(pipeline.Branches, pRecord);
+                    if (matchedBranch is not null)
+                    {
+                        var bIdx = pipeline.Branches!.IndexOf(matchedBranch);
+                        var effId = string.IsNullOrWhiteSpace(matchedBranch.Id) ? $"branch-{bIdx + 1}" : matchedBranch.Id;
+                        pRecord.BranchId = effId;
+                        pRecord.BranchLabel = string.IsNullOrWhiteSpace(matchedBranch.Label) ? effId : matchedBranch.Label;
+                        pRecord.BranchColor = string.IsNullOrWhiteSpace(matchedBranch.Color) ? "info" : matchedBranch.Color;
+                        pRecord.BranchProfileKey = matchedBranch.SkipsAi ? null : matchedBranch.ProfileKey;
+                        pRecord.BranchSkippedAi = matchedBranch.SkipsAi;
+
+                        if (!string.IsNullOrWhiteSpace(matchedBranch.ContextTemplate) || !string.IsNullOrWhiteSpace(matchedBranch.ContextKind))
+                        {
+                            var bKind = !string.IsNullOrWhiteSpace(matchedBranch.ContextKind)
+                                ? (string.Equals(matchedBranch.ContextKind, "json", StringComparison.OrdinalIgnoreCase) ? "json" : "text")
+                                : pRecord.ContextKind;
+                            var bRendered = !string.IsNullOrWhiteSpace(matchedBranch.ContextTemplate)
+                                ? RecordTemplateRenderer.Render(matchedBranch.ContextTemplate, pRecord, bKind)
+                                : RecordTemplateRenderer.Render(template, pRecord, bKind);
+                            if (bRendered.Length > maxChars)
+                            {
+                                bRendered = bRendered[..maxChars];
+                                pRecord.Truncated = true;
+                            }
+                            pRecord.ContextKind = bKind;
+                            pRecord.ContextText = bRendered;
+                            pRecord.ContextPreview = bRendered.Length > 400 ? bRendered[..400] : bRendered;
+                        }
+                    }
+                }
                 pipelineRecords.Add(pRecord);
             }
 
@@ -402,6 +440,18 @@ public sealed class PipelineExecutionService
         var pipelineKey = !string.IsNullOrWhiteSpace(request.PipelineKey)
             ? request.PipelineKey
             : (storedPipeline?.PipelineKey ?? pipeline.Id);
+
+        if (pipeline.HasBranches)
+        {
+            return await ExecuteBranchedPipelineAsync(
+                pipeline,
+                pipelineKey,
+                request,
+                sw,
+                logs,
+                cancellationToken,
+                onProgress);
+        }
 
         StoredProfileDocument? storedProfile = null;
         if (!string.IsNullOrWhiteSpace(pipeline.ProfileKey))
@@ -681,22 +731,581 @@ public sealed class PipelineExecutionService
         return result;
     }
 
+    private async Task<PipelineRunResult> ExecuteBranchedPipelineAsync(
+        PipelineDefinition pipeline,
+        string pipelineKey,
+        PipelineRunRequest request,
+        Stopwatch sw,
+        List<PipelineLogEntry> logs,
+        CancellationToken cancellationToken,
+        Func<string, object, Task>? onProgress)
+    {
+        var allBranches = pipeline.Branches ?? [];
+        var enabledBranches = allBranches.Where(b => b.Enabled).ToList();
+        var branchRuntimeIds = new Dictionary<PipelineBranchDef, string>(ReferenceEqualityComparer.Instance);
+        var branchProfiles = new Dictionary<PipelineBranchDef, (string ProfileKey, DecisionProfile Profile)>(ReferenceEqualityComparer.Instance);
+
+        for (var bi = 0; bi < allBranches.Count; bi++)
+        {
+            var branch = allBranches[bi];
+            branchRuntimeIds[branch] = string.IsNullOrWhiteSpace(branch.Id) ? $"branch-{bi + 1}" : branch.Id;
+        }
+
+        foreach (var branch in enabledBranches)
+        {
+            if (branch.SkipsAi)
+            {
+                continue;
+            }
+
+            var targetKey = branch.ProfileKey!.Trim();
+            var doc = _profileStore.GetProfile(targetKey)
+                ?? throw new FileNotFoundException($"Decision profile not found for branch '{branchRuntimeIds[branch]}': {targetKey}");
+            branchProfiles[branch] = (doc.ProfileKey, doc.Profile);
+        }
+
+        var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
+        var runId = $"{DateTimeOffset.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
+        var maxChars = Math.Clamp(pipeline.Input?.MaxCharsPerRecord ?? 32000, 500, 200000);
+
+        List<PipelineRecord> inputRecords;
+        List<string> columns;
+        var filteredOutCount = 0;
+        var skippedCount = 0;
+
+        if (request.PreloadedRecords is { Count: > 0 })
+        {
+            inputRecords = request.PreloadedRecords;
+            columns = RecordTemplateRenderer.ExtractOrderedColumns(inputRecords);
+            logs.Add(Log("info", "input", $"Using {inputRecords.Count} preloaded record(s) from preview."));
+        }
+        else
+        {
+            var preResult = await PreprocessAsync(pipeline, request.InlineFiles, cancellationToken);
+            logs.AddRange(preResult.Logs);
+            filteredOutCount = preResult.FilteredOutCount;
+            skippedCount = preResult.SkippedCount;
+
+            if (!preResult.Success)
+            {
+                sw.Stop();
+                return new PipelineRunResult
+                {
+                    RunId = runId,
+                    Timestamp = DateTimeOffset.Now,
+                    PipelineKey = pipelineKey,
+                    PipelineName = string.IsNullOrWhiteSpace(pipeline.Name) ? pipeline.Id : pipeline.Name,
+                    HasBranches = true,
+                    ProfileName = $"{enabledBranches.Count} branches",
+                    Mode = mode,
+                    DryRun = request.DryRun,
+                    DurationMs = sw.ElapsedMilliseconds,
+                    FilteredOutCount = filteredOutCount,
+                    SkippedCount = skippedCount,
+                    Logs = logs,
+                    ErrorMessage = preResult.ErrorMessage
+                };
+            }
+
+            inputRecords = preResult.Records;
+            columns = preResult.Columns;
+        }
+
+        if (request.SelectedRecordIds is { Count: > 0 })
+        {
+            var selectedSet = new HashSet<string>(request.SelectedRecordIds, StringComparer.OrdinalIgnoreCase);
+            inputRecords = inputRecords.Where(r => selectedSet.Contains(r.RecordId)).ToList();
+        }
+
+        var branchSummaries = new List<PipelineBranchRunSummary>(enabledBranches.Count);
+        var summaryByBranch = new Dictionary<PipelineBranchDef, PipelineBranchRunSummary>(ReferenceEqualityComparer.Instance);
+        var mergedQuestions = new List<PipelineQuestionColumn>();
+        var seenQuestions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var branch in enabledBranches)
+        {
+            var effId = branchRuntimeIds[branch];
+            var hasProfile = branchProfiles.TryGetValue(branch, out var resolved);
+            var qCols = hasProfile
+                ? resolved.Profile.Questions.Select(q => new PipelineQuestionColumn
+                {
+                    Name = q.Name,
+                    Kind = q.Kind,
+                    Instructions = q.Instructions
+                }).ToList()
+                : [];
+
+            foreach (var q in qCols)
+            {
+                if (seenQuestions.Add(q.Name))
+                {
+                    mergedQuestions.Add(q);
+                }
+            }
+
+            var summary = new PipelineBranchRunSummary
+            {
+                BranchId = effId,
+                Label = string.IsNullOrWhiteSpace(branch.Label) ? effId : branch.Label,
+                Color = string.IsNullOrWhiteSpace(branch.Color) ? "info" : branch.Color,
+                ProfileKey = hasProfile ? resolved.ProfileKey : null,
+                ProfileName = hasProfile
+                    ? (string.IsNullOrWhiteSpace(resolved.Profile.Name) ? resolved.Profile.Id : resolved.Profile.Name)
+                    : null,
+                SkippedAi = branch.SkipsAi,
+                Threshold = hasProfile ? Math.Clamp(request.ThresholdOverride ?? resolved.Profile.Threshold, 0.0, 1.0) : null,
+                QuestionColumns = qCols
+            };
+            branchSummaries.Add(summary);
+            summaryByBranch[branch] = summary;
+        }
+
+        var firstThreshold = branchSummaries.FirstOrDefault(s => s.Threshold.HasValue)?.Threshold ?? 0.75;
+        var result = new PipelineRunResult
+        {
+            RunId = runId,
+            Timestamp = DateTimeOffset.Now,
+            PipelineKey = pipelineKey,
+            PipelineName = string.IsNullOrWhiteSpace(pipeline.Name) ? pipeline.Id : pipeline.Name,
+            ProfileKey = string.Empty,
+            ProfileId = string.Empty,
+            ProfileName = $"{enabledBranches.Count} branches",
+            HasBranches = true,
+            BranchSummaries = branchSummaries,
+            Mode = mode,
+            DryRun = request.DryRun,
+            Threshold = firstThreshold,
+            Columns = columns,
+            QuestionColumns = mergedQuestions,
+            TotalRecords = inputRecords.Count,
+            FilteredOutCount = filteredOutCount,
+            SkippedCount = skippedCount,
+            Logs = logs
+        };
+
+        // Deterministically evaluate branch assignments for all records (zero AI calls).
+        var assignments = new PipelineBranchDef?[inputRecords.Count];
+        for (var i = 0; i < inputRecords.Count; i++)
+        {
+            assignments[i] = RouteEvaluator.EvaluateBranch(allBranches, inputRecords[i]);
+        }
+
+        (string ContextKind, string ContextText, string ContextPreview, bool Truncated) ResolveBranchContext(PipelineRecord rec, PipelineBranchDef? branch)
+        {
+            if (branch is null || (string.IsNullOrWhiteSpace(branch.ContextTemplate) && string.IsNullOrWhiteSpace(branch.ContextKind)))
+            {
+                return (rec.ContextKind, rec.ContextText, rec.ContextPreview, rec.Truncated);
+            }
+
+            var kind = !string.IsNullOrWhiteSpace(branch.ContextKind)
+                ? (string.Equals(branch.ContextKind, "json", StringComparison.OrdinalIgnoreCase) ? "json" : "text")
+                : rec.ContextKind;
+            var rendered = !string.IsNullOrWhiteSpace(branch.ContextTemplate)
+                ? RecordTemplateRenderer.Render(branch.ContextTemplate, rec, kind)
+                : RecordTemplateRenderer.Render(pipeline.Preprocess?.ContextTemplate, rec, kind);
+            var truncated = false;
+            if (rendered.Length > maxChars)
+            {
+                rendered = rendered[..maxChars];
+                truncated = true;
+            }
+
+            var preview = rendered.Length > 400 ? rendered[..400] : rendered;
+            return (kind, rendered, preview, truncated);
+        }
+
+        if (request.DryRun)
+        {
+            for (var i = 0; i < inputRecords.Count; i++)
+            {
+                var rec = inputRecords[i];
+                var branch = assignments[i];
+                var ctx = ResolveBranchContext(rec, branch);
+
+                if (branch is null)
+                {
+                    result.UnmatchedCount++;
+                    result.SkippedCount++;
+                    result.Records.Add(new PipelineRecordResult
+                    {
+                        RecordId = rec.RecordId,
+                        Index = rec.Index,
+                        Source = rec.Source,
+                        Fields = rec.Fields,
+                        ContextKind = ctx.ContextKind,
+                        ContextText = ctx.ContextText,
+                        ContextPreview = ctx.ContextPreview,
+                        Truncated = ctx.Truncated,
+                        Status = "unmatched",
+                        Note = "No branch condition matched."
+                    });
+                }
+                else
+                {
+                    var effId = branchRuntimeIds[branch];
+                    var label = string.IsNullOrWhiteSpace(branch.Label) ? effId : branch.Label;
+                    var color = string.IsNullOrWhiteSpace(branch.Color) ? "info" : branch.Color;
+                    var resolvedKey = branchProfiles.TryGetValue(branch, out var bp) ? bp.ProfileKey : null;
+                    if (summaryByBranch.TryGetValue(branch, out var summary))
+                    {
+                        summary.RecordCount++;
+                    }
+                    result.ProcessedCount++;
+                    result.Records.Add(new PipelineRecordResult
+                    {
+                        RecordId = rec.RecordId,
+                        Index = rec.Index,
+                        Source = rec.Source,
+                        Fields = rec.Fields,
+                        ContextKind = ctx.ContextKind,
+                        ContextText = ctx.ContextText,
+                        ContextPreview = ctx.ContextPreview,
+                        Truncated = ctx.Truncated,
+                        Status = "ready",
+                        BranchId = effId,
+                        BranchLabel = label,
+                        BranchColor = color,
+                        ProfileKey = resolvedKey,
+                        SkippedAi = branch.SkipsAi ? true : null
+                    });
+                }
+            }
+
+            sw.Stop();
+            result.DurationMs = sw.ElapsedMilliseconds;
+            return result;
+        }
+
+        logs.Add(Log("info", "decision", $"Routing {inputRecords.Count} record(s) deterministically across {enabledBranches.Count} branch(es) ({mode})..."));
+
+        if (onProgress is not null)
+        {
+            await onProgress("start", new
+            {
+                runId,
+                mode,
+                hasBranches = true,
+                branchSummaries = result.BranchSummaries,
+                totalRecords = inputRecords.Count,
+                threshold = firstThreshold,
+                columns = result.Columns,
+                questionColumns = result.QuestionColumns,
+                records = inputRecords.Select((r, idx) => new
+                {
+                    recordId = r.RecordId,
+                    index = r.Index,
+                    source = r.Source,
+                    branchId = assignments[idx]?.Id,
+                    branchLabel = assignments[idx] is { } b ? (string.IsNullOrWhiteSpace(b.Label) ? b.Id : b.Label) : null
+                })
+            });
+        }
+
+        var concurrency = PipelineConcurrency.Resolve(pipeline.Concurrency);
+        result.Concurrency = concurrency;
+        var slots = new PipelineRecordResult?[inputRecords.Count];
+        var stateLock = new object();
+        var progressGate = new SemaphoreSlim(1, 1);
+
+        async Task ReportAsync(string kind, object payload, CancellationToken token)
+        {
+            if (onProgress is null)
+            {
+                return;
+            }
+
+            await progressGate.WaitAsync(token);
+            try
+            {
+                await onProgress(kind, payload);
+            }
+            finally
+            {
+                progressGate.Release();
+            }
+        }
+
+        await ForEachBoundedAsync(inputRecords.Count, concurrency, async (i, token) =>
+        {
+            var rec = inputRecords[i];
+            var branch = assignments[i];
+            await ReportAsync("working", new { recordId = rec.RecordId, index = rec.Index, branchId = branch?.Id }, token);
+
+            PipelineRecordResult recordResult;
+            if (branch is null)
+            {
+                recordResult = new PipelineRecordResult
+                {
+                    RecordId = rec.RecordId,
+                    Index = rec.Index,
+                    Source = rec.Source,
+                    Fields = rec.Fields,
+                    ContextKind = rec.ContextKind,
+                    ContextText = rec.ContextText,
+                    ContextPreview = rec.ContextPreview,
+                    Truncated = rec.Truncated,
+                    Status = "unmatched",
+                    Note = "No branch condition matched."
+                };
+
+                lock (stateLock)
+                {
+                    result.UnmatchedCount++;
+                    result.SkippedCount++;
+                }
+            }
+            else if (branch.SkipsAi)
+            {
+                var effId = branchRuntimeIds[branch];
+                var label = string.IsNullOrWhiteSpace(branch.Label) ? effId : branch.Label;
+                var color = string.IsNullOrWhiteSpace(branch.Color) ? "info" : branch.Color;
+                var ctx = ResolveBranchContext(rec, branch);
+
+                recordResult = new PipelineRecordResult
+                {
+                    RecordId = rec.RecordId,
+                    Index = rec.Index,
+                    Source = rec.Source,
+                    Fields = rec.Fields,
+                    ContextKind = ctx.ContextKind,
+                    ContextText = ctx.ContextText,
+                    ContextPreview = ctx.ContextPreview,
+                    Truncated = ctx.Truncated,
+                    Status = "ok",
+                    BranchId = effId,
+                    BranchLabel = label,
+                    BranchColor = color,
+                    SkippedAi = true
+                };
+
+                lock (stateLock)
+                {
+                    result.ProcessedCount++;
+                    if (summaryByBranch.TryGetValue(branch, out var summary))
+                    {
+                        summary.RecordCount++;
+                        summary.ProcessedCount++;
+                    }
+                }
+            }
+            else
+            {
+                var effId = branchRuntimeIds[branch];
+                var label = string.IsNullOrWhiteSpace(branch.Label) ? effId : branch.Label;
+                var color = string.IsNullOrWhiteSpace(branch.Color) ? "info" : branch.Color;
+                var (resolvedKey, resolvedProfile) = branchProfiles[branch];
+                var ctx = ResolveBranchContext(rec, branch);
+
+                try
+                {
+                    var exec = await _decisionService.ExecuteLoadedProfileAsync(
+                        resolvedKey,
+                        resolvedProfile,
+                        new DecisionExecutionRequest
+                        {
+                            ContextKind = ctx.ContextKind,
+                            ContextText = ctx.ContextText,
+                            Mode = mode,
+                            ThresholdOverride = request.ThresholdOverride
+                        },
+                        token);
+
+                    TryRecordHistory(exec, ctx.ContextKind, ctx.ContextText, rec.Source, resolvedProfile.Name);
+
+                    var failed = !string.IsNullOrEmpty(exec.ErrorKind);
+                    recordResult = new PipelineRecordResult
+                    {
+                        RecordId = rec.RecordId,
+                        Index = rec.Index,
+                        Source = rec.Source,
+                        Fields = rec.Fields,
+                        ContextKind = ctx.ContextKind,
+                        ContextText = ctx.ContextText,
+                        ContextPreview = ctx.ContextPreview,
+                        Truncated = ctx.Truncated,
+                        Status = failed ? "error" : "ok",
+                        Note = failed ? $"{exec.ErrorKind}: {exec.ErrorMessage}" : null,
+                        BranchId = effId,
+                        BranchLabel = label,
+                        BranchColor = color,
+                        ProfileKey = resolvedKey,
+                        Execution = exec
+                    };
+
+                    lock (stateLock)
+                    {
+                        if (summaryByBranch.TryGetValue(branch, out var summary))
+                        {
+                            summary.RecordCount++;
+                            if (failed)
+                            {
+                                summary.ErrorCount++;
+                            }
+                            else
+                            {
+                                summary.ProcessedCount++;
+                                summary.RouteCounts[exec.Route] = summary.RouteCounts.GetValueOrDefault(exec.Route) + 1;
+                            }
+                        }
+
+                        if (failed)
+                        {
+                            result.ErrorCount++;
+                        }
+                        else
+                        {
+                            result.ProcessedCount++;
+                            result.RouteCounts[exec.Route] = result.RouteCounts.GetValueOrDefault(exec.Route) + 1;
+                        }
+                    }
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    recordResult = new PipelineRecordResult
+                    {
+                        RecordId = rec.RecordId,
+                        Index = rec.Index,
+                        Source = rec.Source,
+                        Fields = rec.Fields,
+                        ContextKind = ctx.ContextKind,
+                        ContextText = ctx.ContextText,
+                        ContextPreview = ctx.ContextPreview,
+                        Truncated = ctx.Truncated,
+                        Status = "error",
+                        Note = ex.Message,
+                        BranchId = effId,
+                        BranchLabel = label,
+                        BranchColor = color,
+                        ProfileKey = resolvedKey
+                    };
+
+                    lock (stateLock)
+                    {
+                        result.ErrorCount++;
+                        if (summaryByBranch.TryGetValue(branch, out var summary))
+                        {
+                            summary.RecordCount++;
+                            summary.ErrorCount++;
+                        }
+                    }
+                }
+            }
+
+            slots[i] = recordResult;
+            await ReportAsync("record", recordResult, token);
+        }, cancellationToken);
+
+        result.Records.AddRange(slots.Where(r => r is not null)!);
+
+        if (request.AutoRunPostActions)
+        {
+            var approvedSet = new HashSet<string>(request.ApprovedActionIds ?? [], StringComparer.OrdinalIgnoreCase);
+
+            foreach (var branch in enabledBranches)
+            {
+                if (branch.PostActions is not { Count: > 0 })
+                {
+                    continue;
+                }
+
+                var branchRecords = new List<PipelineRecordResult>();
+                for (var i = 0; i < inputRecords.Count; i++)
+                {
+                    if (ReferenceEquals(assignments[i], branch) && slots[i] is { } slotRec)
+                    {
+                        branchRecords.Add(slotRec);
+                    }
+                }
+
+                var visitedProfiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (branchProfiles.TryGetValue(branch, out var bp))
+                {
+                    visitedProfiles.Add(bp.ProfileKey);
+                }
+
+                await RunPostActionTreeAsync(
+                    branch.PostActions,
+                    branchRecords,
+                    parentActionId: null,
+                    mode,
+                    request.ThresholdOverride,
+                    request.AllowAutoScripts,
+                    approvedSet,
+                    visitedProfiles,
+                    chainDepth: 1,
+                    logs,
+                    result.PostActionResults,
+                    cancellationToken,
+                    concurrency,
+                    branchId: branchRuntimeIds[branch],
+                    isAiSkipBranch: branch.SkipsAi);
+            }
+
+            var globalCompleteActions = (pipeline.PostActions ?? [])
+                .Where(a => string.Equals(a.Trigger, "complete", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (globalCompleteActions.Count > 0)
+            {
+                await RunPostActionTreeAsync(
+                    globalCompleteActions,
+                    result.Records,
+                    parentActionId: null,
+                    mode,
+                    request.ThresholdOverride,
+                    request.AllowAutoScripts,
+                    approvedSet,
+                    visitedProfiles: new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+                    chainDepth: 1,
+                    logs,
+                    result.PostActionResults,
+                    cancellationToken,
+                    concurrency,
+                    branchId: null,
+                    isAiSkipBranch: false);
+            }
+        }
+
+        sw.Stop();
+        result.DurationMs = sw.ElapsedMilliseconds;
+        logs.Add(Log("info", "decision", $"Branched pipeline completed in {result.DurationMs} ms (processed={result.ProcessedCount}, unmatched={result.UnmatchedCount}, errors={result.ErrorCount})."));
+
+        try
+        {
+            _runStore.SaveRun(result);
+        }
+        catch
+        {
+            // Run persistence is best-effort.
+        }
+
+        return result;
+    }
+
     public async Task<(PipelinePostActionRunResult ActionResult, List<PipelineRecordResult> UpdatedRecords, List<PipelinePostActionRunResult> ChildActionResults)> ExecutePostActionAsync(
         PipelinePostActionExecuteRequest request,
         CancellationToken cancellationToken = default)
     {
         var logs = new List<PipelineLogEntry>();
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var matching = SelectMatchingRecords(request.Action, request.Records, request.ParentActionId);
-        if (matching.Count == 0 && request.Records.Count > 0 && string.Equals(request.Action.Trigger, "complete", StringComparison.OrdinalIgnoreCase))
+        var scopedRecords = !string.IsNullOrWhiteSpace(request.BranchId)
+            ? request.Records.Where(r => string.Equals(r.BranchId, request.BranchId, StringComparison.OrdinalIgnoreCase)).ToList()
+            : request.Records;
+        var isAiSkipBranch = !string.IsNullOrWhiteSpace(request.BranchId)
+            && scopedRecords.Any(r => r.SkippedAi == true)
+            && scopedRecords.All(r => r.Execution is null);
+        var matching = SelectMatchingRecords(request.Action, scopedRecords, request.ParentActionId, isAiSkipBranch);
+        if (matching.Count == 0 && scopedRecords.Count > 0 && string.Equals(request.Action.Trigger, "complete", StringComparison.OrdinalIgnoreCase))
         {
-            matching = request.Records;
+            matching = scopedRecords
+                .Where(r => string.Equals(r.Status, "ok", StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
         // Fallback for pre-filtered chained target records when caller did not pass parentActionId:
-        if (matching.Count == 0 && request.Records.Count > 0 && string.IsNullOrWhiteSpace(request.ParentActionId) && !string.IsNullOrWhiteSpace(request.Action.RouteId))
+        if (matching.Count == 0 && scopedRecords.Count > 0 && string.IsNullOrWhiteSpace(request.ParentActionId) && !string.IsNullOrWhiteSpace(request.Action.RouteId))
         {
-            matching = request.Records
+            matching = scopedRecords
                 .Where(r =>
                 {
                     var lastChained = r.ChainedResults.LastOrDefault()?.Execution;
@@ -708,9 +1317,14 @@ public sealed class PipelineExecutionService
         }
 
         // For manual/ad-hoc execution on explicitly passed records, if route filter had 0 matches because caller passed pre-selected rows:
-        if (matching.Count == 0 && request.Records.Count > 0 && string.IsNullOrWhiteSpace(request.Action.RouteId))
+        if (matching.Count == 0
+            && scopedRecords.Count > 0
+            && string.IsNullOrWhiteSpace(request.Action.RouteId)
+            && !string.Equals(request.Action.Trigger, "complete", StringComparison.OrdinalIgnoreCase))
         {
-            matching = request.Records;
+            matching = scopedRecords
+                .Where(r => string.Equals(r.Status, "ok", StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
         var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
@@ -725,7 +1339,8 @@ public sealed class PipelineExecutionService
             chainDepth: 1,
             logs,
             cancellationToken,
-            concurrency);
+            concurrency,
+            branchId: request.BranchId);
 
         var childResults = new List<PipelinePostActionRunResult>();
         if (string.Equals(actionResult.Status, "ok", StringComparison.OrdinalIgnoreCase)
@@ -745,7 +1360,8 @@ public sealed class PipelineExecutionService
                 logs,
                 childResults,
                 cancellationToken,
-                concurrency);
+                concurrency,
+                branchId: request.BranchId);
         }
 
         if (!string.IsNullOrWhiteSpace(request.RunId))
@@ -764,7 +1380,9 @@ public sealed class PipelineExecutionService
 
                 foreach (var resItem in new[] { actionResult }.Concat(childResults))
                 {
-                    var existingIdx = savedRun.PostActionResults.FindIndex(p => string.Equals(p.ActionId, resItem.ActionId, StringComparison.OrdinalIgnoreCase));
+                    var existingIdx = savedRun.PostActionResults.FindIndex(p =>
+                        string.Equals(p.ActionId, resItem.ActionId, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(p.BranchId ?? string.Empty, resItem.BranchId ?? string.Empty, StringComparison.OrdinalIgnoreCase));
                     if (existingIdx >= 0)
                     {
                         savedRun.PostActionResults[existingIdx] = resItem;
@@ -829,6 +1447,10 @@ public sealed class PipelineExecutionService
                 Truncated = rec.Truncated,
                 Status = string.IsNullOrEmpty(exec.ErrorKind) ? "ok" : "error",
                 Note = string.IsNullOrEmpty(exec.ErrorKind) ? null : $"{exec.ErrorKind}: {exec.ErrorMessage}",
+                BranchId = rec.BranchId,
+                BranchLabel = rec.BranchLabel,
+                BranchColor = rec.BranchColor,
+                ProfileKey = string.IsNullOrWhiteSpace(rec.BranchId) ? null : profileKey,
                 Execution = exec
             };
         }, cancellationToken);
@@ -845,15 +1467,6 @@ public sealed class PipelineExecutionService
             warnings.Add("Pipeline id is empty.");
         }
 
-        if (string.IsNullOrWhiteSpace(pipeline.ProfileKey))
-        {
-            warnings.Add("profileKey is empty. Select a target decision profile.");
-        }
-        else if (_profileStore.GetProfile(pipeline.ProfileKey) is null)
-        {
-            warnings.Add($"Target decision profile '{pipeline.ProfileKey}' does not exist.");
-        }
-
         var sourceType = (pipeline.Input?.SourceType ?? "folder").Trim().ToLowerInvariant();
         if (sourceType is "script" || (pipeline.Preprocess?.Enabled ?? false))
         {
@@ -867,6 +1480,117 @@ public sealed class PipelineExecutionService
         if (sourceType == "folder" && string.IsNullOrWhiteSpace(pipeline.Input?.FolderPath))
         {
             warnings.Add("input.folderPath is empty.");
+        }
+
+        if (pipeline.HasBranches)
+        {
+            var branches = pipeline.Branches ?? [];
+            var enabledBranches = branches.Where(b => b.Enabled).ToList();
+            if (enabledBranches.Count == 0)
+            {
+                warnings.Add("branches has no enabled branch.");
+            }
+
+            var seenBranchIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenActionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var defaultBranchCount = 0;
+
+            static bool IsBranchConditionEmpty(DecisionRouteCondition? c, int depth = 0)
+            {
+                if (c is null || depth >= 16) return true;
+                if (c.IsDefault) return false;
+                if (c.IsCompound)
+                {
+                    if (c.All is { Count: > 0 } && c.All.Any(child => IsBranchConditionEmpty(child, depth + 1))) return true;
+                    if (c.Any is { Count: > 0 } && c.Any.Any(child => IsBranchConditionEmpty(child, depth + 1))) return true;
+                    return false;
+                }
+                return string.IsNullOrWhiteSpace(c.Input) && string.IsNullOrWhiteSpace(c.Question);
+            }
+
+            foreach (var branch in branches)
+            {
+                if (string.IsNullOrWhiteSpace(branch.Id))
+                {
+                    warnings.Add("A branch has an empty id.");
+                }
+                else if (!seenBranchIds.Add(branch.Id))
+                {
+                    warnings.Add($"Duplicate branch id '{branch.Id}'.");
+                }
+
+                if (!branch.Enabled)
+                {
+                    continue;
+                }
+
+                var bLabel = string.IsNullOrWhiteSpace(branch.Id) ? "(unnamed)" : branch.Id;
+                if (branch.Condition?.IsDefault == true)
+                {
+                    defaultBranchCount++;
+                    if (defaultBranchCount > 1)
+                    {
+                        warnings.Add($"Branch '{bLabel}' is an extra default branch (only the first default branch is reachable).");
+                    }
+                }
+
+                if (IsBranchConditionEmpty(branch.Condition))
+                {
+                    warnings.Add($"Branch '{bLabel}' has an empty condition.");
+                }
+                else if (branch.Condition is not null)
+                {
+                    var questionRefs = branch.Condition.ReferencedQuestions().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    if (questionRefs.Count > 0)
+                    {
+                        warnings.Add($"Branch '{bLabel}' condition references AI question(s) ({string.Join(", ", questionRefs)}); branch conditions can only read input fields.");
+                    }
+                }
+
+                HashSet<string>? branchRouteIds = null;
+                var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (!branch.SkipsAi)
+                {
+                    var branchProfileDoc = _profileStore.GetProfile(branch.ProfileKey!);
+                    if (branchProfileDoc is null)
+                    {
+                        warnings.Add($"Branch '{bLabel}' target decision profile '{branch.ProfileKey}' does not exist.");
+                    }
+                    else
+                    {
+                        branchRouteIds = new HashSet<string>(branchProfileDoc.Profile.Routes.Select(r => r.Id), StringComparer.OrdinalIgnoreCase);
+                        visited.Add(branchProfileDoc.ProfileKey);
+                    }
+                }
+
+                ValidatePostActions(branch.PostActions ?? [], branchRouteIds, visited, warnings, isAiSkipBranch: branch.SkipsAi, seenActionIds: seenActionIds);
+            }
+
+            foreach (var act in (pipeline.PostActions ?? []).Where(a => a.Enabled && !string.Equals(a.ActionType, "none", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (!string.Equals(act.Trigger, "complete", StringComparison.OrdinalIgnoreCase))
+                {
+                    warnings.Add($"Top-level post-action '{act.Id}' uses trigger='{act.Trigger}'; when branches are configured, put route actions inside each branch and use top-level postActions only for trigger='complete'.");
+                }
+            }
+
+            ValidatePostActions(
+                (pipeline.PostActions ?? []).Where(a => string.Equals(a.Trigger, "complete", StringComparison.OrdinalIgnoreCase)),
+                routeIds: null,
+                visitedProfiles: new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+                warnings,
+                seenActionIds: seenActionIds);
+
+            return warnings;
+        }
+
+        if (string.IsNullOrWhiteSpace(pipeline.ProfileKey))
+        {
+            warnings.Add("profileKey is empty. Select a target decision profile.");
+        }
+        else if (_profileStore.GetProfile(pipeline.ProfileKey) is null)
+        {
+            warnings.Add($"Target decision profile '{pipeline.ProfileKey}' does not exist.");
         }
 
         var profileDoc = string.IsNullOrWhiteSpace(pipeline.ProfileKey) ? null : _profileStore.GetProfile(pipeline.ProfileKey);
@@ -888,7 +1612,9 @@ public sealed class PipelineExecutionService
         IEnumerable<PipelinePostActionDef> actions,
         HashSet<string>? routeIds,
         HashSet<string> visitedProfiles,
-        List<string> warnings)
+        List<string> warnings,
+        bool isAiSkipBranch = false,
+        HashSet<string>? seenActionIds = null)
     {
         foreach (var act in actions)
         {
@@ -897,15 +1623,32 @@ public sealed class PipelineExecutionService
                 continue;
             }
 
+            if (seenActionIds is not null && !string.IsNullOrWhiteSpace(act.Id) && !seenActionIds.Add(act.Id))
+            {
+                warnings.Add($"Duplicate post-action id '{act.Id}' across pipeline.");
+            }
+
             if (string.Equals(act.Trigger, "route", StringComparison.OrdinalIgnoreCase))
             {
-                if (string.IsNullOrWhiteSpace(act.RouteId))
+                if (isAiSkipBranch)
                 {
-                    warnings.Add($"Post-action '{act.Id}' has trigger='route' but routeId is empty.");
+                    if (!string.IsNullOrWhiteSpace(act.RouteId)
+                        && !string.Equals(act.RouteId, "skipped", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(act.RouteId, "branch", StringComparison.OrdinalIgnoreCase))
+                    {
+                        warnings.Add($"Post-action '{act.Id}' is in an AI-skip branch but uses trigger='route' with routeId='{act.RouteId}'; use trigger='complete' instead.");
+                    }
                 }
-                else if (routeIds is not null && !routeIds.Contains(act.RouteId))
+                else
                 {
-                    warnings.Add($"Post-action '{act.Id}' references unknown routeId '{act.RouteId}'.");
+                    if (string.IsNullOrWhiteSpace(act.RouteId))
+                    {
+                        warnings.Add($"Post-action '{act.Id}' has trigger='route' but routeId is empty.");
+                    }
+                    else if (routeIds is not null && !routeIds.Contains(act.RouteId))
+                    {
+                        warnings.Add($"Post-action '{act.Id}' references unknown routeId '{act.RouteId}'.");
+                    }
                 }
             }
 
@@ -934,7 +1677,7 @@ public sealed class PipelineExecutionService
                             var childRouteIds = new HashSet<string>(
                                 targetDoc.Profile.Routes.Select(r => r.Id),
                                 StringComparer.OrdinalIgnoreCase);
-                            ValidatePostActions(act.PostActions, childRouteIds, branchVisited, warnings);
+                            ValidatePostActions(act.PostActions, childRouteIds, branchVisited, warnings, isAiSkipBranch: false, seenActionIds: seenActionIds);
                         }
                     }
                 }
@@ -994,17 +1737,20 @@ public sealed class PipelineExecutionService
         List<PipelineLogEntry> logs,
         List<PipelinePostActionRunResult> resultsCollector,
         CancellationToken cancellationToken,
-        int concurrency = 1)
+        int concurrency = 1,
+        string? branchId = null,
+        bool isAiSkipBranch = false)
     {
         foreach (var action in actions.Where(a => a.Enabled && !string.Equals(a.ActionType, "none", StringComparison.OrdinalIgnoreCase)))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var matching = SelectMatchingRecords(action, candidateRecords, parentActionId);
+            var matching = SelectMatchingRecords(action, candidateRecords, parentActionId, isAiSkipBranch);
             if (matching.Count == 0)
             {
                 resultsCollector.Add(new PipelinePostActionRunResult
                 {
                     ActionId = action.Id,
+                    BranchId = branchId,
                     Description = action.Description,
                     Trigger = action.Trigger,
                     RouteId = action.RouteId,
@@ -1028,7 +1774,8 @@ public sealed class PipelineExecutionService
                 chainDepth,
                 logs,
                 cancellationToken,
-                concurrency);
+                concurrency,
+                branchId: branchId);
 
             resultsCollector.Add(actionRes);
 
@@ -1049,12 +1796,42 @@ public sealed class PipelineExecutionService
                     logs,
                     resultsCollector,
                     cancellationToken,
-                    concurrency);
+                    concurrency,
+                    branchId: branchId,
+                    isAiSkipBranch: false);
             }
         }
     }
 
     private async Task<PipelinePostActionRunResult> RunSinglePostActionInternalAsync(
+        PipelinePostActionDef action,
+        List<PipelineRecordResult> matchingRecords,
+        string mode,
+        double? thresholdOverride,
+        bool allowUnconfirmedScript,
+        HashSet<string> visitedProfiles,
+        int chainDepth,
+        List<PipelineLogEntry> logs,
+        CancellationToken cancellationToken,
+        int concurrency = 1,
+        string? branchId = null)
+    {
+        var result = await RunSinglePostActionCoreAsync(
+            action,
+            matchingRecords,
+            mode,
+            thresholdOverride,
+            allowUnconfirmedScript,
+            visitedProfiles,
+            chainDepth,
+            logs,
+            cancellationToken,
+            concurrency);
+        result.BranchId = branchId;
+        return result;
+    }
+
+    private async Task<PipelinePostActionRunResult> RunSinglePostActionCoreAsync(
         PipelinePostActionDef action,
         List<PipelineRecordResult> matchingRecords,
         string mode,
@@ -1386,7 +2163,8 @@ public sealed class PipelineExecutionService
     private static List<PipelineRecordResult> SelectMatchingRecords(
         PipelinePostActionDef action,
         List<PipelineRecordResult> records,
-        string? parentActionId = null)
+        string? parentActionId = null,
+        bool isAiSkipBranch = false)
     {
         DecisionExecutionResult? ResolveExecution(PipelineRecordResult rec)
         {
@@ -1403,9 +2181,28 @@ public sealed class PipelineExecutionService
         {
             return records.Where(r =>
             {
+                if (string.IsNullOrWhiteSpace(parentActionId) && r.SkippedAi == true)
+                {
+                    return string.Equals(r.Status, "ok", StringComparison.OrdinalIgnoreCase);
+                }
+
                 var exec = ResolveExecution(r);
                 return exec is not null && string.IsNullOrEmpty(exec.ErrorKind);
             }).ToList();
+        }
+
+        if (isAiSkipBranch && string.IsNullOrWhiteSpace(parentActionId))
+        {
+            if (string.IsNullOrWhiteSpace(action.RouteId)
+                || string.Equals(action.RouteId, "skipped", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(action.RouteId, "branch", StringComparison.OrdinalIgnoreCase))
+            {
+                return records
+                    .Where(r => r.SkippedAi == true && string.Equals(r.Status, "ok", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
+
+            return [];
         }
 
         if (string.IsNullOrWhiteSpace(action.RouteId))
@@ -1437,6 +2234,13 @@ public sealed class PipelineExecutionService
             ["_primaryProbability"] = rec.Execution?.PrimaryProbability,
             ["_answers"] = rec.Execution?.Answers
         };
+        if (!string.IsNullOrWhiteSpace(rec.BranchId))
+        {
+            dict["_branch"] = rec.BranchId;
+            dict["_branchLabel"] = rec.BranchLabel;
+            dict["_profileKey"] = rec.ProfileKey;
+            dict["_skippedAi"] = rec.SkippedAi == true;
+        }
         if (rec.ChainedResults.Count > 0)
         {
             var last = rec.ChainedResults[^1];

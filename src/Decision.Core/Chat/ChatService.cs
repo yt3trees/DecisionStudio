@@ -502,8 +502,9 @@ public sealed class ChatService
           (threshold / warnBand) to the primary question, picks the first matching route from top to bottom,
           manages unit tests (Tests tab), and lets users test single inputs (Try tab).
         - Pipelines screen: configures end-to-end batch workflows (input source, PowerShell/Python preprocessing
-          script & {{field}} contextTemplate, target profileKey, concurrency (records judged at once),
-          postActions, tableConfig, and schedule).
+          script & {{field}} contextTemplate, target profileKey OR deterministic conditional branches[] after Step 2
+          that route records to multiple Step 3 profiles or AI-skip direct postActions without calling any model,
+          concurrency (records judged at once), postActions, tableConfig, and schedule).
 
         # How the app works with you
         - Each user message starts with a [Screen] block showing the active screen, open tab/node, selected

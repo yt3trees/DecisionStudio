@@ -218,7 +218,7 @@ public sealed class McpServerHost
         tools.Add(new JsonObject
         {
             ["name"] = "propose_decision_pipeline",
-            ["description"] = "Hands a complete pipeline definition (.pipeline.json: input, preprocess script/template, profileKey, postActions, tableConfig, schedule) to the user as a proposal. The GUI shows the diff and applies it to the Pipeline editor as unsaved edits. Nothing is written to disk.",
+            ["description"] = "Hands a complete pipeline definition (.pipeline.json: input, preprocess script/template, profileKey or conditional branches[], postActions, tableConfig, schedule) to the user as a proposal. The GUI shows the diff and applies it to the Pipeline editor as unsaved edits. Nothing is written to disk.",
             ["inputSchema"] = new JsonObject
             {
                 ["type"] = "object",
@@ -226,7 +226,7 @@ public sealed class McpServerHost
                 ["properties"] = new JsonObject
                 {
                     ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Pipeline key (e.g. design-review or folder/design-review). Use the current key when editing an existing pipeline." },
-                    ["pipeline"] = new JsonObject { ["type"] = "object", ["description"] = "Complete PipelineDefinition JSON (id, name, description, profileKey, input, preprocess, postActions, tableConfig, schedule, concurrency)" },
+                    ["pipeline"] = new JsonObject { ["type"] = "object", ["description"] = "Complete PipelineDefinition JSON (id, name, description, profileKey, optional branches[], input, preprocess, postActions, tableConfig, schedule, concurrency, stepNotes)" },
                     ["summary"] = new JsonObject { ["type"] = "string", ["description"] = "One or two sentences, in the user's language, on what changed and why" }
                 }
             }
@@ -589,7 +589,7 @@ public sealed class McpServerHost
             new JsonObject
             {
                 ["name"] = "save_decision_pipeline",
-                ["description"] = "Creates or updates a pipeline (.pipeline.json) with input source, PowerShell/Python preprocess script, {{field}} prompt template, target profileKey, and postActions.",
+                ["description"] = "Creates or updates a pipeline (.pipeline.json) with input source, PowerShell/Python preprocess script, {{field}} prompt template, target profileKey (or deterministic branches[]), and postActions.",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
@@ -960,8 +960,8 @@ public sealed class McpServerHost
                 andOrExample = "{ \"all\": [ { \"question\": \"needsEscalation\", \"operator\": \"gte\", \"useProfileThreshold\": true }, { \"any\": [ { \"question\": \"urgency\", \"operator\": \"eq\", \"stringValue\": \"High\" }, { \"question\": \"category\", \"operator\": \"eq\", \"stringValue\": \"billing\" } ] } ] }",
                 andOrNotes = "Sub-conditions use the same leaf form and can nest all/any. If a node has both all and any, both must hold.",
                 uncertainty = "{ \"question\": \"<qName>\", \"field\": \"confidence|margin|tied\", \"operator\": \"lt\", \"value\": 0.7 } compares how sure the model is instead of its value. field: value (default: boolean probability / score value / choice confidence), confidence (top answer certainty; boolean = max(p, 1-p)), margin (top-1 minus top-2 probability; boolean = |2p-1|), tied (1 when tied, else 0). Use it for an 'unsure -> review' route placed before the value-based routes.",
-                inputValue = "{ \"input\": \"checks.totalMatches\", \"operator\": \"eq\", \"stringValue\": \"false\" } reads a field of a JSON input (dot path, array indexes allowed) instead of an answer, with no model involved. Booleans compare as \"true\"/\"false\" strings or 1/0, arrays by length (e.g. { \"input\": \"checks.missingFields\", \"operator\": \"gte\", \"value\": 1 }), missing or null never matches. Only works when the input is JSON (contextKind json).",
-                deterministicFirst = "Decision models are weak at arithmetic, counting, date comparison and duplicate detection. Compute those in pipeline preprocessing, put the results into the JSON input (e.g. checks.*), and route on them with input conditions. Ask the model only for judgement (suspicious wording, intent, category).",
+                inputValue = "{ \"input\": \"checks.totalMatches\", \"operator\": \"eq\", \"stringValue\": \"false\" } reads a field of a JSON input (dot path, array indexes allowed) instead of an answer, with no model involved. Operators: eq/neq/contains/not_contains for stringValue, gte/gt/lte/lt/eq/neq for numeric value. Booleans compare as \"true\"/\"false\" strings or 1/0, arrays by length (e.g. { \"input\": \"checks.missingFields\", \"operator\": \"gte\", \"value\": 1 }), missing or null never matches. In profile routes this works when the input is JSON (contextKind json); in pipeline branches[] it reads preprocessed record.fields (and _source/_recordId/_index) plus JSON contextText.",
+                deterministicFirst = "Decision models are weak at arithmetic, counting, date comparison and duplicate detection. Compute those in pipeline preprocessing, put the results into the JSON input (e.g. checks.*), and route on them with input conditions (or pipeline branches[] before Step 3). Ask the model only for judgement (suspicious wording, intent, category).",
                 defaultRoute = "{ \"isDefault\": true }",
                 colors = new[] { "danger", "warn", "success", "info", "purple" }
             },
@@ -990,8 +990,25 @@ public sealed class McpServerHost
             {
                 overview = "Optional free-text memos for people editing the files. They are display only: never sent to a decision model, never returned on results, and never change routing or runs.",
                 profile = "question.note and route.note (shown on the Edit tab cards and as a pen mark on the flow diagram). Do not confuse route.note with route.description, which is returned to agents as routeDescription.",
-                pipeline = "pipeline.stepNotes { input, preprocess, decision, post } for the fixed steps, and postAction.note on each post-process action (also inside nested postActions). The flow canvas shows them under the nodes.",
+                pipeline = "pipeline.stepNotes { input, preprocess, decision, post } for the fixed steps, branch.note on each conditional branch, and postAction.note on each post-process action (also inside nested postActions). The flow canvas shows them under the nodes.",
                 authoring = "Keep memos short. Put rationale, owners, open questions or caveats there instead of in instructions, descriptions or templates. Omit the key when empty."
+            },
+            pipelineBranches = new
+            {
+                overview = "Optional pipeline.branches[] evaluates deterministic input conditions right after Step 2 (preprocess) without calling any AI model, routing each record to the first matching enabled branch. Each branch targets its own decision profileKey (with optional contextKind/contextTemplate override) OR omits/nulls profileKey to skip AI completely and run its postActions directly.",
+                schema = new
+                {
+                    id = "Unique branch id (e.g. 'auto-skip', 'travel', 'default')",
+                    label = "Display name shown on the flow and results",
+                    color = "info | success | warn | danger | purple",
+                    enabled = true,
+                    note = "Optional display-only memo",
+                    condition = "DecisionRouteCondition using only input paths (dot-path into record.fields, _source/_recordId/_index, or JSON contextText), operators eq/neq/contains/not_contains/gte/gt/lte/lt, nested all/any, or { isDefault: true }. Never reference AI questions.",
+                    profileKey = "Target profile key for this branch, or null/empty to skip AI completely",
+                    contextKind = "Optional 'text' | 'json' override for this branch",
+                    contextTemplate = "Optional {{field}} template override for this branch",
+                    postActions = "Post-actions scoped to records in this branch (for AI-skip branches, use trigger:'complete'). Top-level pipeline.postActions with trigger:'complete' still run across all non-error matched records (including AI-skip) after all branches finish."
+                }
             },
             decisionEngines = new
             {
@@ -1517,9 +1534,11 @@ public sealed class McpServerHost
             name = d.Pipeline.Name,
             description = d.Pipeline.Description,
             profileKey = d.Pipeline.ProfileKey,
+            hasBranches = d.Pipeline.HasBranches,
+            branchCount = d.Pipeline.Branches?.Count ?? 0,
             sourceType = d.Pipeline.Input.SourceType,
             preprocessEnabled = d.Pipeline.Preprocess.Enabled,
-            postActionCount = d.Pipeline.PostActions.Count
+            postActionCount = d.Pipeline.PostActions.Count + (d.Pipeline.Branches?.Sum(b => b.PostActions.Count) ?? 0)
         });
         return BuildToolTextSuccess(id, JsonSerializer.Serialize(payload, JsonOptions), isError: false);
     }

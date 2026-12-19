@@ -230,6 +230,8 @@ Jev は日本語の品質が英語より低いため、テストで確かめて�
 
 パイプライン定義の最上位に `"concurrency": 8` のように書くと、判定ステップと連鎖プロファイルで同時に判定する件数を指定できます (省略時 4、1〜64)。Jev のような速い判定モデルで大量のレコードを回すときは上げ、判定 API が `rateLimited` を返すときは下げてください。保存される結果は、終わった順ではなく入力順に並びます。
 
+STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定プロファイル) または AI スキップ (直接後続処理) へ振り分けたいときは、パイプライン最上位に `"branches": [ ... ]` を指定します。各ブランチは `condition` (`input` パス・数値/文字列比較・`contains`/`not_contains`・`all`/`any`・`isDefault`)、`profileKey` (空または `null` で AI スキップ)、任意の `contextKind`/`contextTemplate` 上書き、`note`、配下の `postActions` を持ちます。全体共通の `trigger: "complete"` アクションはトップレベル `postActions` に置きます (例: `pipelines/Sample/multi-branch-triage-sample.pipeline.json`)。
+
 ## アプリ改修時の必須ルール (AI チャット編集対応の担保)
 
 Decision Studio の GUI 画面・タブ・編集可能項目・データモデルを追加・変更するときは、必ず同じ変更の中でアプリ内 AI チャットからもその画面や項目を読み取り・編集提案できるように同期してください。アプリ本体の改修にチャット側が追いつかない状態を残してはいけません。

@@ -1129,12 +1129,44 @@
   const run = { active: false, total: 0, order: [], working: new Set(), startedAt: 0, endedAt: 0, done: 0 };
   let resultsView = localStorage.getItem('ds.pipeResultsView') === 'board' ? 'board' : 'table';
 
+  function activePipelineBranchProfileKey() {
+    const ps = P()?.state;
+    if (!ps) return '';
+    const rr = ps.runResult;
+    const hasB = !!(rr?.hasBranches || (ps.pipeline?.branches && ps.pipeline.branches.length));
+    if (!hasB) return ps.pipeline?.profileKey || '';
+    const filter = ps.resultBranchFilter || '';
+    if (filter && filter !== '__unmatched__') {
+      const s = (rr?.branchSummaries || []).find(x => (x.branchId || '').toLowerCase() === filter.toLowerCase());
+      if (s) return s.profileKey || '';
+      const b = (ps.pipeline?.branches || []).find(x => (x.id || '').toLowerCase() === filter.toLowerCase());
+      return b?.profileKey || '';
+    }
+    const aiKeys = new Set(
+      ((rr?.branchSummaries?.length ? rr.branchSummaries : (ps.pipeline?.branches || [])) || [])
+        .map(x => x.profileKey)
+        .filter(Boolean)
+    );
+    return aiKeys.size === 1 ? Array.from(aiKeys)[0] : '';
+  }
+
   function pipelineProfile() {
     const ps = P()?.state;
     if (!ps) return null;
-    const key = ps.pipeline?.profileKey;
+    const key = activePipelineBranchProfileKey();
+    if (!key) return null;
     if (state.doc && state.doc.profileKey === key) return state.doc.profile;
     return P().getProfileByKey(key) || null;
+  }
+
+  function scopedPipelineRecords(rr) {
+    const recs = rr?.records || [];
+    const filter = P()?.state?.resultBranchFilter || '';
+    if (!filter || !rr?.hasBranches) return recs.map((rec, idx) => ({ rec, idx }));
+    return recs.map((rec, idx) => ({ rec, idx })).filter(({ rec }) => {
+      if (filter === '__unmatched__') return rec.status === 'unmatched' || !rec.branchId;
+      return (rec.branchId || '').toLowerCase() === filter.toLowerCase();
+    });
   }
 
   async function runPipelineStream(body, signal) {
@@ -1167,6 +1199,7 @@
         Object.assign(run, { active: true, total: d.totalRecords, order: d.records || [], working: new Set(), startedAt: performance.now(), endedAt: 0, done: 0 });
         ps.runResult = {
           runId: d.runId, mode: d.mode, threshold: d.threshold, columns: d.columns || [], questionColumns: d.questionColumns || [],
+          hasBranches: !!d.hasBranches, branchSummaries: d.branchSummaries || null, unmatchedCount: 0,
           records: [], routeCounts: {}, processedCount: 0, errorCount: 0, totalRecords: d.totalRecords, durationMs: 0, postActionResults: [], logs: []
         };
         ps.selectedRecordIds?.clear();
@@ -1185,10 +1218,26 @@
           if (typeof ps.selectedRecordIndex === 'number' && ps.selectedRecordIndex >= at) ps.selectedRecordIndex++;
         }
         run.done = rr.records.length;
-        if (d.status === 'ok' && d.execution) {
+        const bSum = d.branchId && rr.branchSummaries
+          ? rr.branchSummaries.find(s => (s.branchId || '').toLowerCase() === d.branchId.toLowerCase())
+          : null;
+        if (bSum) bSum.recordCount = (bSum.recordCount || 0) + 1;
+        if (d.status === 'ok') {
           rr.processedCount++;
-          rr.routeCounts[d.execution.route] = (rr.routeCounts[d.execution.route] || 0) + 1;
-        } else rr.errorCount++;
+          if (bSum) bSum.processedCount = (bSum.processedCount || 0) + 1;
+          if (d.execution) {
+            rr.routeCounts[d.execution.route] = (rr.routeCounts[d.execution.route] || 0) + 1;
+            if (bSum) {
+              bSum.routeCounts = bSum.routeCounts || {};
+              bSum.routeCounts[d.execution.route] = (bSum.routeCounts[d.execution.route] || 0) + 1;
+            }
+          }
+        } else if (d.status === 'unmatched') {
+          rr.unmatchedCount = (rr.unmatchedCount || 0) + 1;
+        } else {
+          rr.errorCount++;
+          if (bSum) bSum.errorCount = (bSum.errorCount || 0) + 1;
+        }
         run.working.delete(d.recordId);
         paint();
       } else if (ev.type === 'done') {
@@ -1223,8 +1272,10 @@
   async function gateLiveRun() {
     const ps = P()?.state;
     if (!ps || state.mode !== 'live') return true;
+    const hasBranches = Array.isArray(ps.pipeline?.branches) && ps.pipeline.branches.length > 0;
     let records = ps.previewResult?.success ? ps.previewResult.records : null;
-    if (!records) {
+    const needFreshBranchPreview = hasBranches && (!records || ps.previewBranchesStale || !records.some(r => r.branchId != null));
+    if (!records || needFreshBranchPreview) {
       try {
         const res = await api('/api/pipelines/preprocess', {
           method: 'POST',
@@ -1232,11 +1283,21 @@
         });
         if (!res.success) return true; // let the run report the input error
         ps.previewResult = res;
+        ps.previewBranchesStale = false;
         records = res.records;
       } catch { return true; }
     }
-    const profile = pipelineProfile();
-    return confirmEstimate({ records, profile, profileKey: ps.pipeline.profileKey, pipelineName: ps.pipeline.name || ps.pipeline.id, mode: 'live' });
+    const aiRecords = hasBranches ? records.filter(r => r.branchId && !r.branchSkippedAi) : records;
+    if (hasBranches && aiRecords.length === 0) return true;
+    const firstAiKey = hasBranches ? (ps.pipeline.branches.find(b => b.enabled !== false && b.profileKey)?.profileKey || '') : ps.pipeline.profileKey;
+    const profile = pipelineProfile() || (firstAiKey ? P().getProfileByKey(firstAiKey) : null);
+    return confirmEstimate({
+      records: aiRecords,
+      profile,
+      profileKey: hasBranches ? t('pipe.modeBranched') : firstAiKey,
+      pipelineName: ps.pipeline.name || ps.pipeline.id,
+      mode: 'live'
+    });
   }
 
   async function renderPreviewEstimate() {
@@ -1252,10 +1313,18 @@
     }
     const records = ps.previewResult?.success ? ps.previewResult.records : null;
     if (!records?.length) { host.innerHTML = ''; return; }
-    const profile = pipelineProfile();
-    const est = await buildEstimate(records, profile, ps.pipeline.profileKey, state.mode);
+    const hasBranches = Array.isArray(ps.pipeline?.branches) && ps.pipeline.branches.length > 0;
+    const aiRecords = hasBranches ? records.filter(r => r.branchId && !r.branchSkippedAi) : records;
+    if (hasBranches && aiRecords.length === 0) {
+      host.innerHTML = `<div class="kit-hist-hint">${esc(t('pipe.branchSkipBadge'))} (${records.length} / AI calls: 0)</div>`;
+      return;
+    }
+    const firstAiKey = hasBranches ? (ps.pipeline.branches.find(b => b.enabled !== false && b.profileKey)?.profileKey || '') : ps.pipeline.profileKey;
+    const profile = pipelineProfile() || (firstAiKey ? P().getProfileByKey(firstAiKey) : null);
+    const est = await buildEstimate(aiRecords, profile, firstAiKey, state.mode);
+    const label = hasBranches ? t('pipe.modeBranched') : (profile?.name || ps.pipeline.profileKey);
     host.innerHTML = estimateHtml(est,
-      t('kit.est.title', { n: est.n, profile: profile?.name || ps.pipeline.profileKey }),
+      t('kit.est.title', { n: est.n, profile: label }),
       t('kit.est.sub', { pipe: ps.pipeline.name || ps.pipeline.id, mode: state.mode === 'live' ? 'Live' : 'Mock' }), false);
     rollAll(host);
   }
@@ -1345,22 +1414,29 @@
     bar.querySelector('i').style.width = `${total ? (done / total) * 100 : 0}%`;
     const chips = box.querySelector('.kit-progress-routes');
     const want = routeIds.filter(id => rr.routeCounts?.[id] || run.active);
+    const skipCount = (rr.records || []).filter(r => r.skippedAi && r.status === 'ok').length;
+    const unmCount = rr.unmatchedCount || (rr.records || []).filter(r => r.status === 'unmatched').length;
     chips.innerHTML = want.map(id => {
       const r = routeOf(routes, id);
-      return `<span class="kit-chip" data-tone="${tone(r?.color)}"><span class="kit-dot"></span>${esc(r?.label || id)} <span class="kit-num" data-rid="${esc(id)}">${rr.routeCounts?.[id] || 0}</span></span>`;
-    }).join('') + (rr.errorCount ? `<span class="kit-chip" data-tone="danger">${esc(t('kit.lane.error'))} ${rr.errorCount}</span>` : '');
+      const sampleRec = !r ? (rr.records || []).find(x => x.execution?.route === id) : null;
+      return `<span class="kit-chip" data-tone="${tone(r?.color || sampleRec?.execution?.routeColor)}"><span class="kit-dot"></span>${esc(r?.label || sampleRec?.execution?.routeLabel || id)} <span class="kit-num" data-rid="${esc(id)}">${rr.routeCounts?.[id] || 0}</span></span>`;
+    }).join('')
+      + (skipCount ? `<span class="kit-chip" data-tone="success"><span class="kit-dot"></span>${esc(t('pipe.branchSkipBadge'))} <span class="kit-num">${skipCount}</span></span>` : '')
+      + (unmCount ? `<span class="kit-chip" data-tone="warn"><span class="kit-dot"></span>${esc(t('pipe.branchUnmatched'))} <span class="kit-num">${unmCount}</span></span>` : '')
+      + (rr.errorCount ? `<span class="kit-chip" data-tone="danger">${esc(t('kit.lane.error'))} ${rr.errorCount}</span>` : '');
   }
 
   function reviewRecords(rr, profile) {
-    const recs = rr?.records || [];
-    const rv = reviewRoute(profile?.routes);
-    if (rv) return recs.map((r, i) => (r.execution?.route === rv.id ? i : -1)).filter(i => i >= 0);
-    const th = rr?.threshold ?? profile?.threshold ?? 0.75;
-    const warn = th - (profile?.warnBand ?? 0.15);
-    return recs.map((r, i) => {
-      const p = r.execution?.primaryProbability;
-      return p != null && p >= warn && p < th ? i : -1;
-    }).filter(i => i >= 0);
+    if (!profile) return [];
+    const scoped = scopedPipelineRecords(rr);
+    const rv = reviewRoute(profile.routes);
+    if (rv) return scoped.filter(x => x.rec.execution?.route === rv.id).map(x => x.idx);
+    const th = rr?.threshold ?? profile.threshold ?? 0.75;
+    const warn = th - (profile.warnBand ?? 0.15);
+    return scoped.filter(x => {
+      const p = x.rec.execution?.primaryProbability;
+      return p != null && p >= warn && p < th;
+    }).map(x => x.idx);
   }
 
   /* Board: Queued and Working lanes while streaming, then one lane per route in profile order.
@@ -1373,6 +1449,7 @@
     const rr = ps.runResult;
     const profile = pipelineProfile();
     const routes = profile?.routes || [];
+    const scoped = scopedPipelineRecords(rr);
     const recs = rr.records || [];
     const doneIds = new Set(recs.map(r => r.recordId));
     const oldRects = new Map();
@@ -1390,15 +1467,21 @@
       const w = run.order.filter(o => working.has(o.recordId) && !doneIds.has(o.recordId));
       lanes.push({ id: '__working', label: t('kit.lane.working'), tone: 'info', cards: w.slice(0, 8).map(o => ({ kind: 'working', o })), more: Math.max(0, w.length - 8), count: w.length });
     }
-    const ids = [...routes.map(r => r.id), ...Object.keys(rr.routeCounts || {}).filter(id => !routes.some(r => r.id === id))];
+    const scopedRouteIds = [...new Set(scoped.map(x => x.rec.execution?.route).filter(Boolean))];
+    const ids = [...routes.map(r => r.id), ...scopedRouteIds.filter(id => !routes.some(r => r.id === id))];
     ids.forEach(id => {
       const r = routeOf(routes, id);
-      const items = recs.map((rec, idx) => ({ rec, idx })).filter(x => x.rec.execution && x.rec.status === 'ok' && x.rec.execution.route === id);
+      const items = scoped.filter(x => x.rec.execution && x.rec.status === 'ok' && x.rec.execution.route === id);
       lanes.push({ id, label: r?.label || id, tone: tone(r?.color || items[0]?.rec.execution.routeColor), cards: items.map(x => ({ kind: 'done', ...x })), count: items.length, review: rv?.id === id });
     });
-    const errs = recs.map((rec, idx) => ({ rec, idx })).filter(x => x.rec.status !== 'ok' || !x.rec.execution);
+    const skipped = scoped.filter(x => x.rec.skippedAi && x.rec.status === 'ok');
+    if (skipped.length) lanes.push({ id: '__skipped_ai', label: t('pipe.branchSkipBadge'), tone: 'success', cards: skipped.map(x => ({ kind: 'skip', ...x })), count: skipped.length });
+    const unmatched = scoped.filter(x => x.rec.status === 'unmatched');
+    if (unmatched.length) lanes.push({ id: '__unmatched', label: t('pipe.branchUnmatched'), tone: 'warn', cards: unmatched.map(x => ({ kind: 'unmatched', ...x })), count: unmatched.length });
+    const errs = scoped.filter(x => x.rec.status !== 'ok' && x.rec.status !== 'unmatched');
     if (errs.length) lanes.push({ id: '__error', label: t('kit.lane.error'), tone: 'danger', cards: errs.map(x => ({ kind: 'error', ...x })), count: errs.length });
 
+    const showBranchTag = !!(rr.hasBranches && !ps.resultBranchFilter);
     const card = c => {
       if (c.kind === 'queued') {
         return `<div class="kit-bcard" data-rid="${esc(c.o.recordId)}" style="cursor:default"><span class="kit-bcard-title">${esc(c.o.source || c.o.recordId)}</span></div>`;
@@ -1410,9 +1493,13 @@
       const ex = c.rec.execution;
       const first = String(c.rec.contextPreview || c.rec.contextText || '').split(/\r?\n/).find(s => s.trim()) || '';
       const sel = ps.selectedRecordIndex === c.idx ? ' is-selected' : '';
-      return `<button type="button" class="kit-bcard${sel}" data-rid="${esc(c.rec.recordId)}" data-idx="${c.idx}" data-tone="${c.kind === 'error' ? 'danger' : tone(ex?.routeColor)}">
-        <span class="kit-bcard-row">${c.kind === 'error' ? '' : '<span class="kit-bcard-check" aria-hidden="true">✓</span>'}<span class="kit-bcard-title">${esc(c.rec.source || c.rec.recordId)}</span></span>
-        <span class="kit-bcard-sub" title="${esc(first)}">${esc(c.kind === 'error' ? (c.rec.note || 'error') : first)}</span>
+      const cardTone = c.kind === 'error' ? 'danger' : c.kind === 'unmatched' ? 'warn' : c.kind === 'skip' ? 'success' : tone(ex?.routeColor);
+      const branchMeta = showBranchTag && c.rec.branchId
+        ? `<span class="badge badge-${esc(c.rec.branchColor || 'info')}" style="font-size:10px;padding:1px 6px;">${esc(c.rec.branchLabel || c.rec.branchId)}</span>`
+        : '';
+      return `<button type="button" class="kit-bcard${sel}" data-rid="${esc(c.rec.recordId)}" data-idx="${c.idx}" data-tone="${cardTone}">
+        <span class="kit-bcard-row">${(c.kind === 'error' || c.kind === 'unmatched') ? '' : '<span class="kit-bcard-check" aria-hidden="true">✓</span>'}<span class="kit-bcard-title">${esc(c.rec.source || c.rec.recordId)}</span>${branchMeta}</span>
+        <span class="kit-bcard-sub" title="${esc(first)}">${esc((c.kind === 'error' || c.kind === 'unmatched') ? (c.rec.note || c.kind) : first)}</span>
         ${ex ? `<span class="kit-bcard-foot"><span>${esc(ex.primaryQuestion || qName)} <span class="p">${fmtP(ex.primaryProbability)}</span></span><span>${ex.latencyMs} ms</span></span>` : ''}
       </button>`;
     };
@@ -1432,7 +1519,7 @@
     }));
     host.querySelectorAll('[data-lab]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.lab;
-      const idx = recs.map((r, i) => (r.execution?.route === id ? i : -1)).filter(i => i >= 0);
+      const idx = scoped.filter(x => x.rec.execution?.route === id).map(x => x.idx);
       openLabeler(idx, routeOf(routes, id));
     }));
     if (reduced()) return;
@@ -1476,14 +1563,24 @@
 
   function renderHistogram() {
     const host = $('kitHist');
-    const rr = P().state.runResult;
+    const ps = P().state;
+    const rr = ps.runResult;
     const profile = pipelineProfile();
+    const scoped = scopedPipelineRecords(rr).map(x => ({ rec: x.rec, i: x.idx }));
+    const items = scoped.filter(x => x.rec.execution?.primaryProbability != null && x.rec.status === 'ok');
+    if (rr?.hasBranches && !profile && items.length >= 3) {
+      host.innerHTML = `<div class="kit-hist-hint">${esc(t('pipe.kitHistPickBranch'))}</div>`;
+      return;
+    }
     const q = primaryQuestion(profile);
-    const items = (rr.records || []).map((rec, i) => ({ rec, i })).filter(x => x.rec.execution?.primaryProbability != null && x.rec.status === 'ok');
     if (!profile || (q && q.kind !== 'boolean') || items.length < 3) { host.innerHTML = ''; return; }
-    const th = Number(rr.threshold ?? profile.threshold ?? 0.75);
+    const activeBranchKey = activePipelineBranchProfileKey();
+    const bSum = rr?.hasBranches && ps.resultBranchFilter
+      ? (rr.branchSummaries || []).find(s => (s.branchId || '').toLowerCase() === ps.resultBranchFilter.toLowerCase())
+      : null;
+    const th = Number(bSum?.threshold ?? rr.threshold ?? profile.threshold ?? 0.75);
     const wb = Number(profile.warnBand ?? 0.15);
-    const key = `${rr.runId || ''}|${items.length}`;
+    const key = `${rr.runId || ''}|${ps.resultBranchFilter || ''}|${items.length}`;
     if (hist.runId !== key) {
       Object.assign(hist, { runId: key, lo: clamp(th - wb, 0, th), hi: th, base: { lo: clamp(th - wb, 0, th), hi: th }, outcomes: null });
     }
@@ -1505,7 +1602,7 @@
       if (o.routeId !== x.rec.execution.route) changed++;
     });
     const moved = Math.abs(hist.lo - hist.base.lo) > 1e-9 || Math.abs(hist.hi - hist.base.hi) > 1e-9;
-    const canApply = moved && state.doc && state.doc.profileKey === P().state.pipeline.profileKey;
+    const canApply = moved && state.doc && state.doc.profileKey === activeBranchKey;
     const ord = [...routes.map(r => r.id), ...Object.keys(counts).filter(id => !routes.some(r => r.id === id))];
     const firstRender = !host.querySelector('.kit-hist');
     const above = v => items.filter(x => x.rec.execution.primaryProbability >= v).length;
@@ -1630,8 +1727,8 @@
     lab.pos = 0;
     lab.picking = false;
     lab.route = route;
-    lab.profileKey = ps.pipeline.profileKey;
-    lab.profile = pipelineProfile();
+    lab.profileKey = activePipelineBranchProfileKey() || lab.items[0]?.profileKey || lab.items[0]?.execution?.profileKey || ps.pipeline.profileKey;
+    lab.profile = pipelineProfile() || (lab.profileKey ? P().getProfileByKey(lab.profileKey) : null);
     const m = ensureModal('kitLabelModal');
     const dlg = m.querySelector('.modal-dialog');
     dlg.style.maxWidth = '620px';

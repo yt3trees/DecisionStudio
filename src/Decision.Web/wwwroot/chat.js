@@ -436,7 +436,10 @@ function renderProposalCard(p) {
     const exists = !!window.chatPipelineBridge?.exists?.(p.pipelineKey);
     const src = p.pipeline?.input?.sourceType || 'folder';
     const pre = p.pipeline?.preprocess?.enabled ? `preprocess:${p.pipeline.preprocess.engine || 'powershell'}` : 'preprocess:off';
-    const acts = p.pipeline?.postActions?.length ?? 0;
+    const branches = Array.isArray(p.pipeline?.branches) ? p.pipeline.branches.length : 0;
+    const branchActs = (p.pipeline?.branches || []).reduce((n, b) => n + (b?.postActions?.length || 0), 0);
+    const acts = (p.pipeline?.postActions?.length ?? 0) + branchActs;
+    const branchMeta = branches ? ` · branches ${branches}` : '';
     return `<div class="chat-proposal${applied ? ' is-applied' : ''}">
       <div class="chat-proposal-head">
         <div class="chat-proposal-title">
@@ -447,7 +450,7 @@ function renderProposalCard(p) {
       </div>
       <div class="chat-proposal-body">
         ${p.text ? `<div class="chat-proposal-summary">${esc(p.text)}</div>` : ''}
-        <div class="chat-proposal-meta">input:${esc(src)} · ${esc(pre)} · postActions ${acts}</div>
+        <div class="chat-proposal-meta">input:${esc(src)} · ${esc(pre)}${branchMeta} · postActions ${acts}</div>
       </div>
       <div class="chat-proposal-actions">
         ${applied

@@ -20,9 +20,15 @@ public static class SimpleXlsxExporter
             : inputCols.Where(c => !string.Equals(c, "content", StringComparison.OrdinalIgnoreCase) || inputCols.Count == 1).ToList();
 
         var qCols = run.QuestionColumns.ToList();
+        var hasBranches = run.HasBranches || run.Records.Any(r => !string.IsNullOrWhiteSpace(r.BranchId));
         var hasChained = run.Records.Any(r => r.ChainedResults.Count > 0);
 
         var headers = new List<string> { "No", "Source" };
+        if (hasBranches)
+        {
+            headers.Add("Branch");
+            headers.Add("Profile");
+        }
         headers.AddRange(activeInputCols);
         foreach (var q in qCols)
         {
@@ -49,6 +55,12 @@ public static class SimpleXlsxExporter
                 rec.Index,
                 rec.Source
             };
+
+            if (hasBranches)
+            {
+                row.Add(rec.BranchLabel ?? rec.BranchId ?? string.Empty);
+                row.Add(rec.SkippedAi == true ? "(AI skipped)" : (rec.ProfileKey ?? string.Empty));
+            }
 
             foreach (var col in activeInputCols)
             {

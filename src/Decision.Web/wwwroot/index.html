@@ -905,14 +905,25 @@
                 <span id="pipeDotDec" class="pipe-acc-dot is-idle" aria-hidden="true"></span>
               </button>
               <div class="pipe-acc-body">
-                <label class="field">
-                  <span data-i18n="pipe.targetProfile">Decision profile</span>
-                  <span class="input-with-btn">
-                    <select id="pipeProfileSelect" class="input mono" onchange="onPipelineProfileSelectChanged(this.value)"></select>
-                    <button class="btn btn-default btn-sm" type="button" onclick="openPipelineProfile()" data-i18n="pipe.openProfile">Open profile ↗</button>
-                  </span>
-                </label>
-                <div id="pipeProfileSummary" class="pipe-profile-preview muted small">-</div>
+                <div class="pipe-decision-mode-row">
+                  <span class="muted small" data-i18n="pipe.step3ModeLabel">Routing mode</span>
+                  <div class="pipe-mode-seg" role="tablist" aria-label="Routing mode">
+                    <button type="button" id="pipeModeSingleBtn" class="pipe-mode-seg-btn is-active" onclick="setPipelineDecisionMode('single')" data-i18n="pipe.modeSingle">Single profile</button>
+                    <button type="button" id="pipeModeBranchBtn" class="pipe-mode-seg-btn" onclick="setPipelineDecisionMode('branched')" data-i18n="pipe.modeBranched">Conditional branches</button>
+                  </div>
+                </div>
+                <div id="pipeSingleDecisionBox">
+                  <label class="field">
+                    <span data-i18n="pipe.targetProfile">Decision profile</span>
+                    <span class="input-with-btn">
+                      <select id="pipeProfileSelect" class="input mono" onchange="onPipelineProfileSelectChanged(this.value)"></select>
+                      <button class="btn btn-default btn-sm" type="button" onclick="openPipelineProfile()" data-i18n="pipe.openProfile">Open profile ↗</button>
+                    </span>
+                  </label>
+                  <div id="pipeProfileSummary" class="pipe-profile-preview muted small">-</div>
+                </div>
+                <div id="pipeBranchesBox" class="pipe-branches-box hidden"></div>
+                <datalist id="pipeBranchFieldSuggestions"></datalist>
                 <label class="field pipe-concurrency-field">
                   <span data-i18n="pipe.concurrency">Records judged at once</span>
                   <input id="pipeConcurrency" type="number" min="1" max="64" step="1" value="4" class="input mono" oninput="syncPipelineFromForm()" />

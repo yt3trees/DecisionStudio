@@ -16,6 +16,18 @@ public sealed class PipelineDefinition
     [JsonPropertyName("profileKey")]
     public string ProfileKey { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Optional deterministic branches evaluated right after Step 2 (preprocess) without calling any AI model.
+    /// When non-empty, each record takes the first enabled branch whose condition matches.
+    /// Each branch may target its own decision profile or leave profileKey empty to skip AI completely.
+    /// </summary>
+    [JsonPropertyName("branches")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<PipelineBranchDef>? Branches { get; set; }
+
+    [JsonIgnore]
+    public bool HasBranches => Branches is { Count: > 0 };
+
     [JsonPropertyName("input")]
     public PipelineInputConfig Input { get; set; } = new();
 
@@ -198,6 +210,61 @@ public sealed class PipelinePostActionDef
     public List<PipelinePostActionDef> PostActions { get; set; } = [];
 }
 
+public sealed class PipelineBranchDef
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("label")]
+    public string Label { get; set; } = string.Empty;
+
+    [JsonPropertyName("color")]
+    public string Color { get; set; } = "info";
+
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; set; }
+
+    /// <summary>Free-text memo shown on the flow. Display only: never run or sent to a model.</summary>
+    [JsonPropertyName("note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; set; }
+
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Deterministic condition evaluated against the preprocessed record fields (and JSON context if applicable).
+    /// Supports input dot-paths, numeric/string operators, nested all/any, and isDefault. Never calls a model.
+    /// </summary>
+    [JsonPropertyName("condition")]
+    public DecisionRouteCondition Condition { get; set; } = new();
+
+    /// <summary>
+    /// Decision profile for records matched by this branch.
+    /// Leave null or empty to skip AI judgement completely and flow directly into this branch's postActions.
+    /// </summary>
+    [JsonPropertyName("profileKey")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProfileKey { get; set; }
+
+    /// <summary>Optional contextKind override ("text" | "json") for this branch's profile.</summary>
+    [JsonPropertyName("contextKind")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContextKind { get; set; }
+
+    /// <summary>Optional {{field}} template override for this branch's profile.</summary>
+    [JsonPropertyName("contextTemplate")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContextTemplate { get; set; }
+
+    [JsonPropertyName("postActions")]
+    public List<PipelinePostActionDef> PostActions { get; set; } = [];
+
+    [JsonIgnore]
+    public bool SkipsAi => string.IsNullOrWhiteSpace(ProfileKey);
+}
+
 public sealed class PipelineTableConfig
 {
     [JsonPropertyName("hiddenColumns")]
@@ -259,6 +326,26 @@ public sealed class PipelineRecord
 
     [JsonPropertyName("truncated")]
     public bool Truncated { get; set; }
+
+    [JsonPropertyName("branchId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BranchId { get; set; }
+
+    [JsonPropertyName("branchLabel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BranchLabel { get; set; }
+
+    [JsonPropertyName("branchColor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BranchColor { get; set; }
+
+    [JsonPropertyName("branchProfileKey")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BranchProfileKey { get; set; }
+
+    [JsonPropertyName("branchSkippedAi")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? BranchSkippedAi { get; set; }
 }
 
 public sealed class PipelineLogEntry
@@ -353,6 +440,26 @@ public sealed class PipelineRecordResult
     [JsonPropertyName("note")]
     public string? Note { get; set; }
 
+    [JsonPropertyName("branchId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BranchId { get; set; }
+
+    [JsonPropertyName("branchLabel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BranchLabel { get; set; }
+
+    [JsonPropertyName("branchColor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BranchColor { get; set; }
+
+    [JsonPropertyName("profileKey")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProfileKey { get; set; }
+
+    [JsonPropertyName("skippedAi")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SkippedAi { get; set; }
+
     [JsonPropertyName("execution")]
     public DecisionExecutionResult? Execution { get; set; }
 
@@ -364,6 +471,10 @@ public sealed class PipelinePostActionRunResult
 {
     [JsonPropertyName("actionId")]
     public string ActionId { get; set; } = string.Empty;
+
+    [JsonPropertyName("branchId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BranchId { get; set; }
 
     [JsonPropertyName("description")]
     public string? Description { get; set; }
@@ -554,6 +665,60 @@ public sealed class PipelineRunResult
 
     [JsonPropertyName("errorMessage")]
     public string? ErrorMessage { get; set; }
+
+    [JsonPropertyName("hasBranches")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasBranches { get; set; }
+
+    [JsonPropertyName("unmatchedCount")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int UnmatchedCount { get; set; }
+
+    [JsonPropertyName("branchSummaries")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<PipelineBranchRunSummary>? BranchSummaries { get; set; }
+}
+
+public sealed class PipelineBranchRunSummary
+{
+    [JsonPropertyName("branchId")]
+    public string BranchId { get; set; } = string.Empty;
+
+    [JsonPropertyName("label")]
+    public string Label { get; set; } = string.Empty;
+
+    [JsonPropertyName("color")]
+    public string Color { get; set; } = "info";
+
+    [JsonPropertyName("profileKey")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProfileKey { get; set; }
+
+    [JsonPropertyName("profileName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProfileName { get; set; }
+
+    [JsonPropertyName("skippedAi")]
+    public bool SkippedAi { get; set; }
+
+    [JsonPropertyName("threshold")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Threshold { get; set; }
+
+    [JsonPropertyName("recordCount")]
+    public int RecordCount { get; set; }
+
+    [JsonPropertyName("processedCount")]
+    public int ProcessedCount { get; set; }
+
+    [JsonPropertyName("errorCount")]
+    public int ErrorCount { get; set; }
+
+    [JsonPropertyName("routeCounts")]
+    public Dictionary<string, int> RouteCounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    [JsonPropertyName("questionColumns")]
+    public List<PipelineQuestionColumn> QuestionColumns { get; set; } = [];
 }
 
 public sealed class PipelineRunSummary
@@ -593,6 +758,14 @@ public sealed class PipelineRunSummary
 
     [JsonPropertyName("durationMs")]
     public long DurationMs { get; set; }
+
+    [JsonPropertyName("hasBranches")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasBranches { get; set; }
+
+    [JsonPropertyName("branchCount")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int BranchCount { get; set; }
 }
 
 public sealed class PipelineRecordRerunRequest
@@ -649,6 +822,9 @@ public sealed class PipelinePostActionExecuteRequest
 
     [JsonPropertyName("parentActionId")]
     public string? ParentActionId { get; set; }
+
+    [JsonPropertyName("branchId")]
+    public string? BranchId { get; set; }
 }
 
 public sealed class PipelinePreprocessRequest

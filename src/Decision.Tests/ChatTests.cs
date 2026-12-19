@@ -215,6 +215,74 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public async Task ProposeBranchedPipeline_ValidatesBranchesAndAiSkipWithoutWritingFiles()
+    {
+        var host = CreateHost(chatMode: true);
+        var branchedPipeline = new
+        {
+            id = "expense-router",
+            name = "Expense Router",
+            profileKey = "",
+            input = new { sourceType = "script" },
+            preprocess = new { enabled = true, engine = "powershell", script = "@([PSCustomObject]@{ category = 'travel'; amount = 1000 })", contextKind = "text", contextTemplate = "" },
+            branches = new object[]
+            {
+                new
+                {
+                    id = "auto-skip",
+                    label = "Auto Skip",
+                    color = "success",
+                    enabled = true,
+                    condition = new { input = "amount", @operator = "lt", value = 5000 },
+                    profileKey = (string?)null,
+                    postActions = new object[]
+                    {
+                        new { id = "skip-csv", trigger = "complete", actionType = "script", script = "Write-Output 'ok'" }
+                    }
+                },
+                new
+                {
+                    id = "default-ai",
+                    label = "Other",
+                    color = "info",
+                    enabled = true,
+                    condition = new { isDefault = true },
+                    profileKey = "risk/chat-draft",
+                    postActions = Array.Empty<object>()
+                }
+            },
+            postActions = Array.Empty<object>()
+        };
+
+        var res = await SendAsync(host, Call("propose_decision_pipeline", new { pipelineKey = "finance/expense-router", pipeline = branchedPipeline, summary = "add branched pipeline" }));
+        Assert.False(res.GetProperty("result").GetProperty("isError").GetBoolean());
+        var payload = JsonDocument.Parse(res.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!).RootElement;
+        Assert.True(payload.GetProperty("proposed").GetBoolean());
+        Assert.Equal("finance/expense-router", payload.GetProperty("pipelineKey").GetString());
+
+        // Nothing is written to disk.
+        var pipeDir = PipelineStore.DefaultDirectoryFor(ProfilesDir);
+        Assert.False(File.Exists(Path.Combine(pipeDir, "finance", "expense-router.pipeline.json")));
+
+        // BuildPrompt includes branch selection and unsaved branches draft in [Screen].
+        var draftEl = JsonSerializer.SerializeToElement(branchedPipeline);
+        var prompt = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "Add another branch",
+            Editor = new ChatEditorContext
+            {
+                View = "pipeline",
+                PipelineKey = "finance/expense-router",
+                PipelineDirty = true,
+                PipelineSelection = "branch:b0 (auto-skip)",
+                Pipeline = draftEl
+            }
+        });
+        Assert.Contains("branch:b0 (auto-skip)", prompt);
+        Assert.Contains("auto-skip", prompt);
+    }
+
+    [Fact]
     public void ClaudeStreamParser_MapsTextToolsAndResult()
     {
         var parser = new ClaudeStreamParser();
