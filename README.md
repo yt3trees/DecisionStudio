@@ -27,6 +27,8 @@ Test cases that pass only barely are reported as `WARN`, so you notice decisions
 - One profile, every surface: the GUI, MCP tools, CLI and unit tests all read the same `*.decision.json`, which diffs cleanly in Git
 - Mock and Live modes: Mock runs offline, for free, in milliseconds, so you can design questions and routes and run tests in CI. Switch to Live to check real model accuracy
 - Visible flow & analytics: input, questions, gate and route are drawn as a graph; drag the threshold slider to preview route switches, and inspect pass-rate scorecards, confusion matrices, and saved-vs-draft diffs in Tests
+- Decide what happens when the model is unsure: route on confidence, the top-2 margin or a tie, and send only unsure answers to a stronger model (STEP 4). The Tests tab's "Automation vs accuracy" card shows which confidence is high enough to automate
+- Keep deterministic checks away from the model: route conditions can compare fields of the JSON input (such as checks computed in preprocessing), so anything a calculation settles routes reliably
 - In-app AI chat & MCP: click AI (Ctrl+J) in the header to co-author profiles, pipelines, and sample inputs with Claude Code CLI or GitHub Copilot SDK via safe diff proposals, or call the stdio MCP server from external agents
 - Node-canvas pipelines: generate records from folders, files, PowerShell / Python preprocessing scripts, or previous runs; stream evaluations; wire route lanes and nested chained post-actions; edit scripts with variable chips, `/` autocomplete, and an expanded modal editor; switch between table and board views with a threshold histogram; and export to CSV, Excel (`.xlsx`), or JSON
 - Desktop app & configurable storage: runs as a Windows WebView2 window app (self-contained publishable) or via `./dotnet-run.sh` on macOS / Linux, with a configurable and persistent profiles storage folder in GUI Settings
@@ -75,7 +77,7 @@ dotnet run --project src/Decision.Desktop # or .\desktop-run.cmd
 }
 ```
 
-To combine several questions, write `{ "all": [...] }` (AND) or `{ "any": [...] }` (OR) as the `condition`; groups can nest. See [AGENTS.md](AGENTS.md) for the syntax.
+To combine several questions, write `{ "all": [...] }` (AND) or `{ "any": [...] }` (OR) as the `condition`; groups can nest. Add `"field": "confidence"` (or `margin` / `tied`) to route on how unsure the model was, use `{ "input": "checks.totalMatches", ... }` to route on a value of the JSON input, and add `escalation` to the profile to send unsure answers to a stronger model. See [AGENTS.md](AGENTS.md) for the syntax.
 
 Unit tests live next to it in `*.tests.json`: a list of inputs and the route you expect.
 
@@ -136,6 +138,14 @@ An example instruction for your agent:
 $r = .\scripts\Invoke-Decision.ps1 -Profile Sample/security/agent-safety-gate -Text "DROP TABLE orders;" -Mode mock
 if ($r.route -ne 'allow') { throw "blocked: $($r.routeLabel)" }
 ```
+
+## Jev backend (optional)
+
+Besides GitHub Copilot, Decision Studio can call TypeSafe AI's Jev judgement model. In the GUI, Settings -> Decision engine picks which one decides profiles without a model, and "Check connection" tells you whether each engine works right now (Copilot: sign-in and model list; Jev: key and model list; no billed decision is made). Set the `TYPESAFE_API_KEY` environment variable (or save the key in the app settings; note it is stored in plain text in the settings file) and the model picker lists `jev-*` models. Put `jev-latest` (or `jev-preview`, `jev-1.14.0`, ...) in a profile's `model` to judge it with Jev. Any other model keeps going through Copilot, and a profile without a model follows the provider chosen in settings.
+
+Jev's Japanese quality is not as good as its English, so check it against your own tests before relying on it.
+
+About images: the Copilot decision API accepts only text and JSON, so it cannot judge images. The Jev API offers images and a question type that returns a location in the image (Box) as experimental features; Decision Studio does not support them yet.
 
 ## Layout
 

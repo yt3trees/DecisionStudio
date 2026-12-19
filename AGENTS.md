@@ -102,6 +102,8 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 - デフォルト: `{ "isDefault": true }`
 - AND (すべて満たす): `{ "all": [ <条件>, <条件>, ... ] }`
 - OR (いずれかを満たす): `{ "any": [ <条件>, <条件>, ... ] }`
+- モデルの迷い具合で分岐: 単一条件に `"field"` を付ける。`confidence` (最有力の答えの確率。boolean は max(p, 1-p))、`margin` (上位 2 候補の確率差。boolean は |2p-1|)、`tied` (同点なら 1)。例 `{ "question": "category", "field": "margin", "operator": "lt", "value": 0.2 }`。`field` と `stringValue` は併用しない
+- 入力 JSON の値で分岐 (AI を使わない): `{ "input": "checks.totalMatches", "operator": "eq", "stringValue": "false" }`、`{ "input": "checks.missingFields", "operator": "gte", "value": 1 }`。パスはドット区切り、配列は件数で比較、`null` や欠落は不一致。`contextKind: "json"` のときだけ効く
 
 `all` / `any` の中には上の単一条件をそのまま書けるほか、`all` / `any` を入れ子にもできます。1つの条件に `all` と `any` を両方書いた場合は、両方を満たしたときだけ一致します。回答が拒否 (refused) された設問や存在しない設問を参照する条件は、不一致として扱います。
 
@@ -124,9 +126,40 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 
 GUI のルート編集では、分岐条件の種類で「複合条件 (AND / OR)」を選ぶと1階層の AND / OR を編集できます。入れ子のグループは JSON タブで編集してください。
 
+### 迷った回答を上位モデルに回す (`escalation`)
+
+プロファイルに `escalation` を書くと、1 回目の回答が `condition` を満たしたときだけ `model` で同じ設問を判定し直し、その回答でルートを決めます (GUI では編集画面の STEP 4)。
+
+```json
+"escalation": {
+  "model": "jev-latest",
+  "description": "迷ったときだけ判定特化モデルで再判定",
+  "condition": { "question": "category", "field": "confidence", "operator": "lt", "value": 0.8 }
+}
+```
+
+- `model` は空にせず、プロファイルの `model` と違うモデルを指定する (同じだと 2 回目も同じ回答になる)
+- 回送先の呼び出しに失敗したときは 1 回目の回答で判定し、結果にエラーを残す
+- 単体テストでは `mockEscalationAnswers` で 2 回目の回答を書ける。書かないケースは `mockAnswers` をそのまま使う
+- しきい値は `run_decision_tests` の結果の `calibration` (自動化率と正答率、目標正答率ごとの推奨しきい値) を Live で測って決める
+
+### 判定エンジン
+
+`model` が `jev-` で始まるプロファイルは TypeSafe Jev、それ以外のモデル ID は GitHub Copilot で判定します。`model` が空のときは、アプリの設定「判定エンジン」で選んだ側を使います。Jev は日本語の品質が英語より低いため、テストで確かめてから使ってください。画像入力は Copilot では扱えず、現時点では未対応です。
+
 ### 色 (`color`)
 
 `danger` / `warn` / `success` / `info` / `purple` のいずれかを指定してください。
+
+## 決定的に判定できるものは前処理で計算する
+
+個数の計数・正確な数値計算・日付比較・重複検出のように、手順で正解が決まるものは AI に判定させません。パイプラインの前処理スクリプトで計算し、結果を入力 JSON の項目 (例: `checks`) として判定に渡してください。AI には意味の判断 (不審な文言、相場外の内容、計算結果の解釈) だけを任せます。
+
+- 前処理で計算する: 明細合計と小計の一致、税額の検算、日付の前後比較、必須項目の欠落、重複の検出、マスタとの照合
+- 抽出できなかった値は `null`、そのチェックも `null` (不明) にし、「不一致」と区別する
+- プロファイルは `contextKind: "json"` とし、設問の instructions に「`checks` の値をそのまま信頼し、再計算しない」と明記する
+- ルート条件は設問の回答しか参照できないため、前処理の結果で確実に分岐させたいときは「`checks.xxx` が false なら true」と読み取りだけを求める boolean 設問を置き、ルートで参照する
+- 例: `pipelines/Sample/invoice-risk-batch.pipeline.json` (前処理で金額検算・日付比較・重複検出・取引先マスタ照合を行い、`profiles/Sample/finance/invoice-risk-check-ja.decision.json` が `checks` と本文を読んで判定する)
 
 ## パイプライン定義 (`pipelines/**/*.pipeline.json`)
 

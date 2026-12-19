@@ -962,6 +962,18 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="callout-title">Recommended approach (two-stage workflow)</span>
           Use <strong>Mock</strong> first to quickly build the question structure, thresholds, routes, and unit test skeleton and confirm the branches behave as intended. Then switch to <strong>Live (Copilot SDK)</strong> to verify and fine-tune the real model's probabilities.
         </div>
+
+        <h3>Switching the decision engine (GitHub Copilot / TypeSafe Jev)</h3>
+        <p>Live decisions can run on GitHub Copilot or on the decision model TypeSafe Jev. In "Settings" at the bottom of the sidebar, "Decision engine" picks which one decides profiles whose <code>model</code> is blank. A profile whose <code>model</code> starts with <code>jev-</code> always uses Jev; any other model ID uses Copilot.</p>
+        <ul>
+          <li>"Check connection" tells you whether each engine works from this machine: Copilot checks the sign-in and model list, Jev checks the API key and model list. No billed decision is made.</li>
+          <li>The Jev API key is stored in plain text in the settings file. On a shared PC use the <code>TYPESAFE_API_KEY</code> environment variable instead.</li>
+          <li>Jev is fast and cheap, but its Japanese quality is lower than its English quality; check it with your own tests first.</li>
+        </ul>
+        <div class="callout callout-info">
+          <span class="callout-title">About image input and locating items (Box)</span>
+          The Copilot decision API accepts only text and JSON, so it cannot judge images. The Jev API offers images (PNG / JPEG) and a question type that returns a location in the image as experimental features; Decision Studio does not support them yet.
+        </div>
       </section>
 
       <!-- 05 Daily Workflow -->
@@ -984,7 +996,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <div class="step-badge">2</div>
             <div class="step-body">
               <h4>Write questions and routing rules in Edit mode</h4>
-              <p>Set the name, primary question, and threshold in STEP 1, the questions (<code>boolean</code> / <code>choice</code> / <code>score</code>) in STEP 2, and the routes in STEP 3. Reorder route priority by dragging (or with ↑↓). Problems such as a missing default route, unreachable routes, or references to non-existent questions are shown as warnings above the list.</p>
+              <p>Set the name, primary question, and threshold in STEP 1, the questions (<code>boolean</code> / <code>choice</code> / <code>score</code>) in STEP 2, the routes in STEP 3, and optionally where unsure answers go in STEP 4. Reorder route priority by dragging (or with ↑↓). Problems such as a missing default route, unreachable routes, or references to non-existent questions are shown as warnings above the list.</p>
             </div>
           </div>
 
@@ -1000,7 +1012,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <div class="step-badge">4</div>
             <div class="step-body">
               <h4>Verify with unit tests, then save</h4>
-              <p>The "Tests" tab shows expected and actual routes as colored badges side by side, and mismatched rows are highlighted in red. A <strong>pass-rate scorecard</strong> and <strong>confusion matrix</strong> summarize misclassifications at a glance, and when you have unsaved edits, the <strong>saved vs. draft comparison grid</strong> with regression filters highlights any degraded cases. Filter with "Failed only" and confirm fixes with "Rerun failures". When every case is <code>PASS</code>, click "Save" (Ctrl+S). The profile becomes callable from MCP, the CLI, and PowerShell at the same time.</p>
+              <p>The "Tests" tab shows expected and actual routes as colored badges side by side, and mismatched rows are highlighted in red. A <strong>pass-rate scorecard</strong> and <strong>confusion matrix</strong> summarize misclassifications at a glance, and when you have unsaved edits, the <strong>saved vs. draft comparison grid</strong> with regression filters highlights any degraded cases. Filter with "Failed only" and confirm fixes with "Rerun failures". The "Automation vs accuracy" card shows which confidence is high enough to automate. When every case is <code>PASS</code>, click "Save" (Ctrl+S). The profile becomes callable from MCP, the CLI, and PowerShell at the same time.</p>
               <p class="muted">To edit the JSON directly, use the "JSON" tab. Syntax errors are shown with line and column, and you can review a diff before "Apply to editor".</p>
             </div>
           </div>
@@ -1084,15 +1096,65 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
 }</pre>
         </div>
         <p class="muted">See <code>Sample/customer-ops/inquiry-routing-andor-ja</code> for a working example with nested AND / OR conditions and 8 test cases.</p>
+
+        <h3>Routing when the model is unsure (confidence, margin, tie)</h3>
+        <p>Pick <code>Confidence</code>, <code>Top-2 margin</code> or <code>Tie</code> as the comparison type of a route condition to route on how unsure the model was instead of on the answer itself. In JSON, add <code>"field"</code> to the condition.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>field</th><th>Meaning</th><th>Example</th></tr></thead>
+            <tbody>
+              <tr><td><code>confidence</code></td><td>Probability of the top answer (boolean: max(p, 1-p))</td><td><code>{ "question": "category", "field": "confidence", "operator": "lt", "value": 0.7 }</code></td></tr>
+              <tr><td><code>margin</code></td><td>Gap between the top two answers (boolean: |2p-1|)</td><td><code>{ "question": "category", "field": "margin", "operator": "lt", "value": 0.2 }</code></td></tr>
+              <tr><td><code>tied</code></td><td>1 when the top answers tie, otherwise 0</td><td><code>{ "question": "urgency", "field": "tied", "operator": "eq", "value": 1 }</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Send unsure cases to a review route so that only confident decisions are automated. Each result shows the decision confidence: the lowest confidence among the questions the routes refer to.</p>
+
+        <h3>Routing on values of the JSON input (input conditions)</h3>
+        <p>In a profile whose <code>contextKind</code> is <code>json</code>, the <code>Input value (JSON)</code> comparison type compares a field of the input directly, without the model. Use it to route reliably on checks computed in preprocessing.</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>Input condition examples</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>{ "input": "checks.bankMatchesMaster", "operator": "eq", "stringValue": "false" }
+{ "input": "checks.missingFields", "operator": "gte", "value": 1 }</pre>
+        </div>
+        <ul>
+          <li>Paths are dot-separated (for example <code>checks.totalMatches</code>). An array compares as its length.</li>
+          <li><code>null</code> or missing values never match, so "could not extract" stays apart from "mismatch".</li>
+          <li>A profile that reads text never matches input conditions; the editor and the chat validation warn about it.</li>
+        </ul>
+
+        <h3>Sending unsure answers to a stronger model (STEP 4)</h3>
+        <p>Turn on STEP 4 in the editor to ask the same questions again with <code>escalation.model</code> only when the first answers meet its condition (default: confidence below 0.8). The second answers decide the route. A fast, cheap model handles most cases and a stronger one handles the unsure ones.</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>Escalation example</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>"escalation": {
+  "model": "jev-latest",
+  "description": "Ask the decision model again only when unsure",
+  "condition": { "question": "category", "field": "confidence", "operator": "lt", "value": 0.8 }
+}</pre>
+        </div>
+        <ul>
+          <li>When the escalation call fails, the first answers are kept and the result shows the error.</li>
+          <li>Add <code>mockEscalationAnswers</code> to a test case to reproduce the second answers in Mock. Cases without it reuse their <code>mockAnswers</code>.</li>
+          <li>An empty escalation model, or the same model as the profile, gives the same answers twice and is flagged with a warning.</li>
+        </ul>
+
+        <h3>Automation vs accuracy (Tests tab)</h3>
+        <p>After a test run, the Tests tab shows the "Automation vs accuracy" card. It sorts cases by first-pass decision confidence, charts the accuracy when the most confident cases are automated, and suggests a confidence cutoff for target accuracies of 100%, 95% and 90%. "Escalate below this" puts that cutoff into the STEP 4 condition.</p>
+        <div class="callout callout-warn">
+          <span class="callout-title">Before you pick a cutoff</span>
+          Mock probabilities are placeholders. Measure the cutoff in Live and measure again after changing the model or the question text. With fewer than 10 labeled cases the suggestion is unstable and the card says so.
+        </div>
       </section>
 
       <!-- 07 Samples -->
       <section id="samples" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">07</span>
-          <h2>Bundled samples (6 profile use cases + 3 pipelines)</h2>
+          <h2>Bundled samples (9 profile use cases + 5 pipelines)</h2>
         </div>
-        <p>All samples live under <code>profiles/Sample/</code> and <code>pipelines/Sample/</code>. Use them as references, or customize them for your own work with the duplicate button in the Sidebar. Four use cases include both English and Japanese (<code>-ja</code>) profiles.</p>
+        <p>All samples live under <code>profiles/Sample/</code> and <code>pipelines/Sample/</code>. Use them as references, or customize them for your own work with the duplicate button in the Sidebar. Rows marked <code>(-ja)</code> have both an English and a Japanese profile in the same folder.</p>
 
         <h3>Sample profiles</h3>
         <div class="table-wrap">
@@ -1142,6 +1204,24 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
                 <td><code>create-ticket</code> / <code>followup</code> / <code>archive</code></td>
                 <td>3</td>
               </tr>
+              <tr>
+                <td><code>Sample/customer-ops/inquiry-triage-confidence</code> (<code>-ja</code>)</td>
+                <td>Confidence routes and escalation: small top-2 margin, ties and low confidence go to review; confidence below 0.8 is asked again with <code>jev-latest</code></td>
+                <td><code>review</code> / <code>billing-team</code> / <code>technical-team</code> / <code>account-team</code> / <code>general-queue</code></td>
+                <td>12</td>
+              </tr>
+              <tr>
+                <td><code>Sample/finance/invoice-risk-check-ja</code></td>
+                <td>Invoice payment check (Japanese): checks computed in preprocessing route through input conditions; the model only judges suspicious wording</td>
+                <td><code>hold</code> / <code>review</code> / <code>approve</code></td>
+                <td>13</td>
+              </tr>
+              <tr>
+                <td><code>Sample/finance/expense-claim-check</code> (<code>-ja</code>)</td>
+                <td>Expense claims: limits, receipts, duplicates, holidays and receipt amounts use input conditions; the model judges whether the purpose is business-related</td>
+                <td><code>hold</code> / <code>review</code> / <code>approve</code></td>
+                <td>10</td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -1171,6 +1251,16 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
                 <td><code>Sample/pr-to-security-chain-sample</code></td>
                 <td>Route-lane chaining to secondary profiles with nested follow-up scripts</td>
                 <td><code>Sample/engineering/pr-review/pr-risk-gate-ja</code> → <code>agent-safety-gate-ja</code> / <code>bug-triage-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/invoice-risk-batch</code></td>
+                <td>Invoices in <code>samples/invoice-risk/inbox</code>: preprocessing checks line totals, tax, dates, duplicates and the vendor master, then passes <code>checks</code> and the body to the profile</td>
+                <td><code>Sample/finance/invoice-risk-check-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/expense-claim-batch</code></td>
+                <td><code>samples/expense-claim/inbox/claims.csv</code>: preprocessing computes the checks; post-actions write hold and review lists and compare results with the answer key</td>
+                <td><code>Sample/finance/expense-claim-check-ja</code></td>
               </tr>
             </tbody>
           </table>

@@ -962,6 +962,18 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="callout-title">おすすめの進め方 (2段階ワークフロー)</span>
           まず <strong>Mock</strong> で「設問構造・しきい値・ルート分岐・単体テストの枠組み」を高速に組み上げ、意図どおりに分岐することを確認してから <strong>Live (Copilot SDK)</strong> に切り替えて実モデルの確率精度を検証・微調整するのが効率的です。
         </div>
+
+        <h3>判定エンジンの切り替え (GitHub Copilot / TypeSafe Jev)</h3>
+        <p>Live の判定は GitHub Copilot のほか、判断特化モデル TypeSafe Jev でも実行できます。サイドバー下部の「設定」→「判定エンジン」で、<code>model</code> が空のプロファイルをどちらで判定するかを選びます。<code>model</code> が <code>jev-</code> で始まるプロファイルは常に Jev、それ以外のモデル ID は Copilot で判定します。</p>
+        <ul>
+          <li>各エンジンの「接続チェック」で、今その環境から使えるかを確かめられます。Copilot はサインイン状態とモデル一覧、Jev は API キーとモデル一覧を確認します (課金される判定は実行しません)。</li>
+          <li>Jev の API キーは設定ファイルに平文で保存されます。共有 PC では環境変数 <code>TYPESAFE_API_KEY</code> を使ってください。</li>
+          <li>Jev は速く安価ですが、日本語の品質は英語より低いため、自分のテストで確かめてから使ってください。</li>
+        </ul>
+        <div class="callout callout-info">
+          <span class="callout-title">画像入力や位置 (Box) の判定について</span>
+          Copilot の判定 API が受け付ける入力は text と JSON だけのため、画像は扱えません。Jev の API は画像 (PNG / JPEG) と画像内の位置を返す設問を実験的に提供していますが、Decision Studio はまだ対応していません。
+        </div>
       </section>
 
       <!-- 05 Daily Workflow -->
@@ -984,7 +996,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <div class="step-badge">2</div>
             <div class="step-body">
               <h4>「編集」モードで設問と分岐ルールを書く</h4>
-              <p>STEP 1 で名前・主要設問・しきい値、STEP 2 で設問 (<code>boolean</code> / <code>choice</code> / <code>score</code>)、STEP 3 で分岐ルートを設定します。ルートはドラッグ (または ↑↓) で優先順を並べ替えられます。デフォルトルートがない、到達できないルートがある、存在しない設問を参照しているといった問題は、一覧上部に警告で表示されます。</p>
+              <p>STEP 1 で名前・主要設問・しきい値、STEP 2 で設問 (<code>boolean</code> / <code>choice</code> / <code>score</code>)、STEP 3 で分岐ルート、必要なら STEP 4 で迷った回答の回送先を設定します。ルートはドラッグ (または ↑↓) で優先順を並べ替えられます。デフォルトルートがない、到達できないルートがある、存在しない設問を参照しているといった問題は、一覧上部に警告で表示されます。</p>
             </div>
           </div>
 
@@ -1000,7 +1012,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <div class="step-badge">4</div>
             <div class="step-body">
               <h4>単体テストで確認 → 保存</h4>
-              <p>「テスト」タブでは期待ルートと実測ルートが色付きバッジで並び、外れた行は赤く強調されます。上部の<strong>合格率スコアカード</strong>と<strong>混同行列 (Confusion Matrix)</strong> で誤分類の傾向を俯瞰でき、未保存の変更があるときは<strong>保存済み vs 編集中</strong>の比較グリッドとリグレッション絞り込みで悪化ケースを即座に見つけられます。「FAIL のみ」での絞り込みや「失敗のみ再実行」にも対応します。全ケースが <code>PASS</code> になったら「保存」(Ctrl+S) を押します。保存と同時に MCP・CLI・PowerShell からも呼べるようになります。</p>
+              <p>「テスト」タブでは期待ルートと実測ルートが色付きバッジで並び、外れた行は赤く強調されます。上部の<strong>合格率スコアカード</strong>と<strong>混同行列 (Confusion Matrix)</strong> で誤分類の傾向を俯瞰でき、未保存の変更があるときは<strong>保存済み vs 編集中</strong>の比較グリッドとリグレッション絞り込みで悪化ケースを即座に見つけられます。「FAIL のみ」での絞り込みや「失敗のみ再実行」にも対応します。「自動化率と正答率」カードでは、確信度がいくつ以上なら自動処理してよいかを確認できます。全ケースが <code>PASS</code> になったら「保存」(Ctrl+S) を押します。保存と同時に MCP・CLI・PowerShell からも呼べるようになります。</p>
               <p class="muted">JSON を直接書き換えたい場合は「JSON」タブを使います。構文エラーは行・列つきで表示され、「画面に反映」の前に差分を確認できます。</p>
             </div>
           </div>
@@ -1084,15 +1096,65 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
 }</pre>
         </div>
         <p class="muted">サンプル <code>Sample/customer-ops/inquiry-routing-andor-ja</code> で実際の複合条件と 8 件のテストケースを確認できます。</p>
+
+        <h3>モデルが迷ったときに分岐する (確信度・確率差・同点)</h3>
+        <p>ルート条件の「比較タイプ」で <code>確信度</code> / <code>上位2候補の確率差</code> / <code>同点</code> を選ぶと、回答の値ではなく、モデルがどれだけ迷ったかで分岐できます。JSON では条件に <code>"field"</code> を付けます。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>field</th><th>意味</th><th>例</th></tr></thead>
+            <tbody>
+              <tr><td><code>confidence</code></td><td>最有力の答えの確率 (boolean は max(p, 1-p))</td><td><code>{ "question": "category", "field": "confidence", "operator": "lt", "value": 0.7 }</code></td></tr>
+              <tr><td><code>margin</code></td><td>1 位と 2 位の確率の差 (boolean は |2p-1|)</td><td><code>{ "question": "category", "field": "margin", "operator": "lt", "value": 0.2 }</code></td></tr>
+              <tr><td><code>tied</code></td><td>1 位が同点なら 1、そうでなければ 0</td><td><code>{ "question": "urgency", "field": "tied", "operator": "eq", "value": 1 }</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>迷ったケースを「要確認」ルートに回すと、確信のある判定だけを自動処理できます。判定結果には、ルートが参照した設問のうち最も低い確信度が「判定の確信度」として表示されます。</p>
+
+        <h3>入力 JSON の値で分岐する (入力値条件)</h3>
+        <p><code>contextKind</code> が <code>json</code> のプロファイルでは、比較タイプ「入力値 (JSON)」で入力の項目を AI を通さずに直接比べられます。前処理で計算した検算結果 (<code>checks</code>) で確実に分岐させたいときに使います。</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>入力値条件の例</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>{ "input": "checks.bankMatchesMaster", "operator": "eq", "stringValue": "false" }
+{ "input": "checks.missingFields", "operator": "gte", "value": 1 }</pre>
+        </div>
+        <ul>
+          <li>パスはドット区切りです (例: <code>checks.totalMatches</code>)。配列は件数として数値比較されます。</li>
+          <li>値が <code>null</code> や欠落のときは一致しません。「抽出できなかった (不明)」と「不一致」を区別できます。</li>
+          <li>入力が text のプロファイルでは常に一致しないため、編集画面とチャットの検証で警告が出ます。</li>
+        </ul>
+
+        <h3>迷った回答を上位モデルに回す (STEP 4)</h3>
+        <p>編集画面の STEP 4 で「有効にする」をオンにすると、1 回目の回答が条件 (既定: 確信度 0.8 未満) を満たしたときだけ、<code>escalation.model</code> で同じ設問をもう一度判定し、その回答でルートを決めます。普段は速く安いモデルで判定し、迷ったときだけ強いモデルを使う構成です。</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>回送の設定例</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>"escalation": {
+  "model": "jev-latest",
+  "description": "迷ったときだけ判定特化モデルで再判定",
+  "condition": { "question": "category", "field": "confidence", "operator": "lt", "value": 0.8 }
+}</pre>
+        </div>
+        <ul>
+          <li>回送先の呼び出しに失敗したときは 1 回目の回答のまま判定し、結果にエラーを表示します。</li>
+          <li>単体テストのケースに <code>mockEscalationAnswers</code> を書くと、Mock でも再判定の結果を再現できます。書かないケースは 1 回目の <code>mockAnswers</code> をそのまま使います。</li>
+          <li>回送先モデルが空、またはプロファイルのモデルと同じときは、2 回目も同じ回答になるため警告が出ます。</li>
+        </ul>
+
+        <h3>自動化率と正答率 (テストタブ)</h3>
+        <p>単体テストを実行すると、テストタブに「自動化率と正答率」カードが出ます。1 回目の判定確信度が高い順にケースを並べ、上位から自動処理したときの正答率をグラフで示し、目標正答率 (100% / 95% / 90%) ごとに「確信度がいくつ以上なら自動処理してよいか」を提案します。「これ未満を回送」を押すと、その値を STEP 4 の回送条件に設定します。</p>
+        <div class="callout callout-warn">
+          <span class="callout-title">しきい値を決めるときの注意</span>
+          Mock の確率は擬似値です。しきい値は Live で測り、モデルや設問文を変えたら測り直してください。ラベル付きケースが 10 件未満のときは推奨値が不安定なため、注意を表示します。
+        </div>
       </section>
 
       <!-- 07 Samples -->
       <section id="samples" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">07</span>
-          <h2>付属サンプル一覧 (プロファイル 6 ユースケース + パイプライン 3 件)</h2>
+          <h2>付属サンプル一覧 (プロファイル 9 ユースケース + パイプライン 5 件)</h2>
         </div>
-        <p>サンプルはすべて <code>profiles/Sample/</code> および <code>pipelines/Sample/</code> 配下に配置済みです。そのまま試したり、サイドバーの複製ボタンから自社業務向けにカスタマイズできます。ID が <code>-ja</code> で終わる 4 種類は同じフォルダに英語版もあります。</p>
+        <p>サンプルはすべて <code>profiles/Sample/</code> および <code>pipelines/Sample/</code> 配下に配置済みです。そのまま試したり、サイドバーの複製ボタンから自社業務向けにカスタマイズできます。表で <code>(-ja)</code> と書いたものは、同じフォルダに英語版と日本語版があります。</p>
 
         <h3>サンプルプロファイル</h3>
         <div class="table-wrap">
@@ -1142,6 +1204,24 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
                 <td><code>create-ticket</code> / <code>followup</code> / <code>archive</code></td>
                 <td>3件</td>
               </tr>
+              <tr>
+                <td><code>Sample/customer-ops/inquiry-triage-confidence</code> (<code>-ja</code>)</td>
+                <td>確信度ルートと回送の例。上位 2 候補の確率差が小さい・同点・確信度が低い問い合わせは要確認に回し、確信度 0.8 未満は <code>jev-latest</code> で再判定</td>
+                <td><code>review</code> / <code>billing-team</code> / <code>technical-team</code> / <code>account-team</code> / <code>general-queue</code></td>
+                <td>12件</td>
+              </tr>
+              <tr>
+                <td><code>Sample/finance/invoice-risk-check-ja</code></td>
+                <td>請求書の支払可否。前処理の検算結果 (<code>checks</code>) を入力値条件で判定し、AI は本文の不審な文言だけを判断</td>
+                <td><code>hold</code> / <code>review</code> / <code>approve</code></td>
+                <td>13件</td>
+              </tr>
+              <tr>
+                <td><code>Sample/finance/expense-claim-check</code> (<code>-ja</code>)</td>
+                <td>経費精算。上限・領収書・二重申請・休日・金額照合は入力値条件、目的が業務に関係あるかは AI が判断</td>
+                <td><code>hold</code> / <code>review</code> / <code>approve</code></td>
+                <td>10件</td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -1171,6 +1251,16 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
                 <td><code>Sample/pr-to-security-chain-sample</code></td>
                 <td>ルート別レーンで別プロファイルへ連鎖判定し、さらにネストした後続スクリプトを実行する例</td>
                 <td><code>Sample/engineering/pr-review/pr-risk-gate-ja</code> → <code>agent-safety-gate-ja</code> / <code>bug-triage-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/invoice-risk-batch</code></td>
+                <td><code>samples/invoice-risk/inbox</code> の請求書を前処理で検算 (明細合計・税額・日付・重複・取引先マスタ照合) し、<code>checks</code> と本文を渡して一括判定</td>
+                <td><code>Sample/finance/invoice-risk-check-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/expense-claim-batch</code></td>
+                <td><code>samples/expense-claim/inbox/claims.csv</code> を前処理でチェックし、保留・要確認の一覧と正解表との突き合わせを出力</td>
+                <td><code>Sample/finance/expense-claim-check-ja</code></td>
               </tr>
             </tbody>
           </table>

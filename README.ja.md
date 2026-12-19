@@ -27,6 +27,8 @@ AI の「判断」を、プロンプトではなくテストできる設定フ�
 - 1 つのプロファイルを全部で使い回す: GUI・MCP・CLI・単体テストが同じ `*.decision.json` を読みます。Git で差分レビューもできます
 - Mock / Live の 2 モード: Mock はオフライン・無料・数ミリ秒で動くので、設問やルートの設計とテストに使えます。Live で実モデルの精度を確かめます
 - フローが見える: 入力から設問・ゲート・ルートまでを図で表示します。しきい値をスライダーで動かすと、どのルートに切り替わるかをその場で試せます。テスト結果では合格率スコアカード・混同行列・保存済み vs 編集中の比較も確認できます
+- 迷ったときの扱いを決められる: モデルの確信度・上位 2 候補の確率差・同点でルートを分けたり、迷った回答だけ上位モデルに回したり (STEP 4) できます。テストタブの「自動化率と正答率」で、確信度がいくつ以上なら自動処理してよいかを確かめられます
+- 決定的なチェックは AI に任せない: JSON 入力の項目 (前処理で計算した検算結果など) をルート条件で直接比べられるので、計算で決まることは確実に分岐できます
 - アプリ内 AI チャット & MCP 連携: GUI 右上の AI ボタン (Ctrl+J) から Claude Code CLI / GitHub Copilot SDK と対話しながら、差分プレビュー付きでプロファイル・パイプライン・試す入力を編集できます。外部エージェントから MCP 経由で作成・保存・テスト実行もできます
 - ノードキャンバス・パイプライン: フォルダ・複数ファイル・PowerShell / Python 前処理・前回結果からレコードを生成してストリーミング一括判定します。ルート別レーンやネスト連鎖、変数チップ・`/` 補完・拡大モーダル付きスクリプトエディタ、テーブル / ボード切替、しきい値ヒストグラム、CSV / Excel (`.xlsx`) / JSON 出力に対応します
 - デスクトップ版 & 柔軟な保存先: Windows では WebView2 のウィンドウアプリ (自己完結型発行対応) として、macOS / Linux では `./dotnet-run.sh` で Web GUI を動かせます。保存先フォルダは GUI の設定画面からも変更・永続化できます
@@ -83,7 +85,7 @@ dotnet run --project src/Decision.Desktop # または .\desktop-run.cmd
 }
 ```
 
-複数の設問を組み合わせるときは、`condition` に `{ "all": [...] }` (AND) や `{ "any": [...] }` (OR) を書きます。入れ子にもできます。書き方は [AGENTS.md](AGENTS.md) を参照してください。
+複数の設問を組み合わせるときは、`condition` に `{ "all": [...] }` (AND) や `{ "any": [...] }` (OR) を書きます。入れ子にもできます。モデルの迷い具合で分けるときは `"field": "confidence"` (または `margin` / `tied`)、JSON 入力の値で分けるときは `{ "input": "checks.totalMatches", ... }` を書きます。迷った回答を上位モデルに回すときはプロファイルに `escalation` を書きます。書き方は [AGENTS.md](AGENTS.md) を参照してください。
 
 単体テストは隣の `*.tests.json` に「入力」と「期待するルート」を並べるだけです。
 
@@ -146,6 +148,14 @@ dotnet run --project src/Decision.Cli -- run Sample/security/agent-safety-gate-j
 $r = .\scripts\Invoke-Decision.ps1 -Profile Sample/security/agent-safety-gate-ja -Text "DROP TABLE orders;" -Mode mock
 if ($r.route -ne 'allow') { throw "blocked: $($r.routeLabel)" }
 ```
+
+## Jev バックエンド (任意)
+
+GitHub Copilot のほかに、TypeSafe AI の判断モデル Jev でも判定できます。GUI の「設定」→「判定エンジン」で、model 未指定のプロファイルをどちらで判定するかを切り替え、各エンジンの「接続チェック」で今使えるかを確かめられます (Copilot はサインインとモデル一覧、Jev はキーとモデル一覧を確認し、課金される判定は実行しません)。環境変数 `TYPESAFE_API_KEY` を設定する (またはアプリの設定にキーを保存する。設定ファイルには平文で保存されます) と、モデル選択に `jev-*` が表示されます。プロファイルの `model` に `jev-latest` (`jev-preview`、`jev-1.14.0` なども可) を書くと Jev で判定されます。それ以外のモデルは従来どおり Copilot を使い、model 未指定のプロファイルは設定で選んだプロバイダーに従います。
+
+Jev は日本語が英語ほどの品質ではないため、自分のテストで確かめてから使ってください。
+
+画像の判定について: Copilot の判定 API が受け付けるのは text と JSON だけで、画像は扱えません。Jev の API は画像と画像内の位置 (Box) を返す設問を実験的に提供していますが、Decision Studio はまだ対応していません。
 
 ## 構成
 
