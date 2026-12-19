@@ -2966,6 +2966,16 @@ body.pipe-fullscreen-open { overflow: hidden; }
 }
 .pipe-expand-btn:hover { border-color: var(--accent-fg); color: var(--accent-fg); background: var(--accent-subtle); }
 .pipe-expand-btn-xs { width: 18px; height: 18px; border-radius: 4px; }
+/* Right-aligned group in script toolbars: load file / expand / help */
+.pipe-toolbar-end { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.pipe-icon-btn {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border-radius: 6px; border: 1px solid var(--border-default);
+  background: var(--bg-elevated); color: var(--fg-muted);
+  cursor: pointer; flex-shrink: 0;
+  transition: border-color 140ms, color 140ms, background-color 140ms;
+}
+.pipe-icon-btn:hover { border-color: var(--accent-fg); color: var(--accent-fg); background: var(--accent-subtle); }
 
 .pipe-editor-modal { z-index: 500; }
 #pipelineVarsHelpModal { z-index: 550; }

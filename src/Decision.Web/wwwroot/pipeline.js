@@ -2262,11 +2262,15 @@ output_records = rows`
                     <input type="checkbox" ${act.requireConfirmation !== false ? 'checked' : ''} onchange="updatePostActionField('${jsAttr(safePath)}', 'requireConfirmation', this.checked)" />
                     <span>${esc(t('pipe.confirmBeforeRun'))}</span>
                   </label>
-                  <button class="btn btn-default btn-sm" type="button" onclick="pickScriptFile('post', '${jsAttr(safePath)}')">${esc(t('pipe.loadScriptFile'))}</button>
-                  <button class="pipe-expand-btn" type="button" onclick="openCodeEditorModal('post-script', '${jsAttr(safePath)}')" title="${esc(t('pipe.expandEditor'))}" aria-label="${esc(t('pipe.expandEditor'))}">
-                    <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 3.5h4v4M16.5 3.5l-5 5M7.5 16.5h-4v-4M3.5 16.5l5-5"></path></svg>
-                  </button>
-                  <button class="pipe-help-btn" type="button" onclick="openScriptVarsHelp('post-script', '${jsAttr(safePath)}')" title="${esc(t('pipe.varsHelpBtnTitle'))}" aria-label="${esc(t('pipe.varsHelpBtnTitle'))}">?</button>
+                  <span class="pipe-toolbar-end">
+                    <button class="pipe-icon-btn" type="button" onclick="pickScriptFile('post', '${jsAttr(safePath)}')" title="${esc(t('pipe.loadScriptFile'))}" aria-label="${esc(t('pipe.loadScriptFile'))}">
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V4.5a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1V15.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"></path><path d="M10 14V9M7.8 11.2 10 9l2.2 2.2"></path></svg>
+                    </button>
+                    <button class="pipe-expand-btn" type="button" onclick="openCodeEditorModal('post-script', '${jsAttr(safePath)}')" title="${esc(t('pipe.expandEditor'))}" aria-label="${esc(t('pipe.expandEditor'))}">
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 3.5h4v4M16.5 3.5l-5 5M7.5 16.5h-4v-4M3.5 16.5l5-5"></path></svg>
+                    </button>
+                    <button class="pipe-help-btn" type="button" onclick="openScriptVarsHelp('post-script', '${jsAttr(safePath)}')" title="${esc(t('pipe.varsHelpBtnTitle'))}" aria-label="${esc(t('pipe.varsHelpBtnTitle'))}">?</button>
+                  </span>
                 </div>
                 ${buildPostScriptVarBarHtml(act, safePath, depth)}
                 <textarea class="code-textarea pipe-script-textarea" rows="5" spellcheck="false" data-script-assist="post" data-post-script-path="${safePath}" data-script-engine="${esc(act.scriptEngine || 'powershell')}" data-script-mode="${esc(act.executionMode || 'batch')}" data-script-depth="${depth}" oninput="updatePostActionField('${jsAttr(safePath)}', 'script', this.value)">${esc(act.script || '')}</textarea>
