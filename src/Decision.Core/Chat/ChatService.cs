@@ -21,9 +21,11 @@ public sealed class ChatEditorContext
     [JsonPropertyName("pipelineDirty")] public bool PipelineDirty { get; set; }
     [JsonPropertyName("pipeline")] public JsonElement? Pipeline { get; set; }
     [JsonPropertyName("pipelineSelection")] public string? PipelineSelection { get; set; }
-    /// <summary>Settings → Decision engine: "copilot" or "jev" (used when a profile leaves model blank).</summary>
+    /// <summary>Settings → Decision engine: "copilot", "jev", "openai" or "foundry" (used when a profile leaves model blank).</summary>
     [JsonPropertyName("decisionProvider")] public string? DecisionProvider { get; set; }
     [JsonPropertyName("jevDefaultModel")] public string? JevDefaultModel { get; set; }
+    [JsonPropertyName("openAiDefaultModel")] public string? OpenAiDefaultModel { get; set; }
+    [JsonPropertyName("foundryDefaultDeployment")] public string? FoundryDefaultDeployment { get; set; }
     /// <summary>Compact summary of the last test run on the Tests tab, including automation vs accuracy.</summary>
     [JsonPropertyName("testsSummary")] public string? TestsSummary { get; set; }
 }
@@ -385,9 +387,14 @@ public sealed class ChatService
 
         if (!string.IsNullOrWhiteSpace(editor?.DecisionProvider))
         {
-            var engine = editor!.DecisionProvider == "jev"
-                ? $"TypeSafe Jev ({(string.IsNullOrWhiteSpace(editor.JevDefaultModel) ? "jev-latest" : editor.JevDefaultModel)})"
-                : "GitHub Copilot";
+            static string Or(string? v, string fallback) => string.IsNullOrWhiteSpace(v) ? fallback : v;
+            var engine = editor!.DecisionProvider switch
+            {
+                "jev" => $"TypeSafe Jev ({Or(editor.JevDefaultModel, "jev-latest")})",
+                "openai" => $"OpenAI ({Or(editor.OpenAiDefaultModel, "gpt-4.1-mini")})",
+                "foundry" => $"Microsoft Foundry (deployment {Or(editor.FoundryDefaultDeployment, "not set")})",
+                _ => "GitHub Copilot"
+            };
             sb.AppendLine($"Decision engine for profiles with a blank model: {engine}");
         }
         sb.AppendLine($"UI language: {(request.Lang == "ja" ? "Japanese" : "English")}");
@@ -441,7 +448,9 @@ public sealed class ChatService
           model. Pick the cutoff from the Tests tab "Automation vs accuracy" card or run_decision_tests' calibration
           (recommendations[].cutoff); measure in live mode, since mock answers are synthetic. For mock tests, add
           mockEscalationAnswers to the cases that escalate.
-        - Decision engine: model ids starting with "jev-" run on TypeSafe Jev, other ids on GitHub Copilot, a blank
+        - Decision engine: model ids starting with "jev-" run on TypeSafe Jev, "openai:<model>" on OpenAI,
+          "foundry:<deployment>" on Microsoft Foundry (both need a model that returns logprobs, not a reasoning
+          model; choice questions are limited to 20 options there), other ids on GitHub Copilot, a blank
           model follows Settings -> Decision engine (shown in [Screen]). The user switches engines and checks
           connections in Settings; you cannot change that setting.
 

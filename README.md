@@ -143,7 +143,16 @@ if ($r.route -ne 'allow') { throw "blocked: $($r.routeLabel)" }
 
 Besides GitHub Copilot, Decision Studio can call TypeSafe AI's Jev judgement model. In the GUI, Settings -> Decision engine picks which one decides profiles without a model, and "Check connection" tells you whether each engine works right now (Copilot: sign-in and model list; Jev: key and model list; no billed decision is made). Set the `TYPESAFE_API_KEY` environment variable (or save the key in the app settings; note it is stored in plain text in the settings file) and the model picker lists `jev-*` models. Put `jev-latest` (or `jev-preview`, `jev-1.14.0`, ...) in a profile's `model` to judge it with Jev. Any other model keeps going through Copilot, and a profile without a model follows the provider chosen in settings.
 
-Jev's Japanese quality is not as good as its English, so check it against your own tests before relying on it.
+Jev's Japanese quality is not as good as its English, so check it against your own tests before relying on it. The default Jev model can be picked from the list or typed as a version such as `jev-1.17.0`.
+
+## OpenAI / Microsoft Foundry backends (optional)
+
+Settings -> Decision engine also offers OpenAI and Microsoft Foundry (Azure OpenAI). Put `openai:gpt-4.1-mini` or `foundry:<deployment>` in a profile's `model` to switch only that profile.
+
+- OpenAI: set the API key (or `OPENAI_API_KEY`) and the default model. For an OpenAI-compatible server, also set the base URL (`OPENAI_BASE_URL`).
+- Microsoft Foundry: set the endpoint (such as `https://<resource>.openai.azure.com/`; paste it from the portal as is), the API key and the deployment name. `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY` also work. Requests go to the v1 API (`/openai/v1`).
+
+Both ask each question in its own request and turn the logprobs of the option letters into probabilities. So the model must return logprobs: use non-reasoning models such as gpt-4.1-mini or gpt-4o-mini; reasoning models fail. Choice questions are limited to 20 options.
 
 About images: the Copilot decision API accepts only text and JSON, so it cannot judge images. The Jev API offers images and a question type that returns a location in the image (Box) as experimental features; Decision Studio does not support them yet.
 

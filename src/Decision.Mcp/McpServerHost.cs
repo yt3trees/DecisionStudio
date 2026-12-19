@@ -841,7 +841,8 @@ public sealed class McpServerHost
             },
             decisionEngines = new
             {
-                overview = "profile.model selects the engine: ids starting with 'jev-' (jev-latest, jev-preview, jev-1.16.0, jev-1.14.0, jev-1.13.0) run on TypeSafe Jev; any other id runs on the GitHub Copilot decisions API; a blank model follows the user's Settings -> Decision engine (Copilot by default).",
+                overview = "profile.model selects the engine: ids starting with 'jev-' (jev-latest, jev-preview, jev-1.16.0, or any other published version such as jev-1.17.0) run on TypeSafe Jev; 'openai:<model>' (e.g. openai:gpt-4.1-mini) runs on OpenAI; 'foundry:<deployment>' runs on a Microsoft Foundry / Azure OpenAI deployment; any other id runs on the GitHub Copilot decisions API; a blank model follows the user's Settings -> Decision engine (Copilot by default).",
+                openAiFoundryNotes = "OpenAI and Microsoft Foundry ask each question in its own chat completion (max_tokens 1, logprobs) and turn the option-letter logprobs into probabilities, so the model or deployment must return logprobs: use non-reasoning models such as gpt-4.1-mini or gpt-4o-mini; reasoning models fail with invalidRequest. Choice questions are limited to 20 options. Keys: OPENAI_API_KEY (optional OPENAI_BASE_URL for compatible servers), AZURE_OPENAI_API_KEY and AZURE_OPENAI_ENDPOINT, or the values saved in Settings.",
                 jevNotes = "Jev needs TYPESAFE_API_KEY (or a key saved in Settings). It answers in ~0.2 s at $0.042 per 1M input tokens. Its Japanese quality is below English, so verify with tests. Images are not supported by Decision Studio yet."
             },
             testSuiteSchema = new

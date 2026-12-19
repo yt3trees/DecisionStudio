@@ -46,7 +46,9 @@ public sealed class ProviderSettingsApiTests : IDisposable
                     .UseSetting("SettingsFile", _settingsFile);
                 builder.ConfigureTestServices(services =>
                     services.AddSingleton(_ => new RoutingDecisionBackend(
-                        _copilot, new JevDecisionBackend(settings.GetJevApiKey, baseUrl: "http://127.0.0.1:9"), settings.Load)));
+                        _copilot, new JevDecisionBackend(settings.GetJevApiKey, baseUrl: "http://127.0.0.1:9"), settings.Load,
+                        new OpenAiDecisionBackend(OpenAiFlavor.OpenAi, settings.GetOpenAiApiKey, () => "http://127.0.0.1:9/v1", settings.GetOpenAiDefaultModel),
+                        new OpenAiDecisionBackend(OpenAiFlavor.Foundry, settings.GetFoundryApiKey, () => "http://127.0.0.1:9", settings.GetFoundryDefaultDeployment))));
             });
         _client = _factory.CreateClient();
     }
@@ -86,8 +88,10 @@ public sealed class ProviderSettingsApiTests : IDisposable
     }
 
     [Theory]
-    [InlineData("{\"provider\":\"openai\"}")]
+    [InlineData("{\"provider\":\"claude\"}")]
     [InlineData("{\"jevDefaultModel\":\"gpt-6\"}")]
+    [InlineData("{\"jevDefaultModel\":\"jev- 1\"}")]
+    [InlineData("{\"openAiBaseUrl\":\"ftp://x\"}")]
     public async Task Settings_RejectUnknownProviderOrNonJevModel(string json)
     {
         using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
@@ -117,8 +121,84 @@ public sealed class ProviderSettingsApiTests : IDisposable
         Assert.False(r.GetProperty("ok").GetBoolean());
         Assert.Equal("unauthorized", r.GetProperty("errorKind").GetString());
 
-        using var bad = await _client.PostAsync("/api/providers/openai/check", null);
+        using var bad = await _client.PostAsync("/api/providers/claude/check", null);
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    [Fact]
+    public async Task Settings_AcceptManualJevVersionAndOpenAiFoundryFieldsWithoutEchoingKeys()
+    {
+        var envNames = new[] { OpenAiDecisionBackend.OpenAiKeyEnvVar, OpenAiDecisionBackend.FoundryKeyEnvVar, OpenAiDecisionBackend.FoundryEndpointEnvVar };
+        var saved = envNames.ToDictionary(n => n, Environment.GetEnvironmentVariable);
+        foreach (var n in envNames) Environment.SetEnvironmentVariable(n, null);
+        try
+        {
+            var initial = await GetJson("/api/settings/decision-provider");
+            Assert.Equal("gpt-4.1-mini", initial.GetProperty("openAiDefaultModel").GetString());
+            Assert.Null(Str(initial, "openAiKeySource"));
+            Assert.Null(Str(initial, "foundryKeySource"));
+
+            using var put = await _client.PutAsJsonAsync("/api/settings/decision-provider", new
+            {
+                provider = "foundry",
+                jevDefaultModel = "jev-1.17.0",
+                openAiApiKey = "sk-secret-1",
+                openAiDefaultModel = "openai:gpt-4o-mini",
+                foundryApiKey = "az-secret-2",
+                foundryEndpoint = "https://res.openai.azure.com/",
+                foundryDefaultDeployment = "dep-mini"
+            });
+            put.EnsureSuccessStatusCode();
+            var raw = await put.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("sk-secret-1", raw);
+            Assert.DoesNotContain("az-secret-2", raw);
+            var body = JsonDocument.Parse(raw).RootElement;
+            Assert.Equal("foundry", body.GetProperty("provider").GetString());
+            Assert.Equal("jev-1.17.0", body.GetProperty("jevDefaultModel").GetString());
+            Assert.Equal("gpt-4o-mini", body.GetProperty("openAiDefaultModel").GetString()); // prefix stripped
+            Assert.Equal("settings", body.GetProperty("openAiKeySource").GetString());
+            Assert.Equal("settings", body.GetProperty("foundryKeySource").GetString());
+            Assert.Equal("dep-mini", body.GetProperty("foundryDefaultDeployment").GetString());
+
+            var stored = new UserSettingsStore(_settingsFile).Load();
+            Assert.Equal("sk-secret-1", stored.OpenAiApiKey);
+            Assert.Equal("az-secret-2", stored.FoundryApiKey);
+
+            using var clear = await _client.PutAsJsonAsync("/api/settings/decision-provider", new { clearOpenAiApiKey = true, clearFoundryApiKey = true });
+            var cleared = await ReadJson(clear);
+            Assert.Null(Str(cleared, "openAiKeySource"));
+            Assert.Null(Str(cleared, "foundryKeySource"));
+            Assert.Equal("dep-mini", cleared.GetProperty("foundryDefaultDeployment").GetString());
+        }
+        finally
+        {
+            foreach (var (n, v) in saved) Environment.SetEnvironmentVariable(n, v);
+        }
+    }
+
+    private static string? Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    [Fact]
+    public async Task CheckOpenAiAndFoundry_WithoutKeyFailWithoutCallingTheApi()
+    {
+        var envNames = new[] { OpenAiDecisionBackend.OpenAiKeyEnvVar, OpenAiDecisionBackend.FoundryKeyEnvVar };
+        var saved = envNames.ToDictionary(n => n, Environment.GetEnvironmentVariable);
+        foreach (var n in envNames) Environment.SetEnvironmentVariable(n, null);
+        try
+        {
+            foreach (var p in new[] { "openai", "foundry" })
+            {
+                var r = await PostJson($"/api/providers/{p}/check");
+                Assert.False(r.GetProperty("ok").GetBoolean());
+                Assert.Equal(p, r.GetProperty("provider").GetString());
+                Assert.Equal("unauthorized", r.GetProperty("errorKind").GetString());
+            }
+        }
+        finally
+        {
+            foreach (var (n, v) in saved) Environment.SetEnvironmentVariable(n, v);
+        }
     }
 
     [Fact]

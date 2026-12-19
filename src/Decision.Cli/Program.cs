@@ -83,7 +83,7 @@ var pipelineStore = new PipelineStore(pipelinesDir);
 var pipelineRunStore = new PipelineRunStore(pipelineRunsDir);
 var scriptService = new ScriptExecutionService();
 var settingsStore = new UserSettingsStore();
-await using var liveBackend = new RoutingDecisionBackend(new CopilotDecisionBackend(), new JevDecisionBackend(settingsStore.GetJevApiKey), settingsStore.Load);
+await using var liveBackend = RoutingDecisionBackend.CreateDefault(settingsStore);
 var service = new DecisionExecutionService(store, liveBackend);
 var pipelineService = new PipelineExecutionService(store, service, pipelineStore, pipelineRunStore, scriptService);
 

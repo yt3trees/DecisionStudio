@@ -1289,23 +1289,25 @@
               <span class="muted small" data-i18n="provider.jevDesc"></span>
               <span class="form-grid-2">
                 <span class="field">
-                  <span><span data-i18n="provider.jevKey">API key</span> <span id="providerKeySource" class="muted small"></span></span>
-                  <input id="providerJevKey" class="input mono" type="password" autocomplete="off" spellcheck="false" />
+                  <span><span data-i18n="provider.jevKey">API key</span> <span id="providerKeySource-jev" class="muted small"></span></span>
+                  <input id="providerKey-jev" class="input mono" type="password" autocomplete="off" spellcheck="false" />
                 </span>
                 <span class="field">
                   <span data-i18n="provider.jevModel">Default Jev model</span>
-                  <select id="providerJevModel" class="input mono">
-                    <option value="jev-latest">jev-latest</option>
-                    <option value="jev-preview">jev-preview</option>
-                    <option value="jev-1.16.0">jev-1.16.0</option>
-                    <option value="jev-1.14.0">jev-1.14.0</option>
-                    <option value="jev-1.13.0">jev-1.13.0</option>
-                  </select>
+                  <input id="providerJevModel" class="input mono" list="providerJevModelList" autocomplete="off" spellcheck="false" placeholder="jev-latest" />
+                  <datalist id="providerJevModelList">
+                    <option value="jev-latest"></option>
+                    <option value="jev-preview"></option>
+                    <option value="jev-1.16.0"></option>
+                    <option value="jev-1.14.0"></option>
+                    <option value="jev-1.13.0"></option>
+                  </datalist>
+                  <span class="muted small" data-i18n="provider.jevModelHint"></span>
                 </span>
               </span>
               <span class="provider-check-row">
                 <button class="btn btn-default btn-sm" type="button" onclick="checkProvider('jev')" data-i18n="provider.check">Check connection</button>
-                <button id="providerClearKeyBtn" class="btn btn-ghost btn-sm hidden" type="button" onclick="clearJevKey()" data-i18n="provider.clearKey">Remove saved key</button>
+                <button id="providerClearKeyBtn-jev" class="btn btn-ghost btn-sm hidden" type="button" onclick="clearProviderKey('jev')" data-i18n="provider.clearKey">Remove saved key</button>
                 <span id="providerStatus-jev" class="provider-status small" role="status" aria-live="polite"></span>
               </span>
             </span>
@@ -1315,6 +1317,65 @@
         </div>
         <div class="modal-footer">
           <div class="modal-footer-actions">
+          <label class="provider-option">
+            <input type="radio" name="providerChoice" value="openai" />
+            <span class="provider-option-body">
+              <strong>OpenAI</strong>
+              <span class="muted small" data-i18n="provider.openaiDesc"></span>
+              <span class="form-grid-2">
+                <span class="field">
+                  <span><span data-i18n="provider.apiKey">API key</span> <span id="providerKeySource-openai" class="muted small"></span></span>
+                  <input id="providerKey-openai" class="input mono" type="password" autocomplete="off" spellcheck="false" />
+                </span>
+                <span class="field">
+                  <span data-i18n="provider.openaiModel">Default model</span>
+                  <input id="providerOpenAiModel" class="input mono" list="providerOpenAiModelList" autocomplete="off" spellcheck="false" placeholder="gpt-4.1-mini" />
+                  <datalist id="providerOpenAiModelList">
+                    <option value="gpt-4.1-mini"></option>
+                    <option value="gpt-4.1-nano"></option>
+                    <option value="gpt-4.1"></option>
+                    <option value="gpt-4o-mini"></option>
+                    <option value="gpt-4o"></option>
+                  </datalist>
+                </span>
+              </span>
+              <span class="field">
+                <span data-i18n="provider.openaiBaseUrl">Base URL (optional)</span>
+                <input id="providerOpenAiBaseUrl" class="input mono" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1" />
+              </span>
+              <span class="provider-check-row">
+                <button class="btn btn-default btn-sm" type="button" onclick="checkProvider('openai')" data-i18n="provider.check">Check connection</button>
+                <button id="providerClearKeyBtn-openai" class="btn btn-ghost btn-sm hidden" type="button" onclick="clearProviderKey('openai')" data-i18n="provider.clearKey">Remove saved key</button>
+                <span id="providerStatus-openai" class="provider-status small" role="status" aria-live="polite"></span>
+              </span>
+            </span>
+          </label>
+          <label class="provider-option">
+            <input type="radio" name="providerChoice" value="foundry" />
+            <span class="provider-option-body">
+              <strong>Microsoft Foundry</strong>
+              <span class="muted small" data-i18n="provider.foundryDesc"></span>
+              <span class="field">
+                <span data-i18n="provider.foundryEndpoint">Endpoint</span>
+                <input id="providerFoundryEndpoint" class="input mono" autocomplete="off" spellcheck="false" placeholder="https://<resource>.openai.azure.com/" />
+              </span>
+              <span class="form-grid-2">
+                <span class="field">
+                  <span><span data-i18n="provider.apiKey">API key</span> <span id="providerKeySource-foundry" class="muted small"></span></span>
+                  <input id="providerKey-foundry" class="input mono" type="password" autocomplete="off" spellcheck="false" />
+                </span>
+                <span class="field">
+                  <span data-i18n="provider.foundryDeployment">Deployment name</span>
+                  <input id="providerFoundryDeployment" class="input mono" autocomplete="off" spellcheck="false" placeholder="gpt-4.1-mini" />
+                </span>
+              </span>
+              <span class="provider-check-row">
+                <button class="btn btn-default btn-sm" type="button" onclick="checkProvider('foundry')" data-i18n="provider.check">Check connection</button>
+                <button id="providerClearKeyBtn-foundry" class="btn btn-ghost btn-sm hidden" type="button" onclick="clearProviderKey('foundry')" data-i18n="provider.clearKey">Remove saved key</button>
+                <span id="providerStatus-foundry" class="provider-status small" role="status" aria-live="polite"></span>
+              </span>
+            </span>
+          </label>
             <button class="btn btn-default" type="button" onclick="closeModal('providerModal')" data-i18n="common.cancel">Cancel</button>
             <button class="btn btn-primary" type="submit" data-i18n="common.save">Save</button>
           </div>

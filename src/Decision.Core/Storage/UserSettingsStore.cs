@@ -9,7 +9,7 @@ public sealed class UserSettings
 {
     public string? ProfilesDir { get; set; }
 
-    /// <summary>Live decision provider used when a request names no explicit model: "copilot" (default) or "jev".</summary>
+    /// <summary>Live decision provider used when a request names no explicit model: "copilot" (default), "jev", "openai" or "foundry".</summary>
     public string? DecisionProvider { get; set; }
 
     /// <summary>
@@ -20,6 +20,24 @@ public sealed class UserSettings
 
     /// <summary>Model id passed to Jev when the provider is "jev" and no model is given (default "jev-latest").</summary>
     public string? JevDefaultModel { get; set; }
+
+    /// <summary>OpenAI API key (plain text). When unset, OPENAI_API_KEY is used.</summary>
+    public string? OpenAiApiKey { get; set; }
+
+    /// <summary>OpenAI base URL override for OpenAI-compatible servers (default https://api.openai.com/v1, then OPENAI_BASE_URL).</summary>
+    public string? OpenAiBaseUrl { get; set; }
+
+    /// <summary>OpenAI model id (without "openai:") used when the provider is "openai" and no model is given.</summary>
+    public string? OpenAiDefaultModel { get; set; }
+
+    /// <summary>Microsoft Foundry / Azure OpenAI API key (plain text). When unset, AZURE_OPENAI_API_KEY is used.</summary>
+    public string? FoundryApiKey { get; set; }
+
+    /// <summary>Microsoft Foundry resource endpoint. When unset, AZURE_OPENAI_ENDPOINT is used.</summary>
+    public string? FoundryEndpoint { get; set; }
+
+    /// <summary>Foundry deployment name (without "foundry:") used when the provider is "foundry" and no model is given.</summary>
+    public string? FoundryDefaultDeployment { get; set; }
 }
 
 public sealed class UserSettingsStore
@@ -116,10 +134,40 @@ public sealed class UserSettingsStore
 
     public const string ProviderCopilot = "copilot";
     public const string ProviderJev = "jev";
+    public const string ProviderOpenAi = "openai";
+    public const string ProviderFoundry = "foundry";
     public const string DefaultJevModel = "jev-latest";
 
-    public static string NormalizeProvider(string? provider) =>
-        string.Equals(provider?.Trim(), ProviderJev, StringComparison.OrdinalIgnoreCase) ? ProviderJev : ProviderCopilot;
+    public static readonly string[] Providers = [ProviderCopilot, ProviderJev, ProviderOpenAi, ProviderFoundry];
+
+    public static bool IsKnownProvider(string? provider) =>
+        Providers.Contains(provider?.Trim().ToLowerInvariant());
+
+    public static string NormalizeProvider(string? provider)
+    {
+        var p = provider?.Trim().ToLowerInvariant();
+        return p is not null && Providers.Contains(p) ? p : ProviderCopilot;
+    }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>Reads, changes and saves the settings under the store lock.</summary>
+    public void Update(Action<UserSettings> change)
+    {
+        lock (_lock)
+        {
+            var settings = Load();
+            change(settings);
+            Save(settings);
+        }
+    }
+
+    public string? GetOpenAiApiKey() => Clean(Load().OpenAiApiKey);
+    public string? GetOpenAiBaseUrl() => Clean(Load().OpenAiBaseUrl);
+    public string? GetOpenAiDefaultModel() => Clean(Load().OpenAiDefaultModel);
+    public string? GetFoundryApiKey() => Clean(Load().FoundryApiKey);
+    public string? GetFoundryEndpoint() => Clean(Load().FoundryEndpoint);
+    public string? GetFoundryDefaultDeployment() => Clean(Load().FoundryDefaultDeployment);
 
     public string GetDecisionProvider() => NormalizeProvider(Load().DecisionProvider);
 

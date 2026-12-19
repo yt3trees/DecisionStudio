@@ -441,6 +441,13 @@ public sealed class ChatTests : IDisposable
         });
         Assert.Contains("GitHub Copilot", onTry);
         Assert.DoesNotContain("Last test run", onTry);
+
+        var onOpenAi = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "hi",
+            Editor = new ChatEditorContext { SelectedKey = "a/x", ProfileTab = "try", DecisionProvider = "foundry", FoundryDefaultDeployment = "dep-mini" }
+        });
+        Assert.Contains("Decision engine for profiles with a blank model: Microsoft Foundry (deployment dep-mini)", onOpenAi);
     }
 
     [Fact]
@@ -451,6 +458,8 @@ public sealed class ChatTests : IDisposable
         Assert.Contains("\"input\"", prompt);
         Assert.Contains("profile.escalation", prompt);
         Assert.Contains("Settings -> Decision engine", prompt);
+        Assert.Contains("\"openai:<model>\"", prompt);
+        Assert.Contains("\"foundry:<deployment>\"", prompt);
     }
 
     public void Dispose()

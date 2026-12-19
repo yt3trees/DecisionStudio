@@ -82,8 +82,7 @@ namespace Decision.Web
             builder.Services.AddSingleton(_ => new PipelineStore(pipelinesDir));
             builder.Services.AddSingleton(_ => new PipelineRunStore(pipelineRunsDir));
             builder.Services.AddSingleton<ScriptExecutionService>();
-            builder.Services.AddSingleton(_ => new RoutingDecisionBackend(
-                new CopilotDecisionBackend(), new JevDecisionBackend(settingsStore.GetJevApiKey), settingsStore.Load));
+            builder.Services.AddSingleton(_ => RoutingDecisionBackend.CreateDefault(settingsStore));
             builder.Services.AddSingleton<IDecisionBackend>(sp => sp.GetRequiredService<RoutingDecisionBackend>());
             // Both constructor arguments implement IDecisionBackend. Resolve only the Live one.
             builder.Services.AddSingleton(sp => new DecisionExecutionService(
@@ -257,15 +256,82 @@ namespace Decision.Web
 
         private static object BuildProviderSettingsPayload(UserSettingsStore settings)
         {
-            var saved = settings.GetJevApiKey();
-            var env = Environment.GetEnvironmentVariable("TYPESAFE_API_KEY");
+            static string? Source(string? saved, string envVar) =>
+                !string.IsNullOrWhiteSpace(saved) ? "settings"
+                : !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(envVar)) ? "env" : null;
+
+            var s = settings.Load();
+            var foundryEnvEndpoint = Environment.GetEnvironmentVariable(OpenAiDecisionBackend.FoundryEndpointEnvVar);
             return new
             {
                 provider = settings.GetDecisionProvider(),
                 jevDefaultModel = settings.GetJevDefaultModel(),
-                jevKeySource = !string.IsNullOrWhiteSpace(saved) ? "settings" : !string.IsNullOrWhiteSpace(env) ? "env" : null,
+                jevKeySource = Source(s.JevApiKey, JevDecisionBackend.ApiKeyEnvVar),
+                openAiDefaultModel = string.IsNullOrWhiteSpace(s.OpenAiDefaultModel) ? OpenAiDecisionBackend.DefaultOpenAiModel : s.OpenAiDefaultModel.Trim(),
+                openAiBaseUrl = string.IsNullOrWhiteSpace(s.OpenAiBaseUrl) ? null : s.OpenAiBaseUrl.Trim(),
+                openAiKeySource = Source(s.OpenAiApiKey, OpenAiDecisionBackend.OpenAiKeyEnvVar),
+                foundryEndpoint = string.IsNullOrWhiteSpace(s.FoundryEndpoint) ? null : s.FoundryEndpoint.Trim(),
+                foundryEndpointFromEnv = string.IsNullOrWhiteSpace(s.FoundryEndpoint) && !string.IsNullOrWhiteSpace(foundryEnvEndpoint) ? foundryEnvEndpoint.Trim() : null,
+                foundryDefaultDeployment = string.IsNullOrWhiteSpace(s.FoundryDefaultDeployment) ? null : s.FoundryDefaultDeployment.Trim(),
+                foundryKeySource = Source(s.FoundryApiKey, OpenAiDecisionBackend.FoundryKeyEnvVar),
                 settingsFile = settings.FilePath
             };
+        }
+
+        /// <summary>Validates and applies a decision engine settings change. Returns an error message, or null on success.</summary>
+        private static string? ApplyProviderSettings(DecisionProviderSettingsRequest req, UserSettingsStore store)
+        {
+            if (req.Provider is not null && !UserSettingsStore.IsKnownProvider(req.Provider))
+            {
+                return $"Unknown provider: {req.Provider}";
+            }
+
+            var jevModel = req.JevDefaultModel?.Trim();
+            if (!string.IsNullOrEmpty(jevModel))
+            {
+                if (!JevDecisionBackend.IsJevModel(jevModel))
+                {
+                    return $"Jev model ids start with 'jev-': {jevModel}";
+                }
+
+                if (jevModel.Length > 64 || jevModel.Any(char.IsWhiteSpace))
+                {
+                    return $"Invalid Jev model id: {jevModel}";
+                }
+            }
+
+            var openAiBaseUrl = req.OpenAiBaseUrl?.Trim();
+            if (!string.IsNullOrEmpty(openAiBaseUrl)
+                && (!Uri.TryCreate(openAiBaseUrl, UriKind.Absolute, out var u) || (u.Scheme != "https" && u.Scheme != "http")))
+            {
+                return $"OpenAI base URL must be an http(s) URL: {openAiBaseUrl}";
+            }
+
+            var foundryEndpoint = req.FoundryEndpoint?.Trim();
+            if (!string.IsNullOrEmpty(foundryEndpoint) && OpenAiDecisionBackend.NormalizeFoundryEndpoint(foundryEndpoint) is null)
+            {
+                return $"Invalid Microsoft Foundry endpoint: {foundryEndpoint}";
+            }
+
+            static string? Clean(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+            store.Update(s =>
+            {
+                if (req.Provider is not null) s.DecisionProvider = UserSettingsStore.NormalizeProvider(req.Provider);
+                if (req.JevDefaultModel is not null) s.JevDefaultModel = Clean(jevModel);
+                if (req.ClearJevApiKey == true) s.JevApiKey = null;
+                else if (!string.IsNullOrWhiteSpace(req.JevApiKey)) s.JevApiKey = req.JevApiKey.Trim();
+
+                if (req.OpenAiDefaultModel is not null) s.OpenAiDefaultModel = Clean(req.OpenAiDefaultModel) is { } om ? OpenAiDecisionBackend.StripPrefix(om) : null;
+                if (req.OpenAiBaseUrl is not null) s.OpenAiBaseUrl = Clean(openAiBaseUrl);
+                if (req.ClearOpenAiApiKey == true) s.OpenAiApiKey = null;
+                else if (!string.IsNullOrWhiteSpace(req.OpenAiApiKey)) s.OpenAiApiKey = req.OpenAiApiKey.Trim();
+
+                if (req.FoundryEndpoint is not null) s.FoundryEndpoint = Clean(foundryEndpoint);
+                if (req.FoundryDefaultDeployment is not null) s.FoundryDefaultDeployment = Clean(req.FoundryDefaultDeployment) is { } fd ? OpenAiDecisionBackend.StripPrefix(fd) : null;
+                if (req.ClearFoundryApiKey == true) s.FoundryApiKey = null;
+                else if (!string.IsNullOrWhiteSpace(req.FoundryApiKey)) s.FoundryApiKey = req.FoundryApiKey.Trim();
+            });
+            return null;
         }
 
         private static void MapEndpoints(WebApplication app)
@@ -360,43 +426,25 @@ namespace Decision.Web
                 return Results.Ok(new { cleared = true });
             });
 
-            // Decision engine: GitHub Copilot (default) or TypeSafe Jev. The Jev key itself is never sent back.
+            // Decision engine: GitHub Copilot (default), TypeSafe Jev, OpenAI or Microsoft Foundry. API keys are never sent back.
             api.MapGet("/settings/decision-provider", (UserSettingsStore settings) =>
                 Results.Ok(BuildProviderSettingsPayload(settings)));
 
             api.MapPut("/settings/decision-provider", (DecisionProviderSettingsRequest req, UserSettingsStore settings) =>
             {
-                if (req.Provider is not null)
-                {
-                    var p = req.Provider.Trim().ToLowerInvariant();
-                    if (p != UserSettingsStore.ProviderCopilot && p != UserSettingsStore.ProviderJev)
-                    {
-                        return Results.BadRequest(new { error = $"Unknown provider: {req.Provider}" });
-                    }
-                    settings.SetDecisionProvider(p);
-                }
-                if (req.JevDefaultModel is not null)
-                {
-                    var m = req.JevDefaultModel.Trim();
-                    if (m.Length > 0 && !JevDecisionBackend.IsJevModel(m))
-                    {
-                        return Results.BadRequest(new { error = $"Jev model ids start with 'jev-': {m}" });
-                    }
-                    settings.SetJevDefaultModel(m.Length == 0 ? null : m);
-                }
-                if (req.ClearJevApiKey == true) settings.SetJevApiKey(null);
-                else if (!string.IsNullOrWhiteSpace(req.JevApiKey)) settings.SetJevApiKey(req.JevApiKey.Trim());
-                return Results.Ok(BuildProviderSettingsPayload(settings));
+                var error = ApplyProviderSettings(req, settings);
+                return error is null
+                    ? Results.Ok(BuildProviderSettingsPayload(settings))
+                    : Results.BadRequest(new { error });
             });
 
             api.MapPost("/providers/{provider}/check", async (string provider, RoutingDecisionBackend routing, CancellationToken ct) =>
             {
-                var p = provider.Trim().ToLowerInvariant();
-                if (p != UserSettingsStore.ProviderCopilot && p != UserSettingsStore.ProviderJev)
+                if (!UserSettingsStore.IsKnownProvider(provider))
                 {
                     return Results.BadRequest(new { error = $"Unknown provider: {provider}" });
                 }
-                return Results.Ok(await routing.CheckProviderAsync(p, ct));
+                return Results.Ok(await routing.CheckProviderAsync(provider.Trim().ToLowerInvariant(), ct));
             });
 
             api.MapGet("/models", async (string? mode, DecisionExecutionService service, CancellationToken ct) =>
@@ -963,7 +1011,19 @@ namespace Decision.Web
 }
 
 public sealed record ProfilesDirUpdateRequest(string? Path);
-public sealed record DecisionProviderSettingsRequest(string? Provider, string? JevDefaultModel, string? JevApiKey, bool? ClearJevApiKey);
+public sealed record DecisionProviderSettingsRequest(
+    string? Provider,
+    string? JevDefaultModel = null,
+    string? JevApiKey = null,
+    bool? ClearJevApiKey = null,
+    string? OpenAiDefaultModel = null,
+    string? OpenAiBaseUrl = null,
+    string? OpenAiApiKey = null,
+    bool? ClearOpenAiApiKey = null,
+    string? FoundryEndpoint = null,
+    string? FoundryDefaultDeployment = null,
+    string? FoundryApiKey = null,
+    bool? ClearFoundryApiKey = null);
 public sealed record FolderPathRequest(string Path);
 public sealed record FolderRenameRequest(string SourcePath, string TargetPath);
 public sealed record ProfileTransferRequest(string SourceKey, string TargetKey);

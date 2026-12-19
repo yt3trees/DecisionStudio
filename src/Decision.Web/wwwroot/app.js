@@ -716,7 +716,11 @@ function applyMeta(meta) {
   if (btn) btn.title = meta.profilesDir || '';
 }
 
-/* ---- Decision engine (GitHub Copilot / TypeSafe Jev) and connection checks ---- */
+/* ---- Decision engine (GitHub Copilot / TypeSafe Jev / OpenAI / Microsoft Foundry) and connection checks ---- */
+const PROVIDER_NAMES = { copilot: 'GitHub Copilot', jev: 'TypeSafe Jev', openai: 'OpenAI', foundry: 'Microsoft Foundry' };
+const KEYED_PROVIDERS = ['jev', 'openai', 'foundry'];
+const PROVIDER_KEY_ENV = { jev: 'TYPESAFE_API_KEY', openai: 'OPENAI_API_KEY', foundry: 'AZURE_OPENAI_API_KEY' };
+
 async function loadProviderSettings() {
   try {
     state.providerSettings = await api('/api/settings/decision-provider');
@@ -725,11 +729,37 @@ async function loadProviderSettings() {
   return state.providerSettings;
 }
 
+function providerDefaultModel(ps) {
+  if (!ps) return '';
+  if (ps.provider === 'jev') return ps.jevDefaultModel || 'jev-latest';
+  if (ps.provider === 'openai') return ps.openAiDefaultModel || 'gpt-4.1-mini';
+  if (ps.provider === 'foundry') return ps.foundryDefaultDeployment || '';
+  return '';
+}
+
 function renderProviderHint() {
   const el = document.getElementById('providerHint');
   if (!el) return;
   const ps = state.providerSettings;
-  el.textContent = ps?.provider === 'jev' ? `TypeSafe Jev · ${ps.jevDefaultModel || 'jev-latest'}` : 'GitHub Copilot';
+  const name = PROVIDER_NAMES[ps?.provider] || PROVIDER_NAMES.copilot;
+  const model = providerDefaultModel(ps);
+  el.textContent = model ? `${name} · ${model}` : name;
+}
+
+function renderProviderKeyFields(ps) {
+  KEYED_PROVIDERS.forEach(p => {
+    const source = ps?.[`${p === 'openai' ? 'openAi' : p}KeySource`] || null;
+    const key = document.getElementById(`providerKey-${p}`);
+    if (key) {
+      key.value = '';
+      key.placeholder = source === 'settings' ? t('provider.keySaved')
+        : source === 'env' ? t('provider.keyEnvFor', { env: PROVIDER_KEY_ENV[p] })
+        : t(`provider.keyPh.${p}`);
+    }
+    const src = document.getElementById(`providerKeySource-${p}`);
+    if (src) src.textContent = source ? `(${t(`provider.source.${source}`)})` : '';
+    document.getElementById(`providerClearKeyBtn-${p}`)?.classList.toggle('hidden', source !== 'settings');
+  });
 }
 
 async function openProviderModal() {
@@ -737,13 +767,15 @@ async function openProviderModal() {
   if (settingsMenu) settingsMenu.open = false;
   const ps = await loadProviderSettings() || { provider: 'copilot', jevDefaultModel: 'jev-latest' };
   document.querySelectorAll('input[name="providerChoice"]').forEach(r => { r.checked = r.value === ps.provider; });
-  const key = document.getElementById('providerJevKey');
-  key.value = '';
-  key.placeholder = ps.jevKeySource === 'settings' ? t('provider.keySaved') : ps.jevKeySource === 'env' ? t('provider.keyEnv') : t('provider.keyPh');
-  document.getElementById('providerKeySource').textContent = ps.jevKeySource ? `(${t(`provider.source.${ps.jevKeySource}`)})` : '';
-  document.getElementById('providerClearKeyBtn').classList.toggle('hidden', ps.jevKeySource !== 'settings');
+  renderProviderKeyFields(ps);
   document.getElementById('providerJevModel').value = ps.jevDefaultModel || 'jev-latest';
-  ['copilot', 'jev'].forEach(p => setProviderStatus(p, '', null));
+  document.getElementById('providerOpenAiModel').value = ps.openAiDefaultModel || 'gpt-4.1-mini';
+  document.getElementById('providerOpenAiBaseUrl').value = ps.openAiBaseUrl || '';
+  const endpoint = document.getElementById('providerFoundryEndpoint');
+  endpoint.value = ps.foundryEndpoint || '';
+  endpoint.placeholder = ps.foundryEndpointFromEnv ? t('provider.endpointEnv', { url: ps.foundryEndpointFromEnv }) : 'https://<resource>.openai.azure.com/';
+  document.getElementById('providerFoundryDeployment').value = ps.foundryDefaultDeployment || '';
+  Object.keys(PROVIDER_NAMES).forEach(p => setProviderStatus(p, '', null));
   document.getElementById('providerError').classList.add('hidden');
   document.getElementById('providerModal').classList.remove('hidden');
 }
@@ -755,19 +787,31 @@ function setProviderStatus(provider, text, ok) {
   el.dataset.state = ok == null ? '' : ok ? 'ok' : 'ng';
 }
 
+/** The fields the modal edits for one provider (typed keys only when non-empty, so a blank keeps the saved key). */
+function providerFormFields(provider) {
+  const val = id => document.getElementById(id)?.value.trim() ?? '';
+  const key = val(`providerKey-${provider}`) || null;
+  if (provider === 'jev') return { jevApiKey: key, jevDefaultModel: val('providerJevModel') || 'jev-latest' };
+  if (provider === 'openai') return { openAiApiKey: key, openAiDefaultModel: val('providerOpenAiModel'), openAiBaseUrl: val('providerOpenAiBaseUrl') };
+  if (provider === 'foundry') return { foundryApiKey: key, foundryEndpoint: val('providerFoundryEndpoint'), foundryDefaultDeployment: val('providerFoundryDeployment') };
+  return {};
+}
+
 async function checkProvider(provider) {
-  // A typed but unsaved Jev key is saved first so the check tests what the user sees.
-  const typedKey = document.getElementById('providerJevKey').value.trim();
-  if (provider === 'jev' && typedKey) {
-    try { await saveProviderSettings({ jevApiKey: typedKey }); }
+  // Unsaved fields (key, endpoint, model) are saved first so the check tests what the user sees.
+  if (KEYED_PROVIDERS.includes(provider)) {
+    try { await saveProviderSettings(providerFormFields(provider)); }
     catch (e) { setProviderStatus(provider, e.message, false); return; }
   }
   setProviderStatus(provider, t('provider.checking'), null);
   try {
     const r = await api(`/api/providers/${provider}/check`, { method: 'POST' });
     if (r.ok) {
-      const names = (r.models || []).map(m => m.id).slice(0, 4).join(', ');
-      setProviderStatus(provider, t('provider.ok', { n: (r.models || []).length, ms: r.latencyMs, models: names }), true);
+      const models = r.models || [];
+      const names = models.map(m => m.id).slice(0, 4).join(', ');
+      setProviderStatus(provider, models.length
+        ? t('provider.ok', { n: models.length, ms: r.latencyMs, models: names })
+        : t('provider.okNoModel', { ms: r.latencyMs, msg: r.message || '' }), true);
     } else {
       setProviderStatus(provider, t('provider.ng', { kind: r.errorKind || 'error', msg: r.message || '' }), false);
     }
@@ -780,30 +824,36 @@ async function saveProviderSettings(body) {
   delete modelSuggestionCache.live;
   state.providerSettings = await api('/api/settings/decision-provider', { method: 'PUT', body: JSON.stringify(body) });
   renderProviderHint();
-  const ps = state.providerSettings;
-  document.getElementById('providerJevKey').value = '';
-  document.getElementById('providerJevKey').placeholder = ps.jevKeySource === 'settings' ? t('provider.keySaved') : ps.jevKeySource === 'env' ? t('provider.keyEnv') : t('provider.keyPh');
-  document.getElementById('providerKeySource').textContent = ps.jevKeySource ? `(${t(`provider.source.${ps.jevKeySource}`)})` : '';
-  document.getElementById('providerClearKeyBtn').classList.toggle('hidden', ps.jevKeySource !== 'settings');
-  return ps;
+  renderProviderKeyFields(state.providerSettings);
+  return state.providerSettings;
 }
 
-async function clearJevKey() {
-  try { await saveProviderSettings({ clearJevApiKey: true }); setProviderStatus('jev', t('provider.keyCleared'), null); }
-  catch (e) { setProviderStatus('jev', e.message, false); }
+async function clearProviderKey(provider) {
+  const flag = { jev: 'clearJevApiKey', openai: 'clearOpenAiApiKey', foundry: 'clearFoundryApiKey' }[provider];
+  try { await saveProviderSettings({ [flag]: true }); setProviderStatus(provider, t('provider.keyCleared'), null); }
+  catch (e) { setProviderStatus(provider, e.message, false); }
 }
 
 async function submitProviderModal(event) {
   event.preventDefault();
   const provider = document.querySelector('input[name="providerChoice"]:checked')?.value || 'copilot';
-  const jevApiKey = document.getElementById('providerJevKey').value.trim() || null;
-  const jevDefaultModel = document.getElementById('providerJevModel').value;
   const err = document.getElementById('providerError');
+  err.classList.add('hidden');
+  if (provider === 'foundry' && !document.getElementById('providerFoundryDeployment').value.trim()) {
+    err.textContent = t('provider.needDeployment');
+    err.classList.remove('hidden');
+    return;
+  }
   try {
-    const ps = await saveProviderSettings({ provider, jevApiKey, jevDefaultModel });
-    if (ps.provider === 'jev' && !ps.jevKeySource) showToast(t('provider.noKeyWarn'), true);
+    const body = { provider, ...providerFormFields('jev'), ...providerFormFields('openai'), ...providerFormFields('foundry') };
+    const ps = await saveProviderSettings(body);
+    if (KEYED_PROVIDERS.includes(ps.provider) && !ps[`${ps.provider === 'openai' ? 'openAi' : ps.provider}KeySource`]) {
+      showToast(t('provider.noKeyWarnFor', { p: PROVIDER_NAMES[ps.provider] }), true);
+    } else if (ps.provider === 'foundry' && !ps.foundryEndpoint && !ps.foundryEndpointFromEnv) {
+      showToast(t('provider.noEndpointWarn'), true);
+    }
     closeModal('providerModal');
-    showToast(t('provider.saved', { p: ps.provider === 'jev' ? 'TypeSafe Jev' : 'GitHub Copilot' }));
+    showToast(t('provider.saved', { p: PROVIDER_NAMES[ps.provider] || ps.provider }));
     delete modelSuggestionCache.live;
     loadModelSuggestions();
   } catch (e) {

@@ -153,7 +153,16 @@ if ($r.route -ne 'allow') { throw "blocked: $($r.routeLabel)" }
 
 GitHub Copilot のほかに、TypeSafe AI の判断モデル Jev でも判定できます。GUI の「設定」→「判定エンジン」で、model 未指定のプロファイルをどちらで判定するかを切り替え、各エンジンの「接続チェック」で今使えるかを確かめられます (Copilot はサインインとモデル一覧、Jev はキーとモデル一覧を確認し、課金される判定は実行しません)。環境変数 `TYPESAFE_API_KEY` を設定する (またはアプリの設定にキーを保存する。設定ファイルには平文で保存されます) と、モデル選択に `jev-*` が表示されます。プロファイルの `model` に `jev-latest` (`jev-preview`、`jev-1.14.0` なども可) を書くと Jev で判定されます。それ以外のモデルは従来どおり Copilot を使い、model 未指定のプロファイルは設定で選んだプロバイダーに従います。
 
-Jev は日本語が英語ほどの品質ではないため、自分のテストで確かめてから使ってください。
+Jev は日本語が英語ほどの品質ではないため、自分のテストで確かめてから使ってください。「既定の Jev モデル」は一覧から選ぶほか、`jev-1.17.0` のようにバージョンを直接入力できます。
+
+## OpenAI / Microsoft Foundry バックエンド (任意)
+
+「設定」→「判定エンジン」で OpenAI と Microsoft Foundry (Azure OpenAI) も選べます。プロファイルの `model` に `openai:gpt-4.1-mini` や `foundry:<デプロイ名>` を書くと、そのプロファイルだけ切り替えられます。
+
+- OpenAI: API キー (または環境変数 `OPENAI_API_KEY`) と既定のモデルを設定します。OpenAI 互換サーバーを使うときはベース URL (`OPENAI_BASE_URL`) も指定します。
+- Microsoft Foundry: エンドポイント (`https://<resource>.openai.azure.com/` など、ポータルからそのまま貼り付けて構いません)、API キー、デプロイ名を設定します。環境変数 `AZURE_OPENAI_ENDPOINT` と `AZURE_OPENAI_API_KEY` も使えます。v1 API (`/openai/v1`) を呼び出します。
+
+どちらも設問ごとに 1 回呼び出し、選択肢の記号の logprobs から確率を出します。そのため logprobs を返す推論なしモデル (gpt-4.1-mini、gpt-4o-mini など) が必要で、推論モデルはエラーになります。choice の選択肢は 20 個までです。
 
 画像の判定について: Copilot の判定 API が受け付けるのは text と JSON だけで、画像は扱えません。Jev の API は画像と画像内の位置 (Box) を返す設問を実験的に提供していますが、Decision Studio はまだ対応していません。
 

@@ -145,7 +145,11 @@ GUI のルート編集では、分岐条件の種類で「複合条件 (AND / OR
 
 ### 判定エンジン
 
-`model` が `jev-` で始まるプロファイルは TypeSafe Jev、それ以外のモデル ID は GitHub Copilot で判定します。`model` が空のときは、アプリの設定「判定エンジン」で選んだ側を使います。Jev は日本語の品質が英語より低いため、テストで確かめてから使ってください。画像入力は Copilot では扱えず、現時点では未対応です。
+`model` が `jev-` で始まるプロファイルは TypeSafe Jev、`openai:<モデル>` (例 `openai:gpt-4.1-mini`) は OpenAI、`foundry:<デプロイ名>` は Microsoft Foundry (Azure OpenAI)、それ以外のモデル ID は GitHub Copilot で判定します。`model` が空のときは、アプリの設定「判定エンジン」で選んだ側を使います。Jev のバージョンは一覧にないもの (例 `jev-1.17.0`) も書けます。
+
+OpenAI と Foundry は設問ごとに 1 回呼び出し、選択肢の記号の logprobs から確率を計算します。logprobs を返す推論なしモデル (gpt-4.1-mini、gpt-4o-mini など) を使ってください。推論モデルは `invalidRequest` で失敗します。choice の選択肢は 20 個までです。キーは環境変数 `OPENAI_API_KEY` (互換サーバーは `OPENAI_BASE_URL`)、`AZURE_OPENAI_API_KEY` と `AZURE_OPENAI_ENDPOINT`、またはアプリの設定に保存した値を使います。
+
+Jev は日本語の品質が英語より低いため、テストで確かめてから使ってください。画像入力は Copilot では扱えず、現時点では未対応です。
 
 ### 色 (`color`)
 

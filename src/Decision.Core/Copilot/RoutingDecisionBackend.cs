@@ -5,21 +5,39 @@ using Decision.Core.Storage;
 namespace Decision.Core.Copilot;
 
 /// <summary>
-/// Routes requests by model id: "jev-*" (case-insensitive) goes to Jev, any other explicit model to the default (Copilot) backend.
+/// Routes requests by model id: "jev-*" goes to Jev, "openai:*" to OpenAI, "foundry:*" to Microsoft Foundry (all
+/// case-insensitive), any other explicit model to the default (Copilot) backend.
 /// With no model, the provider from settings decides (settings are read on every call, so changes apply without restart).
 /// </summary>
 public sealed class RoutingDecisionBackend : IDecisionBackend
 {
     private readonly IDecisionBackend _default;
     private readonly IDecisionBackend _jev;
+    private readonly IDecisionBackend? _openAi;
+    private readonly IDecisionBackend? _foundry;
     private readonly Func<UserSettings>? _settings;
 
-    public RoutingDecisionBackend(IDecisionBackend defaultBackend, IDecisionBackend jevBackend, Func<UserSettings>? settings = null)
+    public RoutingDecisionBackend(
+        IDecisionBackend defaultBackend,
+        IDecisionBackend jevBackend,
+        Func<UserSettings>? settings = null,
+        IDecisionBackend? openAiBackend = null,
+        IDecisionBackend? foundryBackend = null)
     {
         _default = defaultBackend;
         _jev = jevBackend;
         _settings = settings;
+        _openAi = openAiBackend;
+        _foundry = foundryBackend;
     }
+
+    /// <summary>The live backend used by the web app, CLI and MCP server, configured from the settings store.</summary>
+    public static RoutingDecisionBackend CreateDefault(UserSettingsStore settings, IDecisionBackend? copilot = null) => new(
+        copilot ?? new CopilotDecisionBackend(),
+        new JevDecisionBackend(settings.GetJevApiKey),
+        settings.Load,
+        new OpenAiDecisionBackend(OpenAiFlavor.OpenAi, settings.GetOpenAiApiKey, settings.GetOpenAiBaseUrl, settings.GetOpenAiDefaultModel),
+        new OpenAiDecisionBackend(OpenAiFlavor.Foundry, settings.GetFoundryApiKey, settings.GetFoundryEndpoint, settings.GetFoundryDefaultDeployment));
 
     public async Task<IReadOnlyList<DecisionModelSummary>> ListModelsAsync(CancellationToken cancellationToken = default)
     {
@@ -34,19 +52,27 @@ public sealed class RoutingDecisionBackend : IDecisionBackend
             defaultError = ex;
         }
 
-        var jevCount = 0;
-        try
+        var optionalCount = 0;
+        foreach (var backend in new[] { _jev, _openAi, _foundry })
         {
-            var jevModels = await _jev.ListModelsAsync(cancellationToken);
-            jevCount = jevModels.Count;
-            result.AddRange(jevModels);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // Jev is optional.
+            if (backend is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                var models = await backend.ListModelsAsync(cancellationToken);
+                optionalCount += models.Count;
+                result.AddRange(models);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Jev, OpenAI and Foundry are optional.
+            }
         }
 
-        if (defaultError is not null && jevCount == 0)
+        if (defaultError is not null && optionalCount == 0)
         {
             throw defaultError;
         }
@@ -67,30 +93,75 @@ public sealed class RoutingDecisionBackend : IDecisionBackend
         if (string.IsNullOrWhiteSpace(model))
         {
             var settings = _settings?.Invoke();
-            if (UserSettingsStore.NormalizeProvider(settings?.DecisionProvider) == UserSettingsStore.ProviderJev)
+            switch (UserSettingsStore.NormalizeProvider(settings?.DecisionProvider))
             {
-                target = _jev;
-                model = string.IsNullOrWhiteSpace(settings?.JevDefaultModel)
-                    ? UserSettingsStore.DefaultJevModel
-                    : settings!.JevDefaultModel!.Trim();
+                case UserSettingsStore.ProviderJev:
+                    target = _jev;
+                    model = string.IsNullOrWhiteSpace(settings?.JevDefaultModel)
+                        ? UserSettingsStore.DefaultJevModel
+                        : settings!.JevDefaultModel!.Trim();
+                    break;
+                case UserSettingsStore.ProviderOpenAi:
+                    // A blank model lets the backend use its own default (settings, then gpt-4.1-mini).
+                    target = Require(_openAi, "OpenAI");
+                    break;
+                case UserSettingsStore.ProviderFoundry:
+                    target = Require(_foundry, "Microsoft Foundry");
+                    break;
+                default:
+                    target = _default;
+                    break;
             }
-            else
-            {
-                target = _default;
-            }
+        }
+        else if (JevDecisionBackend.IsJevModel(model))
+        {
+            target = _jev;
+        }
+        else if (OpenAiDecisionBackend.IsOpenAiModel(model))
+        {
+            target = Require(_openAi, "OpenAI");
+        }
+        else if (OpenAiDecisionBackend.IsFoundryModel(model))
+        {
+            target = Require(_foundry, "Microsoft Foundry");
         }
         else
         {
-            target = JevDecisionBackend.IsJevModel(model) ? _jev : _default;
+            target = _default;
         }
 
         return target.AskAsync(contextKind, contextText, questions, model, timeoutMs, purpose, cancellationToken);
     }
 
-    /// <summary>Checks whether the given provider ("copilot" or "jev") is usable right now.</summary>
+    private static IDecisionBackend Require(IDecisionBackend? backend, string name) =>
+        backend ?? throw new DecisionBackendException("unavailable", $"{name} is not configured in this host.");
+
+    /// <summary>Checks whether the given provider ("copilot", "jev", "openai" or "foundry") is usable right now.</summary>
     public async Task<DecisionProviderStatus> CheckProviderAsync(string provider, CancellationToken cancellationToken = default)
     {
         var normalized = UserSettingsStore.NormalizeProvider(provider);
+        if (normalized is UserSettingsStore.ProviderOpenAi or UserSettingsStore.ProviderFoundry)
+        {
+            var backend = normalized == UserSettingsStore.ProviderOpenAi ? _openAi : _foundry;
+            if (backend is OpenAiDecisionBackend oa)
+            {
+                return await oa.CheckConnectionAsync(cancellationToken);
+            }
+
+            if (backend is null)
+            {
+                return new DecisionProviderStatus
+                {
+                    Provider = normalized,
+                    CheckedAt = DateTimeOffset.UtcNow,
+                    ErrorKind = "unavailable",
+                    Message = "Not configured in this host."
+                };
+            }
+
+            return await CheckViaListModelsAsync(backend, normalized, cancellationToken);
+        }
+
         if (normalized == UserSettingsStore.ProviderJev)
         {
             if (_jev is JevDecisionBackend jev)
@@ -157,5 +228,7 @@ public sealed class RoutingDecisionBackend : IDecisionBackend
     {
         await _default.DisposeAsync();
         await _jev.DisposeAsync();
+        if (_openAi is not null) await _openAi.DisposeAsync();
+        if (_foundry is not null) await _foundry.DisposeAsync();
     }
 }

@@ -507,6 +507,8 @@ function editorContext() {
     pipelineSelection: pCtx?.selection || null,
     decisionProvider: state.providerSettings?.provider || null,
     jevDefaultModel: state.providerSettings?.jevDefaultModel || null,
+    openAiDefaultModel: state.providerSettings?.openAiDefaultModel || null,
+    foundryDefaultDeployment: state.providerSettings?.foundryDefaultDeployment || null,
     testsSummary: (state.profileMode === 'tests' && typeof window.testsSummaryForChat === 'function') ? window.testsSummaryForChat() : null
   };
 }
