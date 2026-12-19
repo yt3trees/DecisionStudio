@@ -134,7 +134,7 @@ public sealed class ProviderSettingsApiTests : IDisposable
         try
         {
             var initial = await GetJson("/api/settings/decision-provider");
-            Assert.Equal("gpt-4.1-mini", initial.GetProperty("openAiDefaultModel").GetString());
+            Assert.Equal("gpt-6-luna", initial.GetProperty("openAiDefaultModel").GetString());
             Assert.Null(Str(initial, "openAiKeySource"));
             Assert.Null(Str(initial, "foundryKeySource"));
 
@@ -143,9 +143,9 @@ public sealed class ProviderSettingsApiTests : IDisposable
                 provider = "foundry",
                 jevDefaultModel = "jev-1.17.0",
                 openAiApiKey = "sk-secret-1",
-                openAiDefaultModel = "openai:gpt-4o-mini",
+                openAiDefaultModel = "openai:gpt-6-luna-decisions",
                 foundryApiKey = "az-secret-2",
-                foundryEndpoint = "https://res.openai.azure.com/",
+                foundryEndpoint = "https://res.services.ai.azure.com/",
                 foundryDefaultDeployment = "dep-mini"
             });
             put.EnsureSuccessStatusCode();
@@ -155,7 +155,7 @@ public sealed class ProviderSettingsApiTests : IDisposable
             var body = JsonDocument.Parse(raw).RootElement;
             Assert.Equal("foundry", body.GetProperty("provider").GetString());
             Assert.Equal("jev-1.17.0", body.GetProperty("jevDefaultModel").GetString());
-            Assert.Equal("gpt-4o-mini", body.GetProperty("openAiDefaultModel").GetString()); // prefix stripped
+            Assert.Equal("gpt-6-luna", body.GetProperty("openAiDefaultModel").GetString()); // prefix stripped, gateway id mapped
             Assert.Equal("settings", body.GetProperty("openAiKeySource").GetString());
             Assert.Equal("settings", body.GetProperty("foundryKeySource").GetString());
             Assert.Equal("dep-mini", body.GetProperty("foundryDefaultDeployment").GetString());

@@ -102,7 +102,7 @@ public sealed class RoutingDecisionBackend : IDecisionBackend
                         : settings!.JevDefaultModel!.Trim();
                     break;
                 case UserSettingsStore.ProviderOpenAi:
-                    // A blank model lets the backend use its own default (settings, then gpt-4.1-mini).
+                    // A blank model lets the backend use its own default (settings, then gpt-6-luna).
                     target = Require(_openAi, "OpenAI");
                     break;
                 case UserSettingsStore.ProviderFoundry:

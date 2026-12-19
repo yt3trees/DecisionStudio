@@ -157,12 +157,12 @@ Jev は日本語が英語ほどの品質ではないため、自分のテスト�
 
 ## OpenAI / Microsoft Foundry バックエンド (任意)
 
-「設定」→「判定エンジン」で OpenAI と Microsoft Foundry (Azure OpenAI) も選べます。プロファイルの `model` に `openai:gpt-4.1-mini` や `foundry:<デプロイ名>` を書くと、そのプロファイルだけ切り替えられます。
+「設定」→「判定エンジン」で OpenAI と Microsoft Foundry の判定特化モデルも選べます。チャットモデルは使いません。プロファイルの `model` に `openai:gpt-6-luna` や `foundry:<デプロイ名>` を書くと、そのプロファイルだけ切り替えられます。
 
-- OpenAI: API キー (または環境変数 `OPENAI_API_KEY`) と既定のモデルを設定します。OpenAI 互換サーバーを使うときはベース URL (`OPENAI_BASE_URL`) も指定します。
-- Microsoft Foundry: エンドポイント (`https://<resource>.openai.azure.com/` など、ポータルからそのまま貼り付けて構いません)、API キー、デプロイ名を設定します。環境変数 `AZURE_OPENAI_ENDPOINT` と `AZURE_OPENAI_API_KEY` も使えます。v1 API (`/openai/v1`) を呼び出します。
+- OpenAI: Decisions API (`POST /v1/decisions`) で判定モデル `gpt-6-luna` を呼びます。API キー (または環境変数 `OPENAI_API_KEY`) を設定します。OpenAI 互換サーバーを使うときはベース URL (`OPENAI_BASE_URL`) も指定します。
+- Microsoft Foundry: Microsoft-Decision-1.1 をデプロイし、リソースのエンドポイント (`https://<resource>.services.ai.azure.com/`。ポータルの URL をそのまま貼り付けても、ホスト部分だけを使います)、API キー、デプロイ名を設定します。環境変数 `AZURE_OPENAI_ENDPOINT` と `AZURE_OPENAI_API_KEY` も使えます。`/providers/microsoft/v1/systemone` を呼び出します。
 
-どちらも設問ごとに 1 回呼び出し、選択肢の記号の logprobs から確率を出します。そのため logprobs を返す推論なしモデル (gpt-4.1-mini、gpt-4o-mini など) が必要で、推論モデルはエラーになります。choice の選択肢は 20 個までです。
+どちらもすべての設問を 1 回の呼び出しで判定し、設問ごとの確率を返します。choice の選択肢は 2〜255 個、score の段階は 2〜10 個です。以前の版で保存した `gpt-4.1-mini` などのチャットモデル設定は、`gpt-6-luna` として扱います。
 
 画像の判定について: Copilot の判定 API が受け付けるのは text と JSON だけで、画像は扱えません。Jev の API は画像と画像内の位置 (Box) を返す設問を実験的に提供していますが、Decision Studio はまだ対応していません。
 
@@ -190,6 +190,8 @@ dotnet test DecisionStudio.slnx
 .\publish.cmd -Zip                   # 自己完結型 .exe 一式を dist/ に発行 (publish.cmd 単体でフォルダ出力)
 .\scripts\Publish-Desktop.ps1 -Zip   # PowerShell から直接発行する場合
 ```
+
+発行先には単一ファイルの実行ファイルが 3 つ (`DecisionStudio.exe`、`Decision.Mcp.exe`、`Decision.Cli.exe`) 並び、それぞれが .NET ランタイムとネイティブ DLL を内包します。GitHub Copilot のランタイム (`runtimes\<rid>\native`)、`wwwroot`、`docs`、`profiles`、`pipelines` はフォルダのまま隣に置きます。Copilot SDK はディスク上の `copilot.exe` を起動し、Web 画面のファイルやプロファイルは編集できるファイルとして扱うためです。コピーするときはフォルダごと移してください。
 
 プロファイルの置き場所はサイドバー下部の「設定」→「保存先フォルダ」から変更・永続化できるほか、`DECISION_PROFILES_DIR` 環境変数や `--profiles` 引数でも指定できます (優先順位: `--profiles` > `DECISION_PROFILES_DIR` > GUI 設定 > 既定の `profiles/`)。画面の詳しい使い方は [マニュアル](docs/manual/index.html) を参照してください。
 

@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    単一ファイル発行 (PublishSingleFile) でも、Copilot SDK が配置するランタイム (runtimes\<rid>\native 配下の copilot.exe、
+    copilot_runtime.dll、runtime.node、JS 一式) は exe に埋め込まず、フォルダのまま出力する。
+    SDK はディスク上の copilot.exe を子プロセスとして起動するため、埋め込むと起動できないうえ、3 つの exe に同じ数百 MB が重複する。
+  -->
+  <Target Name="_KeepCopilotRuntimeOutOfSingleFile"
+          AfterTargets="_RegisterCopilotCliForCopyCore"
+          Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <ContentWithTargetPath Condition="$([System.String]::Copy('%(ContentWithTargetPath.TargetPath)').StartsWith('runtimes\'))">
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
+</Project>

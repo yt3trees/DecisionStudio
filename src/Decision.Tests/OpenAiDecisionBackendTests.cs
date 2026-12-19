@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Decision.Tests;
 
-/// <summary>OpenAI / Microsoft Foundry backend: request shape, logprob → probability mapping, errors and routing.</summary>
+/// <summary>OpenAI Decisions API / Microsoft Foundry Microsoft-Decision backend: request shape, answer mapping, errors and routing.</summary>
 [Collection(TypeSafeEnvCollection.Name)]
 public sealed class OpenAiDecisionBackendTests
 {
@@ -30,20 +30,10 @@ public sealed class OpenAiDecisionBackendTests
         }
     }
 
-    /// <summary>A chat completion whose first token has these top_logprobs (probabilities, converted to log).</summary>
-    private static string Completion(params (string Token, double P)[] top)
-    {
-        var tops = string.Join(",", top.Select(t => $$"""{"token":{{JsonSerializer.Serialize(t.Token)}},"logprob":{{Math.Log(t.P).ToString(System.Globalization.CultureInfo.InvariantCulture)}}}"""));
-        var first = top.Length > 0 ? top[0].Token : "A";
-        var f = JsonSerializer.Serialize(first);
-        return "{\"choices\":[{\"index\":0,\"finish_reason\":\"length\",\"message\":{\"role\":\"assistant\",\"content\":" + f
-            + "},\"logprobs\":{\"content\":[{\"token\":" + f + ",\"logprob\":-0.1,\"top_logprobs\":[" + tops + "]}]}}]}";
-    }
-
     private static OpenAiDecisionBackend OpenAi(FakeHandler h, string? key = "sk-test", string? model = null) =>
         new(OpenAiFlavor.OpenAi, () => key, () => "http://fake.test/v1", () => model, new HttpClient(h));
 
-    private static OpenAiDecisionBackend Foundry(FakeHandler h, string? endpoint = "https://res.openai.azure.com/", string? deployment = "dep-mini") =>
+    private static OpenAiDecisionBackend Foundry(FakeHandler h, string? endpoint = "https://res.services.ai.azure.com/", string? deployment = "dec-1-1") =>
         new(OpenAiFlavor.Foundry, () => "az-key", () => endpoint, () => deployment, new HttpClient(h));
 
     private static DecisionQuestionDef Bool(string name = "risk") =>
@@ -61,54 +51,131 @@ public sealed class OpenAiDecisionBackendTests
         Levels = [new DecisionLevelDef { Label = "Low" }, new DecisionLevelDef { Label = "Mid" }, new DecisionLevelDef { Label = "High" }]
     };
 
-    [Fact]
-    public async Task OpenAi_SendsOneLogprobRequestPerQuestionWithBearerKey()
-    {
-        var h = FakeHandler.Json(HttpStatusCode.OK, Completion(("A", 0.9), ("B", 0.1)));
-        var r = await OpenAi(h).AskAsync("text", "hello", [Bool("q1"), Bool("q2")], "openai:gpt-4.1-mini");
+    private const string OpenAiAnswers = """
+        {"model":"gpt-6-luna","answers":[
+          {"type":"predicate","name":"risk","probability":0.9},
+          {"type":"choice","name":"cat","choice":"billing","confidence":0.75,"probabilities":[{"value":"billing","probability":0.75},{"value":"tech","probability":0.25},{"value":"other","probability":0}]},
+          {"type":"score","name":"sev","score":1.5,"confidence":0.5,"probabilities":[{"value":0,"label":"Low","probability":0},{"value":1,"label":"Mid","probability":0.5},{"value":2,"label":"High","probability":0.5}]}
+        ],"usage":{"input_tokens":42,"output_tokens":0,"total_tokens":42}}
+        """;
 
-        Assert.Equal(2, h.Requests.Count);
-        var (req, body) = h.Requests[0];
-        Assert.Equal("http://fake.test/v1/chat/completions", req.RequestUri!.ToString());
+    [Fact]
+    public async Task OpenAi_SendsAllQuestionsToTheDecisionsApiWithBearerKey()
+    {
+        var h = FakeHandler.Json(HttpStatusCode.OK, OpenAiAnswers);
+        var r = await OpenAi(h).AskAsync("text", "hello", [Bool(), Choice(), Score()], "openai:gpt-6-luna");
+
+        var (req, body) = Assert.Single(h.Requests);
+        Assert.Equal("http://fake.test/v1/decisions", req.RequestUri!.ToString());
         Assert.Equal("Bearer", req.Headers.Authorization!.Scheme);
         Assert.Equal("sk-test", req.Headers.Authorization.Parameter);
         using var doc = JsonDocument.Parse(body);
         var root = doc.RootElement;
-        Assert.Equal("gpt-4.1-mini", root.GetProperty("model").GetString());
-        Assert.True(root.GetProperty("logprobs").GetBoolean());
-        Assert.Equal(20, root.GetProperty("top_logprobs").GetInt32());
-        Assert.Equal(1, root.GetProperty("max_tokens").GetInt32());
-        var user = root.GetProperty("messages")[1].GetProperty("content").GetString()!;
-        Assert.Contains("# Input (text)\nhello", user);
-        Assert.Contains("A. Yes. bad", user);
-        Assert.Contains("B. No. ok", user);
-        Assert.Equal("openai:gpt-4.1-mini", r.Model);
+        Assert.Equal("gpt-6-luna", root.GetProperty("model").GetString());
+        Assert.Equal("hello", root.GetProperty("input").GetString());
+        var qs = root.GetProperty("questions");
+        Assert.Equal("predicate", qs[0].GetProperty("type").GetString());
+        Assert.Equal("risk", qs[0].GetProperty("name").GetString());
+        Assert.Contains("Answer yes when: bad", qs[0].GetProperty("instructions").GetString());
+        Assert.Contains("Answer no when: ok", qs[0].GetProperty("instructions").GetString());
+        Assert.Equal("choice", qs[1].GetProperty("type").GetString());
+        Assert.Equal("billing", qs[1].GetProperty("choices")[0].GetProperty("value").GetString());
+        Assert.Equal("money", qs[1].GetProperty("choices")[0].GetProperty("description").GetString());
+        Assert.False(qs[1].GetProperty("choices")[1].TryGetProperty("description", out _));
+        Assert.Equal("score", qs[2].GetProperty("type").GetString());
+        Assert.Equal("High", qs[2].GetProperty("levels")[2].GetProperty("label").GetString());
+
+        Assert.Equal("openai:gpt-6-luna", r.Model);
         Assert.Equal(0.9, r.Answers[0].Probability!.Value, 3);
-    }
-
-    [Fact]
-    public async Task Foundry_UsesV1EndpointApiKeyHeaderAndDefaultDeployment()
-    {
-        var h = FakeHandler.Json(HttpStatusCode.OK, Completion(("B", 0.75), ("A", 0.25)));
-        var r = await Foundry(h).AskAsync("json", """{"a":1}""", [Bool()]);
-
-        var (req, body) = Assert.Single(h.Requests);
-        Assert.Equal("https://res.openai.azure.com/openai/v1/chat/completions", req.RequestUri!.ToString());
-        Assert.Equal("az-key", Assert.Single(req.Headers.GetValues("api-key")));
-        Assert.Null(req.Headers.Authorization);
-        using var doc = JsonDocument.Parse(body);
-        Assert.Equal("dep-mini", doc.RootElement.GetProperty("model").GetString());
-        Assert.Contains("# Input (JSON)", doc.RootElement.GetProperty("messages")[1].GetProperty("content").GetString());
-        Assert.Equal("foundry:dep-mini", r.Model);
-        Assert.Equal(0.25, r.Answers[0].Probability!.Value, 3);
+        Assert.Equal("billing", r.Answers[1].Value);
+        Assert.Equal(0.75, r.Answers[1].Confidence!.Value, 3);
+        Assert.Equal(0.25, r.Answers[1].Probabilities!["tech"], 3);
+        Assert.Equal(2.5, r.Answers[2].Score!.Value, 3); // 0-based 1.5 from the API, 1-based in Decision Studio
+        Assert.True(r.Answers[2].Tied);
     }
 
     [Theory]
-    [InlineData("https://res.openai.azure.com/", "https://res.openai.azure.com/openai/v1")]
-    [InlineData("res.services.ai.azure.com", "https://res.services.ai.azure.com/openai/v1")]
-    [InlineData("https://res.services.ai.azure.com/api/projects/proj", "https://res.services.ai.azure.com/openai/v1")]
-    [InlineData("https://res.openai.azure.com/openai/v1/", "https://res.openai.azure.com/openai/v1")]
-    [InlineData("https://res.openai.azure.com/openai/deployments/x/chat/completions?api-version=2024-10-21", "https://res.openai.azure.com/openai/v1")]
+    [InlineData(null, "gpt-6-luna")]
+    [InlineData("gpt-4.1-mini", "gpt-6-luna")] // chat model saved by an older version
+    [InlineData("openai:gpt-6-luna-decisions", "gpt-6-luna")] // Copilot / gateway id
+    [InlineData("gpt-6-luna-2027", "gpt-6-luna-2027")] // newer decision models pass through
+    public void OpenAi_ModelIsAlwaysADecisionModel(string? input, string expected) =>
+        Assert.Equal(expected, OpenAiDecisionBackend.NormalizeOpenAiModel(input));
+
+    [Fact]
+    public async Task OpenAi_JsonContextIsSentAsInputJson()
+    {
+        var h = FakeHandler.Json(HttpStatusCode.OK, """{"answers":[{"type":"predicate","name":"risk","probability":0.2}]}""");
+        await OpenAi(h, model: "gpt-4o-mini").AskAsync("json", """{"a":1}""", [Bool()]);
+
+        using var doc = JsonDocument.Parse(h.Requests[0].Body);
+        Assert.Equal("gpt-6-luna", doc.RootElement.GetProperty("model").GetString());
+        var part = doc.RootElement.GetProperty("input")[0].GetProperty("content")[0];
+        Assert.Equal("input_json", part.GetProperty("type").GetString());
+        Assert.Equal(1, part.GetProperty("data").GetProperty("a").GetInt32());
+    }
+
+    [Fact]
+    public async Task OpenAi_RefusalAndMissingAnswersAreRefused()
+    {
+        var h = FakeHandler.Json(HttpStatusCode.OK, """{"answers":[{"type":"refusal","name":"risk"}]}""");
+        var r = await OpenAi(h).AskAsync("text", "x", [Bool(), Choice()]);
+        Assert.Equal("refused", r.Answers[0].Kind);
+        Assert.Equal("refused", r.Answers[1].Kind);
+    }
+
+    [Fact]
+    public async Task Foundry_PostsMicrosoftDecisionRequestWithApiKey()
+    {
+        var h = FakeHandler.Json(HttpStatusCode.OK, """
+            {"model":"microsoft-decision-1.1","answers":{
+              "risk":{"noul":0.25},
+              "cat":{"choice":"tech","probabilities":{"billing":0.1,"tech":0.8,"other":0.1}},
+              "sev":{"probabilities":{"Low":0.0,"Mid":0.5,"High":0.5}}}}
+            """);
+        var r = await Foundry(h).AskAsync("json", """{"a":1}""", [Bool(), Choice(), Score()]);
+
+        var (req, body) = Assert.Single(h.Requests);
+        Assert.Equal("https://res.services.ai.azure.com/providers/microsoft/v1/systemone", req.RequestUri!.ToString());
+        Assert.Equal("az-key", Assert.Single(req.Headers.GetValues("api-key")));
+        Assert.Null(req.Headers.Authorization);
+        using var doc = JsonDocument.Parse(body);
+        var root = doc.RootElement;
+        Assert.Equal("dec-1-1", root.GetProperty("model").GetString());
+        Assert.Equal(1, root.GetProperty("state").GetProperty("a").GetInt32());
+        var qs = root.GetProperty("questions");
+        Assert.Equal("noul", qs.GetProperty("risk").GetProperty("type").GetString());
+        Assert.Equal("bad", qs.GetProperty("risk").GetProperty("criteria").GetProperty("true").GetString());
+        Assert.Equal("money", qs.GetProperty("cat").GetProperty("criteria").GetProperty("billing").GetString());
+        Assert.Equal("tech", qs.GetProperty("cat").GetProperty("criteria").GetProperty("tech").GetString());
+        Assert.Equal("Low", qs.GetProperty("sev").GetProperty("criteria")[0].GetString());
+
+        Assert.Equal("foundry:dec-1-1", r.Model);
+        Assert.Equal(0.25, r.Answers[0].Probability!.Value, 3);
+        Assert.Equal("tech", r.Answers[1].Value);
+        Assert.Equal(0.8, r.Answers[1].Confidence!.Value, 3);
+        Assert.Equal(2.5, r.Answers[2].Score!.Value, 3); // computed from the probabilities, 1-based
+    }
+
+    [Fact]
+    public async Task Foundry_ReadsLooseAnswerShapesAndMissingAnswers()
+    {
+        var h = FakeHandler.Json(HttpStatusCode.OK, """
+            {"answers":{"risk":0.6,"sev":{"score":2.0,"probabilities":[0.0,0.2,0.8]}}}
+            """);
+        var r = await Foundry(h).AskAsync("text", "x", [Bool(), Score(), Choice()]);
+        Assert.Equal(0.6, r.Answers[0].Probability!.Value, 3);
+        Assert.Equal(3.0, r.Answers[1].Score!.Value, 3);
+        Assert.Equal("High", r.Answers[1].Level);
+        Assert.Equal("refused", r.Answers[2].Kind);
+    }
+
+    [Theory]
+    [InlineData("https://res.services.ai.azure.com/", "https://res.services.ai.azure.com")]
+    [InlineData("res.services.ai.azure.com", "https://res.services.ai.azure.com")]
+    [InlineData("https://res.services.ai.azure.com/api/projects/proj", "https://res.services.ai.azure.com")]
+    [InlineData("https://res.services.ai.azure.com/providers/microsoft/v1/systemone", "https://res.services.ai.azure.com")]
+    [InlineData("https://res.openai.azure.com/openai/v1/", "https://res.openai.azure.com")]
     public void Foundry_NormalizesPortalEndpoints(string input, string expected) =>
         Assert.Equal(expected, OpenAiDecisionBackend.NormalizeFoundryEndpoint(input));
 
@@ -119,7 +186,7 @@ public sealed class OpenAiDecisionBackendTests
         Environment.SetEnvironmentVariable(OpenAiDecisionBackend.FoundryEndpointEnvVar, null);
         try
         {
-            var h = FakeHandler.Json(HttpStatusCode.OK, Completion(("A", 1)));
+            var h = FakeHandler.Json(HttpStatusCode.OK, "{}");
             var noEndpoint = await Assert.ThrowsAsync<DecisionBackendException>(() => Foundry(h, endpoint: null).AskAsync("text", "x", [Bool()]));
             Assert.Equal("invalidRequest", noEndpoint.ErrorKind);
             var noDeployment = await Assert.ThrowsAsync<DecisionBackendException>(() => Foundry(h, deployment: null).AskAsync("text", "x", [Bool()]));
@@ -133,63 +200,18 @@ public sealed class OpenAiDecisionBackendTests
     }
 
     [Fact]
-    public async Task Choice_NormalizesOverOptionLettersAndIgnoresOtherTokens()
+    public async Task Foundry_404_HintsAtEndpointAndDeployment()
     {
-        // " a" and "A" are the same label; "Sure" is not an option and is dropped before normalizing.
-        var h = FakeHandler.Json(HttpStatusCode.OK, Completion(("A", 0.5), (" a", 0.1), ("B", 0.2), ("Sure", 0.2)));
-        var r = await OpenAi(h).AskAsync("text", "x", [Choice()]);
-
-        var a = Assert.Single(r.Answers);
-        Assert.Equal("choice", a.Kind);
-        Assert.Equal("billing", a.Value);
-        Assert.Equal(0.75, a.Confidence!.Value, 3);
-        Assert.Equal(0.25, a.Probabilities!["tech"], 3);
-        Assert.Equal(0, a.Probabilities["other"]);
-        Assert.False(a.Tied);
-    }
-
-    [Fact]
-    public async Task Score_UsesExpectedLevelAndTieRule()
-    {
-        var h = FakeHandler.Json(HttpStatusCode.OK, Completion(("B", 0.5), ("C", 0.5)));
-        var a = Assert.Single((await OpenAi(h).AskAsync("text", "x", [Score()])).Answers);
-
-        Assert.Equal("score", a.Kind);
-        Assert.Equal(2.5, a.Score!.Value, 3); // (0.5 * 1 + 0.5 * 2) + 1
-        Assert.Equal(0.5, a.Confidence!.Value, 3);
-        Assert.True(a.Tied);
-        Assert.Contains(a.Level, new[] { "Mid", "High" });
-    }
-
-    [Fact]
-    public async Task NoOptionLetter_IsRefused()
-    {
-        var h = FakeHandler.Json(HttpStatusCode.OK, Completion(("I", 0.6), ("Sorry", 0.4)));
-        var a = Assert.Single((await OpenAi(h).AskAsync("text", "x", [Bool()])).Answers);
-        Assert.Equal("refused", a.Kind);
-    }
-
-    [Fact]
-    public async Task MissingLogprobs_IsAClearInvalidRequest()
-    {
-        var h = FakeHandler.Json(HttpStatusCode.OK, """{"choices":[{"index":0,"message":{"role":"assistant","content":"A"},"logprobs":null}]}""");
-        var ex = await Assert.ThrowsAsync<DecisionBackendException>(() => OpenAi(h).AskAsync("text", "x", [Bool()]));
-        Assert.Equal("invalidRequest", ex.ErrorKind);
-        Assert.Contains("logprobs", ex.Message);
-    }
-
-    [Fact]
-    public async Task LogprobsRejectedByModel_ExplainsWhichModelsWork()
-    {
-        var h = FakeHandler.Json(HttpStatusCode.BadRequest, """{"error":{"message":"logprobs is not supported with this model.","type":"invalid_request_error"}}""");
-        var ex = await Assert.ThrowsAsync<DecisionBackendException>(() => OpenAi(h).AskAsync("text", "x", [Bool()], "openai:o4-mini"));
-        Assert.Equal("invalidRequest", ex.ErrorKind);
-        Assert.Contains("non-reasoning model", ex.Message);
+        var h = FakeHandler.Json(HttpStatusCode.NotFound, """{"error":{"message":"DeploymentNotFound"}}""");
+        var ex = await Assert.ThrowsAsync<DecisionBackendException>(() => Foundry(h).AskAsync("text", "x", [Bool()]));
+        Assert.Equal("noModel", ex.ErrorKind);
+        Assert.Contains("Microsoft-Decision", ex.Message);
     }
 
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, "unauthorized")]
     [InlineData(HttpStatusCode.NotFound, "noModel")]
+    [InlineData((HttpStatusCode)422, "invalidRequest")]
     [InlineData(HttpStatusCode.InternalServerError, "unavailable")]
     public async Task HttpErrors_MapToErrorKinds(HttpStatusCode status, string kind)
     {
@@ -199,29 +221,31 @@ public sealed class OpenAiDecisionBackendTests
         Assert.Contains("nope", ex.Message);
     }
 
-    [Fact]
-    public async Task TooManyChoiceOptions_AreRejectedUpFront()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(256)]
+    public async Task ChoiceOptionCountOutsideTheApiLimits_IsRejectedUpFront(int count)
     {
         var q = new DecisionQuestionDef
         {
             Kind = "choice", Name = "c", Instructions = "?",
-            Options = Enumerable.Range(0, 21).Select(i => new DecisionOptionDef { Value = "o" + i }).ToList()
+            Options = Enumerable.Range(0, count).Select(i => new DecisionOptionDef { Value = "o" + i }).ToList()
         };
-        var h = FakeHandler.Json(HttpStatusCode.OK, Completion(("A", 1)));
+        var h = FakeHandler.Json(HttpStatusCode.OK, "{}");
         var ex = await Assert.ThrowsAsync<DecisionBackendException>(() => OpenAi(h).AskAsync("text", "x", [q]));
         Assert.Equal("invalidRequest", ex.ErrorKind);
         Assert.Empty(h.Requests);
     }
 
     [Fact]
-    public async Task CheckConnection_ListsChatModelsWithPrefixAndNeedsAKey()
+    public async Task CheckConnection_OpenAiListsOnlyTheDecisionModelAndNeedsAKey()
     {
-        var h = FakeHandler.Json(HttpStatusCode.OK, """{"data":[{"id":"gpt-4.1-mini"},{"id":"gpt-4o"},{"id":"text-embedding-3-small"},{"id":"gpt-4o-realtime-preview"},{"id":"gpt-5-mini"},{"id":"dall-e-3"}]}""");
+        var h = FakeHandler.Json(HttpStatusCode.OK, """{"data":[{"id":"gpt-4.1-mini"},{"id":"gpt-6-luna"},{"id":"text-embedding-3-small"}]}""");
         var ok = await OpenAi(h, model: "gpt-4.1-mini").CheckConnectionAsync();
         Assert.True(ok.Ok);
         Assert.Equal("GET", h.Requests[0].Request.Method.Method);
         Assert.Equal("http://fake.test/v1/models", h.Requests[0].Request.RequestUri!.ToString());
-        Assert.Equal(["openai:gpt-4.1-mini", "openai:gpt-4o"], ok.Models.Select(m => m.Id));
+        Assert.Equal(["openai:gpt-6-luna"], ok.Models.Select(m => m.Id));
 
         var envKey = Environment.GetEnvironmentVariable(OpenAiDecisionBackend.OpenAiKeyEnvVar);
         Environment.SetEnvironmentVariable(OpenAiDecisionBackend.OpenAiKeyEnvVar, null);
@@ -235,6 +259,16 @@ public sealed class OpenAiDecisionBackendTests
         {
             Environment.SetEnvironmentVariable(OpenAiDecisionBackend.OpenAiKeyEnvVar, envKey);
         }
+    }
+
+    [Fact]
+    public async Task CheckConnection_FoundryAsksTheDeploymentOneQuestion()
+    {
+        var h = FakeHandler.Json(HttpStatusCode.OK, """{"answers":{"ok":{"noul":0.99}}}""");
+        var ok = await Foundry(h).CheckConnectionAsync();
+        Assert.True(ok.Ok, ok.Message);
+        Assert.EndsWith("/providers/microsoft/v1/systemone", Assert.Single(h.Requests).Request.RequestUri!.ToString());
+        Assert.Equal(["foundry:dec-1-1"], ok.Models.Select(m => m.Id));
     }
 
     // ---- Routing ----
@@ -257,7 +291,7 @@ public sealed class OpenAiDecisionBackendTests
     }
 
     [Theory]
-    [InlineData("openai:gpt-4.1-mini", "openai")]
+    [InlineData("openai:gpt-6-luna", "openai")]
     [InlineData("OpenAI:gpt-4o", "openai")]
     [InlineData("foundry:my-deploy", "foundry")]
     [InlineData("jev-1.17.0", "jev")]

@@ -147,12 +147,12 @@ Jev's Japanese quality is not as good as its English, so check it against your o
 
 ## OpenAI / Microsoft Foundry backends (optional)
 
-Settings -> Decision engine also offers OpenAI and Microsoft Foundry (Azure OpenAI). Put `openai:gpt-4.1-mini` or `foundry:<deployment>` in a profile's `model` to switch only that profile.
+Settings -> Decision engine also offers the decision models of OpenAI and Microsoft Foundry (chat models are not used). Put `openai:gpt-6-luna` or `foundry:<deployment>` in a profile's `model` to switch only that profile.
 
-- OpenAI: set the API key (or `OPENAI_API_KEY`) and the default model. For an OpenAI-compatible server, also set the base URL (`OPENAI_BASE_URL`).
-- Microsoft Foundry: set the endpoint (such as `https://<resource>.openai.azure.com/`; paste it from the portal as is), the API key and the deployment name. `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY` also work. Requests go to the v1 API (`/openai/v1`).
+- OpenAI: calls the Decisions API (`POST /v1/decisions`) with the decision model `gpt-6-luna`. Set the API key (or `OPENAI_API_KEY`). For an OpenAI-compatible server, also set the base URL (`OPENAI_BASE_URL`).
+- Microsoft Foundry: deploy Microsoft-Decision-1.1, then set the resource endpoint (`https://<resource>.services.ai.azure.com/`; a URL pasted from the portal is cut to its host), the API key and the deployment name. `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY` also work. Requests go to `/providers/microsoft/v1/systemone`.
 
-Both ask each question in its own request and turn the logprobs of the option letters into probabilities. So the model must return logprobs: use non-reasoning models such as gpt-4.1-mini or gpt-4o-mini; reasoning models fail. Choice questions are limited to 20 options.
+Both answer all questions in one request and return a probability for each. Choice questions need 2-255 options and score questions 2-10 levels. A chat model such as `gpt-4.1-mini` saved by an earlier version is treated as `gpt-6-luna`.
 
 About images: the Copilot decision API accepts only text and JSON, so it cannot judge images. The Jev API offers images and a question type that returns a location in the image (Box) as experimental features; Decision Studio does not support them yet.
 
@@ -180,6 +180,8 @@ dotnet test DecisionStudio.slnx
 .\publish.cmd -Zip                   # publish self-contained .exe bundle to dist/ (or .\publish.cmd)
 .\scripts\Publish-Desktop.ps1 -Zip   # invoke the PowerShell publish script directly
 ```
+
+The publish output has three single-file executables (`DecisionStudio.exe`, `Decision.Mcp.exe`, `Decision.Cli.exe`), each bundling the .NET runtime and its native libraries. The GitHub Copilot runtime (`runtimes\<rid>\native`), `wwwroot`, `docs`, `profiles` and `pipelines` stay as folders next to them: the Copilot SDK starts `copilot.exe` from disk, and the web assets and profiles are files you can edit. Keep the whole folder together when you copy it.
 
 Change and persist the profiles folder from Settings → Profiles folder in the Sidebar, or override it with `DECISION_PROFILES_DIR` or `--profiles` (precedence: `--profiles` > `DECISION_PROFILES_DIR` > GUI setting > default `profiles/`). See the [manual](docs/manual/index.en.html) for a full UI walkthrough.
 

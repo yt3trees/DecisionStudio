@@ -267,7 +267,7 @@ namespace Decision.Web
                 provider = settings.GetDecisionProvider(),
                 jevDefaultModel = settings.GetJevDefaultModel(),
                 jevKeySource = Source(s.JevApiKey, JevDecisionBackend.ApiKeyEnvVar),
-                openAiDefaultModel = string.IsNullOrWhiteSpace(s.OpenAiDefaultModel) ? OpenAiDecisionBackend.DefaultOpenAiModel : s.OpenAiDefaultModel.Trim(),
+                openAiDefaultModel = OpenAiDecisionBackend.NormalizeOpenAiModel(s.OpenAiDefaultModel),
                 openAiBaseUrl = string.IsNullOrWhiteSpace(s.OpenAiBaseUrl) ? null : s.OpenAiBaseUrl.Trim(),
                 openAiKeySource = Source(s.OpenAiApiKey, OpenAiDecisionBackend.OpenAiKeyEnvVar),
                 foundryEndpoint = string.IsNullOrWhiteSpace(s.FoundryEndpoint) ? null : s.FoundryEndpoint.Trim(),
@@ -321,7 +321,7 @@ namespace Decision.Web
                 if (req.ClearJevApiKey == true) s.JevApiKey = null;
                 else if (!string.IsNullOrWhiteSpace(req.JevApiKey)) s.JevApiKey = req.JevApiKey.Trim();
 
-                if (req.OpenAiDefaultModel is not null) s.OpenAiDefaultModel = Clean(req.OpenAiDefaultModel) is { } om ? OpenAiDecisionBackend.StripPrefix(om) : null;
+                if (req.OpenAiDefaultModel is not null) s.OpenAiDefaultModel = Clean(req.OpenAiDefaultModel) is { } om ? OpenAiDecisionBackend.NormalizeOpenAiModel(om) : null;
                 if (req.OpenAiBaseUrl is not null) s.OpenAiBaseUrl = Clean(openAiBaseUrl);
                 if (req.ClearOpenAiApiKey == true) s.OpenAiApiKey = null;
                 else if (!string.IsNullOrWhiteSpace(req.OpenAiApiKey)) s.OpenAiApiKey = req.OpenAiApiKey.Trim();

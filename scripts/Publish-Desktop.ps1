@@ -62,14 +62,21 @@ try {
         'src\Decision.Cli\Decision.Cli.csproj'
     )
 
+    # 各 exe を自己完結の単一ファイルにする。.NET ランタイム・アプリの DLL・WebView2Loader などのネイティブ DLL は exe に同梱し、
+    # 初回起動時に展開する (IncludeNativeLibrariesForSelfExtract)。圧縮で 3 つの exe の合計サイズを抑える。
+    # Copilot ランタイム (runtimes\<rid>\native) と wwwroot はコンテンツファイルのため exe には入れず、フォルダのまま置く
     foreach ($project in $projects) {
         Write-Host "==> publish $project ($Runtime)" -ForegroundColor Cyan
         & dotnet publish (Join-Path $root $project) `
             -c $Configuration `
             -r $Runtime `
             --self-contained true `
-            -p:PublishSingleFile=false `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
             -p:DebugType=None `
+            -p:GenerateDocumentationFile=false `
+            -p:PublishReferencesDocumentationFiles=false `
             -o $out
         if ($LASTEXITCODE -ne 0) {
             throw "dotnet publish に失敗しました: $project"

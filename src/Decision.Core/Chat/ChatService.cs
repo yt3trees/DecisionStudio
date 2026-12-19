@@ -391,7 +391,7 @@ public sealed class ChatService
             var engine = editor!.DecisionProvider switch
             {
                 "jev" => $"TypeSafe Jev ({Or(editor.JevDefaultModel, "jev-latest")})",
-                "openai" => $"OpenAI ({Or(editor.OpenAiDefaultModel, "gpt-4.1-mini")})",
+                "openai" => $"OpenAI ({Or(editor.OpenAiDefaultModel, "gpt-6-luna")})",
                 "foundry" => $"Microsoft Foundry (deployment {Or(editor.FoundryDefaultDeployment, "not set")})",
                 _ => "GitHub Copilot"
             };
@@ -459,8 +459,9 @@ public sealed class ChatService
           judgement fails. For profiles used by agents, set agentAction on every route and write the route
           description as the instruction the agent should follow.
         - Decision engine: model ids starting with "jev-" run on TypeSafe Jev, "openai:<model>" on OpenAI,
-          "foundry:<deployment>" on Microsoft Foundry (both need a model that returns logprobs, not a reasoning
-          model; choice questions are limited to 20 options there), other ids on GitHub Copilot, a blank
+          "foundry:<deployment>" on Microsoft Foundry (decision models only: OpenAI uses the Decisions API with
+          gpt-6-luna, Foundry a Microsoft-Decision-1.1 deployment; chat models do not work; choice questions need
+          2-255 options there), other ids on GitHub Copilot, a blank
           model follows Settings -> Decision engine (shown in [Screen]). The user switches engines and checks
           connections in Settings; you cannot change that setting.
 

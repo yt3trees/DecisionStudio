@@ -732,7 +732,7 @@ async function loadProviderSettings() {
 function providerDefaultModel(ps) {
   if (!ps) return '';
   if (ps.provider === 'jev') return ps.jevDefaultModel || 'jev-latest';
-  if (ps.provider === 'openai') return ps.openAiDefaultModel || 'gpt-4.1-mini';
+  if (ps.provider === 'openai') return ps.openAiDefaultModel || 'gpt-6-luna';
   if (ps.provider === 'foundry') return ps.foundryDefaultDeployment || '';
   return '';
 }
@@ -769,11 +769,11 @@ async function openProviderModal() {
   document.querySelectorAll('input[name="providerChoice"]').forEach(r => { r.checked = r.value === ps.provider; });
   renderProviderKeyFields(ps);
   document.getElementById('providerJevModel').value = ps.jevDefaultModel || 'jev-latest';
-  document.getElementById('providerOpenAiModel').value = ps.openAiDefaultModel || 'gpt-4.1-mini';
+  document.getElementById('providerOpenAiModel').value = ps.openAiDefaultModel || 'gpt-6-luna';
   document.getElementById('providerOpenAiBaseUrl').value = ps.openAiBaseUrl || '';
   const endpoint = document.getElementById('providerFoundryEndpoint');
   endpoint.value = ps.foundryEndpoint || '';
-  endpoint.placeholder = ps.foundryEndpointFromEnv ? t('provider.endpointEnv', { url: ps.foundryEndpointFromEnv }) : 'https://<resource>.openai.azure.com/';
+  endpoint.placeholder = ps.foundryEndpointFromEnv ? t('provider.endpointEnv', { url: ps.foundryEndpointFromEnv }) : 'https://<resource>.services.ai.azure.com/';
   document.getElementById('providerFoundryDeployment').value = ps.foundryDefaultDeployment || '';
   Object.keys(PROVIDER_NAMES).forEach(p => setProviderStatus(p, '', null));
   document.getElementById('providerError').classList.add('hidden');

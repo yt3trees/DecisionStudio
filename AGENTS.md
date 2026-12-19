@@ -189,9 +189,9 @@ AI エージェントから呼ぶプロファイルでは、各ルートに `age
 
 ### 判定エンジン
 
-`model` が `jev-` で始まるプロファイルは TypeSafe Jev、`openai:<モデル>` (例 `openai:gpt-4.1-mini`) は OpenAI、`foundry:<デプロイ名>` は Microsoft Foundry (Azure OpenAI)、それ以外のモデル ID は GitHub Copilot で判定します。`model` が空のときは、アプリの設定「判定エンジン」で選んだ側を使います。Jev のバージョンは一覧にないもの (例 `jev-1.17.0`) も書けます。
+`model` が `jev-` で始まるプロファイルは TypeSafe Jev、`openai:<モデル>` (`openai:gpt-6-luna`) は OpenAI、`foundry:<デプロイ名>` は Microsoft Foundry、それ以外のモデル ID は GitHub Copilot で判定します。`model` が空のときは、アプリの設定「判定エンジン」で選んだ側を使います。Jev のバージョンは一覧にないもの (例 `jev-1.17.0`) も書けます。
 
-OpenAI と Foundry は設問ごとに 1 回呼び出し、選択肢の記号の logprobs から確率を計算します。logprobs を返す推論なしモデル (gpt-4.1-mini、gpt-4o-mini など) を使ってください。推論モデルは `invalidRequest` で失敗します。choice の選択肢は 20 個までです。キーは環境変数 `OPENAI_API_KEY` (互換サーバーは `OPENAI_BASE_URL`)、`AZURE_OPENAI_API_KEY` と `AZURE_OPENAI_ENDPOINT`、またはアプリの設定に保存した値を使います。
+OpenAI と Foundry は判定特化モデルだけを使い、チャットモデルは使いません。OpenAI は Decisions API (`POST /v1/decisions`) で `gpt-6-luna` を呼びます (`openai:gpt-6-luna-decisions` も同じモデルとして扱います)。Foundry は Microsoft-Decision のデプロイ (Microsoft-Decision-1.1) を `<リソース>/providers/microsoft/v1/systemone` で呼び、`foundry:` の後ろにはデプロイ名を書きます。どちらもすべての設問を 1 回で判定し、較正済みの確率を返します。choice の選択肢は 2〜255 個、score の段階は 2〜10 個です。キーは環境変数 `OPENAI_API_KEY` (互換サーバーは `OPENAI_BASE_URL`)、`AZURE_OPENAI_API_KEY` と `AZURE_OPENAI_ENDPOINT`、またはアプリの設定に保存した値を使います。
 
 Jev は日本語の品質が英語より低いため、テストで確かめてから使ってください。画像入力は Copilot では扱えず、現時点では未対応です。
 
