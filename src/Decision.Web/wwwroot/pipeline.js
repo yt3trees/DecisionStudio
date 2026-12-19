@@ -6200,93 +6200,13 @@ output_records = rows`
 
   /* ---------- code formatter (PowerShell / Python / JSON) ---------- */
 
-  function countPsLineBraces(line) {
-    let opens = 0;
-    let closes = 0;
-    let inSingle = false;
-    let inDouble = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (inSingle) {
-        if (ch === "'" && line[i + 1] === "'") { i++; continue; }
-        if (ch === "'") inSingle = false;
-        continue;
-      }
-      if (inDouble) {
-        if (ch === '`') { i++; continue; }
-        if (ch === '"') inDouble = false;
-        continue;
-      }
-      if (ch === '#') break;
-      if (ch === "'") { inSingle = true; continue; }
-      if (ch === '"') { inDouble = true; continue; }
-      if (ch === '{') opens++;
-      else if (ch === '}') closes++;
-    }
-    return { opens, closes };
-  }
-
+  // PowerShell / Python formatting lives in code-format.js (window.DsCodeFormat).
   function formatPowerShellCode(src) {
-    const lines = String(src || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-    const out = [];
-    let indent = 0;
-    let blankRun = 0;
-    let inHereString = false;
-    let hereQuote = '';
-
-    for (const rawLine of lines) {
-      if (inHereString) {
-        out.push(rawLine.replace(/[ \t]+$/g, ''));
-        if (rawLine.startsWith(`${hereQuote}@`)) {
-          inHereString = false;
-          hereQuote = '';
-        }
-        blankRun = 0;
-        continue;
-      }
-      const trimmed = rawLine.trim();
-      if (!trimmed) {
-        blankRun++;
-        if (blankRun <= 1 && out.length > 0) out.push('');
-        continue;
-      }
-      blankRun = 0;
-
-      const leadingCloses = (trimmed.match(/^\}+/) || [''])[0].length;
-      const lineIndent = Math.max(0, indent - leadingCloses);
-      out.push(`${'    '.repeat(lineIndent)}${trimmed}`);
-
-      const hereMatch = /@(["'])$/.exec(trimmed);
-      if (hereMatch) {
-        inHereString = true;
-        hereQuote = hereMatch[1];
-        continue;
-      }
-
-      const { opens, closes } = countPsLineBraces(trimmed);
-      indent = Math.max(0, indent + opens - closes);
-    }
-
-    while (out.length > 0 && out[out.length - 1] === '') out.pop();
-    return out.join('\n');
+    return window.DsCodeFormat.formatPowerShell(src);
   }
 
   function formatPythonCode(src) {
-    const lines = String(src || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-    const out = [];
-    let blankRun = 0;
-    for (const rawLine of lines) {
-      const cleaned = rawLine.replace(/\t/g, '    ').replace(/[ ]+$/g, '');
-      if (!cleaned.trim()) {
-        blankRun++;
-        if (blankRun <= 2 && out.length > 0) out.push('');
-        continue;
-      }
-      blankRun = 0;
-      out.push(cleaned);
-    }
-    while (out.length > 0 && out[out.length - 1] === '') out.pop();
-    return out.join('\n');
+    return window.DsCodeFormat.formatPython(src);
   }
 
   // Pretty-prints a JSON template. {{placeholders}} outside string literals
