@@ -247,7 +247,7 @@ def landing_cues():
         yield .095+(24+transit(i)[2])*BEAT, (lane-1)*.87
 
 
-def sorting(t, b, *, frame_beat=None, route_art=None, keep_counts=False):
+def sorting(t, b, *, frame_beat=None, route_art=None, keep_counts=False, batch_art=None):
     stage(t, intensity=.64)
     enter = ease(b/1.34)
     focus = tween(b, 7.45, 8.73)
@@ -292,15 +292,17 @@ def sorting(t, b, *, frame_beat=None, route_art=None, keep_counts=False):
             ping(q @ T(z=-20), 137, color, local/.68)
         if k:
             glow(q @ T(z=-53), 645, color, .28*k)
-        if route_art and k > .015:
+        if batch_art:
+            batch_art(q, lane if fly > .35 else 3)
+        elif route_art and k > .015:
             route_art(q, lane, frame_beat)
         else:
             mail(q, color if fly>.35 else '#9cb9dd')
     # Swap the numbers and examples in separate beats; keep each route fixed.
-    title = 1-tween(b,7.38,7.98)
+    title = 1 if batch_art else 1-tween(b,7.38,7.98)
     label(world, '100件を、まとめて振り分け。', 0, -413+45*(1-enter)-36*(1-title),
           78, MILK, 'black', alpha=enter*title, track=-2)
-    a = ease((b-8.05)/.91)
+    a = 0 if batch_art else ease((b-8.05)/.91)
     heading = 'では、通知基準を下げたら？' if keep_counts else '障害の報告は、すぐ担当者へ。'
     label(world, heading, 0, -407+32*(1-a),
           75, MILK, 'black', alpha=a, track=-2)
@@ -503,6 +505,8 @@ def agent(t, b, mark=icon, envelope=mail, *, glint_phase=None, draw_type=True):
     rest = tween(b, 12.85, 15.18)
     hub = T(543*(1-end), 36*(1-end)-146*rest, 147*(1-enter)+182*end*(1-rest))
     drop = 1-tween(b, 11.86, 13.61)
+    if not draw_type:
+        drop *= 1-tween(b,11.65,12.64)
     network(hub, b, send, drop)
     network(hub @ T(rz=180), -b, 1-send, drop)
     shade(T(-557,-18,-10), 1930, 1710, .89*(1-end))
@@ -510,8 +514,8 @@ def agent(t, b, mark=icon, envelope=mail, *, glint_phase=None, draw_type=True):
         q = hub @ T(0,0,-112,rx=31+7*i+8*end, ry=-29+4*b, rz=38*i+16*b, s=1+.64*end)
         a = 1-tween(b,12.7+.25*i,14.79+.21*i)
         if not draw_type:
-            # Clear the orbit before the foreground title starts fading in.
-            a *= 1-tween(b,13.55,14.24)
+            # Let the camera enter the glass without crossing a drawn orbit.
+            a *= 1-tween(b,11.77+.07*i,12.7+.07*i)
         arc(q, r, 1.57, ICE, a=(.28+.42*flash)*a)
         dot = q @ T(0,-r,1)
         glow(dot, 107, ICE, .76*a)

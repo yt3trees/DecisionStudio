@@ -59,12 +59,18 @@ finish, finish_pass = screen("""
 uniform sampler2D source;
 uniform float fade;
 uniform float flash;
+uniform float grade;
 void main(){
  vec3 c=texture(source,uv).rgb;
  vec2 p=uv-.5;
  float n=fract(52.982*fract(dot(gl_FragCoord.xy+floor(t*24.),vec2(.06711056,.00583715))))-.5;
  c*=1.-.28*dot(p,p);
  c+=flash*vec3(.68,.84,1.)*exp(-3.*dot(p,p));
+ float l=dot(c,vec3(.2126,.7152,.0722));
+ vec3 curve=c+.13*c*(1.-c)*(2.*c-1.);
+ curve+=vec3(.001,.004,.011)*(1.-smoothstep(.015,.34,l));
+ curve-=.018*smoothstep(vec3(.86),vec3(1.03),c);
+ c=mix(c,curve,grade);
  frag=vec4((c+.013*n)*fade,1.);
 }""")
 
@@ -87,7 +93,7 @@ def start(t, warmth=0., silk=1., paper=0.):
     g.enable(gl.DEPTH_TEST | gl.BLEND)
     g.depth_func = '<='
 
-def render(t, camera, takes, flash=None, overlay=None):
+def render(t, camera, takes, flash=None, overlay=None, *, grade=0.):
     acc.clear()
     for i in range(takes):
         time=t+((i+.5)/takes-.5)*.012
@@ -117,5 +123,6 @@ def render(t, camera, takes, flash=None, overlay=None):
     if flash is None:
         flash = sum(max(0,1-abs(t-cut)/.14)**3 for cut in (4.52,8.95,13.38,26.67,42.16,44.37))*.34
     finish['flash'] = flash
+    finish['grade'] = grade
     finish_pass.render(vertices=3)
     return final.read(components=3,alignment=1)

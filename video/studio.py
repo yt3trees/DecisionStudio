@@ -81,6 +81,8 @@ void main(){
 in vec2 uv; in vec3 pos; in vec3 N;
 uniform vec3 col;uniform int mode; uniform int mapped;
 uniform float alpha;uniform sampler2D art;uniform float t;
+uniform vec3 guideLight;
+uniform vec2 guidePosition;
 out vec4 frag;
 float strip(float x,float k){return exp(-k*x*x);}
 void main(){
@@ -104,7 +106,7 @@ void main(){
  }
  // Product lighting for the film cut. Two softboxes, a moving edge light,
  // and an anodised metal backing catch the bevels as the camera moves.
- if(mode>=6){
+ if(mode>=6 && mode<=12){
   float u=r.x*.79-r.y*.61+.16*sin(t*1.6);
   float panel=strip(u+.28,24.)+.67*strip(u-.68,68.);
   float edge=strip(u+.46,1700.)+.7*strip(u-.59,480.)+strip(r.y+.27,1800.);
@@ -161,8 +163,17 @@ void main(){
  }
  if(mapped==1){
   vec4 m=texture(art,uv);
-  if(mode==3){c=m.rgb;a*=m.a;}
+  if(mode==3 || mode==13){c=mode==13 ? m.rgb*col : m.rgb;a*=m.a;}
   else c=mix(c,m.rgb,m.a);
+ }
+ // The travelling light is in the same camera space as the raised graph
+ // cards. Catch the bevel and the ink, with a softer bounce on the face.
+ if(guideLight.b>0. && mode!=4 && mode!=5){
+  vec2 d=(pos.xy-guidePosition)/vec2(295.,218.);
+  float reach=exp(-dot(d,d));
+  float glint=strip(d.x+.26*d.y,38.);
+  float bounce=mode==8 ? .15 : .24+.47*fr;
+  c+=(1.-c)*guideLight*reach*(bounce+.37*glint);
  }
  if(a<.003)discard;
  frag=vec4(c,a);

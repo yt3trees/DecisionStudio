@@ -4,7 +4,7 @@ from math import exp, pi, sin
 import optics
 import refined as r
 from film import BEAT, ICE, MILK, STEEL, SUB, bar, disc, label, monitor, shine, wire
-from studio import I, T, cl, ease, g, glow, mix, scale, shade, shot, slab, sm, white
+from studio import I, T, cl, ease, g, glow, mix, p, rgb, scale, shade, shot, slab, sm, white
 
 
 # Edit points on the original music timeline. The extra two bars of
@@ -168,7 +168,7 @@ def overview(world, b):
     glow(world @ T(1523,171,10) @ scale(2.8,1), 200, r.RED, .18+.26*hit)
 
 
-def product(t, b, art=None, *, kick_time=None, overlay_type=False):
+def product(t, b, art=None, *, kick_time=None, overlay_type=False, reflections=False):
     r.stage(t, intensity=1.45, kick_time=kick_time)
     pan = r.brand(b, art.title if art else r.icon, draw_type=not overlay_type)
     if not pan:
@@ -191,10 +191,23 @@ def product(t, b, art=None, *, kick_time=None, overlay_type=False):
     monitor(screen, 'outage-flow', 1800)
     slab(screen @ T(z=3), 1800, 611, 20, 0, 0, '#040b1b', 3, a=.79*close)
     for i, (start, end) in enumerate(TRAVEL):
-        signal(world, i, r.tween(b, start+.19, end-.15), close)
+        u = r.tween(b, start+.19, end-.15)
+        signal(world, i, u, close)
+        if reflections and start < b < end+.47:
+            # The passing source reflects off the near edge and the lettering.
+            # Let it travel just inside the receiving card and decay there.
+            settle = r.tween(b, end-.15, end+.47)
+            point = world @ T(*cable(i, u)) @ T(66*settle, 0, 23)
+            energy = r.tween(b, start, start+.26)*(1-settle)*close
+            p['guidePosition'].value = tuple(point[:2,3])
+            p['guideLight'].value = tuple(energy*v for v in rgb(CORAL if i==2 else CYAN))
     if close:
-        for i, w in enumerate(weights):
-            face(world, i, sm(w*1.85)*close, b, close, art.urgent if art else r.mail)
+        try:
+            for i, w in enumerate(weights):
+                face(world, i, sm(w*1.85)*close, b, close, art.urgent if art else r.mail)
+        finally:
+            if reflections:
+                p['guideLight'].value = (0.,0.,0.)
     if not close:
         overview(world, b)
     else:

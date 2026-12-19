@@ -48,7 +48,7 @@ def prepare(frame=None, *, shots=SHOTS):
 # Broad caustics, a fine refracting edge and faint out-of-focus dust.
 # Keep high frequencies and moving speculars outside the central reading area.
 SKY = """
-uniform float hit, daylight, intensity;
+uniform float hit, daylight, intensity, quiet, driftOffset;
 float bell(float x){return exp(-x*x);}
 float hash(vec2 p){
  vec3 v=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -58,7 +58,8 @@ float hash(vec2 p){
 void main(){
  vec2 p=(uv-.5)*vec2(1.778,1.);
  float x=p.x, y=p.y;
- float clock=t*.31;
+ float now=t+driftOffset;
+ float clock=now*.31;
  vec3 c=vec3(.006,.015,.042);
  c+=vec3(.017,.058,.144)*bell(1.8*length(p-vec2(.49,-.06)));
  c+=vec3(.032,.086,.184)*bell(2.3*length(p+vec2(.63,.54)));
@@ -81,15 +82,15 @@ void main(){
  }
  float mask=smoothstep(.15,.83,length(p));
  float margins=smoothstep(.46,.89,abs(x))+.36*smoothstep(.38,.53,abs(y));
- c+=caustic*mask*intensity*(.22+.64*margins);
+ c+=caustic*mask*intensity*(.22+.64*margins)*(1.-.32*quiet);
  for(int i=0;i<2;i++){
    float j=float(i);
-   vec2 q=p*(11.+17.*j)+vec2(.13*t,-.17*t)*(1.+j);
+   vec2 q=p*(11.+17.*j)+vec2(.13*now,-.17*now)*(1.+j);
    vec2 cell=floor(q);
    float n=hash(cell), m=hash(cell.yx+21.);
    float r=length(fract(q)-.21-.58*vec2(n,m));
    float spark=bell(r*(19.+34.*j))+.3*bell(r*10.);
-   c+=vec3(.26,.43,.64)*mask*spark*pow(m,5.)*(.39+.29*sin(m*68.+t*.83));
+   c+=vec3(.26,.43,.64)*mask*spark*pow(m,5.+2.*quiet)*(.39+.29*sin(m*68.+now*.83))*(1.-.57*quiet);
  }
  frost+=caustic*.15+vec3(.026,.018,.0)*sin(x*4.-2.*y+clock);
  frag=vec4(mix(c,frost,daylight),1.);
@@ -182,7 +183,7 @@ class Compositor:
         label(q,'件',167*len(str(count))+22,100,78,ICE,'black','l',k)
 
     @staticmethod
-    def mail_streams(b,day,pull):
+    def mail_streams(b,day,pull,envelope=r.mail):
         if day<1:
             # Three receding streams orbit the full-size mail piece.
             for i in range(3):
@@ -200,7 +201,7 @@ class Compositor:
                                 rz=18*sin(3*a)+a*57.296+88,s=.43+i*.122+.084*sin(j*29))
                     if j%7==1:
                         glow(m @ T(z=-34),406,'#64adff',.48)
-                    r.mail(m,('#7bb2ff','#5372aa','#4977c4','#b2cfff','#3c61ab')[j%5])
+                    envelope(m,('#7bb2ff','#5372aa','#4977c4','#b2cfff','#3c61ab')[j%5])
                 for k in range(3):
                     a=b*.39+2.0944*k+i
                     spot=orbit @ T(radius*cos(a),radius*sin(a),3)
