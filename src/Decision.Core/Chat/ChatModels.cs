@@ -81,29 +81,37 @@ public interface IChatAgentBackend
     IAsyncEnumerable<ChatEvent> RunTurnAsync(ChatTurnRequest request, CancellationToken cancellationToken = default);
 }
 
+public sealed record ChatToolDescriptor(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("category")] string Category,
+    [property: JsonPropertyName("access")] string Access);
+
 public static class ChatToolNames
 {
     public const string ServerKey = "decision-studio";
 
-    /// <summary>Tools allowed in the in-app chat across all backends and the MCP server.</summary>
-    public static readonly string[] AllowedChatTools =
+    /// <summary>Catalog of tools allowed in the in-app chat, shared by backends, MCP server, and the GUI.</summary>
+    public static readonly ChatToolDescriptor[] Catalog =
     [
-        "get_authoring_guide",
-        "list_decision_profiles",
-        "get_decision_profile",
-        "run_decision_profile",
-        "run_decision_tests",
-        "test_draft_profile",
-        "propose_decision_profile",
-        "propose_try_input",
-        "list_decision_pipelines",
-        "get_decision_pipeline",
-        "list_pipeline_runs",
-        "check_script_dependencies",
-        "propose_decision_pipeline",
-        "read_local_file",
-        "propose_file_edit"
+        new("list_decision_profiles", "profile", "read"),
+        new("get_decision_profile", "profile", "read"),
+        new("run_decision_profile", "profile", "run"),
+        new("run_decision_tests", "profile", "run"),
+        new("test_draft_profile", "profile", "run"),
+        new("propose_decision_profile", "profile", "propose"),
+        new("propose_try_input", "profile", "propose"),
+        new("list_decision_pipelines", "pipeline", "read"),
+        new("get_decision_pipeline", "pipeline", "read"),
+        new("list_pipeline_runs", "pipeline", "read"),
+        new("check_script_dependencies", "pipeline", "read"),
+        new("propose_decision_pipeline", "pipeline", "propose"),
+        new("read_local_file", "file", "read"),
+        new("propose_file_edit", "file", "propose"),
+        new("get_authoring_guide", "guide", "read")
     ];
+
+    /// <summary>Tools allowed in the in-app chat across all backends and the MCP server.</summary>
+    public static readonly string[] AllowedChatTools = Catalog.Select(t => t.Name).ToArray();
 
     /// <summary>Tools whose validated arguments become a proposal card in the GUI.</summary>
     public static readonly string[] ProposalTools =

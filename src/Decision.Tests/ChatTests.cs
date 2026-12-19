@@ -992,6 +992,32 @@ public sealed class ChatTests : IDisposable
         Assert.DoesNotContain("secret.txt", forgedRaw);
     }
 
+    [Fact]
+    public async Task ToolsEndpoint_ReturnsAllowedChatToolsCatalog()
+    {
+        Directory.CreateDirectory(ProfilesDir);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
+            .UseSetting("ProfilesDir", ProfilesDir)
+            .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl"))
+            .UseSetting("ChatDir", ChatDir));
+        using var client = factory.CreateClient();
+
+        var tools = await client.GetFromJsonAsync<List<ChatToolDescriptor>>("/api/chat/tools");
+        Assert.NotNull(tools);
+        Assert.Equal(ChatToolNames.AllowedChatTools, tools!.Select(t => t.Name).ToArray());
+        Assert.Equal(McpServerHost.ChatTools.ToHashSet(), tools.Select(t => t.Name).ToHashSet());
+        Assert.All(tools, t =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(t.Category));
+            Assert.Contains(t.Access, new[] { "read", "run", "propose" });
+        });
+        foreach (var proposalTool in ChatToolNames.ProposalTools)
+        {
+            var entry = Assert.Single(tools, t => t.Name == proposalTool);
+            Assert.Equal("propose", entry.Access);
+        }
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory)) Directory.Delete(_tempDirectory, recursive: true);

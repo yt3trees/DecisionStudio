@@ -7,6 +7,7 @@ const chat = {
   running: null,          // AbortController of the running turn
   backends: [],
   models: {},             // backend id -> ChatModelInfo[]
+  toolsCatalog: null,     // ChatToolDescriptor[] loaded from /api/chat/tools
   messages: [],           // rendered items: { role, text, tools, proposal, notice, error, meta }
   proposals: new Map(),   // toolId -> proposal event
   appliedProposals: new Set(),
@@ -1157,6 +1158,102 @@ function prettyChatLog(text, raw) {
   }).join('\n');
 }
 
+/* ---------- Available tools modal ---------- */
+const CHAT_TOOL_CATEGORY_ORDER = ['profile', 'pipeline', 'file', 'guide'];
+
+async function openChatToolsModal() {
+  const modal = chatEl('chatToolsModal');
+  if (!modal) return;
+  const filterInput = chatEl('chatToolsFilter');
+  if (filterInput) filterInput.value = '';
+  modal.classList.remove('hidden');
+
+  if (!chat.toolsCatalog) {
+    const listEl = chatEl('chatToolsList');
+    if (listEl) listEl.innerHTML = `<div class="chat-notice">${esc(t('chat.toolsLoading'))}</div>`;
+    try {
+      const items = await api('/api/chat/tools');
+      chat.toolsCatalog = Array.isArray(items) ? items : [];
+    } catch (e) {
+      if (listEl) listEl.innerHTML = `<div class="chat-notice is-error">${esc(t('chat.failed', { msg: e.message }))}</div>`;
+      return;
+    }
+  }
+  renderChatToolsModal();
+}
+window.openChatToolsModal = openChatToolsModal;
+
+function chatToolDescription(name) {
+  const key = `chat.toolDesc.${name}`;
+  const desc = t(key);
+  if (desc !== key) return desc;
+  const fallback = toolLabel(name);
+  return fallback === name ? '' : fallback;
+}
+
+function renderChatToolsModal() {
+  const listEl = chatEl('chatToolsList');
+  if (!listEl || !Array.isArray(chat.toolsCatalog)) return;
+  const q = (chatEl('chatToolsFilter')?.value || '').trim().toLowerCase();
+
+  const filtered = chat.toolsCatalog.filter(tool => {
+    if (!q) return true;
+    const desc = chatToolDescription(tool.name).toLowerCase();
+    const catKey = `chat.toolsCat.${tool.category}`;
+    const catLabel = (t(catKey) === catKey ? tool.category : t(catKey)).toLowerCase();
+    const accKey = `chat.toolsAccess.${tool.access}`;
+    const accLabel = (t(accKey) === accKey ? tool.access : t(accKey)).toLowerCase();
+    return tool.name.toLowerCase().includes(q) || desc.includes(q) || catLabel.includes(q) || accLabel.includes(q);
+  });
+
+  const countEl = chatEl('chatToolsCount');
+  if (countEl) {
+    countEl.textContent = q
+      ? t('chat.toolsCountFiltered', { shown: filtered.length, total: chat.toolsCatalog.length })
+      : t('chat.toolsCount', { count: chat.toolsCatalog.length });
+  }
+
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="chat-notice">${esc(t('chat.toolsEmpty'))}</div>`;
+    return;
+  }
+
+  const groups = new Map();
+  for (const tool of filtered) {
+    const cat = tool.category || 'other';
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat).push(tool);
+  }
+  const orderedCats = Array.from(groups.keys()).sort((a, b) => {
+    const ia = CHAT_TOOL_CATEGORY_ORDER.indexOf(a);
+    const ib = CHAT_TOOL_CATEGORY_ORDER.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+
+  listEl.innerHTML = orderedCats.map(cat => {
+    const catKey = `chat.toolsCat.${cat}`;
+    const catLabel = t(catKey) === catKey ? cat : t(catKey);
+    const rows = groups.get(cat).map(tool => {
+      const acc = tool.access || 'read';
+      const accKey = `chat.toolsAccess.${acc}`;
+      const accLabel = t(accKey) === accKey ? acc : t(accKey);
+      const desc = chatToolDescription(tool.name);
+      return `<div class="chat-tools-item">
+        <div class="chat-tools-item-head">
+          <code class="chat-tools-name">${esc(tool.name)}</code>
+          <span class="chat-tools-badge is-${esc(acc)}">${esc(accLabel)}</span>
+        </div>
+        ${desc ? `<div class="chat-tools-desc">${esc(desc)}</div>` : ''}
+      </div>`;
+    }).join('');
+    return `<section class="chat-tools-group">
+      <h4 class="chat-tools-group-title">${esc(catLabel)} <span class="chat-tools-group-count">${groups.get(cat).length}</span></h4>
+      <div class="chat-tools-group-items">${rows}</div>
+    </section>`;
+  }).join('');
+}
+window.renderChatToolsModal = renderChatToolsModal;
+
 /* ---------- Slash commands (UI Stacks mention-prompt style) ---------- */
 const chatSlashState = { open: false, activeIdx: 0, items: [] };
 
@@ -1261,6 +1358,7 @@ function renderChatUi() {
   renderChatContext();
   renderChatStatus();
   renderChatMessages();
+  if (!chatEl('chatToolsModal')?.classList.contains('hidden')) renderChatToolsModal();
 }
 window.renderChatUi = renderChatUi;
 
