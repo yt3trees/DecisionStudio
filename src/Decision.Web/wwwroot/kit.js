@@ -1421,7 +1421,7 @@
       const sampleRec = !r ? (rr.records || []).find(x => x.execution?.route === id) : null;
       return `<span class="kit-chip" data-tone="${tone(r?.color || sampleRec?.execution?.routeColor)}"><span class="kit-dot"></span>${esc(r?.label || sampleRec?.execution?.routeLabel || id)} <span class="kit-num" data-rid="${esc(id)}">${rr.routeCounts?.[id] || 0}</span></span>`;
     }).join('')
-      + (skipCount ? `<span class="kit-chip" data-tone="success"><span class="kit-dot"></span>${esc(t('pipe.branchSkipBadge'))} <span class="kit-num">${skipCount}</span></span>` : '')
+      + (skipCount ? `<span class="kit-chip" data-tone="muted"><span class="kit-dot"></span>${esc(t('pipe.branchSkipBadge'))} <span class="kit-num">${skipCount}</span></span>` : '')
       + (unmCount ? `<span class="kit-chip" data-tone="warn"><span class="kit-dot"></span>${esc(t('pipe.branchUnmatched'))} <span class="kit-num">${unmCount}</span></span>` : '')
       + (rr.errorCount ? `<span class="kit-chip" data-tone="danger">${esc(t('kit.lane.error'))} ${rr.errorCount}</span>` : '');
   }
@@ -1475,7 +1475,7 @@
       lanes.push({ id, label: r?.label || id, tone: tone(r?.color || items[0]?.rec.execution.routeColor), cards: items.map(x => ({ kind: 'done', ...x })), count: items.length, review: rv?.id === id });
     });
     const skipped = scoped.filter(x => x.rec.skippedAi && x.rec.status === 'ok');
-    if (skipped.length) lanes.push({ id: '__skipped_ai', label: t('pipe.branchSkipBadge'), tone: 'success', cards: skipped.map(x => ({ kind: 'skip', ...x })), count: skipped.length });
+    if (skipped.length) lanes.push({ id: '__skipped_ai', label: t('pipe.branchSkipBadge'), tone: 'muted', cards: skipped.map(x => ({ kind: 'skip', ...x })), count: skipped.length });
     const unmatched = scoped.filter(x => x.rec.status === 'unmatched');
     if (unmatched.length) lanes.push({ id: '__unmatched', label: t('pipe.branchUnmatched'), tone: 'warn', cards: unmatched.map(x => ({ kind: 'unmatched', ...x })), count: unmatched.length });
     const errs = scoped.filter(x => x.rec.status !== 'ok' && x.rec.status !== 'unmatched');
@@ -1493,7 +1493,7 @@
       const ex = c.rec.execution;
       const first = String(c.rec.contextPreview || c.rec.contextText || '').split(/\r?\n/).find(s => s.trim()) || '';
       const sel = ps.selectedRecordIndex === c.idx ? ' is-selected' : '';
-      const cardTone = c.kind === 'error' ? 'danger' : c.kind === 'unmatched' ? 'warn' : c.kind === 'skip' ? 'success' : tone(ex?.routeColor);
+      const cardTone = c.kind === 'error' ? 'danger' : c.kind === 'unmatched' ? 'warn' : c.kind === 'skip' ? tone(c.rec.branchColor || 'muted') : tone(ex?.routeColor);
       const branchMeta = showBranchTag && c.rec.branchId
         ? `<span class="badge badge-${esc(c.rec.branchColor || 'info')}" style="font-size:10px;padding:1px 6px;">${esc(c.rec.branchLabel || c.rec.branchId)}</span>`
         : '';

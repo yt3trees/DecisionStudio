@@ -1826,7 +1826,7 @@ output_records = rows`
       const routeHtml = exec
         ? `<span class="badge badge-${esc(exec.routeColor || 'info')}">${esc(exec.routeLabel || exec.route)}</span>`
         : r.skippedAi
-          ? `<span class="badge badge-success">${esc(t('pipe.branchSkipBadge'))}</span>`
+          ? `<span class="badge">${esc(t('pipe.branchSkipBadge'))}</span>`
           : r.status === 'unmatched'
             ? `<span class="badge badge-warn">${esc(t('pipe.branchUnmatched'))}</span>`
             : '-';
@@ -2047,7 +2047,7 @@ output_records = rows`
     const statusHeadBadge = ex
       ? `<span class="badge badge-${esc(ex.routeColor || 'info')}">${esc(ex.routeLabel || ex.route)}</span>`
       : rec.skippedAi
-        ? `<span class="badge badge-success">${esc(t('pipe.branchSkipBadge'))}</span>`
+        ? `<span class="badge">${esc(t('pipe.branchSkipBadge'))}</span>`
         : rec.status === 'unmatched'
           ? `<span class="badge badge-warn">${esc(t('pipe.branchUnmatched'))}</span>`
           : `<span class="badge badge-fail">${esc(rec.status)}</span>`;
@@ -2851,11 +2851,12 @@ output_records = rows`
         </div>`;
         if (!b.profileKey) {
           const bActs = (b.postActions || []).map((act, idx) => ({ act, path: `${bp}.${idx}` }));
+          const bColor = b.color || 'info';
           return head + `
             <div class="pipe-route-lanes">
-              <div class="pipe-route-lane is-success">
+              <div class="pipe-route-lane is-${esc(bColor)}">
                 <div class="pipe-route-lane-head">
-                  <div class="pipe-route-lane-title"><span class="badge badge-success">${esc(t('pipe.branchSkipLane'))}</span></div>
+                  <div class="pipe-route-lane-title"><span class="badge badge-${esc(bColor)}">${esc(t('pipe.branchSkipLane'))}</span></div>
                   <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${bp}')">${esc(t('pipe.addForRoute'))}</button>
                 </div>
                 <div class="pipe-route-lane-body">
@@ -3065,7 +3066,7 @@ output_records = rows`
     const prof = getProfileByKey(profileKey);
     const branchPrefix = branch ? `<span class="badge badge-${esc(branch.color || 'info')}">${esc(branch.label || branch.id)}</span> <span class="pipe-post-ctx-sep">›</span> ` : '';
     if (branch && !branch.profileKey && !parentAct) {
-      return `<span class="pipe-post-ctx">${branchPrefix}<span class="badge badge-success">${esc(t('pipe.branchSkipBadge'))}</span></span>`;
+      return `<span class="pipe-post-ctx">${branchPrefix}<span class="badge">${esc(t('pipe.branchSkipBadge'))}</span></span>`;
     }
     const profName = prof?.name || profileKey || (isBranchedPipeline() && !branch ? t('pipe.branchGlobalComplete') : '-');
     if (act.trigger === 'complete') {
@@ -4028,8 +4029,8 @@ output_records = rows`
       const condTxt = formatBranchConditionSummary(b.condition);
       const isSkip = !b.profileKey;
       const destBadge = isSkip
-        ? `<span class="badge badge-success">${esc(t('pipe.branchSkipBadge'))}</span>`
-        : `<span class="badge badge-info">${esc(profileDisplayName(b.profileKey) || t('pipe.chkNoProfile'))}</span>`;
+        ? `<span class="badge">${esc(t('pipe.branchSkipBadge'))}</span>`
+        : `<span class="badge badge-purple">✦ ${esc(profileDisplayName(b.profileKey) || t('pipe.chkNoProfile'))}</span>`;
       const orderLbl = b.condition?.isDefault ? t('pipe.branchDefaultBadge') : `#${i + 1}`;
       const cnt = branchRecordCountFor(b.id);
       const inlineEditor = (pState.view === 'outline' && isSel)
@@ -4294,7 +4295,7 @@ output_records = rows`
         <div class="pipe-insp-route">
           <div class="pipe-insp-route-head">
             ${isComplete
-              ? `<span class="badge badge-${isAiSkipBranch ? 'success' : 'purple'}">${esc(completeBadgeTxt)}</span>`
+              ? `<span class="badge ${isAiSkipBranch ? `badge-${esc(parentBranch?.color || 'info')}` : 'badge-purple'}">${esc(completeBadgeTxt)}</span>`
               : `<span class="badge badge-${esc(r?.color || 'info')}">${esc(r?.label || sel.routeId)}</span> <code class="pipe-route-id-code">${esc(sel.routeId)}</code>`}
             ${cnt != null ? `<span class="pc-count">${esc(t('pipe.recordsCountUnit', { n: cnt }))}</span>` : ''}
           </div>
@@ -4557,11 +4558,12 @@ output_records = rows`
     return `<div class="pc-fan-wrap">${title}<div class="pc-fan ${cols.length === 1 ? 'is-single' : ''}">${cols.join('')}</div>${completeBtn}</div>`;
   }
 
-  function skipBranchActionsHtml(branch, branchPath, ctx) {
+  function skipBranchActionsHtml(branch, branchPath, ctx, laneColor) {
     const acts = (branch.postActions || []).map((act, idx) => ({ act, idx, path: `${branchPath}.${idx}` }));
     const cKey = `complete:${branchPath}`;
     const selected = selKey(pState.sel) === cKey;
-    const head = `<button type="button" class="pc-route ${selected ? 'is-selected' : ''}" data-node="${esc(cKey)}" onclick="selectPipelineNode('complete', '${jsAttr(esc(branchPath))}')"><span class="badge badge-success">${esc(t('pipe.branchSkipLane'))}</span></button>`;
+    const bColor = branch.color || 'info';
+    const head = `<button type="button" class="pc-route ${selected ? 'is-selected' : ''}" data-node="${esc(cKey)}" onclick="selectPipelineNode('complete', '${jsAttr(esc(branchPath))}')"><span class="badge badge-${esc(bColor)}">${esc(t('pipe.branchSkipLane'))}</span></button>`;
     if (!acts.length) {
       return `
         <div class="pc-branch-sub">
@@ -4574,7 +4576,7 @@ output_records = rows`
     return `
       <div class="pc-branch-sub">
         <div class="pc-fan is-single">
-          ${laneColumnHtml(head, 'var(--success-fg)', acts, branchPath, ctx, 'complete', '', 'complete', '')}
+          ${laneColumnHtml(head, laneColor || 'var(--border-strong)', acts, branchPath, ctx, 'complete', '', 'complete', '')}
         </div>
       </div>`;
   }
@@ -4587,13 +4589,13 @@ output_records = rows`
       const selected = selKey(pState.sel) === key;
       const onTrail = pState.trail?.branches?.has(bp);
       const isSkip = !b.profileKey;
-      const laneColor = LANE_COLOR[b.color] || (isSkip ? 'var(--success-fg)' : 'var(--accent-fg)');
+      const laneColor = LANE_COLOR[b.color] || 'var(--border-strong)';
       const orderLbl = b.condition?.isDefault ? t('pipe.branchDefaultBadge') : `#${bi + 1}`;
       const condSum = formatBranchConditionSummary(b.condition);
       const cnt = branchRecordCountFor(b.id);
       const prof = b.profileKey ? getProfileByKey(b.profileKey) : null;
       const qs = prof?.questions?.length || 0;
-      const nodeTitle = isSkip ? t('pipe.branchSkipBadge') : (prof?.name || profileDisplayName(b.profileKey) || t('pipe.chkNoProfile'));
+      const nodeTitle = isSkip ? t('pipe.branchSkipTitle') : (prof?.name || profileDisplayName(b.profileKey) || t('pipe.chkNoProfile'));
       const nodeSub = isSkip
         ? (b.description || t('pipe.branchSkipDesc'))
         : (b.profileKey ? `${b.profileKey}${qs ? ` · ${t('pipe.cvQuestions', { n: qs })}` : ''}` : t('pipe.chkNoProfile'));
@@ -4611,7 +4613,7 @@ output_records = rows`
         </div>`;
       if (open) {
         if (isSkip) {
-          below += skipBranchActionsHtml(b, bp, { ...ctx, ancestors: new Set() });
+          below += skipBranchActionsHtml(b, bp, { ...ctx, ancestors: new Set() }, laneColor);
         } else {
           const bAnc = new Set();
           if (b.profileKey) bAnc.add(b.profileKey);
@@ -4632,8 +4634,8 @@ output_records = rows`
             </button>
           </div>
           ${wireHtml()}
-          <button type="button" class="pc-node pc-branch-node ${isSkip ? 'is-skip-ai' : 'is-accent'} ${b.enabled === false ? 'is-disabled' : ''} ${!isSkip && !b.profileKey ? 'is-warn' : ''} ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('branch', '${bp}')">
-            <span class="pc-node-kicker">${esc(isSkip ? t('pipe.branchSkipBadge') : `3 · ${t('pipe.cvDecision')}`)}</span>
+          <button type="button" class="pc-node pc-branch-node ${isSkip ? 'is-skip-ai' : 'is-ai'} ${b.enabled === false ? 'is-disabled' : ''} ${!isSkip && !b.profileKey ? 'is-warn' : ''} ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('branch', '${bp}')">
+            <span class="pc-node-kicker">${esc(isSkip ? `3 · ${t('pipe.branchSkipKicker')}` : `✦ 3 · ${t('pipe.cvDecision')}`)}</span>
             <span class="pc-node-title">${esc(nodeTitle)}</span>
             ${nodeSub ? `<span class="pc-node-sub">${esc(nodeSub)}</span>` : ''}
             ${metas.length ? `<span class="pc-node-meta">${metas.join('')}</span>` : ''}
@@ -5493,7 +5495,7 @@ output_records = rows`
       const b = bi >= 0 ? pState.pipeline.branches[bi] : null;
       if (bp) branches.add(bp);
       if (rec.skippedAi) {
-        steps.push({ kind: 'branch', path: bp, title: rec.branchLabel || rec.branchId, route: t('pipe.branchSkipBadge'), color: 'success' });
+        steps.push({ kind: 'branch', path: bp, title: rec.branchLabel || rec.branchId, route: t('pipe.branchSkipBadge'), color: rec.branchColor || 'info' });
         if (b) walk(b.postActions, bp, '', 0, true);
       } else if (exec) {
         steps.push({ kind: 'branch', path: bp, title: `${rec.branchLabel || rec.branchId} · ${profileDisplayName(rec.profileKey || b?.profileKey)}`, route: exec.routeLabel || exec.route, color: exec.routeColor || 'info' });

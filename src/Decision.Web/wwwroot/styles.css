@@ -3665,8 +3665,8 @@ html.is-live .workspace { box-shadow: inset 0 3px 0 var(--danger-fg); }
 }
 .pipe-branch-skip-callout {
   padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.45;
-  border: 1px dashed color-mix(in srgb, var(--success-fg) 55%, var(--border-default));
-  background: color-mix(in srgb, var(--success-subtle, var(--bg-subtle)) 35%, transparent);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-subtle);
   color: var(--fg-muted);
 }
 .pipe-branch-override {
@@ -3698,10 +3698,15 @@ html.is-live .workspace { box-shadow: inset 0 3px 0 var(--danger-fg); }
   max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pc-node.pc-branch-node { width: 252px; }
+.pc-node.pc-branch-node.is-ai {
+  --node-c: color-mix(in srgb, var(--purple-fg) 70%, var(--border-strong));
+  background: color-mix(in srgb, var(--purple-subtle) 55%, var(--bg-subtle));
+}
+.pc-node.pc-branch-node.is-ai .pc-node-kicker { color: var(--purple-fg); font-weight: 600; }
 .pc-node.pc-branch-node.is-skip-ai {
   border-style: dashed;
-  --node-c: color-mix(in srgb, var(--success-fg) 68%, var(--border-strong));
-  background: color-mix(in srgb, var(--success-subtle, var(--bg-subtle)) 28%, var(--bg-subtle));
+  --node-c: var(--border-strong);
+  background: color-mix(in srgb, var(--bg-inset) 75%, var(--bg-subtle));
 }
 .pc-node.pc-branch-node.is-disabled { opacity: .52; }
 .pc-branch-sub {

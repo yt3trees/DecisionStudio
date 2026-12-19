@@ -520,9 +520,13 @@ public sealed class ChatService
           4. Hand it over with propose_decision_profile once, with a short summary.
           Keep profile.id equal to the last segment of profileKey. For a new profile, choose a fitting folder (list_decision_profiles).
         - To edit or create a **Pipeline** (Input / Preprocess / Decision / Post-actions / Schedule):
-          1. Read get_authoring_guide (pipelineSchema / preprocessConventions) and, for edits, the current pipeline
-             (get_decision_pipeline or the unsaved draft in [Screen]) and target profile (get_decision_profile) if needed.
+          1. Read get_authoring_guide (pipelineSchema / pipelineBranches / preprocessConventions) and, for edits, the current pipeline
+             (get_decision_pipeline or the unsaved draft in [Screen]) and target profile(s) (get_decision_profile) if needed.
           2. Build the complete PipelineDefinition JSON (preserve fields you are not changing).
+             When records should branch mechanically after Step 2 (without calling AI) into multiple Step 3 profiles or
+             into AI-skip direct post-actions (profileKey: null), use pipeline.branches[] (see pipelineBranches and
+             pipelineSchema.sampleBranchedPipeline in get_authoring_guide) and keep top-level profileKey empty ("") and
+             top-level postActions for trigger="complete" only.
           3. Hand it over with propose_decision_pipeline once, with a short summary.
           Keep pipeline.id equal to the last segment of pipelineKey.
           If a script uses a PowerShell module (e.g. ImportExcel) or a Python package (e.g. openpyxl), check it with

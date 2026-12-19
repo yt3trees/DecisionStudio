@@ -1046,7 +1046,7 @@ public sealed class McpServerHost
                 {
                     variables = "$InputFolder, $InputFiles, $InputRecords (Python: InputFolder, InputFiles, InputRecords, assign output_records = [...])",
                     output = "Emit PSCustomObject / dict objects. Use {{fieldName}} placeholders in preprocess.contextTemplate so only minimal fields are sent to the AI.",
-                    postActions = "trigger: 'route' | 'complete', actionType: 'none' | 'profile' | 'script', executionMode: 'batch' | 'per-item'. Scripts default to requireConfirmation=true. Optional note is a memo shown on the canvas (see memos).",
+                    postActions = "trigger: 'route' | 'complete', actionType: 'none' | 'profile' | 'script', executionMode: 'batch' | 'per-item'. Scripts default to requireConfirmation=true. Optional note is a memo shown on the canvas (see memos). Script records also carry _branch, _branchLabel, _profileKey and _skippedAi when pipeline.branches[] is used.",
                     libraries = "A script that needs a PowerShell module (ImportExcel for Import-Excel / Open-ExcelPackage) or a Python package (openpyxl, pandas) only runs where it is installed. check_script_dependencies reports what is missing; the GUI script editor shows a libraries bar with an Install button (Install-Module -Scope CurrentUser / python -m pip install). Excel COM needs Excel itself but no module.",
                     concurrency = $"Optional top-level integer: how many records the decision step (and chained profiles) judge at the same time. Omit for the default ({PipelineConcurrency.Default}); clamped to 1..{PipelineConcurrency.Max}. Raise it for large batches on fast decision models such as Jev; lower it when the decision API returns rateLimited errors. Records stay in input order in the saved run."
                 },
@@ -1068,6 +1068,75 @@ public sealed class McpServerHost
                     postActions = new object[]
                     {
                         new { id = "act-1", trigger = "route", routeId = "review", actionType = "profile", targetProfileKey = "security/agent-safety-gate-ja" }
+                    }
+                },
+                sampleBranchedPipeline = new
+                {
+                    id = "expense-triage-branched",
+                    name = "Branched Triage (Mechanical + AI)",
+                    profileKey = "",
+                    concurrency = 4,
+                    input = new { sourceType = "script" },
+                    preprocess = new
+                    {
+                        enabled = true,
+                        engine = "powershell",
+                        script = "@([PSCustomObject]@{ source='R1'; ticketType='expense'; amount=1800; checks=@{ duplicateClaim=$false; missingFields=@() } })",
+                        contextKind = "text",
+                        contextTemplate = "[{{source}}] {{ticketType}} {{amount}}"
+                    },
+                    branches = new object[]
+                    {
+                        new
+                        {
+                            id = "mechanical-reject",
+                            label = "Mechanical Reject (No AI)",
+                            color = "danger",
+                            enabled = true,
+                            note = "Zero AI cost for obvious defects",
+                            condition = new
+                            {
+                                any = new object[]
+                                {
+                                    new { input = "checks.duplicateClaim", @operator = "eq", stringValue = "true" },
+                                    new { input = "checks.missingFields", @operator = "gte", value = 1 }
+                                }
+                            },
+                            profileKey = (string?)null,
+                            postActions = new object[]
+                            {
+                                new { id = "reject-list", trigger = "complete", actionType = "script", executionMode = "batch", requireConfirmation = true, scriptEngine = "powershell", script = "$Records | ForEach-Object { Write-Output \"[REJECT] $($_.source) ($($_._branchLabel))\" }" }
+                            }
+                        },
+                        new
+                        {
+                            id = "expense-ai",
+                            label = "Expense Check (AI)",
+                            color = "warn",
+                            enabled = true,
+                            condition = new { input = "ticketType", @operator = "eq", stringValue = "expense" },
+                            profileKey = "Sample/finance/expense-claim-check-ja",
+                            contextKind = "json",
+                            contextTemplate = "{{expensePayloadJson}}",
+                            postActions = new object[]
+                            {
+                                new { id = "expense-hold", trigger = "route", routeId = "hold", actionType = "script", executionMode = "batch", requireConfirmation = true, scriptEngine = "powershell", script = "$Records | ForEach-Object { Write-Output \"[HOLD] $($_.source) -> $($_._routeLabel)\" }" }
+                            }
+                        },
+                        new
+                        {
+                            id = "default-ai",
+                            label = "Other (Default)",
+                            color = "info",
+                            enabled = true,
+                            condition = new { isDefault = true },
+                            profileKey = "Sample/customer-ops/inquiry-routing-ja",
+                            postActions = Array.Empty<object>()
+                        }
+                    },
+                    postActions = new object[]
+                    {
+                        new { id = "all-summary", trigger = "complete", actionType = "script", executionMode = "batch", requireConfirmation = true, scriptEngine = "powershell", script = "$Records | ForEach-Object { Write-Output \"$($_.source) | $($_._branchLabel) | skipped=$($_._skippedAi)\" }" }
                     }
                 }
             },
