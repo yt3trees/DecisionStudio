@@ -2044,6 +2044,7 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 }
 .pipe-template-box { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .pipe-template-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pipe-template-desc { display: block; margin-top: -4px; }
 .pipe-field-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .pipe-field-chip {
   border: 1px solid var(--border-default); border-radius: 999px; background: var(--bg-inset);

@@ -861,10 +861,7 @@
 
                 <div class="pipe-subblock">
                   <div class="pipe-template-head">
-                    <div>
-                      <strong class="pipe-subblock-title" data-i18n="pipe.templateSection">AI input template</strong>
-                      <span class="muted small" data-i18n="pipe.templateDesc">Insert fields with {{field}}. Leave blank to auto-format all fields.</span>
-                    </div>
+                    <strong class="pipe-subblock-title" data-i18n="pipe.templateSection">AI input template</strong>
                     <div class="pipe-inline-actions">
                       <label class="pipe-inline-field">
                         <span class="muted small" data-i18n="pipe.contextKindLabel">Format</span>
@@ -879,6 +876,7 @@
                       <button class="pipe-help-btn" type="button" onclick="openScriptVarsHelp('template')" title="Variables &amp; syntax guide" aria-label="Variables &amp; syntax guide" data-i18n-title="pipe.varsHelpBtnTitle" data-i18n-aria-label="pipe.varsHelpBtnTitle">?</button>
                     </div>
                   </div>
+                  <span class="muted small pipe-template-desc" data-i18n="pipe.templateDesc">Insert fields with {{field}}. Leave blank to auto-format all fields.</span>
                   <div id="pipeFieldChips" class="pipe-field-chips"></div>
                   <textarea id="pipeContextTemplate" class="code-textarea" rows="4" placeholder="" data-i18n-placeholder="pipe.templatePh" oninput="syncPipelineFromForm()"></textarea>
                   <div id="pipeTplSample" class="pipe-tpl-sample hidden"></div>
@@ -1575,10 +1573,9 @@
               <option value="json">json</option>
             </select>
           </label>
-          <button id="pipeCodeEditorLoadBtn" class="btn btn-default btn-sm hidden" type="button" onclick="pickScriptFileFromEditor()" data-i18n="pipe.loadScriptFile">Load file</button>
-          <button id="pipeCodeEditorFormatBtn" class="btn btn-default btn-sm hidden" type="button" onclick="formatCodeEditorScript()" title="Format code (Shift+Alt+F)" data-i18n-title="pipe.editorFormatTitle" data-i18n="pipe.editorFormat">Format</button>
-          <button id="pipeCodeEditorFindBtn" class="btn btn-default btn-sm" type="button" onclick="openCodeEditorFind()" title="Find (Ctrl+F)" data-i18n-title="pipe.editorFindTitle" data-i18n="pipe.editorFind">Find</button>
-          <button id="pipeCodeEditorCheckBtn" class="btn btn-default btn-sm hidden" type="button" onclick="checkCodeEditorSyntax()" title="Check syntax without executing" data-i18n-title="pipe.editorCheckTitle" data-i18n="pipe.editorCheck">Check syntax</button>
+          <button id="pipeCodeEditorLoadBtn" class="pipe-icon-btn hidden" type="button" onclick="pickScriptFileFromEditor()" title="Load file" aria-label="Load file" data-i18n-title="pipe.loadScriptFile" data-i18n-aria-label="pipe.loadScriptFile"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V4.5a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1V15.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"></path><path d="M10 14V9M7.8 11.2 10 9l2.2 2.2"></path></svg></button>
+          <button id="pipeCodeEditorFormatBtn" class="pipe-icon-btn hidden" type="button" onclick="formatCodeEditorScript()" title="Format code (Shift+Alt+F)" aria-label="Format code (Shift+Alt+F)" data-i18n-title="pipe.editorFormatTitle" data-i18n-aria-label="pipe.editorFormatTitle"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5h13M7.5 8.2h9M7.5 11.8h9M3.5 15.5h13"></path></svg></button>
+          <button id="pipeCodeEditorCheckBtn" class="pipe-icon-btn hidden" type="button" onclick="checkCodeEditorSyntax()" title="Check syntax without executing" aria-label="Check syntax without executing" data-i18n-title="pipe.editorCheckTitle" data-i18n-aria-label="pipe.editorCheckTitle"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.8"></circle><path d="M7 10.2l2.1 2.1L13.2 8"></path></svg></button>
           <button id="pipeCodeEditorTestBtn" class="btn btn-default btn-sm hidden" type="button" onclick="testRunCodeEditorScript()" title="Run script with current sample record" data-i18n-title="pipe.editorTestTitle" data-i18n="pipe.editorTest">▷ Test run</button>
           <button id="pipeCodeEditorInspectToggle" class="btn btn-default btn-sm pipe-inspect-toggle hidden" type="button" aria-pressed="true" onclick="toggleCodeEditorInspector()" title="Toggle sample data preview" data-i18n-title="pipe.inspectToggleTitle">
             <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M9.5 2.5v11"></path></svg>
