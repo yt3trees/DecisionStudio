@@ -57,6 +57,14 @@ public sealed class DecisionProfile
     [JsonPropertyName("escalation")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DecisionEscalationDef? Escalation { get; set; }
+
+    /// <summary>
+    /// agentAction returned when the judgement itself fails (errorKind set): proceed, ask_human or stop.
+    /// Null means <see cref="AgentActions.DefaultOnError"/> (stop).
+    /// </summary>
+    [JsonPropertyName("onErrorAction")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OnErrorAction { get; set; }
 }
 
 public sealed class DecisionEscalationDef
@@ -130,8 +138,38 @@ public sealed class DecisionRouteDef
     [JsonPropertyName("description")]
     public string Description { get; set; } = string.Empty;
 
+    /// <summary>
+    /// What a calling agent should do when this route is chosen: proceed, ask_human or stop
+    /// (<see cref="AgentActions"/>). Returned as agentAction on the result. Null leaves it to the caller.
+    /// </summary>
+    [JsonPropertyName("agentAction")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentAction { get; set; }
+
     [JsonPropertyName("condition")]
     public DecisionRouteCondition Condition { get; set; } = new();
+}
+
+/// <summary>The actions a route can tell a calling agent to take.</summary>
+public static class AgentActions
+{
+    public const string Proceed = "proceed";
+    public const string AskHuman = "ask_human";
+    public const string Stop = "stop";
+
+    /// <summary>Used when the judgement fails and the profile sets no onErrorAction: fail closed.</summary>
+    public const string DefaultOnError = Stop;
+
+    public static readonly IReadOnlyList<string> All = [Proceed, AskHuman, Stop];
+
+    /// <summary>The known action in canonical form, or null for blank or unknown values.</summary>
+    public static string? Normalize(string? value)
+    {
+        var v = value?.Trim().ToLowerInvariant().Replace('-', '_');
+        return v is Proceed or AskHuman or Stop ? v : null;
+    }
+
+    public static bool IsKnownOrBlank(string? value) => string.IsNullOrWhiteSpace(value) || Normalize(value) is not null;
 }
 
 public sealed class DecisionRouteCondition

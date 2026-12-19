@@ -6,6 +6,7 @@
   "timeoutMs": 5000,
   "purpose": "decision-studio.agent-safety-gate-ja",
   "contextKind": "text",
+  "onErrorAction": "stop",
   "primaryQuestion": "isDestructive",
   "threshold": 0.75,
   "warnBand": 0.15,
@@ -62,6 +63,7 @@
       "label": "実行を拒否",
       "color": "danger",
       "description": "フックで実行を直ちに止め、エージェントにより安全な代替案を求める。",
+      "agentAction": "stop",
       "condition": {
         "question": "isDestructive",
         "operator": "gte",
@@ -73,6 +75,7 @@
       "label": "承認待ち",
       "color": "warn",
       "description": "実行前に確認画面を表示し、利用者に承認を求める。",
+      "agentAction": "ask_human",
       "condition": {
         "question": "isDestructive",
         "operator": "gte",
@@ -84,6 +87,7 @@
       "label": "実行を許可",
       "color": "success",
       "description": "リスクが低いため、エージェントによる自動実行を許可する。",
+      "agentAction": "proceed",
       "condition": {
         "isDefault": true
       }

@@ -6,6 +6,7 @@
   "timeoutMs": 5000,
   "purpose": "decision-studio.agent-safety-gate",
   "contextKind": "text",
+  "onErrorAction": "stop",
   "primaryQuestion": "isDestructive",
   "threshold": 0.75,
   "warnBand": 0.15,
@@ -62,6 +63,7 @@
       "label": "BLOCK (deny)",
       "color": "danger",
       "description": "Block immediately in the hook and ask the agent for a safer alternative.",
+      "agentAction": "stop",
       "condition": {
         "question": "isDestructive",
         "operator": "gte",
@@ -73,6 +75,7 @@
       "label": "REVIEW (needs approval)",
       "color": "warn",
       "description": "Borderline score: show a confirmation prompt to a human.",
+      "agentAction": "ask_human",
       "condition": {
         "question": "isDestructive",
         "operator": "gte",
@@ -84,6 +87,7 @@
       "label": "ALLOW",
       "color": "success",
       "description": "Low risk: allow the agent to run it automatically.",
+      "agentAction": "proceed",
       "condition": {
         "isDefault": true
       }

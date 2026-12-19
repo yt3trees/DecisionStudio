@@ -287,7 +287,7 @@ public sealed class McpServerHost
             new JsonObject
             {
                 ["name"] = "run_decision_profile",
-                ["description"] = "Runs a decision profile and returns the probability distribution for each question and the selected route from the threshold gate. Check the profile's contextKind and inputSchema (list_decision_profiles) first and send input in that shape. The result's inputWarnings lists format or schema mismatches; when it is present, fix the input and run again before acting on the route.",
+                ["description"] = "Runs a decision profile and returns the probability distribution for each question and the selected route from the threshold gate. Check the profile's contextKind and inputSchema (list_decision_profiles) first and send input in that shape. The result's inputWarnings lists format or schema mismatches; when it is present, fix the input and run again before acting on the route. Act on the result's agentAction: proceed (continue), ask_human (pause and ask the user, citing routeLabel and routeDescription) or stop (do not continue). agentAction is also set when the judgement fails (errorKind), from the profile's onErrorAction (default stop). When agentAction is absent, follow routeDescription.",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
@@ -581,7 +581,8 @@ public sealed class McpServerHost
             inputSchema = p.Profile.InputSchema,
             threshold = p.Profile.Threshold,
             questions = p.Profile.Questions.Select(q => new { q.Name, q.Kind, q.Instructions }),
-            routes = p.Profile.Routes.Select(r => new { r.Id, r.Label }),
+            routes = p.Profile.Routes.Select(r => new { r.Id, r.Label, agentAction = r.AgentAction }),
+            onErrorAction = AgentActions.Normalize(p.Profile.OnErrorAction) ?? AgentActions.DefaultOnError,
             testCaseCount = p.TestSuite.Cases.Count
         });
 
@@ -849,6 +850,13 @@ public sealed class McpServerHost
                 atRunTime = "Input without an explicit kind is read with the profile's contextKind; text that is a JSON object or array sent to a JSON profile is read as JSON. JSON input is compared with inputSchema. Problems come back in the result's inputWarnings (the judgement still runs), and the result's contextKind says how the input was read.",
                 authoring = "Declare every input path that routes or escalation read (input conditions) in inputSchema; save_decision_profile warns about undeclared paths and about test cases whose input does not match the schema. Add descriptions so callers know what each field means."
             },
+            agentContract = new
+            {
+                overview = "Routes can tell a calling agent what to do next. route.agentAction is proceed (continue the task), ask_human (pause and ask the user, showing routeLabel and routeDescription) or stop (do not continue). profile.onErrorAction is the action when the judgement itself fails (errorKind set); it defaults to stop (fail closed).",
+                result = "run_decision_profile returns route, routeLabel, routeDescription, agentAction (absent when the route sets none), and for failures errorKind with agentAction = onErrorAction. Pipelines and test runs carry the same fields in each execution.",
+                example = "{ \"id\": \"block\", \"label\": \"BLOCK\", \"color\": \"danger\", \"description\": \"Do not run; explain the risk to the user\", \"agentAction\": \"stop\", \"condition\": { ... } }",
+                authoring = "For a profile meant for agents, set agentAction on every route (save_decision_profile warns when only some routes have it) and write routeDescription as the instruction the agent should follow or show. Typical mapping: danger -> stop, warn -> ask_human, success -> proceed."
+            },
             decisionEngines = new
             {
                 overview = "profile.model selects the engine: ids starting with 'jev-' (jev-latest, jev-preview, jev-1.16.0, or any other published version such as jev-1.17.0) run on TypeSafe Jev; 'openai:<model>' (e.g. openai:gpt-4.1-mini) runs on OpenAI; 'foundry:<deployment>' runs on a Microsoft Foundry / Azure OpenAI deployment; any other id runs on the GitHub Copilot decisions API; a blank model follows the user's Settings -> Decision engine (Copilot by default).",
@@ -995,6 +1003,7 @@ public sealed class McpServerHost
         }
 
         ValidateInputSchema(profile, suite, warnings);
+        ValidateAgentActions(profile, warnings);
 
         var routeIds = new HashSet<string>(profile.Routes.Select(r => r.Id), StringComparer.OrdinalIgnoreCase);
         foreach (var tc in suite.Cases)
@@ -1006,6 +1015,30 @@ public sealed class McpServerHost
         }
 
         return warnings;
+    }
+
+    private static void ValidateAgentActions(DecisionProfile profile, List<string> warnings)
+    {
+        var allowed = string.Join(", ", AgentActions.All);
+        foreach (var r in profile.Routes)
+        {
+            if (!AgentActions.IsKnownOrBlank(r.AgentAction))
+            {
+                warnings.Add($"Route '{r.Id}' has agentAction '{r.AgentAction}'. Use one of: {allowed}.");
+            }
+        }
+
+        if (!AgentActions.IsKnownOrBlank(profile.OnErrorAction))
+        {
+            warnings.Add($"onErrorAction '{profile.OnErrorAction}' is not valid. Use one of: {allowed}.");
+        }
+
+        var withAction = profile.Routes.Count(r => !string.IsNullOrWhiteSpace(r.AgentAction));
+        if (withAction > 0 && withAction < profile.Routes.Count)
+        {
+            var missing = string.Join(", ", profile.Routes.Where(r => string.IsNullOrWhiteSpace(r.AgentAction)).Select(r => r.Id));
+            warnings.Add($"Some routes set agentAction but these do not: {missing}. Agents get no agentAction for them; set one on every route.");
+        }
     }
 
     private static void ValidateInputSchema(DecisionProfile profile, DecisionTestSuite suite, List<string> warnings)

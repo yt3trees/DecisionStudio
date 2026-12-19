@@ -12,7 +12,9 @@ public sealed record RouteEvaluationOutcome(
     double? PrimaryProbability,
     double Threshold,
     double WarnThreshold,
-    double? DecisionConfidence = null);
+    double? DecisionConfidence = null,
+    string? RouteDescription = null,
+    string? AgentAction = null);
 
 public static class RouteEvaluator
 {
@@ -66,7 +68,9 @@ public static class RouteEvaluator
             PrimaryProbability: primaryProbability,
             Threshold: threshold,
             WarnThreshold: warnThreshold,
-            DecisionConfidence: ComputeDecisionConfidence(profile, answerMap, primaryQuestion));
+            DecisionConfidence: ComputeDecisionConfidence(profile, answerMap, primaryQuestion),
+            RouteDescription: string.IsNullOrWhiteSpace(chosen?.Description) ? null : chosen.Description,
+            AgentAction: AgentActions.Normalize(chosen?.AgentAction));
     }
 
     /// <summary>Evaluate one condition (e.g. an escalation rule) with the profile's thresholds.</summary>

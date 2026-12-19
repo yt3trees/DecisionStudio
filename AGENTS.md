@@ -152,6 +152,24 @@ GUI のルート編集では、分岐条件の種類で「複合条件 (AND / OR
 - 判定時、種類の指定がない入力はプロファイルの `contextKind` で読む。JSON プロファイルに text として JSON オブジェクトや配列が来たときは JSON として読む
 - スキーマと合わない入力は判定を止めず、結果の `inputWarnings` に返す。結果の `contextKind` は実際の読み方。エージェントは `inputWarnings` があれば入力を直して再実行してから、ルートに従って動く
 
+### エージェントの次の動作を決める (`agentAction` / `onErrorAction`)
+
+AI エージェントから呼ぶプロファイルでは、各ルートに `agentAction` (`proceed` / `ask_human` / `stop`) を書きます (GUI では STEP 3 のルートカード)。判定結果の `agentAction` にそのまま返り、エージェントはこれで次の動作を決めます。判定そのものに失敗したとき (`errorKind` あり) は、プロファイルの `onErrorAction` (未設定なら `stop`) が `agentAction` に入ります (GUI では STEP 5)。
+
+```json
+"onErrorAction": "stop",
+"routes": [
+  { "id": "block", "color": "danger", "agentAction": "stop", "description": "実行せず、より安全な代替案を求める", "condition": { ... } },
+  { "id": "review", "color": "warn", "agentAction": "ask_human", "description": "実行前に利用者の承認を求める", "condition": { ... } },
+  { "id": "allow", "color": "success", "agentAction": "proceed", "description": "自動実行を許可する", "condition": { "isDefault": true } }
+]
+```
+
+- `proceed` はそのまま続行、`ask_human` は止めて `routeLabel` と `routeDescription` を示しユーザーに確認、`stop` は実行しない
+- 一部のルートにだけ書くと、残りのルートでエージェントに何も返らないため `save_decision_profile` が警告する。書くならすべてのルートに書く
+- ルートの `description` は結果の `routeDescription` に返り、エージェントがユーザーに見せる指示になる
+- 結果を受け取ったエージェントは、`inputWarnings` があれば入力を直して呼び直し、なければ `agentAction` に従う
+
 ### 迷った回答を上位モデルに回す (`escalation`)
 
 プロファイルに `escalation` を書くと、1 回目の回答が `condition` を満たしたときだけ `model` で同じ設問を判定し直し、その回答でルートを決めます (GUI では編集画面の STEP 4)。

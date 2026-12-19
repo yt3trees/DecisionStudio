@@ -623,6 +623,24 @@
     .lang-switch { font-size: 12.5px; color: var(--fg-muted); }
     .lang-switch a { color: var(--fg-muted); }
     .lang-switch a[aria-current="page"] { color: var(--fg-default); font-weight: 600; }
+
+    /* Agent-integration diagrams: inline SVG themed by the variables above (container: .diagram-box) */
+    .dgm svg { font-family: var(--font-sans); }
+    .dgm .box { fill: var(--bg-elevated); stroke: var(--border-default); stroke-width: 1; }
+    .dgm .box-accent { fill: var(--accent-subtle); stroke: var(--accent); }
+    .dgm .box-ok { fill: var(--success-subtle); stroke: var(--success); }
+    .dgm .box-warn { fill: var(--warn-subtle); stroke: var(--warn); }
+    .dgm .box-danger { fill: var(--danger-subtle); stroke: var(--danger); }
+    .dgm .box-note { fill: var(--bg-surface); stroke: var(--border-default); stroke-dasharray: 5 4; }
+    .dgm text { fill: var(--fg-default); font-size: 13px; }
+    .dgm .t-head { font-size: 14px; font-weight: 700; }
+    .dgm .t-muted { fill: var(--fg-muted); font-size: 12px; }
+    .dgm .t-code { fill: var(--accent); font-family: var(--font-mono); font-size: 12px; }
+    .dgm .t-step { font-size: 12.5px; }
+    .dgm .line { stroke: var(--fg-muted); stroke-width: 1.5; fill: none; }
+    .dgm .line-dash { stroke-dasharray: 6 4; }
+    .dgm .lifeline { stroke: var(--border-default); stroke-width: 1.5; stroke-dasharray: 4 5; }
+    .dgm .arrowhead { fill: var(--fg-muted); }
   </style>
 </head>
 <body>
@@ -996,7 +1014,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <div class="step-badge">2</div>
             <div class="step-body">
               <h4>「編集」モードで設問と分岐ルールを書く</h4>
-              <p>STEP 1 で名前・主要設問・しきい値、STEP 2 で設問 (<code>boolean</code> / <code>choice</code> / <code>score</code>)、STEP 3 で分岐ルート、必要なら STEP 4 で迷った回答の回送先を設定します。ルートはドラッグ (または ↑↓) で優先順を並べ替えられます。デフォルトルートがない、到達できないルートがある、存在しない設問を参照しているといった問題は、一覧上部に警告で表示されます。</p>
+              <p>STEP 1 で名前・主要設問・しきい値、STEP 2 で設問 (<code>boolean</code> / <code>choice</code> / <code>score</code>)、STEP 3 で分岐ルート、必要なら STEP 4 で迷った回答の回送先、STEP 5 でエージェント連携 (入力の形と判定失敗時の動作) を設定します。ルートはドラッグ (または ↑↓) で優先順を並べ替えられます。デフォルトルートがない、到達できないルートがある、存在しない設問を参照しているといった問題は、一覧上部に警告で表示されます。</p>
             </div>
           </div>
 
@@ -1146,6 +1164,8 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="callout-title">しきい値を決めるときの注意</span>
           Mock の確率は擬似値です。しきい値は Live で測り、モデルや設問文を変えたら測り直してください。ラベル付きケースが 10 件未満のときは推奨値が不安定なため、注意を表示します。
         </div>
+        <h3>エージェント連携の設定 (STEP 5 とルートの次の動作)</h3>
+        <p>AI エージェントから MCP 経由で呼ぶプロファイルでは、編集画面の STEP 5 で入力形式・入力スキーマ・判定失敗時の動作を、STEP 3 の各ルートカードで「エージェントの次の動作」を設定します。判定結果には次の動作 (<code>agentAction</code>) と入力の問題 (<code>inputWarnings</code>) が返り、エージェントはそれに従って動きます。詳しい流れは図付きで <a href="#mcp-agent">「エージェントに判定を使わせる」</a> にまとめています。</p>
       </section>
 
       <!-- 07 Samples -->
@@ -1358,10 +1378,10 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             </thead>
             <tbody>
               <tr><td><code>get_authoring_guide</code></td><td>プロファイル・パイプライン JSON のスキーマ・分岐条件・前処理規約・テンプレートを取得 (作成前に最初に読む)</td><td><code>template</code> (任意)</td></tr>
-              <tr><td><code>list_decision_profiles</code></td><td>フォルダ・プロファイル一覧を取得</td><td><code>folder</code> (任意)</td></tr>
+              <tr><td><code>list_decision_profiles</code></td><td>フォルダ・プロファイル一覧を取得。入力形式 (<code>contextKind</code> / <code>inputSchema</code>) とルートの <code>agentAction</code> も返す</td><td><code>folder</code> (任意)</td></tr>
               <tr><td><code>get_decision_profile</code></td><td>指定プロファイルの設定 JSON と単体テストを取得</td><td><code>profileKey</code></td></tr>
               <tr><td><code>save_decision_profile</code></td><td>プロファイルと単体テストを作成・更新 (保存後は GUI の再読み込みで反映)</td><td><code>profileKey</code>, <code>profile</code>, <code>testSuite</code></td></tr>
-              <tr><td><code>run_decision_profile</code></td><td>単発のテキスト / JSON を判定し、確率と <code>route</code> を返す</td><td><code>profileKey</code>, <code>text</code> または <code>json</code>, <code>mode</code></td></tr>
+              <tr><td><code>run_decision_profile</code></td><td>単発のテキスト / JSON を判定し、<code>route</code>・<code>agentAction</code>・<code>inputWarnings</code> などを返す (<a href="#mcp-agent">結果の読み方</a>)</td><td><code>profileKey</code>, <code>text</code> または <code>json</code>, <code>mode</code></td></tr>
               <tr><td><code>run_decision_tests</code></td><td>単体テストスイートを実行し PASS / WARN / FAIL を返す</td><td><code>profileKey</code>, <code>mode</code></td></tr>
               <tr><td><code>run_decision_folder</code></td><td>ローカルフォルダ配下のファイルを条件付きで一括判定 (<code>dryRun</code> で対象確認のみ)</td><td><code>folderPath</code>, <code>pattern</code>, <code>dryRun</code> ほか</td></tr>
               <tr><td><code>ask_decision_adhoc</code></td><td>未登録の臨時設問を直接実行</td><td><code>text</code>, <code>questions</code>, <code>mode</code></td></tr>
@@ -1374,11 +1394,201 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           </table>
         </div>
 
+
+        <h3 id="mcp-agent">3. エージェントに判定を使わせる (全体の流れ)</h3>
+        <p>エージェントが Decision Studio を「判断の相談相手」として使うときは、<strong>入力の形をそろえて渡し、返ってきた次の動作に従う</strong> という往復になります。プロファイルの側で「どんな入力を受け付けるか」と「各ルートでエージェントに何をさせるか」を宣言しておくと、エージェントは推測せずにこの往復を回せます。</p>
+        <div class="diagram-box dgm">
+            <svg viewBox="0 0 900 425" role="img" aria-label="エージェントと Decision Studio のやり取りの流れ" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr-seq-ja" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+            <rect x="40" y="12" width="300" height="52" rx="8" class="box-accent"/>
+            <text x="190" y="35" text-anchor="middle" class="t-head">AI エージェント</text>
+            <text x="190" y="54" text-anchor="middle" class="t-muted">Claude Code / GitHub Copilot</text>
+            <rect x="560" y="12" width="300" height="52" rx="8" class="box"/>
+            <text x="710" y="35" text-anchor="middle" class="t-head">Decision Studio</text>
+            <text x="710" y="54" text-anchor="middle" class="t-muted">MCP サーバー (decision-studio)</text>
+            <line x1="190" y1="64" x2="190" y2="362" class="lifeline"/>
+            <line x1="710" y1="64" x2="710" y2="198" class="lifeline"/>
+            <line x1="710" y1="312" x2="710" y2="350" class="lifeline"/>
+            <line x1="190" y1="105" x2="708" y2="105" class="line" marker-end="url(#arr-seq-ja)"/>
+            <text x="450" y="97" text-anchor="middle" class="t-code">① list_decision_profiles</text>
+            <text x="450" y="122" text-anchor="middle" class="t-muted">使えるプロファイルと、受け付ける入力の形を確かめる</text>
+            <line x1="710" y1="160" x2="192" y2="160" class="line line-dash" marker-end="url(#arr-seq-ja)"/>
+            <text x="450" y="152" text-anchor="middle" class="t-code">contextKind · inputSchema · routes[].agentAction</text>
+            <text x="450" y="177" text-anchor="middle" class="t-muted">どんな入力を送れば、どんな動作が返るかがわかる</text>
+            <line x1="190" y1="222" x2="573" y2="222" class="line" marker-end="url(#arr-seq-ja)"/>
+            <text x="382" y="214" text-anchor="middle" class="t-code">② run_decision_profile</text>
+            <text x="382" y="239" text-anchor="middle" class="t-muted">inputSchema に合わせて text / json を送る</text>
+            <rect x="575" y="198" width="295" height="114" rx="8" class="box"/>
+            <text x="592" y="222" text-anchor="start" class="t-step">1. 入力の読み方を決める (contextKind)</text>
+            <text x="592" y="247" text-anchor="start" class="t-step">2. inputSchema と照合 → inputWarnings</text>
+            <text x="592" y="272" text-anchor="start" class="t-step">3. 設問を AI が判定</text>
+            <text x="592" y="297" text-anchor="start" class="t-step">4. 上から順にルートを決める</text>
+            <line x1="710" y1="345" x2="192" y2="345" class="line line-dash" marker-end="url(#arr-seq-ja)"/>
+            <text x="450" y="337" text-anchor="middle" class="t-code">③ route · routeDescription · agentAction · inputWarnings</text>
+            <rect x="40" y="362" width="300" height="52" rx="8" class="box-ok"/>
+            <text x="190" y="384" text-anchor="middle">④ inputWarnings を確かめ、</text>
+            <text x="190" y="403" text-anchor="middle">agentAction に従って次の動作へ</text>
+            </svg>
+          <div class="diagram-caption">図3: エージェントと Decision Studio のやり取り。実線は呼び出し、破線は返ってくる情報です。</div>
+        </div>
+        <ol>
+          <li><strong>プロファイルを探す</strong>: <code>list_decision_profiles</code> は、各プロファイルの設問・ルートに加えて、入力形式 (<code>contextKind</code>)、入力スキーマ (<code>inputSchema</code>)、ルートごとの次の動作 (<code>agentAction</code>)、判定失敗時の動作 (<code>onErrorAction</code>) を返します。</li>
+          <li><strong>判定する</strong>: エージェントはスキーマに合わせて入力を組み立て、<code>run_decision_profile</code> を呼びます。Decision Studio は入力の読み方を決め、スキーマと照合してから、設問を AI に判定させてルートを決めます。</li>
+          <li><strong>結果を受け取る</strong>: ルートに加えて、ルートの説明 (<code>routeDescription</code>)、次の動作 (<code>agentAction</code>)、入力の問題 (<code>inputWarnings</code>) が返ります。</li>
+          <li><strong>動く</strong>: 入力に問題があれば直して呼び直し、なければ <code>agentAction</code> に従います (図4)。</li>
+        </ol>
+        <div class="grid-2">
+          <div class="card">
+            <h4>STEP 3 ルートカード</h4>
+            <p>「エージェントの次の動作」で、そのルートに来たときの <code>agentAction</code> (<code>proceed</code> / <code>ask_human</code> / <code>stop</code>) を選びます。説明欄はエージェントがユーザーに見せる指示になります。</p>
+          </div>
+          <div class="card">
+            <h4>STEP 5 エージェント連携</h4>
+            <p>入力形式 (<code>contextKind</code>)、入力スキーマ (<code>inputSchema</code>)、判定に失敗したときの動作 (<code>onErrorAction</code>) を設定します。スキーマは「サンプル入力から生成」で下書きを作れます。</p>
+          </div>
+        </div>
+
+        <h3>4. 入力の形を宣言する (<code>contextKind</code> / <code>inputSchema</code>)</h3>
+        <p>前処理の結果 (<code>checks</code> など) を JSON で受け取るプロファイルは、<code>contextKind</code> を <code>json</code> にし、受け取る JSON の形を <code>inputSchema</code> に JSON Schema で書きます。使えるキーワードは <code>type</code>、<code>required</code>、<code>properties</code>、<code>additionalProperties: false</code>、<code>items</code>、<code>enum</code>、<code>description</code> です。<code>description</code> はエージェントが項目の意味を知る手がかりになるので、必ず書いてください。</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>inputSchema の例 (請求書リスクチェック)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>"contextKind": "json",
+"inputSchema": {
+  "type": "object",
+  "required": ["checks", "body"],
+  "properties": {
+    "body": { "type": "string", "description": "請求書の本文テキスト" },
+    "checks": {
+      "type": "object",
+      "required": ["totalMatches"],
+      "properties": {
+        "totalMatches": { "type": ["boolean", "null"], "description": "小計 + 税額が請求金額と一致する (null は判定不能)" }
+      }
+    }
+  }
+}</pre>
+        </div>
+        <p>判定のたびに、入力は次の表のように読まれます。どの場合も判定は止まらず、問題は結果の <code>inputWarnings</code> に返ります。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>渡し方</th><th>プロファイル</th><th>実際の読み方</th><th><code>inputWarnings</code></th></tr></thead>
+            <tbody>
+              <tr><td>種類を指定しない (MCP の <code>text</code> 引数など)</td><td>どちらでも</td><td>プロファイルの <code>contextKind</code> に従う</td><td>JSON プロファイルで中身が JSON でなければ警告し、text として読む</td></tr>
+              <tr><td><code>json</code> を指定 (MCP の <code>json</code> 引数、形式 json)</td><td>どちらでも</td><td>JSON</td><td>JSON として読めなければ警告し、text として読む</td></tr>
+              <tr><td><code>text</code> を指定し、中身が JSON オブジェクト / 配列</td><td>json</td><td>JSON (指定の誤りを補正)</td><td>「text で渡されたが JSON として読んだ」</td></tr>
+              <tr><td><code>text</code> を指定し、中身が JSON でない</td><td>json</td><td>text</td><td>警告。入力値条件は一致せず、スキーマも照合しない</td></tr>
+              <tr><td>JSON として読めた入力</td><td>json (スキーマあり)</td><td>JSON</td><td>スキーマとの違いを 1 件ずつ (最大 20 件)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="code-wrap">
+          <div class="code-head"><span>スキーマに合わない入力を渡したときの結果 (抜粋)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>"contextKind": "json",
+"inputWarnings": [
+  "Input schema: body is required but missing.",
+  "Input schema: checks.totalMatches should be boolean or null, but is a string."
+]</pre>
+        </div>
+        <ul>
+          <li>入力値条件 (<code>input</code>) が参照するパスがスキーマにないと、保存時と編集画面に警告が出ます。</li>
+          <li>単体テストの入力がスキーマに合わないときも、保存時に「Test case 'TC-01': ...」の形で警告が出ます。</li>
+          <li>text のプロファイルではスキーマを照合しません。自由文を読むプロファイルにはスキーマは不要です。</li>
+        </ul>
+
+        <h3>5. 次の動作を決める (<code>agentAction</code> / <code>onErrorAction</code>)</h3>
+        <p>ルートの <code>agentAction</code> は、そのルートが選ばれたときにエージェントが取るべき動作です。値は次の 3 つで、結果にそのまま返ります。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>値</th><th>エージェントの動き</th><th>向いているルート</th></tr></thead>
+            <tbody>
+              <tr><td><code>proceed</code></td><td>そのまま作業を続ける</td><td><span class="pill pill-green">success</span> 問題なし・自動承認</td></tr>
+              <tr><td><code>ask_human</code></td><td>作業を止め、<code>routeLabel</code> と <code>routeDescription</code> を示してユーザーに確認する</td><td><span class="pill pill-warn">warn</span> 境界付近・要確認</td></tr>
+              <tr><td><code>stop</code></td><td>実行しない。理由を伝え、必要なら安全な代替案を出す</td><td><span class="pill pill-danger">danger</span> 危険・保留</td></tr>
+              <tr><td>(未設定)</td><td>結果に <code>agentAction</code> が含まれない。<code>routeDescription</code> を読んで判断する</td><td>エージェントから呼ばないプロファイル</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="diagram-box dgm">
+            <svg viewBox="0 0 900 322" role="img" aria-label="判定結果を受け取ったエージェントの動き方" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr-flow-ja" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+            <rect x="20" y="33" width="190" height="44" rx="8" class="box-accent"/>
+            <text x="115" y="51" text-anchor="middle">判定結果を受け取る</text>
+            <text x="115" y="68" text-anchor="middle" class="t-code">run_decision_profile</text>
+            <line x1="210" y1="55" x2="248" y2="55" class="line" marker-end="url(#arr-flow-ja)"/>
+            <polygon points="250,55 340,17 430,55 340,93" class="box"/>
+            <text x="340" y="51" text-anchor="middle" class="t-code">inputWarnings</text>
+            <text x="340" y="69" text-anchor="middle">がある?</text>
+            <line x1="340" y1="93" x2="340" y2="133" class="line" marker-end="url(#arr-flow-ja)"/>
+            <text x="350" y="117" text-anchor="start" class="t-muted">ある</text>
+            <rect x="250" y="135" width="180" height="44" rx="8" class="box-warn"/>
+            <text x="340" y="153" text-anchor="middle">入力を直して</text>
+            <text x="340" y="170" text-anchor="middle">もう一度判定する</text>
+            <path d="M250,157 H115 V80" class="line line-dash" marker-end="url(#arr-flow-ja)"/>
+            <line x1="430" y1="55" x2="468" y2="55" class="line" marker-end="url(#arr-flow-ja)"/>
+            <text x="449" y="47" text-anchor="middle" class="t-muted">ない</text>
+            <polygon points="470,55 560,17 650,55 560,93" class="box"/>
+            <text x="560" y="51" text-anchor="middle" class="t-code">agentAction</text>
+            <text x="560" y="69" text-anchor="middle">は?</text>
+            <path d="M650,55 H670 V32 H688" class="line" marker-end="url(#arr-flow-ja)"/>
+            <rect x="690" y="10" width="200" height="44" rx="8" class="box-ok"/>
+            <text x="790" y="28" text-anchor="middle" class="t-code">proceed</text>
+            <text x="790" y="45" text-anchor="middle">そのまま続行する</text>
+            <path d="M650,55 H670 V90 H688" class="line" marker-end="url(#arr-flow-ja)"/>
+            <rect x="690" y="68" width="200" height="44" rx="8" class="box-warn"/>
+            <text x="790" y="86" text-anchor="middle" class="t-code">ask_human</text>
+            <text x="790" y="103" text-anchor="middle">止めてユーザーに確認</text>
+            <path d="M650,55 H670 V148 H688" class="line" marker-end="url(#arr-flow-ja)"/>
+            <rect x="690" y="126" width="200" height="44" rx="8" class="box-danger"/>
+            <text x="790" y="144" text-anchor="middle" class="t-code">stop</text>
+            <text x="790" y="161" text-anchor="middle">中止して理由を伝える</text>
+            <path d="M650,55 H670 V206 H688" class="line" marker-end="url(#arr-flow-ja)"/>
+            <rect x="690" y="184" width="200" height="44" rx="8" class="box-note"/>
+            <text x="790" y="202" text-anchor="middle" class="t-code">(なし)</text>
+            <text x="790" y="219" text-anchor="middle">routeDescription で判断</text>
+            <rect x="20" y="252" width="870" height="58" rx="8" class="box-note"/>
+            <text x="40" y="275" text-anchor="start">判定そのものに失敗したとき (errorKind あり) も agentAction は返ります。</text>
+            <text x="40" y="296" text-anchor="start" class="t-muted">値はプロファイルの onErrorAction。未設定なら stop になり、安全側で止まります。</text>
+            </svg>
+          <div class="diagram-caption">図4: 結果を受け取ったエージェントの動き方。<code>inputWarnings</code> を先に確かめ、なければ <code>agentAction</code> で分岐します。</div>
+        </div>
+        <div class="code-wrap">
+          <div class="code-head"><span>agentAction と onErrorAction の例 (コマンド安全ゲート)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>"onErrorAction": "stop",
+"routes": [
+  { "id": "block",  "color": "danger",  "agentAction": "stop",      "description": "フックで実行を直ちに止め、より安全な代替案を求める。", "condition": { ... } },
+  { "id": "review", "color": "warn",    "agentAction": "ask_human", "description": "実行前に確認画面を表示し、利用者に承認を求める。", "condition": { ... } },
+  { "id": "allow",  "color": "success", "agentAction": "proceed",   "description": "リスクが低いため、自動実行を許可する。", "condition": { "isDefault": true } }
+]</pre>
+        </div>
+        <ul>
+          <li><code>onErrorAction</code> は、判定 API の失敗やタイムアウトなどで判定できなかったときの動作です。未設定なら <code>stop</code> です。止めてよい場面ばかりではないので、業務に合わせて <code>ask_human</code> などを選んでください。</li>
+          <li>一部のルートにだけ <code>agentAction</code> があると、残りのルートでエージェントに何も返らないため警告が出ます。エージェントから呼ぶプロファイルでは、すべてのルートに設定してください。</li>
+          <li>付属サンプルでは <code>Sample/security/agent-safety-gate</code> と <code>-ja</code> に設定済みです。</li>
+        </ul>
+
+        <h3>6. 判定結果の読み方</h3>
+        <p><code>run_decision_profile</code> の結果のうち、エージェントが使う項目です。パイプラインや単体テストの各実行結果にも同じ項目が入ります。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>項目</th><th>内容</th><th>エージェントでの使い方</th></tr></thead>
+            <tbody>
+              <tr><td><code>agentAction</code></td><td>次の動作 (<code>proceed</code> / <code>ask_human</code> / <code>stop</code>)。ルートに未設定なら含まれない</td><td>分岐の基準にする</td></tr>
+              <tr><td><code>inputWarnings</code></td><td>入力形式やスキーマとの違い。問題がなければ含まれない</td><td>あれば入力を直して呼び直す</td></tr>
+              <tr><td><code>route</code> / <code>routeLabel</code></td><td>選ばれたルートの ID と表示名</td><td>ログやユーザーへの説明に使う</td></tr>
+              <tr><td><code>routeDescription</code></td><td>ルートの説明 (業務上の指示)</td><td><code>ask_human</code> のときにユーザーへ見せる</td></tr>
+              <tr><td><code>answers</code></td><td>設問ごとの回答・確率・理由 (<code>reason</code>)</td><td>判断の根拠として示す</td></tr>
+              <tr><td><code>decisionConfidence</code></td><td>ルートが参照した回答の確信度の最小値</td><td>低ければ慎重に扱う</td></tr>
+              <tr><td><code>contextKind</code></td><td>入力を実際にどう読んだか (<code>text</code> / <code>json</code>)</td><td>想定と違えば渡し方を見直す</td></tr>
+              <tr><td><code>errorKind</code> / <code>errorMessage</code></td><td>判定に失敗したときの種類と内容。このとき <code>route</code> は <code>error</code></td><td><code>agentAction</code> (= <code>onErrorAction</code>) に従う</td></tr>
+            </tbody>
+          </table>
+        </div>
+
         <p>「MCP / CLI 連携」ダイアログおよびパイプライン画面の「✨ AI で作成」モーダルには、Claude Code / GitHub Copilot と一緒にプロファイル・抽出スクリプト・パイプラインを作成・改善するためのプロンプトが用意されています。</p>
 
         <div class="callout callout-success">
           <span class="callout-title">エージェントへの指示例 (AGENTS.md / カスタム指示に書くと便利)</span>
-          「破壊的なシェルコマンドを実行する前に、必ず MCP ツール <code>run_decision_profile</code> で <code>Sample/security/agent-safety-gate-ja</code> を呼び出し、<code>route</code> が <code>block</code> または <code>review</code> の場合は実行せずユーザーに確認すること。」
+          「破壊的なシェルコマンドを実行する前に、必ず MCP ツール <code>run_decision_profile</code> で <code>Sample/security/agent-safety-gate-ja</code> を呼び出すこと。結果に <code>inputWarnings</code> があれば入力を直して呼び直す。<code>agentAction</code> が <code>stop</code> なら実行しない、<code>ask_human</code> なら <code>routeDescription</code> を示してユーザーに確認する、<code>proceed</code> なら実行してよい。」
         </div>
       </section>
 

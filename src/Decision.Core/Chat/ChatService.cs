@@ -454,6 +454,10 @@ public sealed class ChatService
           description). Agents calling the profile over MCP read it to build their input, and runs report mismatches
           as inputWarnings. Declare every path that input conditions read, with a description, and keep test case
           inputs and propose_try_input samples valid against it.
+        - Agent actions (Edit tab, STEP 3 route cards and STEP 5): route.agentAction (proceed | ask_human | stop)
+          tells an agent calling the profile what to do next; profile.onErrorAction (default stop) applies when the
+          judgement fails. For profiles used by agents, set agentAction on every route and write the route
+          description as the instruction the agent should follow.
         - Decision engine: model ids starting with "jev-" run on TypeSafe Jev, "openai:<model>" on OpenAI,
           "foundry:<deployment>" on Microsoft Foundry (both need a model that returns logprobs, not a reasoning
           model; choice questions are limited to 20 options there), other ids on GitHub Copilot, a blank

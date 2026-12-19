@@ -2786,6 +2786,7 @@ function renderExecutionSummary() {
     list.innerHTML = `<div class="ans-item" style="border-color:var(--danger-fg);">
       <strong style="color:var(--danger-fg);">Error (${esc(exec.errorKind)})</strong>
       <div class="muted small" style="margin-top:4px;">${esc(exec.errorMessage)}</div>
+      ${exec.agentAction ? `<div class="small" style="margin-top:4px;">${esc(t('exec.agentAction', { action: t(`agentAction.${exec.agentAction}`) }))}</div>` : ''}
     </div>`;
     return;
   }
@@ -2795,6 +2796,7 @@ function renderExecutionSummary() {
   const e = exec.escalation;
   if (e?.escalated) notes.push(t('exec.escalated', { from: e.initialModel || 'default', to: exec.model || 'default', route: routeLabel(e.initialRoute, state.doc?.profile?.routes || []), c: formatPercent(e.initialDecisionConfidence) }));
   else if (e?.errorMessage) notes.push(t('exec.escalationFailed', { msg: e.errorMessage }));
+  if (exec.agentAction) notes.unshift(t('exec.agentAction', { action: t(`agentAction.${exec.agentAction}`) }));
   const notesHtml = notes.length ? `<div class="ans-item exec-escalation${e?.escalated ? ' is-escalated' : ''}">${notes.map(n => `<div class="small">${esc(n)}</div>`).join('')}</div>` : '';
   const inputWarningsHtml = exec.inputWarnings?.length
     ? `<div class="ans-item exec-input-warnings"><div class="small" style="color:var(--warn-fg);"><strong>⚠ ${esc(t('exec.inputWarnings'))}</strong></div>${exec.inputWarnings.map(w => `<div class="small mono">${esc(w)}</div>`).join('')}</div>`
@@ -4182,6 +4184,12 @@ function renderRoutesEditor() {
             <span>${esc(t('routes.desc'))}</span>
             <textarea class="input" rows="2" oninput="updateRoute(${i},'description',this.value)">${esc(r.description)}</textarea>
           </label>
+          <label class="field">
+            <span>${esc(t('routes.agentAction'))} <span class="field-key">agentAction</span></span>
+            <select class="input" onchange="updateRouteAgentAction(${i}, this.value)">
+              ${agentActionOptions(r.agentAction, t('routes.agentActionNone'))}
+            </select>
+          </label>
         </div>
         ${customCondHtml}
       </div>
@@ -4306,6 +4314,30 @@ function renderEscalationEditor() {
     ${!e.model || e.model === p.model ? `<div class="route-card-warning"><div>⚠ ${esc(t('step4.sameModel'))}</div></div>` : ''}`;
 }
 
+/* ---- Agent actions: what an agent calling the profile should do after each route (and on failure). ---- */
+const AGENT_ACTIONS = ['proceed', 'ask_human', 'stop'];
+
+function agentActionOptions(current, blankLabel) {
+  const cur = AGENT_ACTIONS.includes(current) ? current : '';
+  return [['', blankLabel], ...AGENT_ACTIONS.map(a => [a, t(`agentAction.${a}`)])]
+    .map(([v, label]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`).join('');
+}
+
+function updateRouteAgentAction(idx, val) {
+  const r = state.doc.profile.routes[idx];
+  if (AGENT_ACTIONS.includes(val)) r.agentAction = val; else delete r.agentAction;
+  markDirty(true);
+  renderProfileHeader();
+  renderInputContractWarnings();
+}
+
+function setProfileOnErrorAction(val) {
+  const p = state.doc.profile;
+  if (AGENT_ACTIONS.includes(val)) p.onErrorAction = val; else delete p.onErrorAction;
+  markDirty(true);
+  renderProfileHeader();
+}
+
 /* ---- STEP 5: input contract. contextKind and the JSON Schema of the input that agents and callers read. ---- */
 function conditionInputs(c) {
   const paths = [];
@@ -4412,6 +4444,9 @@ function renderInputContractWarnings() {
   if (p.inputSchema && !isJson) warnings.push(t('step5.schemaNeedsJson'));
   if (isJson && !p.inputSchema && paths.length) warnings.push(t('step5.missingSchema', { paths: paths.slice(0, 3).join(', ') }));
   if (p.inputSchema) for (const path of paths) if (!schemaDeclaresPath(p.inputSchema, path)) warnings.push(t('step5.undeclared', { path }));
+  const routes = p.routes || [];
+  const missingAction = routes.filter(r => !AGENT_ACTIONS.includes(r.agentAction));
+  if (missingAction.length && missingAction.length < routes.length) warnings.push(t('step5.partialActions', { ids: missingAction.map(r => r.id).join(', ') }));
   host.innerHTML = warnings.map(w => `<div class="route-card-warning"><div>⚠ ${esc(w)}</div></div>`).join('');
 }
 
@@ -4430,6 +4465,12 @@ function renderInputContractEditor() {
         <select class="input mono" onchange="setProfileContextKind(this.value)">
           <option value="text"${kind === 'text' ? ' selected' : ''}>${esc(t('step5.kindText'))}</option>
           <option value="json"${kind === 'json' ? ' selected' : ''}>${esc(t('step5.kindJson'))}</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>${esc(t('step5.onError'))} <span class="field-key">onErrorAction</span></span>
+        <select class="input" onchange="setProfileOnErrorAction(this.value)">
+          ${agentActionOptions(p.onErrorAction, t('step5.onErrorDefault'))}
         </select>
       </label>
     </div>

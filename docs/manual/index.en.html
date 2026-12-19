@@ -623,6 +623,24 @@
     .lang-switch { font-size: 12.5px; color: var(--fg-muted); }
     .lang-switch a { color: var(--fg-muted); }
     .lang-switch a[aria-current="page"] { color: var(--fg-default); font-weight: 600; }
+
+    /* Agent-integration diagrams: inline SVG themed by the variables above (container: .diagram-box) */
+    .dgm svg { font-family: var(--font-sans); }
+    .dgm .box { fill: var(--bg-elevated); stroke: var(--border-default); stroke-width: 1; }
+    .dgm .box-accent { fill: var(--accent-subtle); stroke: var(--accent); }
+    .dgm .box-ok { fill: var(--success-subtle); stroke: var(--success); }
+    .dgm .box-warn { fill: var(--warn-subtle); stroke: var(--warn); }
+    .dgm .box-danger { fill: var(--danger-subtle); stroke: var(--danger); }
+    .dgm .box-note { fill: var(--bg-surface); stroke: var(--border-default); stroke-dasharray: 5 4; }
+    .dgm text { fill: var(--fg-default); font-size: 13px; }
+    .dgm .t-head { font-size: 14px; font-weight: 700; }
+    .dgm .t-muted { fill: var(--fg-muted); font-size: 12px; }
+    .dgm .t-code { fill: var(--accent); font-family: var(--font-mono); font-size: 12px; }
+    .dgm .t-step { font-size: 12.5px; }
+    .dgm .line { stroke: var(--fg-muted); stroke-width: 1.5; fill: none; }
+    .dgm .line-dash { stroke-dasharray: 6 4; }
+    .dgm .lifeline { stroke: var(--border-default); stroke-width: 1.5; stroke-dasharray: 4 5; }
+    .dgm .arrowhead { fill: var(--fg-muted); }
   </style>
 </head>
 <body>
@@ -996,7 +1014,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <div class="step-badge">2</div>
             <div class="step-body">
               <h4>Write questions and routing rules in Edit mode</h4>
-              <p>Set the name, primary question, and threshold in STEP 1, the questions (<code>boolean</code> / <code>choice</code> / <code>score</code>) in STEP 2, the routes in STEP 3, and optionally where unsure answers go in STEP 4. Reorder route priority by dragging (or with ↑↓). Problems such as a missing default route, unreachable routes, or references to non-existent questions are shown as warnings above the list.</p>
+              <p>Set the name, primary question, and threshold in STEP 1, the questions (<code>boolean</code> / <code>choice</code> / <code>score</code>) in STEP 2, the routes in STEP 3, optionally where unsure answers go in STEP 4, and agent integration (input format and the action on failure) in STEP 5. Reorder route priority by dragging (or with ↑↓). Problems such as a missing default route, unreachable routes, or references to non-existent questions are shown as warnings above the list.</p>
             </div>
           </div>
 
@@ -1146,6 +1164,8 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="callout-title">Before you pick a cutoff</span>
           Mock probabilities are placeholders. Measure the cutoff in Live and measure again after changing the model or the question text. With fewer than 10 labeled cases the suggestion is unstable and the card says so.
         </div>
+        <h3>Agent integration (STEP 5 and each route's next action)</h3>
+        <p>For a profile that AI agents call over MCP, set the input format, input schema and the action on failure in STEP 5 of the editor, and each route's "Agent action" on the STEP 3 route cards. The result then carries the next action (<code>agentAction</code>) and input problems (<code>inputWarnings</code>), and the agent acts on them. The full flow, with diagrams, is in <a href="#mcp-agent">"Letting an agent use decisions"</a>.</p>
       </section>
 
       <!-- 07 Samples -->
@@ -1359,10 +1379,10 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             </thead>
             <tbody>
               <tr><td><code>get_authoring_guide</code></td><td>Get profile &amp; pipeline JSON schemas, route conventions, preprocess conventions, and templates (read this first)</td><td><code>template</code> (optional)</td></tr>
-              <tr><td><code>list_decision_profiles</code></td><td>List folders and profiles</td><td><code>folder</code> (optional)</td></tr>
+              <tr><td><code>list_decision_profiles</code></td><td>List folders and profiles, with each profile's input format (<code>contextKind</code> / <code>inputSchema</code>) and route <code>agentAction</code></td><td><code>folder</code> (optional)</td></tr>
               <tr><td><code>get_decision_profile</code></td><td>Get a profile's JSON and its unit tests</td><td><code>profileKey</code></td></tr>
               <tr><td><code>save_decision_profile</code></td><td>Create or update a profile and its unit tests (reload the GUI to see changes)</td><td><code>profileKey</code>, <code>profile</code>, <code>testSuite</code></td></tr>
-              <tr><td><code>run_decision_profile</code></td><td>Decide on a single text / JSON input and return probabilities and the <code>route</code></td><td><code>profileKey</code>, <code>text</code> or <code>json</code>, <code>mode</code></td></tr>
+              <tr><td><code>run_decision_profile</code></td><td>Decide on a single text / JSON input and return the <code>route</code>, <code>agentAction</code>, <code>inputWarnings</code> and more (<a href="#mcp-agent">reading a result</a>)</td><td><code>profileKey</code>, <code>text</code> or <code>json</code>, <code>mode</code></td></tr>
               <tr><td><code>run_decision_tests</code></td><td>Run a unit test suite and return PASS / WARN / FAIL</td><td><code>profileKey</code>, <code>mode</code></td></tr>
               <tr><td><code>run_decision_folder</code></td><td>Batch-decide files in a local folder with filters (<code>dryRun</code> only lists targets)</td><td><code>folderPath</code>, <code>pattern</code>, <code>dryRun</code>, etc.</td></tr>
               <tr><td><code>ask_decision_adhoc</code></td><td>Run ad-hoc questions that are not saved in a profile</td><td><code>text</code>, <code>questions</code>, <code>mode</code></td></tr>
@@ -1375,11 +1395,201 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           </table>
         </div>
 
+
+        <h3 id="mcp-agent">3. Letting an agent use decisions (the whole flow)</h3>
+        <p>When an agent consults Decision Studio before acting, it goes back and forth: <strong>send input in the shape the profile expects, then follow the action that comes back</strong>. When the profile declares which input it accepts and what the agent should do on each route, the agent can run this loop without guessing.</p>
+        <div class="diagram-box dgm">
+            <svg viewBox="0 0 900 425" role="img" aria-label="How an agent and Decision Studio exchange requests" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr-seq-en" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+            <rect x="40" y="12" width="300" height="52" rx="8" class="box-accent"/>
+            <text x="190" y="35" text-anchor="middle" class="t-head">AI agent</text>
+            <text x="190" y="54" text-anchor="middle" class="t-muted">Claude Code / GitHub Copilot</text>
+            <rect x="560" y="12" width="300" height="52" rx="8" class="box"/>
+            <text x="710" y="35" text-anchor="middle" class="t-head">Decision Studio</text>
+            <text x="710" y="54" text-anchor="middle" class="t-muted">MCP server (decision-studio)</text>
+            <line x1="190" y1="64" x2="190" y2="362" class="lifeline"/>
+            <line x1="710" y1="64" x2="710" y2="198" class="lifeline"/>
+            <line x1="710" y1="312" x2="710" y2="350" class="lifeline"/>
+            <line x1="190" y1="105" x2="708" y2="105" class="line" marker-end="url(#arr-seq-en)"/>
+            <text x="450" y="97" text-anchor="middle" class="t-code">① list_decision_profiles</text>
+            <text x="450" y="122" text-anchor="middle" class="t-muted">Find a profile and the input it accepts</text>
+            <line x1="710" y1="160" x2="192" y2="160" class="line line-dash" marker-end="url(#arr-seq-en)"/>
+            <text x="450" y="152" text-anchor="middle" class="t-code">contextKind · inputSchema · routes[].agentAction</text>
+            <text x="450" y="177" text-anchor="middle" class="t-muted">Tells the agent what to send and which actions come back</text>
+            <line x1="190" y1="222" x2="573" y2="222" class="line" marker-end="url(#arr-seq-en)"/>
+            <text x="382" y="214" text-anchor="middle" class="t-code">② run_decision_profile</text>
+            <text x="382" y="239" text-anchor="middle" class="t-muted">Send text / json shaped by inputSchema</text>
+            <rect x="575" y="198" width="295" height="114" rx="8" class="box"/>
+            <text x="592" y="222" text-anchor="start" class="t-step">1. Decide how to read the input</text>
+            <text x="592" y="247" text-anchor="start" class="t-step">2. Check inputSchema → inputWarnings</text>
+            <text x="592" y="272" text-anchor="start" class="t-step">3. AI answers the questions</text>
+            <text x="592" y="297" text-anchor="start" class="t-step">4. Pick the first matching route</text>
+            <line x1="710" y1="345" x2="192" y2="345" class="line line-dash" marker-end="url(#arr-seq-en)"/>
+            <text x="450" y="337" text-anchor="middle" class="t-code">③ route · routeDescription · agentAction · inputWarnings</text>
+            <rect x="40" y="362" width="300" height="52" rx="8" class="box-ok"/>
+            <text x="190" y="384" text-anchor="middle">④ Check inputWarnings,</text>
+            <text x="190" y="403" text-anchor="middle">then act on agentAction</text>
+            </svg>
+          <div class="diagram-caption">Figure 3: How an agent and Decision Studio talk. Solid lines are calls; dashed lines are what comes back.</div>
+        </div>
+        <ol>
+          <li><strong>Find a profile</strong>: <code>list_decision_profiles</code> returns each profile's questions and routes, plus its input format (<code>contextKind</code>), input schema (<code>inputSchema</code>), each route's next action (<code>agentAction</code>), and the action on failure (<code>onErrorAction</code>).</li>
+          <li><strong>Decide</strong>: the agent builds input that fits the schema and calls <code>run_decision_profile</code>. Decision Studio decides how to read the input, checks it against the schema, has the AI answer the questions, and picks a route.</li>
+          <li><strong>Get the result</strong>: besides the route, it returns the route's description (<code>routeDescription</code>), the next action (<code>agentAction</code>), and any input problems (<code>inputWarnings</code>).</li>
+          <li><strong>Act</strong>: if the input has problems, fix it and call again; otherwise follow <code>agentAction</code> (Figure 4).</li>
+        </ol>
+        <div class="grid-2">
+          <div class="card">
+            <h4>STEP 3 route cards</h4>
+            <p>"Agent action" picks the <code>agentAction</code> for the route (<code>proceed</code> / <code>ask_human</code> / <code>stop</code>). The description becomes the instruction the agent shows the user.</p>
+          </div>
+          <div class="card">
+            <h4>STEP 5 Agent integration</h4>
+            <p>Set the input format (<code>contextKind</code>), the input schema (<code>inputSchema</code>), and the action when the judgement fails (<code>onErrorAction</code>). "Generate from sample input" drafts the schema for you.</p>
+          </div>
+        </div>
+
+        <h3>4. Declaring the input (<code>contextKind</code> / <code>inputSchema</code>)</h3>
+        <p>A profile that receives preprocessed results (such as <code>checks</code>) as JSON sets <code>contextKind</code> to <code>json</code> and describes that JSON in <code>inputSchema</code> with JSON Schema. Supported keywords: <code>type</code>, <code>required</code>, <code>properties</code>, <code>additionalProperties: false</code>, <code>items</code>, <code>enum</code>, <code>description</code>. Always write <code>description</code>: it is how an agent learns what each field means.</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>inputSchema example (invoice risk check)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>"contextKind": "json",
+"inputSchema": {
+  "type": "object",
+  "required": ["checks", "body"],
+  "properties": {
+    "body": { "type": "string", "description": "Invoice text" },
+    "checks": {
+      "type": "object",
+      "required": ["totalMatches"],
+      "properties": {
+        "totalMatches": { "type": ["boolean", "null"], "description": "Subtotal plus tax equals the invoice amount (null = could not tell)" }
+      }
+    }
+  }
+}</pre>
+        </div>
+        <p>Each run reads the input as shown below. The decision never stops; problems come back in the result's <code>inputWarnings</code>.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>How it is sent</th><th>Profile</th><th>Read as</th><th><code>inputWarnings</code></th></tr></thead>
+            <tbody>
+              <tr><td>No kind given (e.g. the MCP <code>text</code> argument)</td><td>either</td><td>The profile's <code>contextKind</code></td><td>For a JSON profile, a warning when the content is not JSON; it is read as text</td></tr>
+              <tr><td><code>json</code> given (the MCP <code>json</code> argument, format json)</td><td>either</td><td>JSON</td><td>A warning when it does not parse; it is read as text</td></tr>
+              <tr><td><code>text</code> given, content is a JSON object / array</td><td>json</td><td>JSON (the kind is corrected)</td><td>"given as text, read as JSON"</td></tr>
+              <tr><td><code>text</code> given, content is not JSON</td><td>json</td><td>text</td><td>A warning; input conditions do not match and the schema is not checked</td></tr>
+              <tr><td>Input read as JSON</td><td>json with a schema</td><td>JSON</td><td>One line per schema mismatch (up to 20)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="code-wrap">
+          <div class="code-head"><span>Result for input that does not fit the schema (excerpt)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>"contextKind": "json",
+"inputWarnings": [
+  "Input schema: body is required but missing.",
+  "Input schema: checks.totalMatches should be boolean or null, but is a string."
+]</pre>
+        </div>
+        <ul>
+          <li>When an input condition (<code>input</code>) reads a path the schema does not declare, saving and the editor warn about it.</li>
+          <li>Unit test inputs that do not fit the schema are reported on save as "Test case 'TC-01': ...".</li>
+          <li>Text profiles do not check a schema. A profile that reads free text needs none.</li>
+        </ul>
+
+        <h3>5. Choosing the next action (<code>agentAction</code> / <code>onErrorAction</code>)</h3>
+        <p>A route's <code>agentAction</code> is what the agent should do when that route is chosen. It takes one of three values and is returned as is.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Value</th><th>What the agent does</th><th>Typical route</th></tr></thead>
+            <tbody>
+              <tr><td><code>proceed</code></td><td>Continue the task</td><td><span class="pill pill-green">success</span> no issues, auto-approve</td></tr>
+              <tr><td><code>ask_human</code></td><td>Pause and ask the user, showing <code>routeLabel</code> and <code>routeDescription</code></td><td><span class="pill pill-warn">warn</span> borderline, needs review</td></tr>
+              <tr><td><code>stop</code></td><td>Do not run it. Explain why and offer a safer alternative if there is one</td><td><span class="pill pill-danger">danger</span> risky, hold</td></tr>
+              <tr><td>(unset)</td><td>The result has no <code>agentAction</code>; follow <code>routeDescription</code></td><td>Profiles not called by agents</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="diagram-box dgm">
+            <svg viewBox="0 0 900 322" role="img" aria-label="What an agent does with a decision result" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr-flow-en" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+            <rect x="20" y="33" width="190" height="44" rx="8" class="box-accent"/>
+            <text x="115" y="51" text-anchor="middle">Get the result</text>
+            <text x="115" y="68" text-anchor="middle" class="t-code">run_decision_profile</text>
+            <line x1="210" y1="55" x2="248" y2="55" class="line" marker-end="url(#arr-flow-en)"/>
+            <polygon points="250,55 340,17 430,55 340,93" class="box"/>
+            <text x="340" y="51" text-anchor="middle" class="t-code">inputWarnings</text>
+            <text x="340" y="69" text-anchor="middle">present?</text>
+            <line x1="340" y1="93" x2="340" y2="133" class="line" marker-end="url(#arr-flow-en)"/>
+            <text x="350" y="117" text-anchor="start" class="t-muted">yes</text>
+            <rect x="250" y="135" width="180" height="44" rx="8" class="box-warn"/>
+            <text x="340" y="153" text-anchor="middle">Fix the input</text>
+            <text x="340" y="170" text-anchor="middle">and run again</text>
+            <path d="M250,157 H115 V80" class="line line-dash" marker-end="url(#arr-flow-en)"/>
+            <line x1="430" y1="55" x2="468" y2="55" class="line" marker-end="url(#arr-flow-en)"/>
+            <text x="449" y="47" text-anchor="middle" class="t-muted">no</text>
+            <polygon points="470,55 560,17 650,55 560,93" class="box"/>
+            <text x="560" y="51" text-anchor="middle" class="t-code">agentAction</text>
+            <text x="560" y="69" text-anchor="middle">is?</text>
+            <path d="M650,55 H670 V32 H688" class="line" marker-end="url(#arr-flow-en)"/>
+            <rect x="690" y="10" width="200" height="44" rx="8" class="box-ok"/>
+            <text x="790" y="28" text-anchor="middle" class="t-code">proceed</text>
+            <text x="790" y="45" text-anchor="middle">Continue the task</text>
+            <path d="M650,55 H670 V90 H688" class="line" marker-end="url(#arr-flow-en)"/>
+            <rect x="690" y="68" width="200" height="44" rx="8" class="box-warn"/>
+            <text x="790" y="86" text-anchor="middle" class="t-code">ask_human</text>
+            <text x="790" y="103" text-anchor="middle">Pause and ask the user</text>
+            <path d="M650,55 H670 V148 H688" class="line" marker-end="url(#arr-flow-en)"/>
+            <rect x="690" y="126" width="200" height="44" rx="8" class="box-danger"/>
+            <text x="790" y="144" text-anchor="middle" class="t-code">stop</text>
+            <text x="790" y="161" text-anchor="middle">Do not continue</text>
+            <path d="M650,55 H670 V206 H688" class="line" marker-end="url(#arr-flow-en)"/>
+            <rect x="690" y="184" width="200" height="44" rx="8" class="box-note"/>
+            <text x="790" y="202" text-anchor="middle" class="t-code">(absent)</text>
+            <text x="790" y="219" text-anchor="middle">Follow routeDescription</text>
+            <rect x="20" y="252" width="870" height="58" rx="8" class="box-note"/>
+            <text x="40" y="275" text-anchor="start">agentAction is also returned when the judgement itself fails (errorKind is set).</text>
+            <text x="40" y="296" text-anchor="start" class="t-muted">It comes from the profile's onErrorAction. Unset means stop, so failures stop safely.</text>
+            </svg>
+          <div class="diagram-caption">Figure 4: What an agent does with a result. Check <code>inputWarnings</code> first; if there are none, branch on <code>agentAction</code>.</div>
+        </div>
+        <div class="code-wrap">
+          <div class="code-head"><span>agentAction and onErrorAction example (agent safety gate)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
+          <pre>"onErrorAction": "stop",
+"routes": [
+  { "id": "block",  "color": "danger",  "agentAction": "stop",      "description": "Block immediately in the hook and ask the agent for a safer alternative.", "condition": { ... } },
+  { "id": "review", "color": "warn",    "agentAction": "ask_human", "description": "Borderline score: show a confirmation prompt to a human.", "condition": { ... } },
+  { "id": "allow",  "color": "success", "agentAction": "proceed",   "description": "Low risk: allow the agent to run it automatically.", "condition": { "isDefault": true } }
+]</pre>
+        </div>
+        <ul>
+          <li><code>onErrorAction</code> applies when no decision could be made, for example when the decision API fails or times out. Unset means <code>stop</code>. Stopping is not always right, so pick <code>ask_human</code> or another value that suits the task.</li>
+          <li>When only some routes set <code>agentAction</code>, the others return nothing to the agent, so saving warns. Set it on every route of a profile that agents call.</li>
+          <li>The bundled <code>Sample/security/agent-safety-gate</code> and its <code>-ja</code> version already set it.</li>
+        </ul>
+
+        <h3>6. Reading a decision result</h3>
+        <p>These are the fields of a <code>run_decision_profile</code> result that an agent uses. Pipeline and unit test executions carry the same fields.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Field</th><th>Meaning</th><th>How an agent uses it</th></tr></thead>
+            <tbody>
+              <tr><td><code>agentAction</code></td><td>The next action (<code>proceed</code> / <code>ask_human</code> / <code>stop</code>). Absent when the route sets none</td><td>Branch on it</td></tr>
+              <tr><td><code>inputWarnings</code></td><td>Mismatches with the input format or schema. Absent when there are none</td><td>Fix the input and call again</td></tr>
+              <tr><td><code>route</code> / <code>routeLabel</code></td><td>The chosen route's id and label</td><td>Log it or explain it to the user</td></tr>
+              <tr><td><code>routeDescription</code></td><td>The route's description (the business instruction)</td><td>Show it to the user on <code>ask_human</code></td></tr>
+              <tr><td><code>answers</code></td><td>Each question's answer, probability and <code>reason</code></td><td>Cite it as the reasoning</td></tr>
+              <tr><td><code>decisionConfidence</code></td><td>The lowest confidence among the answers the routes read</td><td>Be careful when it is low</td></tr>
+              <tr><td><code>contextKind</code></td><td>How the input was actually read (<code>text</code> / <code>json</code>)</td><td>Check how you send input if it is not what you expected</td></tr>
+              <tr><td><code>errorKind</code> / <code>errorMessage</code></td><td>Why the judgement failed; <code>route</code> is then <code>error</code></td><td>Follow <code>agentAction</code> (= <code>onErrorAction</code>)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
         <p>The "MCP / CLI integration" dialog and the Pipeline canvas's "✨ Build with AI" modal provide ready-to-paste prompts for co-authoring profiles, extraction scripts, and pipelines with Claude Code / GitHub Copilot.</p>
 
         <div class="callout callout-success">
           <span class="callout-title">Example agent instruction (useful in AGENTS.md / custom instructions)</span>
-          "Before running any destructive shell command, always call <code>Sample/security/agent-safety-gate</code> with the MCP tool <code>run_decision_profile</code>. If the <code>route</code> is <code>block</code> or <code>review</code>, do not run it and ask the user for confirmation."
+          "Before running any destructive shell command, always call <code>Sample/security/agent-safety-gate</code> with the MCP tool <code>run_decision_profile</code>. If the result has <code>inputWarnings</code>, fix the input and call again. If <code>agentAction</code> is <code>stop</code>, do not run it; if it is <code>ask_human</code>, show <code>routeDescription</code> and ask the user; if it is <code>proceed</code>, go ahead."
         </div>
       </section>
 

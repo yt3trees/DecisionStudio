@@ -116,6 +116,19 @@ public sealed class DecisionExecutionResult
     [JsonPropertyName("routeColor")]
     public string RouteColor { get; set; } = "info";
 
+    /// <summary>The chosen route's description: the action written for people and agents.</summary>
+    [JsonPropertyName("routeDescription")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RouteDescription { get; set; }
+
+    /// <summary>
+    /// What the calling agent should do next: proceed, ask_human or stop. From the route's agentAction,
+    /// or the profile's onErrorAction (default stop) when the judgement failed. Null when the route sets none.
+    /// </summary>
+    [JsonPropertyName("agentAction")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentAction { get; set; }
+
     [JsonPropertyName("primaryQuestion")]
     public string? PrimaryQuestion { get; set; }
 
