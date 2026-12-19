@@ -191,11 +191,11 @@ def inbox(t, b):
     return 40, 15*(1-turn), .43*(pull+exit)
 
 
-def brand_type(b):
+def brand_type(b, *, tagline='問い合わせを、AIで振り分ける。'):
     pan = tween(b, 3.55, 4.75)
     if pan < 1:
         caption('Decision Studio', -252, -68-1080*pan, 143, b-1.04, track=-6, weight='e')
-        caption('問い合わせを、AIで振り分ける。', -244, 94-1080*pan, 53, b-1.13, ICE, weight='bold')
+        caption(tagline, -244, 94-1080*pan, 53, b-1.13, ICE, weight='bold')
 
 
 def brand(b, mark=icon, *, draw_type=True):
@@ -506,7 +506,7 @@ def agent(t, b, mark=icon, envelope=mail, *, glint_phase=None, draw_type=True):
     hub = T(543*(1-end), 36*(1-end)-146*rest, 147*(1-enter)+182*end*(1-rest))
     drop = 1-tween(b, 11.86, 13.61)
     if not draw_type:
-        drop *= 1-tween(b,11.65,12.64)
+        drop *= .52*(1-tween(b,7.17,9.8))
     network(hub, b, send, drop)
     network(hub @ T(rz=180), -b, 1-send, drop)
     shade(T(-557,-18,-10), 1930, 1710, .89*(1-end))
@@ -514,8 +514,7 @@ def agent(t, b, mark=icon, envelope=mail, *, glint_phase=None, draw_type=True):
         q = hub @ T(0,0,-112,rx=31+7*i+8*end, ry=-29+4*b, rz=38*i+16*b, s=1+.64*end)
         a = 1-tween(b,12.7+.25*i,14.79+.21*i)
         if not draw_type:
-            # Let the camera enter the glass without crossing a drawn orbit.
-            a *= 1-tween(b,11.77+.07*i,12.7+.07*i)
+            a *= .48*(1-tween(b,7.17,9.8))
         arc(q, r, 1.57, ICE, a=(.28+.42*flash)*a)
         dot = q @ T(0,-r,1)
         glow(dot, 107, ICE, .76*a)
@@ -546,7 +545,7 @@ def agent(t, b, mark=icon, envelope=mail, *, glint_phase=None, draw_type=True):
         label(terminal, '→', -261, 94, 53, MILK, 'medium', alpha=a)
         label(terminal, '担当者に即時通知', -161, 88, 65, RED, 'black', 'l', a)
         label(pane, 'MCP 連携の例', -453, 372, 38, SUB, 'medium', 'l')
-        if 0 < send < 1:
+        if envelope is not None and 0 < send < 1:
             env = T(128+385*send, 68-116*sin(pi*send), 167, ry=47*send,
                     rz=10-31*send, s=.58*sin(pi*send))
             glow(env @ T(z=-20), 527, RED, .41)

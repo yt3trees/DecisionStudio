@@ -10,7 +10,7 @@ import numpy as np
 import cinema
 import flow
 import optics
-import prism_macro as macro
+import prism_resolve as resolve
 import prism_routes
 import refined as r
 import soundtrack
@@ -19,8 +19,8 @@ from studio import ROOT, I, T, cl, ease, g, glow, mix, scale, shot, slab, sm, wh
 
 HOLD_FRAMES = flow.HOLD_FRAMES
 PLATES = ROOT / 'output' / 'prism-plates'
-SHOTS = {'letter': range(138,macro.FOLD.start), 'logo': (*range(79,160), *range(277,870)),
-         'macro': (*macro.FOLD, *macro.TITLE, *macro.FINALE),
+SHOTS = {'letter': range(138,538), 'logo': (*range(160), *range(277,511)),
+         'resolve': range(resolve.FIRST,resolve.LAST+1),
          'routes': range(prism_routes.NEUTRAL + 1)}
 GOLD, RED = '#ffca5a', '#ff6974'
 # Hold the comparison for two beats, then follow the result to the downbeat.
@@ -28,17 +28,14 @@ DEPART, ROUTE_HIT, PULL_BACK, OVERVIEW = 30, 32, 33.75, 35.25
 GRAPH = ((16,0),(18,2),(20.5,3.55),(21.7,4.75),(23,5.58),
          (24.5,7.04),(26.5,8.36),(28,9.91),(DEPART,11.29),
          (ROUTE_HIT,12.78),(PULL_BACK,13.78),(OVERVIEW,15.17),(40,22.8))
-RESOLVE = 88  # final downbeat of Reveal Mode after the two-bar insert
 GLINT_FRAME = soundtrack.FINAL_ATTACK_FRAME + HOLD_FRAMES
-# Projected ring centres and short screen-space velocities during the pullback.
-NODE_CENTRES = ((-173,-224,-30,15),(-270,-11,-9,-1),(-507,116,-9,0),(-684,-19,0,0))
+LOGO_IN, TITLE_IN = 519, 578
 STILL = 2988
-OPEN_GLASS = 86.5
+END_TITLE = 2905
 CHAT_BEAT = 69.6
 CHAT_RATE = 1.72
 ASSEMBLE = CHAT_BEAT + 9.0/CHAT_RATE
-AGENT = ((78.75,.28),(79.42,1.67),(80.94,5.13),(81.78,7.17),(84,10.55),(85.52,12.08),
-         (OPEN_GLASS,13.05),(RESOLVE,16),(94,22))
+AGENT = ((78.75,.28),(79.42,1.67),(80.94,5.13),(81.78,7.17),(84,10.55))
 
 
 def remap(beat, points):
@@ -75,10 +72,10 @@ def orbit_clock(b):
 
 
 def prepare(shot, frames):
-    script = ROOT / f"prism_{shot if shot in ('routes','macro') else 'cycles'}.py"
-    sources = ('letter','logo') if shot=='macro' else (shot,)
-    deps = [script, ROOT/'atelier.py', *(ROOT/'blender'/f'{name}.blend' for name in sources)]
-    if shot=='macro':
+    script = ROOT / f"prism_{shot if shot in ('routes','resolve') else 'cycles'}.py"
+    source = 'logo' if shot=='resolve' else shot
+    deps = [script, ROOT/'atelier.py', ROOT/'blender'/f'{source}.blend']
+    if shot=='resolve':
         deps.append(ROOT/'prism_cycles.py')
     updated = max(p.stat().st_mtime for p in deps)
     required = []
@@ -122,29 +119,27 @@ class Prism(cinema.Compositor):
         return super().plate(name,n)
 
     def title(self, m, split, light):
-        if self.frame in macro.TITLE:
-            shift = macro.ramp(self.frame,550,596)
-            self.insert(T(-550*shift,-20*shift,s=1.08+.96*(1-shift)))
-            return
-        self.mark(m, min(159,max(0,self.frame-537)), light)
+        self.mark(m, min(159,self.frame-LOGO_IN), 0)
 
-    def insert(self, halo=None):
-        f = self.frame
-        g.depth_func='1'
-        if halo is not None:
-            glow(halo @ T(z=-125),1020,'#386cff',.33)
-            glow(halo @ T(82,-45,-36),610,'#71caff',.18)
-        slab(I,1920,1080,0,0,0,white,3,self.plate('macro',f))
-        if 526<=f<=549:
-            x = (f-537.5)*57
-            shine(T(x,-.837*x,1),white,1.29*exp(-((f-537.5)/6.2)**2))
-        for seat,(x,y,vx,vy) in zip(macro.NODES,NODE_CENTRES):
-            dt = f-seat
-            if 0<=dt<7:
-                point = T(x+dt*vx,y+dt*vy,1)
-                glow(point,245,ICE,.49*(1-dt/7)**2)
-                glow(point,85,white,.61*(1-dt/7)**2)
-        g.depth_func='<='
+    def brand_reveal(self,t):
+        # Pan in one direction across two separate compositions. The envelope
+        # leaves at a fixed scale, well ahead of the incoming sapphire mark.
+        f = t*60
+        r.stage(t,intensity=mix(1.2,1.45,r.tween(f,495,580)))
+        if self.frame<538:
+            out = r.tween(f,498,540)
+            y = 7*sin(.8*(t-.095)/BEAT)-9+32*out
+            mail = T(443-2050*out,y,34,s=1.058)
+            glow(mail @ T(z=-60),1670,'#fb2445',.29)
+            glow(mail @ T(-70,-69,-72),1320,'#ffadb0',.18)
+            self.put('letter',self.frame,mail,1160)
+        if self.frame>=LOGO_IN:
+            settle = 1-(1-cl((f-LOGO_IN)/76))**2.8
+            icon = T(1400-1950*settle,-20+44*(1-settle),s=1.08+.65*(1-settle))
+            # The original glass layers and rings lock together on the title.
+            n = self.frame-LOGO_IN
+            self.mark(icon,n,exp(-((f-TITLE_IN-9)/10)**2)*.74)
+        return 0,.4,.14*sin(pi*r.tween(f,498,568))
 
     def orbit_mail(self, m, color):
         slab(m,316,316,0,0,0,color,13,self.plate('routes',prism_routes.NEUTRAL))
@@ -156,30 +151,54 @@ class Prism(cinema.Compositor):
         tex = self.plate('routes',lane*prism_routes.PERIOD + phase)
         slab(m,316,316,0,0,0,white,3,tex,alpha)
 
-    def urgent(self, m, color):
-        self.envelope(m,2)
-
     def ending_mark(self, m, split, light):
-        if self.frame in macro.FINALE:
-            halo = T(*m[:3,3],s=np.linalg.norm(m[:3,0]))
-            self.insert(halo)
-            return
-        phase = self.beat-84+10.55 if self.beat < 84 else remap(self.beat,AGENT)
-        n = min(160+round(remap((STILL/60-.095)/BEAT,AGENT)*BEAT*60),160+round(phase*BEAT*60))
-        self.mark(m,n,light)
+        phase = self.beat-84+10.55
+        self.mark(m,min(510,160+round(phase*BEAT*60)),light)
+
+    def ending(self,t,b):
+        # Fade out the result in place. Draw the mark afterwards so it stays
+        # solid throughout the transition and follows just one continuous arc.
+        fade = r.tween(b,84,84.94)
+        if fade<1:
+            r.agent(t,AGENT[-1][1],lambda *_: None,envelope=None,draw_type=False)
+            sky,sky_pass = self.background
+            sky['hit'] = 0.
+            sky['retain'] = 1-fade
+            g.depth_func='1'
+            try:
+                sky_pass.render(vertices=3)
+            finally:
+                sky['retain'] = 0.
+                g.depth_func='<='
+        else:
+            r.stage(t,intensity=1.28,kick_gain=0)
+        centre = r.tween(b,84.42,85.97)
+        rest = r.tween(b,86.06,87.61)
+        size = 1.08+.16*centre-.60*rest
+        q = T(543*(1-centre),36*(1-centre)-146*rest,12,s=size)
+        g.depth_func='1'
+        glow(q @ T(z=-125),1020,'#386cff',.33)
+        glow(q @ T(82,-45,-36),610,'#71caff',.18)
+        plate = self.plate('resolve',min(resolve.LAST,self.frame))
+        slab(q,754,754,0,0,0,white,3,plate)
+        if self.frame>=GLINT_FRAME:
+            phase=(self.frame-GLINT_FRAME)/(60*BEAT)
+            x=330*(r.tween(phase,-.61,.61)-.5)
+            shine(q @ T(x,-106,79),ICE,.82*exp(-14*phase**2))
+        g.depth_func='<='
+        return 0,.45,0
 
     def opening(self,t,b):
         r.stage(t, intensity=1.2)
         pull=1-ease((b+.15)/4.14)
         clear=r.tween(b,6.84,8.58)
-        exit=r.tween(self.frame,493,527)
         self.mail_streams(orbit_clock(b),clear,pull,self.orbit_mail)
         # The two Cycles passes share camera, folds and lighting motion.
         # Change enamel on the alert beat without cutting away from the orbit.
         red=r.tween(self.frame,138,150)
         alarm=exp(-3*(b-4.32)**2)
-        x=(428+118*pull+15*clear)*(1-exit)
-        y=((-8+17*sin(.69*b))*(1-clear)+(7*sin(b*.8)-9)*clear)*(1-exit)
+        x=428+118*pull+15*clear
+        y=(-8+17*sin(.69*b))*(1-clear)+(7*sin(b*.8)-9)*clear
         z=50+990*pull-16*clear
         size=(1+.024*cos(.73*b))*(1-clear)+1.058*clear
         m=T(x,y,z,s=size)
@@ -190,18 +209,16 @@ class Prism(cinema.Compositor):
         r.ping(T(x,y,45),347,RED,(b-4.03)/1.52)
         if red<1:
             self.blue.put('letter',self.frame,m,1160)
-        if self.frame in macro.FOLD:
-            self.insert()
-        elif red>0:
+        if red>0:
             self.put('letter',self.frame,m,1160,red)
         g.depth_func='<='
-        return 20+(z-20)*(1-clear),23*(1-clear),.29*pull+.27*sin(pi*exit)
+        return 20+(z-20)*(1-clear),23*(1-clear),.29*pull
 
     def opening_type(self):
         b = self.beat
         a = ease((b-.08)/1.03)
         k = r.tween(b,6.07,7.1)
-        off = r.tween(b,14.27,15.19)
+        out = r.tween(self.frame,493,523)
         if k<1:
             q=T(-805,-103*k)
             label(q,'今日の問い合わせ',0,-191,59,MILK,'bold','l',a*(1-k))
@@ -213,8 +230,8 @@ class Prism(cinema.Compositor):
             bar(q,271,201,542,2,'#4a638c',a=a*(1-k))
             bar(q,w/2,201,w,4,ICE,a=a*(1-k))
             glow(q @ T(w,201,7),106,ICE,.67*a*(1-k))
-        if b>7.13:
-            x=-803-1090*off
+        if b>7.13 and out<1:
+            x=-803-1050*out
             r.caption('今すぐ',x,-165,106,b-7.15)
             r.caption('対応すべき',x,-20,120,b-7.49)
             r.caption('1通は？',x-8,159,171,b-7.87,'#ff8791',track=-5)
@@ -235,6 +252,8 @@ class Prism(cinema.Compositor):
         self.background[0]['driftOffset'] = offset-max(0,t-STILL/60)
         def camera(s):
             beat=(s+offset-.095)/BEAT
+            if 495<=self.frame<615:
+                return self.brand_reveal(s)
             if b<16:
                 return self.opening(s,beat)
             if b<40:
@@ -251,27 +270,22 @@ class Prism(cinema.Compositor):
                 return r.chat(s,(beat-CHAT_BEAT)*CHAT_RATE)
             if b<AGENT[0][0]:
                 return build_flow(s,beat-ASSEMBLE)
-            # Sample the flash once per frame so the shutter cannot leak it
-            # into the frame preceding the music attack.
-            phase=(self.frame-GLINT_FRAME)/(60*BEAT)
-            return r.agent(s,remap(beat,AGENT),self.ending_mark,self.urgent,
-                           glint_phase=phase,draw_type=False)
+            if self.frame>=resolve.FIRST:
+                return self.ending(s,beat)
+            return r.agent(s,remap(beat,AGENT),self.ending_mark,envelope=None,draw_type=False)
         # Typeset once after the lens pass, clear of the 3D arcs and bloom.
         def overlay():
             if b<16:
                 self.opening_type()
             elif b<40:
                 phase = remap(b,GRAPH)
-                if self.frame<621:
-                    phase = 1.04+1.29*cl((self.frame-591)/30)
-                r.brand_type(phase)
+                if self.frame<615:
+                    phase = 1.04+1.29*cl((self.frame-TITLE_IN)/36)
+                r.brand_type(phase,tagline='AIの判断基準を、つくって試せる。')
             elif b<47.4:
                 sorting_type((b-40)*1.4)
-            elif b>=OPEN_GLASS:
-                phase = remap(b,AGENT)
-                if self.frame<GLINT_FRAME:
-                    phase = 14.24+1.76*cl((self.frame-2916)/(GLINT_FRAME-2916))
-                r.ending_type(phase)
+            elif self.frame>=END_TITLE:
+                r.ending_type(14.24+1.76*(self.frame-END_TITLE)/(GLINT_FRAME-END_TITLE))
         # The last cut uses only the highlight on the glass.
         flash=max(0,1-min(abs(b-z) for z in (4,40,CHAT_BEAT,AGENT[0][0]))/.31)**3
         fast=any(a<b<z for a,z in ((0,1.8),(3.8,4.6),(6.5,8.6),(15,17.7),(20.5,21.7),(23,24.6),
@@ -595,28 +609,16 @@ def mix_audio(path):
     paper(at(9.06),.59)
     click(at(9.69),.52,.085)
 
-    # Follow the physical glass layers as they meet. Detune the upper
-    # partials slightly so the strike decays into the key of the music.
-    u=length(1.29)
-    for ending in (False,True):
-        for i,(seat,hz) in enumerate(zip(macro.NODES,(440,587.33,880,1174.66))):
-            t=(GLINT_FRAME+seat-macro.NODES[-1] if ending else seat)/60
-            pan=(i-1.5)*.15 if ending else NODE_CENTRES[i][0]/960
-            tone=sum(a*np.sin(2*pi*hz*f*u)*np.exp(-d*u)
-                     for a,f,d in ((1,1,7),(.23,2.72,14),(.09,4.13,19)))
-            tone*=(.056 if ending else .072)*(1-np.exp(-2100*u))
-            add(t,tone,pan)
-            add(t+.043,tone*.23,-pan+.13)
-            add(t+.093,tone*.12,pan-.19)
-            click(t,pan,.077)
-    for b in (4,8,16,ROUTE_HIT,40,50,58,64,CHAT_BEAT,AGENT[0][0],84.82,OPEN_GLASS):
-        impact(at(b),.105 if b!=16 else .15)
-    air(537.5/60,.50,.035,1,4900)
-    air(2882/60,.93,.032,-1,1450)
-    impact(macro.NODES[-1]/60,.079)
-    for b,pan in ((15.44,-1),(20.97,1),((PULL_BACK+OVERVIEW)/2,-1),(40,.8),(45.9,.7),
+    # The product title and the end card share a centred two-note motif.
+    air(527/60,.80,.018,-.84,1700)
+    for f in (TITLE_IN,GLINT_FRAME):
+        note(f/60,587.33,.072,1.22)
+        note((f+7)/60,880,.045,1.04)
+    for b in (4,8,ROUTE_HIT,40,50,58,64,CHAT_BEAT,AGENT[0][0]):
+        impact(at(b),.105)
+    for b,pan in ((20.97,1),((PULL_BACK+OVERVIEW)/2,-1),(40,.8),(45.9,.7),
                   (49.86,-1),(58,1),(64,-.87),(CHAT_BEAT,1),(ASSEMBLE+.32,-1),
-                  (AGENT[0][0],1),(84.8,-.71),(86.1,1)):
+                  (AGENT[0][0],1)):
         air(at(b),.79,.026,pan,2200)
     for i,(start,stop) in enumerate(flow.TRAVEL):
         # Follow the light itself, which finishes ahead of the camera.

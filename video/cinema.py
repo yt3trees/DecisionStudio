@@ -48,7 +48,7 @@ def prepare(frame=None, *, shots=SHOTS):
 # Broad caustics, a fine refracting edge and faint out-of-focus dust.
 # Keep high frequencies and moving speculars outside the central reading area.
 SKY = """
-uniform float hit, daylight, intensity, quiet, driftOffset;
+uniform float hit, daylight, intensity, quiet, driftOffset, retain;
 float bell(float x){return exp(-x*x);}
 float hash(vec2 p){
  vec3 v=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -93,7 +93,7 @@ void main(){
    c+=vec3(.26,.43,.64)*mask*spark*pow(m,5.+2.*quiet)*(.39+.29*sin(m*68.+now*.83))*(1.-.57*quiet);
  }
  frost+=caustic*.15+vec3(.026,.018,.0)*sin(x*4.-2.*y+clock);
- frag=vec4(mix(c,frost,daylight),1.);
+ frag=vec4(mix(c,frost,daylight),1.-retain);
 }
 """
 
