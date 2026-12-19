@@ -4,17 +4,19 @@
 
 ## すぐに試す
 
-この PC には `.venv` を作成済みです。まず 19.2 秒の判定フロー全体を PNG で確認し、次のコマンドで最新版の全編を生成できます。
+この PC には `.venv` を作成済みです。最新版の Sapphire は Blender 4.5 LTS と NVIDIA OptiX を使います。初回は 4 シーンのレンダリング後に動画を合成します。前の判定フロー拡大版は `.\render.cmd --flow` で生成できます。
 
 ```powershell
-.\render.cmd --flow --frame 19.2
-.\render.cmd --flow
+.\render.cmd --blender --out output/sapphire
+.\render.cmd --blender --uhd --out output/sapphire
 ```
 
 生成先は `output/` です。同じ名前の生成物は再実行で置き換わります。残しておきたい試作には `--out output/take2` のように別のフォルダを指定します。`video` 直下の完成版 MP4 と元の MP3 は通常の再生成では変わりません。
 
 | コマンド | 内容 | 出力ファイル |
 | --- | --- | --- |
+| `.\render.cmd --blender` | Sapphire。Cycles の封筒、ロゴ、業務例のアイコンと実画面を合成 | `Decision-Studio-Sapphire.mp4` |
+| `.\render.cmd --blender --uhd` | Sapphire を 3840×2160 で合成 | `Decision-Studio-Sapphire-4K.mp4` |
 | `.\render.cmd --flow` | 判定フロー拡大版。全サービス停止の報告から判定値と通知基準の比較、振り分けまでをカメラで追う | `Decision-Studio-Flow.mp4` |
 | `.\render.cmd --flow --uhd` | 判定フロー拡大版を 3840×2160 で直接描画 | `Decision-Studio-Flow-4K.mp4` |
 | `.\render.cmd --refined` | 改訂版。全サービス停止の報告がどこに振り分けられるかを、判定フロー、テスト、Claude Code で追う | `Decision-Studio-Refined.mp4` |
@@ -25,7 +27,7 @@
 | `.\render.cmd` | キック連動版。しきい値を調整してテストする流れを紹介 | `Decision-Studio-Sync.mp4` |
 | `.\render.cmd --original` | 初版。一定の拍に合わせた背景 | `Decision-Studio.mp4` |
 
-どの版でも `--frame 25.3` のように秒数を付けると、その時刻の PNG だけを生成します。指定範囲は 0 秒以上、動画の終了時刻未満です。`--flow` は約 51.77 秒、ほかの版は約 47.33 秒です。`render.cmd` は同じフォルダの `.venv\Scripts\python.exe` で `render.py` を実行します。
+どの版でも `--frame 25.3` のように秒数を付けると、その時刻の PNG だけを生成します。指定範囲は 0 秒以上、動画の終了時刻未満です。`--flow` と `--blender` は約 51.77 秒、ほかの版は約 47.33 秒です。`render.cmd` は同じフォルダの `.venv\Scripts\python.exe` で `render.py` を実行します。
 
 ## 別の PC で準備する
 
@@ -41,6 +43,25 @@ python -m venv .venv
 ```
 
 ## 映像を編集する
+
+### Sapphire (`--blender`)
+
+`blender/` の 4 ファイルを別の PC にもコピーします。Blender の探索順は環境変数 `BLENDER_EXE`、`output/blender-tools/blender-4.5.18-windows-x64/blender.exe`、PATH です。テキスト描画には `studio.py` が参照する Noto Sans JP の Black、Bold、Medium の OTF が必要です。
+
+| シーン | 内容 | 透過素材の一辺 | フレーム数 |
+| --- | --- | ---: | ---: |
+| `letter.blend` | 開封、質問、障害報告 | 1536 px | 539 |
+| `logo.blend` | タイトル、Claude Code 連携、エンディング | 1080 px | 870 |
+| `routes.blend` | 自動返信、要確認、即時通知の封筒 | 720 px | 480 |
+| `tools.blend` | 議事録とコードレビュー | 840 px | 400 |
+
+Blender で対象のシーンを編集して保存すると、次回の `--blender` 実行時に `cinema.prepare()` が更新されたシーンと足りない連番を再描画します。フレーム範囲は 0 始まりです。`output/atelier/` に約 1.9 GB の中間 PNG が生成されます。これらは再生成できます。必要な 1 枚だけ確認する例は次の通りです。
+
+```powershell
+& .\output\blender-tools\blender-4.5.18-windows-x64\blender.exe -b --factory-startup --python-exit-code 1 -P atelier.py -- letter --from-project --test --frames 444
+```
+
+`atelier.py` には各シーンの構築手順もあります。`--project-only` は新規作成専用です。合成は `cinema.py`、画面とタイミングは `flow.py`、`refined.py`、音は `soundtrack.py` で編集します。実画面と文字は出力解像度で合成し、判定フロー全体を約 4.9 秒表示します。
 
 ### 判定フロー拡大版 (`--flow`)
 
@@ -94,7 +115,7 @@ python -m venv .venv
 
 ## BGM と書き出し
 
-`--flow`、改訂版、`--film` では `soundtrack.py` がステレオ効果音を合成し、`Reveal Mode.mp3` とミックスします。ほかの版は同曲のみです。`assets/kick-track.json` にはキックの時刻と強さが 74 組あります。通常はそのまま使います。再検出する場合は次を実行します。既存の JSON が更新されます。
+`--blender`、`--flow`、改訂版、`--film` では `soundtrack.py` がステレオ効果音を合成し、`Reveal Mode.mp3` とミックスします。ほかの版は同曲のみです。`assets/kick-track.json` にはキックの時刻と強さが 74 組あります。通常はそのまま使います。再検出する場合は次を実行します。既存の JSON が更新されます。
 
 ```powershell
 .\.venv\Scripts\python.exe kicks.py
@@ -102,4 +123,4 @@ python -m venv .venv
 
 `studio.py` の `response()` が光の立ち上がりと減衰、背景シェーダーの `wash` が明るさを制御します。曲を差し替える場合は `kicks.py` の参照キック（現曲は 4.520 秒）、`studio.py` の `begin()` の拍間隔、`render.py` のカット位置、フェード、フレーム数、曲名を一緒に見直します。
 
-既定の解像度は 1920×1080 です。`--uhd` を付けると 3840×2160 で描画し、ファイル名に `-4K` が付きます。どちらも 60 fps、H.264 と AAC ステレオです。`--flow` は 3106 フレーム、ほかの版は 2840 フレームです。書き出し後は字幕の見切れ、実画面の拡大位置、音と背景の同期、最後の余韻を確認します。`.venv/`、`output/`、`__pycache__/` はこのフォルダの Git 管理対象から外しています。
+既定の解像度は 1920×1080 です。`--uhd` を付けると 3840×2160 で描画し、ファイル名に `-4K` が付きます。どちらも 60 fps、H.264 と AAC ステレオです。`--flow` と `--blender` は 3106 フレーム、ほかの版は 2840 フレームです。書き出し後は字幕の見切れ、実画面の拡大位置、音と背景の同期、最後の余韻を確認します。`.venv/`、`output/`、`__pycache__/` はこのフォルダの Git 管理対象から外しています。

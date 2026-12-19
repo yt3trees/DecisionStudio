@@ -16,7 +16,7 @@ def extend_overview(music, flow):
     bridge = music[end-n:end]*np.cos(a) + music[end-extra-n:end-extra]*np.sin(a)
     return np.concatenate((music[:end-n],bridge,music[end-extra:])).astype(music.dtype)
 
-def build(path,landings,*,refined=False,flow=None):
+def build(path,landings,*,refined=False,flow=None,sapphire=False):
     raw=subprocess.check_output([ffmpeg(),'-v','error','-i',str(ROOT/'Reveal Mode.mp3'),
         '-f','f32le','-ac','2','-ar',str(RATE),'-'])
     music=np.frombuffer(raw,dtype='<f4').reshape(-1,2)[:2840*800]
@@ -133,6 +133,32 @@ def build(path,landings,*,refined=False,flow=None):
         impact(cue(43.38),.105)
     if flow:
         flow.sound(air,note,click,impact)
+    if sapphire:
+        # Short glass transients, with slightly inharmonic overtones. Echo
+        # the same three pitches when the cover and four rings reassemble.
+        def glass(at,freq,pan):
+            x=length(.94)
+            tone=sum(a*np.sin(TAU*freq*r*x)*np.exp(-d*x)
+                     for a,r,d in ((1,1,7),(.25,2.72,14),(.14,4.13,19)))
+            tone*=.061*(1-np.exp(-2100*x))
+            add(at,tone,pan)
+            add(at+.121,tone*.17,-pan)
+        for start,pan in [(9.43,-.52),(cue(42.98),0)]:
+            air(start-.19,.79,.019,pan-.4,3100)
+            for i,freq in enumerate((587.33,880,1174.66)):
+                glass(start+.132*i,freq,pan+.19*i)
+                click(start+.132*i,pan+.19*i,.063)
+            impact(start+.28,.115)
+        for i in range(3):
+            at=cue(18.28+.14*i)
+            air(at,.46,.011,.64*(i-1),2350)
+            click(at+.11,.69*(i-1),.048)
+        paper(5.03,.37)
+        air(3.94,.81,.017,-.8,1200)
+        # Make room for the two logo assemblies and the final resolving chord.
+        x=length(len(music)/RATE)
+        for at,span in [(9.44,.63),(cue(43.07),.67),(cue(44.38),.39)]:
+            music=music*(1-.22*np.exp(-((x-at)/span)**2))[:,None]
     # Keep the music at a fixed gain throughout, including under sound effects.
     mix=music*.86+effects*1.24
     frames=2840+(flow.HOLD_FRAMES if flow else 0)

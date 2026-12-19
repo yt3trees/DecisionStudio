@@ -81,7 +81,7 @@ def signal(world, i, u, reveal, flare=1):
         disc(pos @ T(z=5, s=k), 5.3, white)
 
 
-def face(world, i, lift, b, close):
+def face(world, i, lift, b, close, envelope=r.mail):
     x, y, w, h = NODES[i]
     col = CORAL if i in (0, 3) else CYAN
     q = world @ T(x, y, 6+21*lift) @ scale(1,1,.1+.9*lift)
@@ -93,7 +93,7 @@ def face(world, i, lift, b, close):
     if i == 0:
         env = q @ T(0, -33, 14, ry=-16+5*b/4, rz=-7+3*sin(b), s=.44)
         glow(env @ T(z=-5), 431, CORAL, .38)
-        r.mail(env, r.RED)
+        envelope(env, r.RED)
         label(q, '全サービス停止', 0, 48, 30, MILK, 'black')
     elif i == 1:
         label(q, '引き継ぎの必要性', -192, -10, 25, MILK, 'bold', 'l')
@@ -103,9 +103,9 @@ def face(world, i, lift, b, close):
         bar(q, -189+189*amt, 32, 378*amt, 4, CYAN, 2)
         glow(q @ T(-189+378*amt, 32, 4), 56, CYAN, .9)
     elif i == 2:
-        for dx, title, value, color in ((-64,'判定値','98%',CYAN), (64,'通知基準','75%',MILK)):
+        for dx, title, value, color in ((-67,'判定値','98%',CYAN), (67,'通知基準','75%',MILK)):
             label(q, title, dx, -46, 20, color, 'bold')
-            label(q, value, dx, 6, 48, color, 'e', track=-2)
+            label(q, value, dx, 6, 46, color, 'e', track=-2)
         label(q, '≥', 0, 8, 30, SUB, 'bold')
         u = ease((b-9.64)/.85)
         bar(q, 0, 60, 192, 3, '#405571')
@@ -116,9 +116,9 @@ def face(world, i, lift, b, close):
         hot = exp(-5*(b-12.87)**2)
         env = q @ T(-164, 0, 12, ry=-14, rz=-6+3*sin(b), s=.39+.05*hot)
         glow(env @ T(z=-7), 482, CORAL, .48)
-        r.mail(env, r.RED)
+        envelope(env, r.RED)
         label(q, '担当者に即時通知', -92, -4, 38, '#ff9699', 'black', 'l', track=-1)
-        r.ping(env @ T(z=9), 116, CORAL, (b-12.52)/1.16)
+        r.ping(q @ T(-164,0,5,s=.36), 116, CORAL, (b-12.52)/1.16)
     # Return each overlay to its own native UI tile as the view widens.
     if close < 1:
         k = 3736/3600
@@ -164,9 +164,9 @@ def overview(world, b):
     glow(world @ T(1523,171,10) @ scale(2.8,1), 200, r.RED, .18+.26*hit)
 
 
-def product(t, b):
+def product(t, b, art=None):
     r.stage(t, intensity=1.45)
-    pan = r.brand(b)
+    pan = r.brand(b, art.title if art else r.icon)
     if not pan:
         return 0, .4, 0
     moves = [r.tween(b, start, end) for start, end in TRAVEL]
@@ -190,7 +190,7 @@ def product(t, b):
         signal(world, i, r.tween(b, start+.19, end-.15), close)
     if close:
         for i, w in enumerate(weights):
-            face(world, i, sm(w*1.85)*close, b, close)
+            face(world, i, sm(w*1.85)*close, b, close, art.urgent if art else r.mail)
     if not close:
         overview(world, b)
     else:
@@ -199,7 +199,7 @@ def product(t, b):
     return 27*z*close, 85*close, .23*(turn+sin(pi*reveal))
 
 
-def render(t):
+def render(t, art=None):
     overview_end = seconds(32)+HOLD
     flash = max(0,1-abs(t-overview_end)/.16)**3
     in_product = t < overview_end
@@ -207,9 +207,9 @@ def render(t):
         t -= HOLD
     beat = (t-.095)/BEAT
     if beat < 16 or beat >= 64:
-        return r.render(t)
+        return r.render(t, art)
     if in_product:
-        camera = lambda s: product(s, (s-.095)/BEAT-16)
+        camera = lambda s: product(s, (s-.095)/BEAT-16, art)
     else:
         i = max(j for j, (_,cut,_) in enumerate(EDITS) if beat >= cut)
         old, start, scene = EDITS[i]
@@ -218,7 +218,11 @@ def render(t):
         def camera(s):
             b = ((s-.095)/BEAT-start)*speed
             if scene is r.sorting:
-                return scene(s, b, frame_beat=(beat-start)*speed)
+                return scene(s, b, frame_beat=(beat-start)*speed, route_art=art.route if art else None)
+            if scene is r.tests and art:
+                return scene(s, b, art.urgent)
+            if scene is r.other_uses and art:
+                return scene(s, b, art.tool)
             return scene(s, b)
     flash += sum(max(0,1-abs(t-seconds(at))/.16)**3 for at in (16,50,58))
     fast = any(a < beat < z for a,z in ((16,17.76),(19.54,20.92),(21.5,23.1),

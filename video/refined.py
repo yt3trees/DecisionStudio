@@ -183,13 +183,13 @@ def inbox(t, b):
     return 40, 15*(1-turn), .43*(pull+exit)
 
 
-def brand(b):
+def brand(b, mark=icon):
     settle = ease(b/2.33)
     pan = tween(b, 3.55, 4.75)
     if pan < 1:
         q = T(-550*settle, -20-1080*pan, 558*(1-settle),
               rx=-24*(1-settle), ry=-66*(1-settle)-8+2*b, rz=-24*(1-settle), s=1.08+.95*(1-settle))
-        icon(q, 1-settle, exp(-4*(b-1.63)**2))
+        mark(q, 1-settle, exp(-4*(b-1.63)**2))
         caption('Decision Studio', -252, -68-1080*pan, 143, b-1.04, track=-6, weight='e')
         caption('問い合わせを、AIで振り分ける。', -244, 94-1080*pan, 53, b-1.13, ICE, weight='bold')
     return pan
@@ -232,7 +232,7 @@ def landing_cues():
         yield .095+(24+transit(i)[2])*BEAT, (lane-1)*.87
 
 
-def sorting(t, b, *, frame_beat=None):
+def sorting(t, b, *, frame_beat=None, route_art=None):
     stage(t, intensity=.64)
     enter = ease(b/1.34)
     focus = tween(b, 7.45, 8.73)
@@ -277,7 +277,10 @@ def sorting(t, b, *, frame_beat=None):
             ping(q @ T(z=-20), 137, color, local/.68)
         if k:
             glow(q @ T(z=-53), 645, color, .28*k)
-        mail(q, color if fly>.35 else '#9cb9dd')
+        if route_art and k > .015:
+            route_art(q, lane, frame_beat)
+        else:
+            mail(q, color if fly>.35 else '#9cb9dd')
     # Swap the numbers and examples in separate beats; keep each route fixed.
     title = 1-tween(b,7.38,7.98)
     label(world, '100件を、まとめて振り分け。', 0, -413+45*(1-enter)-36*(1-title),
@@ -350,7 +353,7 @@ def tick(m, u, color):
     ping(m, 44, color, u)
 
 
-def tests(t, b):
+def tests(t, b, envelope=mail):
     stage(t, 1., .9)
     enter = ease(b/1.14)
     focus = tween(b, 2.8, 4.14)
@@ -370,7 +373,7 @@ def tests(t, b):
     if focus:
         active = q @ T(0, 211+38*focus, 7+65*focus, s=.67+.33*focus)
         chrome(active @ scale(1,focus), 1480, 166, 35, '#0f1b33')
-        mail(active @ T(-622, 0, 15, ry=-14, rz=-7, s=.5*focus), RED)
+        envelope(active @ T(-622, 0, 15, ry=-14, rz=-7, s=.5*focus), RED)
         label(active, '全サービス停止', -518, -3, 60, MILK, 'bold', 'l', focus)
         label(active, '→', -21, -3, 64, SUB, 'bold', alpha=focus)
         label(active, '担当者に即時通知', 69, -3, 60, RED, 'black', 'l', focus)
@@ -411,7 +414,7 @@ def merge(m, b):
     ping(q, 59, MINT, cl((b-4.42)/1.52))
 
 
-def other_uses(t, b):
+def other_uses(t, b, tool=None):
     stage(t, intensity=1.13)
     exit = tween(b,7.16,8.11)
     caption('問い合わせ以外の業務にも。', 0, -403-580*exit, 77, b, align='c')
@@ -422,9 +425,12 @@ def other_uses(t, b):
         x = (2*i-1)*441
         q = T(x, 967*(1-f+exit))
         glow(q @ T(0, -88, -175), 829, '#3479ff', .27)
-        art(q @ T(0, -84, 28, rx=-8+7*sin(b*.58),
-                  ry=(1-2*i)*(50-34*f+7*cos(b*.78)),
-                  rz=(2*i-1)*(27-23*f), s=1.15), b)
+        if tool:
+            tool(q @ T(0,-82,28,s=1.15),i)
+        else:
+            art(q @ T(0, -84, 28, rx=-8+7*sin(b*.58),
+                      ry=(1-2*i)*(50-34*f+7*cos(b*.78)),
+                      rz=(2*i-1)*(27-23*f), s=1.15), b)
         label(q, title, 0, 176, 69, MILK, 'black')
         label(q, task, 0, 284, 48, ICE, 'bold')
     return 0, 1, .32*exit
@@ -458,7 +464,7 @@ def network(q, b, signal, opacity):
             glow(light, 27, white, sin(pi*signal)*opacity)
 
 
-def agent(t, b):
+def agent(t, b, mark=icon, envelope=mail):
     stage(t, intensity=1.28)
     enter = ease(b/1.87)
     end = tween(b, 10.55, 12.08)
@@ -482,7 +488,7 @@ def agent(t, b):
     q = hub @ T(0,0,12, rx=(-18+1.6*b)*(1-end)-21*open_up,
                 ry=(31-2.79*b)*(1-end)-53*open_up, rz=16*(1-enter)-33*open_up,
                 s=.9+.18*enter+.07*flash+.25*end-.69*rest)
-    icon(q, .96*(1-enter)+open_up, flash)
+    mark(q, .96*(1-enter)+open_up, flash)
     if b < 12.08:
         pane = T(-357-1230*(1-enter+end), -4)
         label(pane, 'Claude Codeでも', -453, -337, 83, MILK, 'black', 'l', track=-2)
@@ -509,7 +515,7 @@ def agent(t, b):
             env = T(128+385*send, 68-116*sin(pi*send), 167, ry=47*send,
                     rz=10-31*send, s=.58*sin(pi*send))
             glow(env @ T(z=-20), 527, RED, .41)
-            mail(env, RED)
+            envelope(env, RED)
     else:
         shine(q @ T(-170+370*tween(b,14.66,17.08),-117,79), ICE, exp(-4*(b-16)**2))
         a = ease((b-14.24)/1.25)
@@ -522,9 +528,13 @@ def agent(t, b):
 CUTS = ((0,inbox), (16,product), (24,sorting), (38,chat), (48,tests), (56,other_uses), (64,agent))
 
 
-def render(t):
+def render(t, art=None):
     beat = (t-.095)/BEAT
     start, scene = next(((at, fn) for at,fn in reversed(CUTS) if beat>=at), CUTS[0])
+    if art and scene is inbox:
+        scene = art.intro
+    elif art and scene is agent:
+        scene = art.ending
     fast = any(a<beat<z for a,z in ((6.8,9.32),(14.96,17.76),(19.55,20.75),(37.16,39.32),
                                    (47.16,49.11),(55.26,57.56),(63.16,65.87),(74.54,78.35)))
     # Pick the shot once per frame so the shutter cannot sample across a cut.
