@@ -166,6 +166,19 @@ class Compositor:
         frame=round((beat-7.44-.13*lane)*BEAT*60/1.4)
         self.put('routes',160*lane+max(0,min(frame,159)),m,326)
 
+    def counter_pose(self,b):
+        k=r.tween(b,.12,1.27)*(1-r.tween(b,6.72,7.66))
+        return T(-792,48*(1-k)-97*r.tween(b,6.84,8.58)),k
+
+    def counter(self,b):
+        q,k=self.counter_pose(b)
+        if k<=0:
+            return
+        count=1+int(99*r.tween(self.frame/60,.28,2.94))
+        label(q,'今日の問い合わせ',0,-195,60,MILK,'bold','l',k,track=1)
+        label(q,str(count),-17,11,324,MILK,'e','l',k,track=-14)
+        label(q,'件',167*len(str(count))+22,100,78,ICE,'black','l',k)
+
     def intro(self,t,b):
         day=r.tween(b,6.84,8.58)
         pull=1-ease((b+.15)/4.14)
@@ -206,12 +219,7 @@ class Compositor:
             shade(m @ T(18,313,-36) @ scale(1,.43),975,533,.17*day)
         self.put('letter',max(0,min(538,self.frame)),m,1140)
         if b<8:
-            k=r.tween(b,.12,1.27)*(1-r.tween(b,6.72,7.66))
-            q=T(-792,48*(1-k)-97*day)
-            count=1+int(99*r.tween(self.frame/60,.28,2.94))
-            label(q,'今日の問い合わせ',0,-195,60,MILK,'bold','l',k,track=1)
-            label(q,str(count),-17,11,324,MILK,'e','l',k,track=-14)
-            label(q,'件',167*len(str(count))+22,100,78,ICE,'black','l',k)
+            q,k=self.counter_pose(b)
             line=r.tween(b,.2,5.16)
             bar(q,276,206,552,2,'#354a71',a=k)
             bar(q,276*line,206,552*line,3,'#85cbff',a=k)

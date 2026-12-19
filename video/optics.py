@@ -87,7 +87,7 @@ def start(t, warmth=0., silk=1., paper=0.):
     g.enable(gl.DEPTH_TEST | gl.BLEND)
     g.depth_func = '<='
 
-def render(t, camera, takes, flash=None):
+def render(t, camera, takes, flash=None, overlay=None):
     acc.clear()
     for i in range(takes):
         time=t+((i+.5)/takes-.5)*.012
@@ -105,6 +105,10 @@ def render(t, camera, takes, flash=None):
         g.blend_func = (gl.ONE,gl.ONE)
         lens_pass.render(vertices=3)
         g.blend_func = (gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
+    # Screen-space titles stay out of the scene's depth and bloom mipmaps.
+    # Draw at the centre of the shutter, before the common grade and fade.
+    if overlay is not None:
+        overlay()
     g.disable(gl.BLEND)
     final.use()
     acc.color_attachments[0].use(0)

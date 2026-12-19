@@ -302,7 +302,9 @@ def font(f, size):
 def letters(s, size, f, c, space):
     F = font(f, 2 * size)
     w = math.ceil(F.getlength(s) + max(0, len(s) - 1) * space * 2)
-    im = Image.new('RGBA', (w + 16, 4 * size))
+    # Keep the ink colour in transparent texels. Filtering straight alpha
+    # against transparent black would darken the edge a second time.
+    im = Image.new('RGBA', (w + 16, 4 * size), (*ImageColor.getrgb(c), 0))
     d = ImageDraw.Draw(im)
     if space:
         x = 8

@@ -531,12 +531,14 @@ CUTS = ((0,inbox), (16,product), (24,sorting), (38,chat), (48,tests), (56,other_
 def render(t, art=None):
     beat = (t-.095)/BEAT
     start, scene = next(((at, fn) for at,fn in reversed(CUTS) if beat>=at), CUTS[0])
+    overlay = None
     if art and scene is inbox:
         scene = art.intro
+        overlay = lambda: art.counter(beat)
     elif art and scene is agent:
         scene = art.ending
     fast = any(a<beat<z for a,z in ((6.8,9.32),(14.96,17.76),(19.55,20.75),(37.16,39.32),
                                    (47.16,49.11),(55.26,57.56),(63.16,65.87),(74.54,78.35)))
     # Pick the shot once per frame so the shutter cannot sample across a cut.
     flash = sum(max(0,1-abs(t-at)/.16)**3 for at in (8.95,13.38,26.67,31.10,44.37))
-    return optics.render(t, lambda s: scene(s, (s-.095)/BEAT-start), 10 if fast else 4, .16*flash)
+    return optics.render(t, lambda s: scene(s, (s-.095)/BEAT-start), 10 if fast else 4, .16*flash, overlay)
