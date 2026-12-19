@@ -21,6 +21,8 @@ public sealed class ChatEditorContext
     [JsonPropertyName("pipelineDirty")] public bool PipelineDirty { get; set; }
     [JsonPropertyName("pipeline")] public JsonElement? Pipeline { get; set; }
     [JsonPropertyName("pipelineSelection")] public string? PipelineSelection { get; set; }
+    /// <summary>Libraries (PowerShell modules / Python packages) the open script editor uses and whether each is installed.</summary>
+    [JsonPropertyName("pipelineScriptDependencies")] public string? PipelineScriptDependencies { get; set; }
     /// <summary>Settings → Decision engine: "copilot", "jev", "openai" or "foundry" (used when a profile leaves model blank).</summary>
     [JsonPropertyName("decisionProvider")] public string? DecisionProvider { get; set; }
     [JsonPropertyName("jevDefaultModel")] public string? JevDefaultModel { get; set; }
@@ -28,6 +30,14 @@ public sealed class ChatEditorContext
     [JsonPropertyName("foundryDefaultDeployment")] public string? FoundryDefaultDeployment { get; set; }
     /// <summary>Compact summary of the last test run on the Tests tab, including automation vs accuracy.</summary>
     [JsonPropertyName("testsSummary")] public string? TestsSummary { get; set; }
+}
+
+/// <summary>A file the user attached in the chat; it is saved under the chat log folder's attachments/ first.</summary>
+public sealed class ChatAttachment
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
+    [JsonPropertyName("path")] public string Path { get; set; } = string.Empty;
+    [JsonPropertyName("size")] public long Size { get; set; }
 }
 
 public sealed class ChatSendRequest
@@ -39,6 +49,7 @@ public sealed class ChatSendRequest
     [JsonPropertyName("message")] public string Message { get; set; } = string.Empty;
     [JsonPropertyName("lang")] public string? Lang { get; set; }
     [JsonPropertyName("editor")] public ChatEditorContext? Editor { get; set; }
+    [JsonPropertyName("attachments")] public List<ChatAttachment>? Attachments { get; set; }
 }
 
 public sealed class ChatService
@@ -58,6 +69,35 @@ public sealed class ChatService
     }
 
     public ChatLogStore Logs => _logs;
+
+    /// <summary>Where uploaded attachments are stored (read-only for the chat).</summary>
+    public string AttachmentsDirectory => Path.Combine(_logs.Directory, "attachments");
+
+    /// <summary>Keeps only attachments that really are files under the attachments folder.</summary>
+    public List<ChatAttachment> ValidAttachments(IEnumerable<ChatAttachment>? attachments)
+    {
+        var root = ChatFileScope.Normalize(AttachmentsDirectory);
+        var list = new List<ChatAttachment>();
+        foreach (var a in attachments ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(a.Path)) continue;
+            string full;
+            try { full = Path.GetFullPath(a.Path); } catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
+            if (!ChatFileScope.IsUnder(full, root) || !File.Exists(full)) continue;
+            list.Add(new ChatAttachment { Name = string.IsNullOrWhiteSpace(a.Name) ? Path.GetFileName(full) : a.Name, Path = full, Size = new FileInfo(full).Length });
+        }
+        return list;
+    }
+
+    /// <summary>Absolute paths the user wrote in this chat (every user message so far). They widen what the chat may read / propose to write.</summary>
+    public IReadOnlyList<string> MentionedPaths(string? chatId)
+    {
+        if (!ChatLogStore.IsValidChatId(chatId)) return [];
+        var texts = _logs.Read(chatId!)
+            .Where(x => x["kind"]?.GetValue<string>() == "user")
+            .Select(x => x["text"]?.GetValue<string>());
+        return texts.SelectMany(ChatFileScope.ExtractPaths).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
 
     public IReadOnlyCollection<IChatAgentBackend> Backends => _backends.Values.ToList();
 
@@ -107,11 +147,13 @@ public sealed class ChatService
                 yield return new ChatEvent { Type = "notice", Text = "backendSwitched" };
             }
 
+            request.Attachments = ValidAttachments(request.Attachments);
             var prompt = BuildPrompt(request);
             _logs.Append(chatId, new
             {
                 kind = "user",
                 text = request.Message,
+                attachments = request.Attachments.Count > 0 ? request.Attachments : null,
                 view = request.Editor?.View,
                 editorKey = request.Editor?.SelectedKey,
                 editorDirty = request.Editor?.Dirty,
@@ -123,7 +165,7 @@ public sealed class ChatService
             {
                 Prompt = prompt,
                 SystemPrompt = BuildSystemPrompt(),
-                Mcp = _mcp(),
+                Mcp = WithFileAccess(_mcp(), chatId),
                 WorkDirectory = Path.Combine(_workRoot, backend.Id),
                 BackendSessionId = backendSessionId,
                 Model = string.IsNullOrWhiteSpace(request.Model) ? null : request.Model.Trim(),
@@ -188,7 +230,7 @@ public sealed class ChatService
                 // A proposal is the tool call's arguments; surface it once the tool has validated it.
                 if (ev.Type == "toolResult" && ev.Ok == true && ev.ToolId is not null
                     && tools.TryGetValue(ev.ToolId, out var toolName)
-                    && toolName is "propose_decision_profile" or "propose_decision_pipeline" or "propose_try_input")
+                    && ChatToolNames.ProposalTools.Contains(toolName))
                 {
                     var proposal = PendingProposal(chatId, ev.ToolId, toolName);
                     if (proposal is not null)
@@ -205,7 +247,11 @@ public sealed class ChatService
                             pipelineKey = proposal.PipelineKey,
                             pipeline = proposal.Pipeline,
                             contextKind = proposal.ContextKind,
-                            contextText = proposal.ContextText
+                            contextText = proposal.ContextText,
+                            filePath = proposal.FilePath,
+                            fileContent = proposal.FileContent,
+                            fileEdits = proposal.FileEdits,
+                            copyFrom = proposal.CopyFrom
                         });
                         yield return proposal;
                     }
@@ -236,6 +282,14 @@ public sealed class ChatService
         }
     }
 
+    /// <summary>Tells the MCP server where attachments are and which outside paths the user named in this chat.</summary>
+    private McpLaunchSpec WithFileAccess(McpLaunchSpec spec, string chatId)
+    {
+        var args = new List<string>(spec.Args) { "--chat-attachments", AttachmentsDirectory };
+        foreach (var p in MentionedPaths(chatId)) { args.Add("--chat-allow"); args.Add(p); }
+        return spec with { Args = args };
+    }
+
     private ChatEvent? PendingProposal(string chatId, string toolId, string toolName)
     {
         // Read the arguments back from the tool entry we just logged; this keeps one code path for both backends.
@@ -254,6 +308,24 @@ public sealed class ChatService
                 PipelineKey = pKey.Trim().Replace('\\', '/').Trim('/'),
                 Text = input["summary"]?.GetValue<string>(),
                 Pipeline = JsonDocument.Parse(pipeline.ToJsonString()).RootElement.Clone()
+            };
+        }
+
+        if (toolName == "propose_file_edit")
+        {
+            var path = input["path"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            var edits = input["edits"] as System.Text.Json.Nodes.JsonArray;
+            return new ChatEvent
+            {
+                Type = "proposal",
+                ProposalKind = "file",
+                ToolId = toolId,
+                FilePath = path.Trim(),
+                FileContent = input["content"]?.GetValue<string>(),
+                FileEdits = edits is { Count: > 0 } ? JsonDocument.Parse(edits.ToJsonString()).RootElement.Clone() : null,
+                CopyFrom = input["copyFrom"]?.GetValue<string>()?.Trim(),
+                Text = input["summary"]?.GetValue<string>()
             };
         }
 
@@ -325,6 +397,10 @@ public sealed class ChatService
             if (!string.IsNullOrWhiteSpace(editor?.PipelineSelection))
             {
                 sb.AppendLine($"Focused pipeline node: {editor!.PipelineSelection}");
+            }
+            if (!string.IsNullOrWhiteSpace(editor?.PipelineScriptDependencies))
+            {
+                sb.AppendLine($"Script editor libraries: {Truncate(editor!.PipelineScriptDependencies, 1000)}");
             }
             if (editor?.Pipeline is not null && (editor.PipelineDirty || string.IsNullOrWhiteSpace(editor.PipelineKey)))
             {
@@ -398,11 +474,25 @@ public sealed class ChatService
             sb.AppendLine($"Decision engine for profiles with a blank model: {engine}");
         }
         sb.AppendLine($"UI language: {(request.Lang == "ja" ? "Japanese" : "English")}");
+
+        if (request.Attachments is { Count: > 0 } attachments)
+        {
+            sb.AppendLine();
+            sb.AppendLine("[Attachments]");
+            sb.AppendLine("The user attached these files (read-only copies). Read them with read_local_file; to place one in the workspace use propose_file_edit with copyFrom.");
+            foreach (var a in attachments)
+            {
+                sb.AppendLine($"- {a.Name} ({FormatSize(a.Size)}): {a.Path}");
+            }
+        }
         sb.AppendLine();
         sb.AppendLine("[Message]");
         sb.Append(request.Message.Trim());
         return sb.ToString();
     }
+
+    private static string FormatSize(long bytes) =>
+        bytes >= 1024 * 1024 ? $"{bytes / 1024d / 1024d:0.#} MB" : bytes >= 1024 ? $"{bytes / 1024d:0.#} KB" : $"{bytes} B";
 
     public static string BuildSystemPrompt() =>
         """
@@ -419,7 +509,7 @@ public sealed class ChatService
         - Each user message starts with a [Screen] block showing the active screen, open tab/node, selected
           profile or pipeline, and any unsaved draft. "this" / "current" refers to what is active on screen.
           When an unsaved draft is present, always base your changes on it.
-        - You cannot save files directly. Every edit is handed to the user as a proposal; the GUI shows a diff,
+        - You cannot save files directly. Every edit (profiles, pipelines, local files) is handed to the user as a proposal; the GUI shows a diff,
           and the user applies and saves it themselves. Never claim a file is saved.
         - To create or edit a **Profile** (Edit / Tests / JSON tabs):
           1. Read get_authoring_guide (once per conversation) and, for edits, the current profile.
@@ -434,8 +524,24 @@ public sealed class ChatService
           2. Build the complete PipelineDefinition JSON (preserve fields you are not changing).
           3. Hand it over with propose_decision_pipeline once, with a short summary.
           Keep pipeline.id equal to the last segment of pipelineKey.
+          If a script uses a PowerShell module (e.g. ImportExcel) or a Python package (e.g. openpyxl), check it with
+          check_script_dependencies (engine, script). You cannot install anything: when one is missing, tell the user to
+          press "Install" on the libraries bar above the script in the script editor (Install-Module -Scope CurrentUser /
+          pip install), or offer a variant that needs no extra library (e.g. Excel COM, or csv).
         - To populate or update the **Try tab input** (sample text/JSON to test a profile):
           Hand it over with propose_try_input (contextKind, contextText, summary).
+        - To read or edit **local files** (attachments, a path the user wrote, sample data, scripts):
+          1. Read with read_local_file (text / CSV / JSON decoded with their encoding, xlsx as cell text per sheet,
+             a folder as a listing). Relative paths start at the folder that holds profiles (e.g. samples/x.csv).
+          2. Hand a change over with propose_file_edit once per file: "edits" (oldText -> newText, each oldText
+             unique in the file) for small changes to an existing text file, "content" for a new file or a full
+             rewrite, or "copyFrom" to place an attachment or another readable file (xlsx and other binaries)
+             at "path", e.g. samples/<name> or profiles/<folder>/<name>.
+          3. The GUI shows the diff; the file is written only when the user approves. Never claim it is written.
+          Writable without extra steps: the profiles, pipelines and samples folders. A path outside them can be
+          proposed only if the user wrote that path in this chat, and the user must tick an extra confirmation.
+          xlsx cannot be edited as text: propose a CSV (or a pipeline script that writes Excel) instead.
+          Never use propose_file_edit for *.decision.json / *.tests.json / *.pipeline.json; use the dedicated tools.
         - Run live mode only when the user explicitly asks: it calls a real model and costs money.
 
         # Profile features to use (see get_authoring_guide for exact JSON)

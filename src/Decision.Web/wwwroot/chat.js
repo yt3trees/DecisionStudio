@@ -10,6 +10,7 @@ const chat = {
   messages: [],           // rendered items: { role, text, tools, proposal, notice, error, meta }
   proposals: new Map(),   // toolId -> proposal event
   appliedProposals: new Set(),
+  attachments: [],        // files attached to the next message: { name, size, path?, uploading?, error? }
   lastModel: null,
   turnCost: null,        // USD of the latest turn (Claude Code estimate); null when the backend reports none
   totalCost: 0,          // USD summed over every turn of this chat
@@ -161,6 +162,12 @@ function renderChatStatus() {
 function renderChatContext() {
   const el = chatEl('chatContext');
   if (!el) return;
+  renderChatContextBase(el);
+  const n = chat.attachments.filter(a => a.path).length;
+  if (n) el.textContent += ' · ' + t('chat.contextAttachments', { count: n });
+}
+
+function renderChatContextBase(el) {
   if (state.view === 'pipeline') {
     const pCtx = window.chatPipelineBridge?.getContext?.();
     if (pCtx?.pipelineKey) {
@@ -352,7 +359,7 @@ function renderChatMessages() {
   const copySvg = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="8" height="8" rx="1.8"></rect><path d="M3.5 11H3a1.5 1.5 0 01-1.5-1.5v-6A1.5 1.5 0 013 2h6a1.5 1.5 0 011.5 1.5v.5"></path></svg>';
 
   box.innerHTML = chat.messages.map((m, idx) => {
-    if (m.role === 'user') return `<div class="chat-msg chat-user">${renderChatMarkdown(m.text)}</div>`;
+    if (m.role === 'user') return `<div class="chat-msg chat-user">${renderChatMarkdown(m.text)}${m.attachments?.length ? `<div class="chat-attachments">${m.attachments.map(a => attachmentChip(a)).join('')}</div>` : ''}</div>`;
     if (m.role === 'notice') return `<div class="chat-notice">${esc(m.text)}</div>`;
     if (m.role === 'error') return `<div class="chat-notice is-error">${esc(m.text)}</div>`;
     const parts = [];
@@ -392,6 +399,7 @@ function renderChatMessages() {
 
 function proposalKindOf(p) {
   if (p?.proposalKind) return p.proposalKind;
+  if (p?.filePath) return 'file';
   if (p?.pipeline) return 'pipeline';
   if (p?.contextText != null) return 'tryInput';
   return 'profile';
@@ -400,6 +408,29 @@ function proposalKindOf(p) {
 function renderProposalCard(p) {
   const kind = proposalKindOf(p);
   const applied = chat.appliedProposals.has(p.toolId);
+
+  if (kind === 'file') {
+    const mode = p.copyFrom ? 'copy' : (p.fileEdits?.length ? 'edits' : 'content');
+    const meta = mode === 'copy'
+      ? t('chat.fileMetaCopy', { from: fileBaseName(p.copyFrom) })
+      : mode === 'edits' ? t('chat.fileMetaEdits', { count: p.fileEdits.length })
+      : t('chat.fileMetaContent', { chars: (p.fileContent || '').length });
+    return `<div class="chat-proposal${applied ? ' is-applied' : ''}">
+      <div class="chat-proposal-head">
+        <div class="chat-proposal-title"><span class="mono">${esc(p.filePath)}</span></div>
+        <span class="chat-proposal-tag">${esc(t('chat.proposalFile'))}</span>
+      </div>
+      <div class="chat-proposal-body">
+        ${p.text ? `<div class="chat-proposal-summary">${esc(p.text)}</div>` : ''}
+        <div class="chat-proposal-meta">${esc(meta)}</div>
+      </div>
+      <div class="chat-proposal-actions">
+        ${applied
+          ? `<div class="chat-proposal-done"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg>${esc(t('chat.proposalAppliedFile'))}</div>`
+          : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${jsAttr(esc(p.toolId))}')">${esc(t('chat.proposalReview'))}</button>`}
+      </div>
+    </div>`;
+  }
 
   if (kind === 'pipeline') {
     const exists = !!window.chatPipelineBridge?.exists?.(p.pipelineKey);
@@ -484,6 +515,7 @@ function lastAssistant() {
 
 function toolTarget(name, input) {
   if (!input || typeof input !== 'object') return '';
+  if (input.path) return fileBaseName(input.path);
   return input.pipelineKey || input.profileKey || input.profileId || input.folder || input.template || '';
 }
 
@@ -505,6 +537,7 @@ function editorContext() {
     pipelineDirty: !!pCtx?.dirty,
     pipeline: pCtx?.pipeline && (pCtx.dirty || !pCtx.pipelineKey) ? pCtx.pipeline : undefined,
     pipelineSelection: pCtx?.selection || null,
+    pipelineScriptDependencies: pCtx?.scriptDependencies || null,
     decisionProvider: state.providerSettings?.provider || null,
     jevDefaultModel: state.providerSettings?.jevDefaultModel || null,
     openAiDefaultModel: state.providerSettings?.openAiDefaultModel || null,
@@ -516,15 +549,19 @@ function editorContext() {
 async function sendChatMessage(textOverride) {
   if (chat.running) { showToast(t('chat.busy'), true); return; }
   const input = chatEl('chatInput');
-  const text = (textOverride ?? input.value).trim();
+  let text = (textOverride ?? input.value).trim();
+  const attachments = textOverride == null ? chat.attachments.filter(a => a.path) : [];
+  if (textOverride == null && chat.attachments.some(a => a.uploading)) { showToast(t('chat.attachUploading'), true); return; }
+  if (!text && attachments.length) text = t('chat.attachDefaultMessage');
   if (!text) return;
   const b = currentBackend();
   if (!b) return;
   input.value = '';
+  if (textOverride == null) { chat.attachments = []; renderChatAttachments(); }
   autoSizeChatInput();
   chat.view = 'chat';
   renderChatView();
-  chat.messages.push({ role: 'user', text });
+  chat.messages.push({ role: 'user', text, attachments: attachments.map(a => ({ name: a.name, size: a.size, path: a.path })) });
   const assistant = { role: 'assistant', segments: [], pending: true };
   chat.messages.push(assistant);
   renderChatMessages();
@@ -539,7 +576,8 @@ async function sendChatMessage(textOverride) {
     effort: chatEl('chatEffort').value || null,
     message: text,
     lang: getLang(),
-    editor: editorContext()
+    editor: editorContext(),
+    attachments: attachments.map(a => ({ name: a.name, path: a.path, size: a.size }))
   };
 
   let finished = false;
@@ -683,6 +721,10 @@ async function reviewChatProposal(toolId) {
   }
   if (kind === 'tryInput') {
     await reviewTryInputProposal(p);
+    return;
+  }
+  if (kind === 'file') {
+    await reviewFileProposal(p);
     return;
   }
 
@@ -829,6 +871,134 @@ function applyChatProposal(p, suite, isNewDoc) {
   showToast(t('chat.proposalApplied'));
 }
 
+/* ---------- File proposals ---------- */
+function fileBaseName(path) {
+  const s = String(path || '');
+  return s.split(/[\\/]/).filter(Boolean).pop() || s;
+}
+
+function fileProposalRequest(p) {
+  return {
+    chatId: chat.chatId,
+    path: p.filePath,
+    content: p.copyFrom || p.fileEdits?.length ? null : (p.fileContent ?? ''),
+    edits: p.fileEdits?.length ? p.fileEdits : null,
+    copyFrom: p.copyFrom || null
+  };
+}
+
+function formatBytes(n) {
+  if (n == null) return '-';
+  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`;
+}
+
+// The diff is built from the file as it is on disk now; the write is refused if the file changes after this review.
+async function reviewFileProposal(p) {
+  let plan;
+  try {
+    plan = await api('/api/chat/files/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fileProposalRequest(p)) });
+  } catch (e) {
+    showToast(t('chat.failed', { msg: e.message }), true);
+    return;
+  }
+  if (plan.error) { showToast(t('chat.fileCannotApply', { msg: plan.error }), true); return; }
+
+  const intro = t(plan.exists ? 'chat.fileIntroOverwrite' : 'chat.fileIntroCreate', { path: plan.path });
+  let body;
+  if (plan.binary || plan.before == null && plan.after == null) {
+    body = `<div class="chat-file-binary">
+      ${plan.copyFrom ? `<div>${esc(t('chat.fileCopyFrom'))}: <span class="mono">${esc(plan.copyFrom)}</span></div>` : ''}
+      <div>${esc(t('chat.fileCopyTo'))}: <span class="mono">${esc(plan.path)}</span></div>
+      <div>${esc(t('chat.fileSize'))}: ${plan.exists ? `${esc(formatBytes(plan.beforeSize))} → ` : ''}${esc(formatBytes(plan.afterSize))}</div>
+    </div>`;
+  } else {
+    if ((plan.before ?? '') === (plan.after ?? '') && plan.exists) { showToast(t('chat.proposalNoChange')); return; }
+    body = `<div class="json-diff">${buildLineDiff(plan.before ?? '', plan.after ?? '')}</div>`;
+  }
+  const warnings = (plan.warnings || []).filter(w => !/^Outside the workspace/.test(w));
+  const outside = plan.outside
+    ? `<label class="chat-file-outside"><input type="checkbox" id="chatFileOutsideConfirm"><span>${esc(t('chat.fileOutsideConfirm', { path: plan.path }))}</span></label>`
+    : '';
+  const meta = plan.encoding ? `<div class="chat-proposal-meta">${esc(plan.encoding)}</div>` : '';
+
+  openConfirmModal(t(plan.exists ? 'chat.fileTitleOverwrite' : 'chat.fileTitleCreate', { name: plan.displayPath || fileBaseName(plan.path) }), '',
+    () => applyFileProposal(p, plan), {
+      html: `<div class="json-diff-intro">${esc(intro)}</div>${body}${meta}${warnings.length ? `<ul class="chat-file-warnings">${warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${outside}`,
+      wide: true,
+      okLabel: t(plan.exists ? 'chat.fileApplyOverwrite' : 'chat.fileApplyCreate'),
+      okVariant: plan.exists || plan.outside ? 'danger' : 'primary'
+    });
+}
+
+async function applyFileProposal(p, plan) {
+  const confirmOutside = !!document.getElementById('chatFileOutsideConfirm')?.checked;
+  if (plan.outside && !confirmOutside) { showToast(t('chat.fileOutsideRequired'), true); return; }
+  const res = await fetch('/api/chat/files/apply', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...fileProposalRequest(p), expectedSha256: plan.currentSha256 || '', confirmOutside })
+  });
+  const result = await res.json().catch(() => ({}));
+  if (!res.ok || !result.ok) {
+    showToast(res.status === 409 ? t('chat.fileConflict') : t('chat.fileCannotApply', { msg: result.error || `HTTP ${res.status}` }), true);
+    return;
+  }
+  chat.appliedProposals.add(p.toolId);
+  renderChatMessages();
+  showToast(t(result.created ? 'chat.fileCreated' : 'chat.fileSaved', { path: result.displayPath || result.path }));
+}
+
+/* ---------- Attachments ---------- */
+function attachmentChip(a, idx) {
+  const removable = typeof idx === 'number';
+  const err = a.error ? ` title="${esc(a.error)}"` : (a.path ? ` title="${esc(a.path)}"` : '');
+  return `<span class="chat-attach-chip${a.uploading ? ' is-uploading' : ''}"${err}>
+    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 1.5H4a1 1 0 00-1 1v11a1 1 0 001 1h8a1 1 0 001-1V5z"></path><path d="M9.5 1.5V5H13"></path></svg>
+    <span class="chat-attach-name">${esc(a.name)}</span>
+    <span class="chat-attach-size">${a.uploading ? esc(t('chat.attachUploadingShort')) : a.error ? '⚠' : esc(formatBytes(a.size))}</span>
+    ${removable ? `<button type="button" aria-label="${esc(t('chat.attachRemove'))}" title="${esc(t('chat.attachRemove'))}" onclick="removeChatAttachment(${idx})">✕</button>` : ''}
+  </span>`;
+}
+
+function renderChatAttachments() {
+  const box = chatEl('chatAttachments');
+  if (!box) return;
+  box.classList.toggle('hidden', !chat.attachments.length);
+  box.innerHTML = chat.attachments.map((a, i) => attachmentChip(a, i)).join('');
+  renderChatContext();
+}
+
+function removeChatAttachment(idx) {
+  chat.attachments.splice(idx, 1);
+  renderChatAttachments();
+}
+window.removeChatAttachment = removeChatAttachment;
+
+async function addChatFiles(files) {
+  for (const file of Array.from(files || [])) {
+    const item = { name: file.name, size: file.size, uploading: true };
+    chat.attachments.push(item);
+    renderChatAttachments();
+    try {
+      if (file.size > 20 * 1024 * 1024) throw new Error(t('chat.attachTooLarge'));
+      const res = await fetch(`/api/chat/attachments?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      Object.assign(item, { name: data.name, size: data.size, path: data.path, uploading: false });
+    } catch (e) {
+      chat.attachments.splice(chat.attachments.indexOf(item), 1);
+      showToast(t('chat.attachFailed', { name: file.name, msg: e.message }), true);
+    }
+    renderChatAttachments();
+  }
+}
+
+function onChatFilesPicked(input) {
+  addChatFiles(input.files);
+  input.value = '';
+}
+window.onChatFilesPicked = onChatFilesPicked;
+
 /* ---------- Past chats ---------- */
 function renderChatView() {
   chatEl('chatMain').classList.toggle('hidden', chat.view !== 'chat');
@@ -875,7 +1045,7 @@ async function openChatSession(chatId) {
     for (const e of res.entries) {
       switch (e.kind) {
         case 'user':
-          chat.messages.push({ role: 'user', text: e.text });
+          chat.messages.push({ role: 'user', text: e.text, attachments: e.attachments || [] });
           assistant = null;
           break;
         case 'assistant':
@@ -905,7 +1075,11 @@ async function openChatSession(chatId) {
             pipelineKey: e.pipelineKey,
             pipeline: e.pipeline,
             contextKind: e.contextKind,
-            contextText: e.contextText
+            contextText: e.contextText,
+            filePath: e.filePath,
+            fileContent: e.fileContent,
+            fileEdits: e.fileEdits,
+            copyFrom: e.copyFrom
           };
           chat.proposals.set(e.toolId, p);
           assistant?.segments.push({ type: 'proposal', proposal: p });
@@ -1152,6 +1326,27 @@ document.addEventListener('DOMContentLoaded', () => {
   if (pipeDirtyBadge) new MutationObserver(renderChatContext).observe(pipeDirtyBadge, { attributes: true, attributeFilter: ['class'] });
   const crumb = document.getElementById('headerBreadcrumb');
   if (crumb) new MutationObserver(renderChatContext).observe(crumb, { childList: true, characterData: true, subtree: true });
+
+  // Files dropped on the drawer or pasted into the input become attachments.
+  const drawer = chatEl('chatDrawer');
+  if (drawer) {
+    let depth = 0;
+    const hasFiles = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+    drawer.addEventListener('dragenter', e => { if (!hasFiles(e)) return; e.preventDefault(); depth++; drawer.classList.add('is-dragover'); });
+    drawer.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+    drawer.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) drawer.classList.remove('is-dragover'); });
+    drawer.addEventListener('drop', e => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      drawer.classList.remove('is-dragover');
+      addChatFiles(e.dataTransfer.files);
+    });
+  }
+  input.addEventListener('paste', e => {
+    const files = e.clipboardData?.files;
+    if (files?.length) { e.preventDefault(); addChatFiles(files); }
+  });
 
   initChatResizer();
 });

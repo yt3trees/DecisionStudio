@@ -21,8 +21,11 @@ public sealed class McpServerHost
     private readonly PipelineStore _pipelineStore;
     private readonly PipelineRunStore _pipelineRunStore;
     private readonly PipelineExecutionService _pipelineService;
+    private readonly ScriptDependencyService _scriptDependencies = new();
     private readonly string _defaultMode;
     private readonly bool _chatMode;
+    private readonly string? _chatAttachmentsDir;
+    private readonly IReadOnlyList<string> _chatAllowedPaths;
 
     // Tools that the in-app chat may use. The chat never writes files: it proposes changes and
     // the user applies them in the GUI and saves there.
@@ -35,8 +38,12 @@ public sealed class McpServerHost
         PipelineStore? pipelineStore = null,
         PipelineExecutionService? pipelineService = null,
         PipelineRunStore? pipelineRunStore = null,
-        bool chatMode = false)
+        bool chatMode = false,
+        string? chatAttachmentsDir = null,
+        IReadOnlyList<string>? chatAllowedPaths = null)
     {
+        _chatAttachmentsDir = chatAttachmentsDir;
+        _chatAllowedPaths = chatAllowedPaths ?? [];
         _store = store;
         _executionService = executionService;
         _chatMode = chatMode;
@@ -131,6 +138,7 @@ public sealed class McpServerHost
                     "Decision Studio in-app chat. You cannot save files. Read profiles/pipelines with list/get tools, " +
                     "check profile drafts with test_draft_profile (mode='mock'), and hand finished edits to the user with " +
                     "propose_decision_profile, propose_decision_pipeline, or propose_try_input. " +
+                    "Read attachments and local files with read_local_file and propose file changes or placements with propose_file_edit. " +
                     "The user reviews the diff in the GUI and saves it there."
             };
         }
@@ -242,7 +250,110 @@ public sealed class McpServerHost
             }
         });
 
+        tools.Add(new JsonObject
+        {
+            ["name"] = "read_local_file",
+            ["description"] = "Reads a local file for the chat: text / CSV / JSON (decoded, with encoding and line range), xlsx (cell text per sheet), or a folder listing. Readable: the workspace (folder that holds profiles), chat attachments, and paths the user wrote in this chat. Relative paths start at the folder that holds profiles (e.g. samples/data.csv).",
+            ["inputSchema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["required"] = new JsonArray("path"),
+                ["properties"] = new JsonObject
+                {
+                    ["path"] = new JsonObject { ["type"] = "string", ["description"] = "Absolute path, or a path relative to the folder that holds profiles" },
+                    ["offsetLine"] = new JsonObject { ["type"] = "integer", ["description"] = "Text files: first line to return (default 1); use nextOffsetLine from a truncated result" },
+                    ["maxChars"] = new JsonObject { ["type"] = "integer", ["description"] = "Text files: most characters to return (default 60000, max 200000)" },
+                    ["maxRowsPerSheet"] = new JsonObject { ["type"] = "integer", ["description"] = "xlsx: most rows per sheet (default 200)" }
+                }
+            }
+        });
+
+        tools.Add(new JsonObject
+        {
+            ["name"] = "propose_file_edit",
+            ["description"] = "Hands a local file change to the user as a proposal: edit or create a text file, or place (copy) an attachment or other readable file at a path. The GUI shows the diff; the file is written only when the user approves it. Nothing is written to disk by this tool. Give exactly one of content, edits or copyFrom. Writable: the profiles, pipelines and samples folders; outside them only paths the user wrote in this chat (the user confirms). Not for *.decision.json / *.tests.json / *.pipeline.json (use the dedicated propose tools); xlsx cannot be edited as text.",
+            ["inputSchema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["required"] = new JsonArray("path", "summary"),
+                ["properties"] = new JsonObject
+                {
+                    ["path"] = new JsonObject { ["type"] = "string", ["description"] = "Target file: absolute, or relative to the folder that holds profiles (e.g. samples/orders.csv, profiles/finance/rates.csv)" },
+                    ["content"] = new JsonObject { ["type"] = "string", ["description"] = "Complete new text of the file (new file or full rewrite). The existing encoding and line breaks are kept." },
+                    ["edits"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Replacements in an existing text file, applied in order. Each oldText must occur exactly once.",
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["required"] = new JsonArray("oldText", "newText"),
+                            ["properties"] = new JsonObject
+                            {
+                                ["oldText"] = new JsonObject { ["type"] = "string" },
+                                ["newText"] = new JsonObject { ["type"] = "string" }
+                            }
+                        }
+                    },
+                    ["copyFrom"] = new JsonObject { ["type"] = "string", ["description"] = "Readable file to place at path unchanged (attachments, xlsx and other binaries)" },
+                    ["summary"] = new JsonObject { ["type"] = "string", ["description"] = "One or two sentences, in the user's language, on what changes and why" }
+                }
+            }
+        });
+
         return new JsonObject { ["tools"] = tools };
+    }
+
+    private ChatFileService ChatFiles() => new(ChatFileScope.Create(_store.RootDirectory, _pipelineStore.RootDirectory, _chatAttachmentsDir, _chatAllowedPaths));
+
+    private string HandleReadLocalFile(JsonNode? id, JsonObject args)
+    {
+        var path = args["path"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(path)) return BuildToolTextSuccess(id, "{\"error\":\"path is required\"}", isError: true);
+        try
+        {
+            var maxChars = Math.Clamp(args["maxChars"]?.GetValue<int>() ?? 60_000, 1_000, 200_000);
+            var offset = Math.Max(1, args["offsetLine"]?.GetValue<int>() ?? 1);
+            var rows = Math.Clamp(args["maxRowsPerSheet"]?.GetValue<int>() ?? 200, 1, 2_000);
+            var result = ChatFiles().Read(path, maxChars, offset, rows);
+            var json = JsonSerializer.Serialize(result, JsonOptions);
+            return BuildToolTextSuccess(id, json, isError: json.StartsWith("{\"error\"", StringComparison.Ordinal));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+    }
+
+    private string HandleProposeFileEdit(JsonNode? id, JsonObject args)
+    {
+        try
+        {
+            var request = JsonSerializer.Deserialize<ChatFileEditRequest>(args.ToJsonString(), JsonOptions) ?? new ChatFileEditRequest();
+            if (string.IsNullOrWhiteSpace(args["summary"]?.GetValue<string>()))
+                return BuildToolTextSuccess(id, "{\"error\":\"summary is required\"}", isError: true);
+            var plan = ChatFiles().Plan(request);
+            if (plan.Error is not null)
+                return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = plan.Error, path = plan.Path }, JsonOptions), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new
+            {
+                proposed = true,
+                path = plan.Path,
+                displayPath = plan.DisplayPath,
+                mode = plan.Mode,
+                exists = plan.Exists,
+                outsideWorkspace = plan.Outside,
+                binary = plan.Binary,
+                encoding = plan.Encoding,
+                size = plan.AfterSize,
+                warnings = plan.Warnings,
+                note = "Shown to the user as a proposal with a diff. Nothing is written until the user approves it in the GUI."
+            }, JsonOptions), isError: false);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
     }
 
     private static JsonObject BuildAllTools()
@@ -520,6 +631,21 @@ public sealed class McpServerHost
                         ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "Maximum entries to return (default: 20)" }
                     }
                 }
+            },
+            new JsonObject
+            {
+                ["name"] = "check_script_dependencies",
+                ["description"] = "Lists the PowerShell modules (Import-Module, #Requires, cmdlets such as Import-Excel) or Python packages (import) a pipeline script uses, and whether each is installed for the engine that runs it. Read-only: it never installs. Give either script, or pipelineKey to check the saved preprocess and post-action scripts.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject
+                    {
+                        ["engine"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("powershell", "pwsh", "python"), ["description"] = "Script engine (default powershell)" },
+                        ["script"] = new JsonObject { ["type"] = "string", ["description"] = "Script text to check" },
+                        ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Check every script of this saved pipeline instead" }
+                    }
+                }
             }
         };
 
@@ -542,6 +668,8 @@ public sealed class McpServerHost
             "propose_decision_profile" when _chatMode => await HandleProposeProfileAsync(id, args, cancellationToken),
             "propose_decision_pipeline" when _chatMode => HandleProposePipeline(id, args),
             "propose_try_input" when _chatMode => HandleProposeTryInput(id, args),
+            "read_local_file" when _chatMode => HandleReadLocalFile(id, args),
+            "propose_file_edit" when _chatMode => HandleProposeFileEdit(id, args),
             "get_authoring_guide" => HandleGetAuthoringGuide(id, args),
             "list_decision_profiles" => HandleListProfiles(id, args),
             "get_decision_profile" => HandleGetProfile(id, args),
@@ -555,6 +683,7 @@ public sealed class McpServerHost
             "save_decision_pipeline" => HandleSavePipeline(id, args),
             "run_decision_pipeline" => await HandleRunPipelineAsync(id, args, cancellationToken),
             "list_pipeline_runs" => HandleListPipelineRuns(id, args),
+            "check_script_dependencies" => await HandleCheckScriptDependenciesAsync(id, args, cancellationToken),
             _ => BuildError(id, -32602, $"Unknown tool: {toolName}")
         };
     }
@@ -901,6 +1030,7 @@ public sealed class McpServerHost
                     variables = "$InputFolder, $InputFiles, $InputRecords (Python: InputFolder, InputFiles, InputRecords, assign output_records = [...])",
                     output = "Emit PSCustomObject / dict objects. Use {{fieldName}} placeholders in preprocess.contextTemplate so only minimal fields are sent to the AI.",
                     postActions = "trigger: 'route' | 'complete', actionType: 'none' | 'profile' | 'script', executionMode: 'batch' | 'per-item'. Scripts default to requireConfirmation=true. Optional note is a memo shown on the canvas (see memos).",
+                    libraries = "A script that needs a PowerShell module (ImportExcel for Import-Excel / Open-ExcelPackage) or a Python package (openpyxl, pandas) only runs where it is installed. check_script_dependencies reports what is missing; the GUI script editor shows a libraries bar with an Install button (Install-Module -Scope CurrentUser / python -m pip install). Excel COM needs Excel itself but no module.",
                     concurrency = $"Optional top-level integer: how many records the decision step (and chained profiles) judge at the same time. Omit for the default ({PipelineConcurrency.Default}); clamped to 1..{PipelineConcurrency.Max}. Raise it for large batches on fast decision models such as Jev; lower it when the decision API returns rateLimited errors. Records stay in input order in the saved run."
                 },
                 samplePipeline = new
@@ -922,6 +1052,25 @@ public sealed class McpServerHost
                     {
                         new { id = "act-1", trigger = "route", routeId = "review", actionType = "profile", targetProfileKey = "security/agent-safety-gate-ja" }
                     }
+                }
+            },
+            localFiles = new
+            {
+                summary = "In-app chat only: read_local_file reads text/CSV/JSON (decoded), xlsx (cell text) and folder listings; propose_file_edit proposes a file change that the user approves in a diff dialog before anything is written.",
+                readable = "The folder that holds profiles (except .git, bin, obj, node_modules), chat attachments, and absolute paths the user wrote in the chat.",
+                writable = "profiles/, pipelines/ and samples/ (relative paths start at the folder that holds profiles). Outside them only paths the user wrote in the chat, with an extra confirmation by the user.",
+                modes = new[]
+                {
+                    "edits: [{ oldText, newText }] small replacements in an existing text file (each oldText unique)",
+                    "content: the whole text of a new file or a full rewrite (existing encoding and line breaks are kept; new .ps1/.csv files get UTF-8 with BOM)",
+                    "copyFrom: place an attachment or another readable file (xlsx, images, any binary) at path unchanged"
+                },
+                rules = new[]
+                {
+                    "Profiles, unit tests and pipelines (*.decision.json, *.tests.json, *.pipeline.json) are never edited as files: use propose_decision_profile / propose_decision_pipeline.",
+                    "xlsx cannot be edited as text. Propose a CSV, or a pipeline post-action script that writes Excel.",
+                    "Attachments are read-only; place them in the workspace with copyFrom (e.g. samples/<name> or profiles/<folder>/<name>).",
+                    "Overwriting needs the user's approval of the diff; the write is refused if the file changed after the review."
                 }
             },
             templates = selectedTemplates
@@ -1463,6 +1612,47 @@ public sealed class McpServerHost
         var limit = args["limit"]?.GetValue<int>() ?? 20;
         var summaries = _pipelineRunStore.ListSummaries(key, limit);
         return BuildToolTextSuccess(id, JsonSerializer.Serialize(summaries, JsonOptions), isError: false);
+    }
+
+    private async Task<string> HandleCheckScriptDependenciesAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)
+    {
+        var scripts = new List<(string Where, string Engine, string Script)>();
+        var pipelineKey = args["pipelineKey"]?.GetValue<string>();
+        if (!string.IsNullOrWhiteSpace(pipelineKey))
+        {
+            var pipeline = _pipelineStore.GetPipeline(pipelineKey)?.Pipeline;
+            if (pipeline is null) return BuildToolTextSuccess(id, $"Pipeline not found: {pipelineKey}", isError: true);
+            if (pipeline.Preprocess is { Enabled: true } pre && !string.IsNullOrWhiteSpace(pre.Script))
+            {
+                scripts.Add(("preprocess", pre.Engine, pre.Script));
+            }
+            void Walk(IEnumerable<PipelinePostActionDef> actions, string prefix)
+            {
+                foreach (var a in actions)
+                {
+                    if (a.ActionType == "script" && !string.IsNullOrWhiteSpace(a.Script)) scripts.Add(($"{prefix}{a.Id}", a.ScriptEngine, a.Script));
+                    Walk(a.PostActions, $"{prefix}{a.Id}/");
+                }
+            }
+            Walk(pipeline.PostActions, "postActions/");
+        }
+        else
+        {
+            scripts.Add(("script", args["engine"]?.GetValue<string>() ?? "powershell", args["script"]?.GetValue<string>() ?? string.Empty));
+        }
+
+        var results = new List<object>();
+        foreach (var (where, engine, script) in scripts)
+        {
+            var check = await _scriptDependencies.CheckAsync(engine, script, refresh: false, cancellationToken);
+            results.Add(new { where, engine = check.Engine, dependencies = check.Dependencies, missingCount = check.MissingCount, errorMessage = check.ErrorMessage });
+        }
+        var payload = new
+        {
+            scripts = results,
+            note = "Missing libraries are installed by the user with the Install button on the libraries bar above the script in the GUI script editor. Do not try to install them yourself."
+        };
+        return BuildToolTextSuccess(id, JsonSerializer.Serialize(payload, JsonOptions), isError: false);
     }
 
     private static string BuildToolTextSuccess(JsonNode? id, string text, bool isError)

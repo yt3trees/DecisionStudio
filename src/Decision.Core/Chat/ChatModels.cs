@@ -29,6 +29,11 @@ public sealed class ChatEvent
     [JsonPropertyName("pipeline")] public JsonElement? Pipeline { get; init; }
     [JsonPropertyName("contextKind")] public string? ContextKind { get; init; }
     [JsonPropertyName("contextText")] public string? ContextText { get; init; }
+    /// <summary>File proposals: target path as the model wrote it, and one of content / edits / copyFrom.</summary>
+    [JsonPropertyName("filePath")] public string? FilePath { get; init; }
+    [JsonPropertyName("fileContent")] public string? FileContent { get; init; }
+    [JsonPropertyName("fileEdits")] public JsonElement? FileEdits { get; init; }
+    [JsonPropertyName("copyFrom")] public string? CopyFrom { get; init; }
 
     public static ChatEvent TextDelta(string text) => new() { Type = "text", Text = text };
     public static ChatEvent Error(string message) => new() { Type = "error", Text = message };
@@ -94,7 +99,19 @@ public static class ChatToolNames
         "list_decision_pipelines",
         "get_decision_pipeline",
         "list_pipeline_runs",
-        "propose_decision_pipeline"
+        "check_script_dependencies",
+        "propose_decision_pipeline",
+        "read_local_file",
+        "propose_file_edit"
+    ];
+
+    /// <summary>Tools whose validated arguments become a proposal card in the GUI.</summary>
+    public static readonly string[] ProposalTools =
+    [
+        "propose_decision_profile",
+        "propose_decision_pipeline",
+        "propose_try_input",
+        "propose_file_edit"
     ];
 
     /// <summary>Strips the backend prefix: Claude uses mcp__decision-studio__name, Copilot decision-studio-name.</summary>

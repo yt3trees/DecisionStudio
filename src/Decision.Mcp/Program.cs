@@ -7,6 +7,8 @@ string? profilesArg = null;
 string? pipelinesArg = null;
 var defaultMode = Environment.GetEnvironmentVariable("DECISION_MODE") ?? "live";
 var chatMode = false;
+string? chatAttachments = null;
+var chatAllowed = new List<string>();
 
 for (var i = 0; i < args.Length; i++)
 {
@@ -21,6 +23,14 @@ for (var i = 0; i < args.Length; i++)
     else if (args[i] is "--mode" or "-m" && i + 1 < args.Length)
     {
         defaultMode = args[++i];
+    }
+    else if (args[i] is "--chat-attachments" && i + 1 < args.Length)
+    {
+        chatAttachments = args[++i];
+    }
+    else if (args[i] is "--chat-allow" && i + 1 < args.Length)
+    {
+        chatAllowed.Add(args[++i]);
     }
     else if (args[i] is "--chat")
     {
@@ -39,7 +49,7 @@ var settingsStore = new UserSettingsStore();
 await using var liveBackend = RoutingDecisionBackend.CreateDefault(settingsStore);
 var service = new DecisionExecutionService(store, liveBackend);
 var pipelineService = new PipelineExecutionService(store, service, pipelineStore, pipelineRunStore, scriptService);
-var server = new McpServerHost(store, service, defaultMode, pipelineStore, pipelineService, pipelineRunStore, chatMode);
+var server = new McpServerHost(store, service, defaultMode, pipelineStore, pipelineService, pipelineRunStore, chatMode, chatAttachments, chatAllowed);
 
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>

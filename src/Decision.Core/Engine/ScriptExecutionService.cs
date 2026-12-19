@@ -599,7 +599,7 @@ $Record = if ($InputRecords.Count -gt 0) { $InputRecords[0] } else { $null }
         return (psExe, $"-NoProfile -ExecutionPolicy Bypass -File \"{psPath}\"");
     }
 
-    private static string ResolvePowerShellExecutable(string engine)
+    internal static string ResolvePowerShellExecutable(string engine)
     {
         if (engine == "pwsh")
         {
@@ -614,7 +614,7 @@ $Record = if ($InputRecords.Count -gt 0) { $InputRecords[0] } else { $null }
         return FindExecutableOnPath(["pwsh", "powershell"]) ?? "pwsh";
     }
 
-    private static string ResolvePythonExecutable()
+    internal static string ResolvePythonExecutable()
     {
         return FindExecutableOnPath(["python.exe", "python", "python3.exe", "python3", "py.exe"]) ?? "python";
     }

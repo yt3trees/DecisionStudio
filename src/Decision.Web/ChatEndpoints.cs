@@ -146,6 +146,77 @@ public static class ChatEndpoints
         });
 
         chat.MapGet("/log-folder", (ChatLogStore logs) => Results.Ok(new { path = logs.Directory }));
+
+        // ---- Local files: attachments, diff preview, approved writes ----
+        chat.MapPost("/attachments", async (HttpContext http, string? name, ChatService service) =>
+        {
+            const long maxBytes = 20L * 1024 * 1024;
+            // A non-simple content type makes browsers send a CORS preflight, so other web pages cannot drop files here.
+            if (!string.Equals(http.Request.ContentType?.Split(';')[0].Trim(), "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest(new { error = "Send the file as application/octet-stream." });
+            if (http.Request.ContentLength is > maxBytes) return Results.BadRequest(new { error = "The file is larger than 20 MB." });
+            var fileName = SafeFileName(name);
+            if (fileName is null) return Results.BadRequest(new { error = "A file name is required." });
+            var folder = Path.Combine(service.AttachmentsDirectory, $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}");
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, fileName);
+            long size;
+            await using (var fs = File.Create(path))
+            {
+                var buffer = new byte[81920];
+                size = 0;
+                int read;
+                while ((read = await http.Request.Body.ReadAsync(buffer, http.RequestAborted)) > 0)
+                {
+                    size += read;
+                    if (size > maxBytes) break;
+                    await fs.WriteAsync(buffer.AsMemory(0, read), http.RequestAborted);
+                }
+            }
+            if (size > maxBytes)
+            {
+                try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+                return Results.BadRequest(new { error = "The file is larger than 20 MB." });
+            }
+            return Results.Ok(new ChatAttachment { Name = fileName, Path = path, Size = size });
+        });
+
+        chat.MapPost("/files/preview", (ChatFileEditRequest req, ChatService service, DecisionProfileStore store, PipelineStore pipelines) =>
+        {
+            var plan = FilesFor(req, service, store, pipelines).Plan(req);
+            return Results.Ok(plan);
+        });
+
+        chat.MapPost("/files/apply", (ChatFileEditRequest req, ChatService service, DecisionProfileStore store, PipelineStore pipelines) =>
+        {
+            ChatFileApplyResult result;
+            try
+            {
+                result = FilesFor(req, service, store, pipelines).Apply(req);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Results.Json(new ChatFileApplyResult { Error = ex.Message }, statusCode: 500);
+            }
+            if (result.Ok && ChatLogStore.IsValidChatId(req.ChatId) && service.Logs.GetSummary(req.ChatId!) is not null)
+            {
+                service.Logs.Append(req.ChatId!, new { kind = "fileWrite", path = result.Path, created = result.Created, bytes = result.Bytes });
+            }
+            return result.Ok ? Results.Ok(result) : Results.Json(result, statusCode: result.Conflict ? 409 : 400);
+        });
+    }
+
+    private static ChatFileService FilesFor(ChatFileEditRequest req, ChatService service, DecisionProfileStore store, PipelineStore pipelines) =>
+        new(ChatFileScope.Create(store.RootDirectory, pipelines.RootDirectory, service.AttachmentsDirectory, service.MentionedPaths(req.ChatId)));
+
+    private static string? SafeFileName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var file = Path.GetFileName(name.Replace('\\', '/').Split('/').Last()).Trim();
+        foreach (var c in Path.GetInvalidFileNameChars()) file = file.Replace(c, '_');
+        file = file.Trim('.', ' ');
+        if (file.Length == 0) return null;
+        return file.Length > 120 ? file[^120..] : file;
     }
 
     private static async Task WriteEventAsync(HttpContext http, ChatEvent ev)

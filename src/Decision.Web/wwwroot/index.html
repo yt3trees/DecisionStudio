@@ -1587,6 +1587,7 @@
           </button>
         </div>
         <div id="pipeCodeEditorVars" class="pipe-editor-vars"></div>
+        <div id="pipeCodeEditorDeps" class="pipe-editor-deps hidden" role="status" aria-live="polite"></div>
         <div id="pipeCodeEditorStage" class="pipe-editor-stage">
           <div class="pipe-editor-code-pane">
             <div id="pipeCodeEditorFindBar" class="pipe-find-bar hidden" role="search">
@@ -1732,12 +1733,17 @@
       <div class="chat-composer">
         <div id="chatSlashMenu" class="chat-slash-menu hidden" role="listbox" aria-label="Commands"></div>
         <div id="chatContext" class="chat-context"></div>
+        <div id="chatAttachments" class="chat-attachments hidden"></div>
+        <input id="chatFileInput" type="file" multiple class="hidden" onchange="onChatFilesPicked(this)">
         <div class="chat-composer-box">
           <textarea id="chatInput" rows="2" placeholder="Message or type / for commands..." data-i18n-placeholder="chat.placeholder"></textarea>
           <div class="chat-composer-bar">
             <div class="chat-composer-left">
               <button id="chatSlashBtn" class="chat-pill-icon" type="button" title="Commands (/)" aria-label="Commands" onclick="toggleChatSlashMenu()">
                 <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10.5 2.5L5.5 13.5"></path></svg>
+              </button>
+              <button id="chatAttachBtn" class="chat-pill-icon" type="button" title="Attach files" aria-label="Attach files" data-i18n-title="chat.attach" data-i18n-aria-label="chat.attach" onclick="document.getElementById('chatFileInput').click()">
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5l-5.6 5.6a3.4 3.4 0 01-4.8-4.8l5.9-5.9a2.3 2.3 0 013.2 3.2L6.4 11.4a1.1 1.1 0 01-1.6-1.6l5.3-5.3"></path></svg>
               </button>
               <span class="chat-composer-hint mono">Ctrl+Enter</span>
             </div>

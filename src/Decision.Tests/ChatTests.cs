@@ -536,8 +536,397 @@ public sealed class ChatTests : IDisposable
         Assert.Contains("\"foundry:<deployment>\"", prompt);
     }
 
+    // ---------------------------------------------------------------- local files (read_local_file / propose_file_edit)
+
+    private readonly string _outsideDirectory = Path.Combine(Path.GetTempPath(), "decision-chat-outside-" + Guid.NewGuid().ToString("N"));
+    private string SamplesDir => Path.Combine(_tempDirectory, "samples");
+    private string AttachDir => Path.Combine(ChatDir, "attachments");
+
+    private McpServerHost CreateFileHost(string? attachmentsDir = null, params string[] allowed)
+    {
+        var store = new DecisionProfileStore(ProfilesDir);
+        var backend = new MockDecisionBackend();
+        return new McpServerHost(store, new DecisionExecutionService(store, backend, backend), defaultMode: "mock", chatMode: true,
+            chatAttachmentsDir: attachmentsDir, chatAllowedPaths: allowed);
+    }
+
+    private static async Task<(bool IsError, JsonElement Payload)> ToolAsync(McpServerHost host, string name, object args)
+    {
+        var res = await SendAsync(host, Call(name, args));
+        var result = res.GetProperty("result");
+        return (result.GetProperty("isError").GetBoolean(), ToolPayload(res));
+    }
+
+    private static byte[] BuildXlsx() => SimpleXlsxExporter.ExportTable("Orders", ["id", "name"],
+        new List<IReadOnlyList<object?>> { new object?[] { "A-1", "Widget" }, new object?[] { "A-2", "Gadget" } });
+
+    private static Encoding ShiftJis()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        return Encoding.GetEncoding(932);
+    }
+
+    [Fact]
+    public async Task ToolList_FileToolsOnlyInChatMode()
+    {
+        var chat = await SendAsync(CreateHost(chatMode: true), new { jsonrpc = "2.0", id = 1, method = "tools/list" });
+        var chatNames = chat.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToList();
+        Assert.Contains("read_local_file", chatNames);
+        Assert.Contains("propose_file_edit", chatNames);
+
+        var normal = await SendAsync(CreateHost(chatMode: false), new { jsonrpc = "2.0", id = 1, method = "tools/list" });
+        var normalNames = normal.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToList();
+        Assert.DoesNotContain("read_local_file", normalNames);
+        Assert.DoesNotContain("propose_file_edit", normalNames);
+        Assert.Contains("read_local_file", ChatToolNames.AllowedChatTools);
+        Assert.Contains("propose_file_edit", ChatToolNames.AllowedChatTools);
+        Assert.Contains("propose_file_edit", ChatToolNames.ProposalTools);
+    }
+
+    [Fact]
+    public async Task ReadLocalFile_ReadsTextCsvFolderAndXlsx_AndEnforcesScope()
+    {
+        Directory.CreateDirectory(SamplesDir);
+        Directory.CreateDirectory(_outsideDirectory);
+        File.WriteAllText(Path.Combine(SamplesDir, "utf8.csv"), "id,名前\n1,りんご\n", new UTF8Encoding(false));
+        File.WriteAllBytes(Path.Combine(SamplesDir, "sjis.csv"), ShiftJis().GetBytes("id,名前\r\n1,みかん\r\n"));
+        File.WriteAllBytes(Path.Combine(SamplesDir, "orders.xlsx"), BuildXlsx());
+        var outsideFile = Path.Combine(_outsideDirectory, "secret.txt");
+        File.WriteAllText(outsideFile, "outside-content");
+        Directory.CreateDirectory(AttachDir);
+        File.WriteAllText(Path.Combine(AttachDir, "att.txt"), "attached-content");
+
+        var host = CreateFileHost(AttachDir);
+
+        var utf8 = await ToolAsync(host, "read_local_file", new { path = "samples/utf8.csv" });
+        Assert.False(utf8.IsError);
+        Assert.Equal("text", utf8.Payload.GetProperty("kind").GetString());
+        Assert.Equal("utf-8", utf8.Payload.GetProperty("encoding").GetString());
+        Assert.Contains("りんご", utf8.Payload.GetProperty("text").GetString());
+
+        var sjis = await ToolAsync(host, "read_local_file", new { path = Path.Combine(SamplesDir, "sjis.csv") });
+        Assert.False(sjis.IsError);
+        Assert.Equal("shift_jis", sjis.Payload.GetProperty("encoding").GetString());
+        Assert.Equal("CRLF", sjis.Payload.GetProperty("newLine").GetString());
+        Assert.Contains("みかん", sjis.Payload.GetProperty("text").GetString());
+
+        var folder = await ToolAsync(host, "read_local_file", new { path = "samples" });
+        Assert.False(folder.IsError);
+        Assert.Equal("folder", folder.Payload.GetProperty("kind").GetString());
+        var names = folder.Payload.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("name").GetString()).ToList();
+        Assert.Contains("utf8.csv", names);
+        Assert.Contains("orders.xlsx", names);
+
+        var xlsx = await ToolAsync(host, "read_local_file", new { path = "samples/orders.xlsx" });
+        Assert.False(xlsx.IsError);
+        Assert.Equal("xlsx", xlsx.Payload.GetProperty("kind").GetString());
+        var sheet = Assert.Single(xlsx.Payload.GetProperty("sheets").EnumerateArray());
+        Assert.Equal("Orders", sheet.GetProperty("name").GetString());
+        var sheetText = sheet.GetProperty("rows").GetRawText();
+        Assert.Contains("Widget", sheetText);
+        Assert.Contains("Gadget", sheetText);
+
+        var att = await ToolAsync(host, "read_local_file", new { path = Path.Combine(AttachDir, "att.txt") });
+        Assert.False(att.IsError);
+        Assert.Contains("attached-content", att.Payload.GetProperty("text").GetString());
+
+        var denied = await ToolAsync(host, "read_local_file", new { path = outsideFile });
+        Assert.True(denied.IsError);
+        Assert.DoesNotContain("outside-content", denied.Payload.GetRawText());
+
+        var allowedHost = CreateFileHost(AttachDir, outsideFile);
+        var allowed = await ToolAsync(allowedHost, "read_local_file", new { path = outsideFile });
+        Assert.False(allowed.IsError);
+        Assert.Contains("outside-content", allowed.Payload.GetProperty("text").GetString());
+
+        var gitDir = Path.Combine(_tempDirectory, ".git");
+        Directory.CreateDirectory(gitDir);
+        File.WriteAllText(Path.Combine(gitDir, "config"), "x");
+        Assert.True((await ToolAsync(host, "read_local_file", new { path = Path.Combine(gitDir, "config") })).IsError);
+    }
+
+    [Fact]
+    public async Task ProposeFileEdit_ValidatesWithoutWritingToDisk()
+    {
+        Directory.CreateDirectory(SamplesDir);
+        Directory.CreateDirectory(_outsideDirectory);
+        Directory.CreateDirectory(AttachDir);
+        File.WriteAllText(Path.Combine(SamplesDir, "edit.txt"), "alpha\nbeta\nbeta\n");
+        File.WriteAllBytes(Path.Combine(AttachDir, "book.xlsx"), BuildXlsx());
+        var outsideTarget = Path.Combine(_outsideDirectory, "out.csv");
+
+        var host = CreateFileHost(AttachDir);
+
+        var created = await ToolAsync(host, "propose_file_edit", new { path = "samples/x.csv", content = "a,b\n1,2\n", summary = "new csv" });
+        Assert.False(created.IsError);
+        Assert.True(created.Payload.GetProperty("proposed").GetBoolean());
+        Assert.False(created.Payload.GetProperty("exists").GetBoolean());
+        Assert.False(created.Payload.GetProperty("outsideWorkspace").GetBoolean());
+        Assert.False(File.Exists(Path.Combine(SamplesDir, "x.csv")));
+
+        var ok = await ToolAsync(host, "propose_file_edit", new { path = "samples/edit.txt", edits = new[] { new { oldText = "alpha", newText = "ALPHA" } }, summary = "edit" });
+        Assert.False(ok.IsError);
+        Assert.Equal("alpha\nbeta\nbeta\n", File.ReadAllText(Path.Combine(SamplesDir, "edit.txt")));
+
+        var missing = await ToolAsync(host, "propose_file_edit", new { path = "samples/edit.txt", edits = new[] { new { oldText = "gamma", newText = "g" } }, summary = "edit" });
+        Assert.True(missing.IsError);
+        var twice = await ToolAsync(host, "propose_file_edit", new { path = "samples/edit.txt", edits = new[] { new { oldText = "beta", newText = "b" } }, summary = "edit" });
+        Assert.True(twice.IsError);
+
+        Assert.True((await ToolAsync(host, "propose_file_edit", new { path = "profiles/a/b.decision.json", content = "{}", summary = "s" })).IsError);
+        Assert.True((await ToolAsync(host, "propose_file_edit", new { path = "pipelines/a/b.pipeline.json", content = "{}", summary = "s" })).IsError);
+        Assert.True((await ToolAsync(host, "propose_file_edit", new { path = "samples/.git/hook.txt", content = "x", summary = "s" })).IsError);
+        Assert.True((await ToolAsync(host, "propose_file_edit", new { path = outsideTarget, content = "x", summary = "s" })).IsError);
+        Assert.True((await ToolAsync(host, "propose_file_edit", new { path = "samples/y.csv", content = "x" })).IsError); // no summary
+        Assert.True((await ToolAsync(host, "propose_file_edit", new { path = "samples/y.csv", content = "x", copyFrom = "samples/edit.txt", summary = "s" })).IsError); // two modes
+
+        var outsideAllowedHost = CreateFileHost(AttachDir, outsideTarget);
+        var outside = await ToolAsync(outsideAllowedHost, "propose_file_edit", new { path = outsideTarget, content = "x", summary = "s" });
+        Assert.False(outside.IsError);
+        Assert.True(outside.Payload.GetProperty("outsideWorkspace").GetBoolean());
+        Assert.False(File.Exists(outsideTarget));
+
+        var copy = await ToolAsync(host, "propose_file_edit", new { path = "profiles/finance/a.xlsx", copyFrom = Path.Combine(AttachDir, "book.xlsx"), summary = "place" });
+        Assert.False(copy.IsError);
+        Assert.Equal("copy", copy.Payload.GetProperty("mode").GetString());
+        Assert.True(copy.Payload.GetProperty("binary").GetBoolean());
+        Assert.False(Directory.Exists(Path.Combine(ProfilesDir, "finance")));
+
+        var intoAttachments = await ToolAsync(host, "propose_file_edit", new { path = Path.Combine(AttachDir, "new.txt"), content = "x", summary = "s" });
+        Assert.True(intoAttachments.IsError);
+        Assert.False(File.Exists(Path.Combine(AttachDir, "new.txt")));
+    }
+
+    [Fact]
+    public void ChatFileService_Apply_GuardsOverwritesAndKeepsEncoding()
+    {
+        Directory.CreateDirectory(SamplesDir);
+        Directory.CreateDirectory(_outsideDirectory);
+        var service = new ChatFileService(ChatFileScope.Create(ProfilesDir, PipelineStore.DefaultDirectoryFor(ProfilesDir), AttachDir));
+
+        // New file: expectedSha256 "" writes it.
+        var created = service.Apply(new ChatFileEditRequest { Path = "samples/new.txt", Content = "hello\n", ExpectedSha256 = "" });
+        Assert.True(created.Ok, created.Error);
+        Assert.True(created.Created);
+        Assert.Equal("hello\n", File.ReadAllText(Path.Combine(SamplesDir, "new.txt")));
+
+        // Existing Shift_JIS + CRLF file.
+        var target = Path.Combine(SamplesDir, "sjis.csv");
+        var original = ShiftJis().GetBytes("名前,値\r\nあ,1\r\n");
+        File.WriteAllBytes(target, original);
+        var req = new ChatFileEditRequest { Path = "samples/sjis.csv", Content = "名前,値\nい,2\n" };
+
+        var noSha = service.Apply(req);
+        Assert.False(noSha.Ok);
+        Assert.NotNull(noSha.Error);
+        Assert.Equal(original, File.ReadAllBytes(target));
+
+        req.ExpectedSha256 = "";
+        var emptySha = service.Apply(req);
+        Assert.False(emptySha.Ok);
+        Assert.True(emptySha.Conflict);
+        Assert.Equal(original, File.ReadAllBytes(target));
+
+        req.ExpectedSha256 = ChatFileService.Sha256Hex([1, 2, 3]);
+        var stale = service.Apply(req);
+        Assert.False(stale.Ok);
+        Assert.True(stale.Conflict);
+        Assert.Equal(original, File.ReadAllBytes(target));
+
+        req.ExpectedSha256 = ChatFileService.Sha256Hex(original);
+        var good = service.Apply(req);
+        Assert.True(good.Ok, good.Error);
+        Assert.False(good.Created);
+        Assert.Equal(ShiftJis().GetBytes("名前,値\r\nい,2\r\n"), File.ReadAllBytes(target));
+        Assert.Empty(Directory.GetFiles(SamplesDir, "*.tmp"));
+
+        // Outside the workspace: only for a path the user wrote, and only with confirmation.
+        var outside = Path.Combine(_outsideDirectory, "o.txt");
+        var withMention = new ChatFileService(ChatFileScope.Create(ProfilesDir, null, AttachDir, [outside]));
+        var unconfirmed = withMention.Apply(new ChatFileEditRequest { Path = outside, Content = "x", ExpectedSha256 = "" });
+        Assert.False(unconfirmed.Ok);
+        Assert.False(File.Exists(outside));
+        var confirmed = withMention.Apply(new ChatFileEditRequest { Path = outside, Content = "x", ExpectedSha256 = "", ConfirmOutside = true });
+        Assert.True(confirmed.Ok, confirmed.Error);
+        Assert.True(File.Exists(outside));
+
+        var notMentioned = service.Apply(new ChatFileEditRequest { Path = Path.Combine(_outsideDirectory, "p.txt"), Content = "x", ExpectedSha256 = "", ConfirmOutside = true });
+        Assert.False(notMentioned.Ok);
+    }
+
+    [Fact]
+    public void ChatFileScope_ExtractPaths_HandlesQuotesJapaneseSuffixAndPlainText()
+    {
+        Directory.CreateDirectory(Path.Combine(_tempDirectory, "data"));
+        var xlsx = Path.Combine(_tempDirectory, "data", "a.xlsx");
+        File.WriteAllBytes(xlsx, BuildXlsx());
+
+        var trimmed = ChatFileScope.ExtractPaths($"{xlsx}を読んで");
+        Assert.Equal([xlsx], trimmed);
+
+        var quoted = ChatFileScope.ExtractPaths("見て \"C:\\my data\\file name.csv\" お願い");
+        Assert.Equal(["C:\\my data\\file name.csv"], quoted);
+
+        Assert.Empty(ChatFileScope.ExtractPaths("just a sentence about samples/x.csv and nothing absolute"));
+        Assert.Empty(ChatFileScope.ExtractPaths(null));
+        Assert.Empty(ChatFileScope.ExtractPaths("   "));
+    }
+
+    [Fact]
+    public void BuildPrompt_AttachmentsBlock_AndSystemPromptMentionsFileTools()
+    {
+        var with = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "see file",
+            Attachments = [new ChatAttachment { Name = "data.csv", Path = "C:\\chat\\attachments\\x\\data.csv", Size = 2048 }]
+        });
+        Assert.Contains("[Attachments]", with);
+        Assert.Contains("data.csv", with);
+        Assert.Contains("2 KB", with);
+        Assert.Contains("C:\\chat\\attachments\\x\\data.csv", with);
+
+        var without = ChatService.BuildPrompt(new ChatSendRequest { Message = "see file" });
+        Assert.DoesNotContain("[Attachments]", without);
+
+        var system = ChatService.BuildSystemPrompt();
+        Assert.Contains("read_local_file", system);
+        Assert.Contains("propose_file_edit", system);
+    }
+
+    private sealed class CapturingBackend : IChatAgentBackend
+    {
+        public ChatTurnRequest? Last { get; private set; }
+        public string Id => "fake";
+        public Task<ChatBackendStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ChatBackendStatus { Id = Id, Name = Id, Available = true });
+        public Task<IReadOnlyList<ChatModelInfo>> ListModelsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ChatModelInfo>>([]);
+        public async IAsyncEnumerable<ChatEvent> RunTurnAsync(ChatTurnRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            Last = request;
+            await Task.Yield();
+            yield return new ChatEvent { Type = "done", Ok = true };
+        }
+    }
+
+    [Fact]
+    public async Task ChatService_PassesAttachmentsDirAndMentionedPathsToMcpLaunch()
+    {
+        var backend = new CapturingBackend();
+        var logs = new ChatLogStore(ChatDir);
+        var service = new ChatService([backend], logs, () => new McpLaunchSpec("mcp", ["--chat"]), Path.Combine(ChatDir, "work"));
+        var outsideFile = Path.Combine(_outsideDirectory, "data file.csv");
+
+        await foreach (var _ in service.SendAsync(new ChatSendRequest { Backend = "fake", Message = $"読んで \"{outsideFile}\" お願いします" })) { }
+
+        var args = backend.Last!.Mcp.Args.ToList();
+        Assert.Equal("--chat", args[0]);
+        var ai = args.IndexOf("--chat-attachments");
+        Assert.True(ai >= 0);
+        Assert.Equal(service.AttachmentsDirectory, args[ai + 1]);
+        var li = args.IndexOf("--chat-allow");
+        Assert.True(li >= 0);
+        Assert.Equal(ChatFileScope.Normalize(outsideFile), args[li + 1]);
+
+        // A turn without any absolute path adds no --chat-allow.
+        await foreach (var _ in service.SendAsync(new ChatSendRequest { Backend = "fake", Message = "no paths here" })) { }
+        Assert.DoesNotContain("--chat-allow", backend.Last!.Mcp.Args);
+        Assert.Contains("--chat-attachments", backend.Last.Mcp.Args);
+    }
+
+    [Fact]
+    public async Task FileEndpoints_UploadProposePreviewApplyFlow()
+    {
+        Directory.CreateDirectory(ProfilesDir);
+        Directory.CreateDirectory(_outsideDirectory);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
+            .UseSetting("ProfilesDir", ProfilesDir)
+            .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl"))
+            .UseSetting("ChatDir", ChatDir)
+            .UseSetting("Chat:EnableMock", "true"));
+        using var client = factory.CreateClient();
+
+        var csvBytes = new UTF8Encoding(false).GetBytes("id,名前\n1,りんご\n");
+        using var plainContent = new StringContent("id,name\n", Encoding.UTF8, "text/plain");
+        using var plainUpload = await client.PostAsync("/api/chat/attachments?name=plain.csv", plainContent);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, plainUpload.StatusCode);
+
+        using var uploadContent = new ByteArrayContent(csvBytes);
+        uploadContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        using var upload = await client.PostAsync("/api/chat/attachments?name=data.csv", uploadContent);
+        upload.EnsureSuccessStatusCode();
+        var att = await upload.Content.ReadFromJsonAsync<JsonElement>();
+        var attPath = att.GetProperty("path").GetString()!;
+        Assert.Equal("data.csv", att.GetProperty("name").GetString());
+        Assert.Equal(csvBytes.Length, att.GetProperty("size").GetInt64());
+        Assert.True(ChatFileScope.IsUnder(Path.GetFullPath(attPath), Path.GetFullPath(AttachDir)));
+        Assert.Equal(csvBytes, File.ReadAllBytes(attPath));
+
+        using var noName = await client.PostAsync("/api/chat/attachments", new ByteArrayContent(csvBytes));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, noName.StatusCode);
+
+        var events = await SendChatAsync(client, new
+        {
+            backend = "mock",
+            message = "please propose-file",
+            attachments = new[] { new { name = "data.csv", path = attPath, size = csvBytes.Length } }
+        });
+        var chatId = events[0].GetProperty("chatId").GetString()!;
+        var proposal = Assert.Single(events, e => e.GetProperty("type").GetString() == "proposal");
+        Assert.Equal("file", proposal.GetProperty("proposalKind").GetString());
+        Assert.Equal("samples/chat-mock/data.csv", proposal.GetProperty("filePath").GetString());
+        Assert.Equal(Path.GetFullPath(attPath), Path.GetFullPath(proposal.GetProperty("copyFrom").GetString()!), ignoreCase: true);
+
+        var session = await client.GetFromJsonAsync<JsonElement>($"/api/chat/sessions/{chatId}");
+        var userEntry = session.GetProperty("entries").EnumerateArray().First(e => e.GetProperty("kind").GetString() == "user");
+        Assert.Equal("data.csv", userEntry.GetProperty("attachments")[0].GetProperty("name").GetString());
+        var raw = await client.GetStringAsync($"/api/chat/sessions/{chatId}/log?raw=true");
+        Assert.Contains("[Attachments]", raw);
+
+        var written = Path.Combine(_tempDirectory, "samples", "chat-mock", "data.csv");
+        Assert.False(File.Exists(written));
+
+        using var previewRes = await client.PostAsJsonAsync("/api/chat/files/preview", new { chatId, path = "samples/chat-mock/data.csv", copyFrom = attPath });
+        previewRes.EnsureSuccessStatusCode();
+        var preview = await previewRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(preview.GetProperty("exists").GetBoolean());
+        Assert.False(preview.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.String);
+        Assert.False(File.Exists(written));
+
+        using var apply = await client.PostAsJsonAsync("/api/chat/files/apply", new { chatId, path = "samples/chat-mock/data.csv", copyFrom = attPath, expectedSha256 = "" });
+        Assert.Equal(System.Net.HttpStatusCode.OK, apply.StatusCode);
+        Assert.Equal(csvBytes, File.ReadAllBytes(written));
+        Assert.Contains("\"kind\":\"fileWrite\"", await client.GetStringAsync($"/api/chat/sessions/{chatId}/log"));
+
+        using var again = await client.PostAsJsonAsync("/api/chat/files/apply", new { chatId, path = "samples/chat-mock/data.csv", copyFrom = attPath, expectedSha256 = "" });
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, again.StatusCode);
+
+        var outsidePath = Path.Combine(_outsideDirectory, "evil.txt");
+        using var outside = await client.PostAsJsonAsync("/api/chat/files/apply", new { path = outsidePath, content = "x", expectedSha256 = "", confirmOutside = true });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, outside.StatusCode);
+        Assert.False(File.Exists(outsidePath));
+
+        // A forged attachment path (outside the attachments folder) is dropped from the prompt and the log.
+        var secret = Path.Combine(_outsideDirectory, "secret.txt");
+        File.WriteAllText(secret, "secret");
+        var forged = await SendChatAsync(client, new
+        {
+            backend = "mock",
+            message = "hello",
+            attachments = new[] { new { name = "secret.txt", path = secret, size = 6 } }
+        });
+        var forgedId = forged[0].GetProperty("chatId").GetString()!;
+        var forgedSession = await client.GetFromJsonAsync<JsonElement>($"/api/chat/sessions/{forgedId}");
+        var forgedUser = forgedSession.GetProperty("entries").EnumerateArray().First(e => e.GetProperty("kind").GetString() == "user");
+        Assert.False(forgedUser.TryGetProperty("attachments", out _));
+        var forgedRaw = await client.GetStringAsync($"/api/chat/sessions/{forgedId}/log?raw=true");
+        Assert.DoesNotContain("[Attachments]", forgedRaw);
+        Assert.DoesNotContain("secret.txt", forgedRaw);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory)) Directory.Delete(_tempDirectory, recursive: true);
+        if (Directory.Exists(_outsideDirectory)) Directory.Delete(_outsideDirectory, recursive: true);
     }
 }

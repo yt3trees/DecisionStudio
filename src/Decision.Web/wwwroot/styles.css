@@ -3015,6 +3015,8 @@ body.pipe-fullscreen-open { overflow: hidden; }
 
 .pipe-editor-modal { z-index: 500; }
 #pipelineVarsHelpModal { z-index: 550; }
+/* Confirmations (e.g. installing a library from the script editor) open on top of the editors. */
+#confirmModal { z-index: 600; }
 
 .pipe-editor-dialog {
   max-width: min(1160px, 94vw);
@@ -3035,6 +3037,27 @@ body.pipe-fullscreen-open { overflow: hidden; }
 .pipe-editor-toolbar { flex-shrink: 0; }
 .pipe-editor-vars { flex-shrink: 0; }
 .pipe-editor-vars:empty { display: none; }
+.pipe-editor-deps {
+  flex-shrink: 0;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+}
+.pipe-editor-deps.hidden { display: none; }
+.pipe-dep-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 4px 2px 9px; min-height: 26px;
+  border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--border-muted);
+}
+.pipe-dep-chip.is-ok { color: var(--success-fg); background: var(--success-subtle); padding-right: 9px; }
+.pipe-dep-chip.is-missing {
+  color: var(--warn-fg); background: var(--warn-subtle);
+  border-color: color-mix(in srgb, var(--warn-fg) 45%, var(--border-muted));
+}
+.pipe-dep-chip.is-unknown { color: var(--fg-muted); padding-right: 9px; }
+.pipe-dep-ver { opacity: 0.75; font-size: 11px; }
+.pipe-dep-install { padding: 1px 10px; min-height: 20px; font-size: 11.5px; border-radius: 999px; }
+.pipe-dep-err { color: var(--danger-fg); }
+.pipe-deps-refresh { margin-left: 2px; }
 
 .pipe-editor-stage {
   flex: 1; min-height: 220px;

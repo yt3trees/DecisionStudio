@@ -6198,6 +6198,137 @@ output_records = rows`
     }
   }
 
+  /* ---------- script dependencies (PowerShell modules / Python packages) ---------- */
+
+  let codeEditorDepsTimer = null;
+  let codeEditorDepsSeq = 0;
+
+  function isScriptEditorKind(kind) {
+    return kind === 'preprocess' || kind === 'post-script';
+  }
+
+  function scheduleCodeEditorDepsCheck(delay = 700) {
+    clearTimeout(codeEditorDepsTimer);
+    codeEditorDepsTimer = setTimeout(() => refreshCodeEditorDeps(), delay);
+  }
+
+  function clearCodeEditorDeps() {
+    clearTimeout(codeEditorDepsTimer);
+    codeEditorDepsSeq++;
+    pState.editorDeps = null;
+    const box = document.getElementById('pipeCodeEditorDeps');
+    if (box) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+    }
+  }
+
+  // Asks the server which modules / packages the script uses and whether each is installed
+  // for the script's engine. The server caches the answer, so calling this while typing is cheap.
+  async function refreshCodeEditorDeps(refresh = false) {
+    const m = pState.editorModal;
+    const ta = document.getElementById('pipeCodeEditorTextarea');
+    if (!m || !ta || !isScriptEditorKind(m.kind)) {
+      clearCodeEditorDeps();
+      return;
+    }
+    const engine = (document.getElementById('pipeCodeEditorEngine')?.value || 'powershell').toLowerCase();
+    const seq = ++codeEditorDepsSeq;
+    let next;
+    try {
+      const res = await api('/api/pipelines/script-dependencies', {
+        method: 'POST',
+        body: JSON.stringify({ engine, script: ta.value || '', refresh })
+      });
+      next = { engine, dependencies: Array.isArray(res?.dependencies) ? res.dependencies : [], errorMessage: res?.errorMessage || '' };
+    } catch (e) {
+      next = { engine, dependencies: [], errorMessage: e?.message || String(e) };
+    }
+    if (seq !== codeEditorDepsSeq || pState.editorModal !== m) return;
+    pState.editorDeps = next;
+    renderCodeEditorDeps();
+  }
+
+  function renderCodeEditorDeps() {
+    const box = document.getElementById('pipeCodeEditorDeps');
+    if (!box) return;
+    const d = pState.editorDeps;
+    const deps = d?.dependencies || [];
+    if (!deps.length && !d?.errorMessage) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    const busy = !!pState.depsInstalling;
+    const chips = deps.map(dep => {
+      const name = esc(dep.name || '');
+      if (dep.installed === true) {
+        const title = t('pipe.depsInstalledTitle', { name: dep.name, version: dep.version || '' });
+        return `<span class="pipe-dep-chip is-ok" title="${esc(title)}"><span aria-hidden="true">✓</span><span class="mono">${name}</span>${dep.version ? `<span class="pipe-dep-ver mono">${esc(dep.version)}</span>` : ''}</span>`;
+      }
+      if (dep.installed === false) {
+        const installing = pState.depsInstalling === dep.name;
+        return `<span class="pipe-dep-chip is-missing" title="${esc(dep.installCommand || '')}"><span aria-hidden="true">!</span><span class="mono">${name}</span><span>${esc(t('pipe.depsMissing'))}</span>`
+          + `<button type="button" class="btn btn-primary btn-sm pipe-dep-install" ${busy ? 'disabled' : ''} onclick="installCodeEditorDependency('${jsAttr(dep.name || '')}')">${esc(installing ? t('pipe.depsInstalling') : t('pipe.depsInstall'))}</button></span>`;
+      }
+      return `<span class="pipe-dep-chip is-unknown" title="${esc(dep.installCommand || '')}"><span aria-hidden="true">?</span><span class="mono">${name}</span><span>${esc(t('pipe.depsUnknown'))}</span></span>`;
+    }).join('');
+    const err = d?.errorMessage ? `<span class="pipe-dep-err small">${esc(t('pipe.depsCheckFailed', { msg: d.errorMessage }))}</span>` : '';
+    box.innerHTML = `
+      <span class="pipe-deps-label muted small">${esc(t('pipe.depsLabel'))}</span>
+      ${chips}
+      ${err}
+      <button type="button" class="pipe-find-btn pipe-deps-refresh" ${busy ? 'disabled' : ''} title="${esc(t('pipe.depsRefresh'))}" aria-label="${esc(t('pipe.depsRefresh'))}" onclick="refreshCodeEditorDeps(true)">↻</button>
+    `;
+    box.classList.remove('hidden');
+  }
+
+  function installCodeEditorDependency(name) {
+    const d = pState.editorDeps;
+    const dep = d?.dependencies?.find(x => x.name === name);
+    if (!dep || pState.depsInstalling) return;
+    const engine = d.engine;
+    const source = dep.kind === 'python-package' ? 'PyPI' : 'PowerShell Gallery';
+    const body = t('pipe.depsInstallConfirmBody', { name: dep.name, engine, source });
+    openConfirmModal(t('pipe.depsInstallConfirmTitle', { name: dep.name }), body, () => runCodeEditorDependencyInstall(dep, engine), {
+      html: `<p>${esc(body)}</p><pre class="pipe-test-pre mono">${esc(dep.installCommand || '')}</pre>`,
+      okLabel: t('pipe.depsInstall'),
+      okVariant: 'primary'
+    });
+  }
+
+  async function runCodeEditorDependencyInstall(dep, engine) {
+    pState.depsInstalling = dep.name;
+    renderCodeEditorDeps();
+    renderCodeEditorTestResultPanel({ loading: true, label: t('pipe.depsInstallingName', { name: dep.name }) });
+    try {
+      const res = await api('/api/pipelines/script-dependencies/install', {
+        method: 'POST',
+        body: JSON.stringify({ engine, name: dep.name })
+      });
+      const ok = !!res?.success;
+      renderCodeEditorTestResultPanel({
+        ok,
+        badge: ok ? t('pipe.depsInstalled', { name: dep.name }) : t('pipe.depsInstallFailed', { name: dep.name }),
+        meta: `${engine} · ${res?.durationMs ?? 0} ms`,
+        stdout: res?.output || '',
+        errorMessage: ok ? '' : (res?.errorMessage || ''),
+        showNoOutput: false
+      });
+      showToast(ok ? t('pipe.depsInstalled', { name: dep.name }) : t('pipe.depsInstallFailed', { name: dep.name }), !ok);
+    } catch (e) {
+      renderCodeEditorTestResultPanel({
+        ok: false,
+        badge: t('pipe.depsInstallFailed', { name: dep.name }),
+        errorMessage: e?.message || String(e)
+      });
+      showToast(t('pipe.depsInstallFailed', { name: dep.name }), true);
+    } finally {
+      pState.depsInstalling = null;
+      await refreshCodeEditorDeps(true);
+    }
+  }
+
   /* ---------- code formatter (PowerShell / Python / JSON) ---------- */
 
   // PowerShell / Python formatting lives in code-format.js (window.DsCodeFormat).
@@ -6511,6 +6642,8 @@ output_records = rows`
     }
     updateCodeEditorStats();
     renderCodeEditorGutter();
+    clearCodeEditorDeps();
+    if (isScript) refreshCodeEditorDeps();
 
     modal.classList.remove('hidden');
     requestAnimationFrame(() => {
@@ -6530,6 +6663,7 @@ output_records = rows`
     hideVarTooltip();
     closeCodeEditorFind(false);
     closeCodeEditorTestResult();
+    clearCodeEditorDeps();
     document.getElementById('pipeCodeEditorModal')?.classList.add('hidden');
     pState.editorModal = null;
   }
@@ -6576,6 +6710,7 @@ output_records = rows`
     updateCodeEditorStats();
     renderCodeEditorGutter();
     if (pState.editorFind?.open) computeCodeEditorFindMatches(true);
+    if (isScriptEditorKind(m.kind)) scheduleCodeEditorDepsCheck();
   }
 
   function onCodeEditorEngineChanged(engine) {
@@ -6595,6 +6730,7 @@ output_records = rows`
     renderCodeEditorVarsBar();
     renderCodeEditorInspector();
     if (ta) syncCodeHighlight(ta);
+    refreshCodeEditorDeps();
   }
 
   function onCodeEditorModeChanged(mode) {
@@ -6633,6 +6769,7 @@ output_records = rows`
   function syncCodeEditorModalFromState() {
     if (!isCodeEditorModalOpen()) return;
     const m = pState.editorModal;
+    if (isScriptEditorKind(m?.kind)) scheduleCodeEditorDepsCheck(0);
     const ta = document.getElementById('pipeCodeEditorTextarea');
     const engineEl = document.getElementById('pipeCodeEditorEngine');
     const subEl = document.getElementById('pipeCodeEditorSubtitle');
@@ -6930,6 +7067,19 @@ output_records = rows`
     return String(sel.kind || '');
   }
 
+  // Libraries the open script editor uses and whether they are installed, for the AI chat [Screen] block.
+  function scriptDependenciesForChat() {
+    const m = pState.editorModal;
+    const d = pState.editorDeps;
+    if (!m || !isScriptEditorKind(m.kind) || !d?.dependencies?.length) return null;
+    const where = m.kind === 'preprocess' ? 'preprocess' : `postActions ${m.actionPath}`;
+    const list = d.dependencies.map(x => {
+      const state = x.installed === true ? `installed ${x.version || ''}`.trim() : x.installed === false ? 'NOT installed' : 'unknown';
+      return `${x.name} (${x.kind}, ${state})`;
+    });
+    return `${where} script (${d.engine}): ${list.join(', ')}`;
+  }
+
   window.chatPipelineBridge = {
     getContext() {
       if (!pState.initialized) {
@@ -6940,7 +7090,8 @@ output_records = rows`
         pipelineKey: pState.currentKey || '',
         dirty: isPipelineDirty(),
         pipeline: cloneJson(pState.pipeline),
-        selection: formatPipelineSelection(pState.sel)
+        selection: formatPipelineSelection(pState.sel),
+        scriptDependencies: scriptDependenciesForChat()
       };
     },
     exists(key) {
@@ -7075,6 +7226,8 @@ output_records = rows`
     formatCodeEditorScript,
     checkCodeEditorSyntax,
     testRunCodeEditorScript,
+    refreshCodeEditorDeps,
+    installCodeEditorDependency,
     closeCodeEditorTestResult,
     jumpCodeEditorToLine,
     copyGuideSnippet,

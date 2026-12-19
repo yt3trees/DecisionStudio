@@ -82,6 +82,7 @@ namespace Decision.Web
             builder.Services.AddSingleton(_ => new PipelineStore(pipelinesDir));
             builder.Services.AddSingleton(_ => new PipelineRunStore(pipelineRunsDir));
             builder.Services.AddSingleton<ScriptExecutionService>();
+            builder.Services.AddSingleton<ScriptDependencyService>();
             builder.Services.AddSingleton(_ => RoutingDecisionBackend.CreateDefault(settingsStore));
             builder.Services.AddSingleton<IDecisionBackend>(sp => sp.GetRequiredService<RoutingDecisionBackend>());
             // Both constructor arguments implement IDecisionBackend. Resolve only the Live one.
@@ -911,6 +912,14 @@ namespace Decision.Web
                 return Results.Ok(res);
             });
 
+            // Modules / packages a script uses: is each installed for its engine? (PowerShell module or Python package)
+            api.MapPost("/pipelines/script-dependencies", async (ScriptDependencyCheckRequest req, ScriptDependencyService deps, CancellationToken ct) =>
+                Results.Ok(await deps.CheckAsync(req.Engine, req.Script, req.Refresh ?? false, ct)));
+
+            // Installs one missing module / package for the current user (Install-Module -Scope CurrentUser / pip install).
+            api.MapPost("/pipelines/script-dependencies/install", async (ScriptDependencyInstallRequest req, ScriptDependencyService deps, CancellationToken ct) =>
+                Results.Ok(await deps.InstallAsync(req.Engine, req.Name, 300, ct)));
+
             api.MapPost("/pipelines/script-test", async (ScriptTestRequest req, ScriptExecutionService scriptService, CancellationToken ct) =>
             {
                 var engine = string.IsNullOrWhiteSpace(req.Engine) ? "powershell" : req.Engine;
@@ -1080,6 +1089,8 @@ namespace Decision.Web
 }
 
 public sealed record ScriptCheckRequest(string? Engine, string? Script);
+public sealed record ScriptDependencyCheckRequest(string? Engine, string? Script, bool? Refresh);
+public sealed record ScriptDependencyInstallRequest(string? Engine, string? Name);
 public sealed record ScriptTestRequest(
     string? Kind,
     string? Engine,

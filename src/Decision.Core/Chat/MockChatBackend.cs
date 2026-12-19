@@ -48,6 +48,20 @@ public sealed class MockChatBackend : IChatAgentBackend
             yield return new ChatEvent { Type = "tool", ToolId = "mock-tool-pipe", Tool = "propose_decision_pipeline", Input = input };
             yield return new ChatEvent { Type = "toolResult", ToolId = "mock-tool-pipe", Ok = true, Text = "{\"proposed\":true}" };
         }
+        else if (message.Contains("propose-file", StringComparison.OrdinalIgnoreCase))
+        {
+            // With an attachment: place it under samples/chat-mock/. Without: create a small text file there.
+            var attachment = request.Prompt.Split('\n')
+                .SkipWhile(l => !l.StartsWith("[Attachments]", StringComparison.Ordinal))
+                .Select(l => l.Trim())
+                .FirstOrDefault(l => l.StartsWith("- ", StringComparison.Ordinal) && l.Contains("): ", StringComparison.Ordinal));
+            var source = attachment?[(attachment.IndexOf("): ", StringComparison.Ordinal) + 3)..].Trim();
+            var input = source is not null
+                ? JsonSerializer.SerializeToElement(new { path = "samples/chat-mock/" + Path.GetFileName(source), copyFrom = source, summary = "Mock: place the attachment in samples/chat-mock/" })
+                : JsonSerializer.SerializeToElement(new { path = "samples/chat-mock/note.txt", content = "Mock file proposal\nサンプル\n", summary = "Mock: create samples/chat-mock/note.txt" });
+            yield return new ChatEvent { Type = "tool", ToolId = "mock-tool-file", Tool = "propose_file_edit", Input = input };
+            yield return new ChatEvent { Type = "toolResult", ToolId = "mock-tool-file", Ok = true, Text = "{\"proposed\":true}" };
+        }
         else if (message.Contains("propose-try", StringComparison.OrdinalIgnoreCase))
         {
             var input = JsonSerializer.SerializeToElement(new
