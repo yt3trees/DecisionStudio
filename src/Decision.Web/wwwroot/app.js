@@ -464,6 +464,13 @@ function markDirty(flag = true) {
   state.logicKey = logic;
   state.dirty = flag;
   document.getElementById('dirtyBadge').classList.toggle('hidden', !flag);
+  // The save button is only emphasized while there is something to save.
+  const saveBtn = document.getElementById('saveProfileBtn');
+  if (saveBtn) {
+    saveBtn.classList.toggle('is-dirty', flag);
+    saveBtn.classList.toggle('btn-primary', flag);
+    saveBtn.classList.toggle('btn-default', !flag);
+  }
   const banner = document.getElementById('editorUnsavedBanner');
   if (banner) banner.classList.toggle('hidden', !flag);
   if (!flag && state.doc) {
@@ -842,7 +849,7 @@ async function init() {
   if (localStorage.getItem('decision.sidebarCollapsed') === '1') {
     document.getElementById('appShell').classList.add('sidebar-collapsed');
   }
-  if (localStorage.getItem('decision.flowCollapsed') === '1') toggleFlowCollapsed(true);
+  applyFlowCollapsedForMode(state.profileMode);
   document.addEventListener('keydown', e => {
     // Keys the chat drawer already handled (Ctrl+Enter sends the message) must not also run a decision.
     if (e.defaultPrevented || (e.key === 'Enter' && e.target?.closest?.('#chatDrawer'))) return;
@@ -2108,6 +2115,8 @@ function renderResultPeek(exec, reason) {
 }
 
 function scrollToResult() {
+  // In the stacked layout the result column is only shown on "Try".
+  if (state.profileMode !== 'try') switchMode('try');
   const target = document.getElementById('inspector');
   target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   flashElement(target);
@@ -2689,7 +2698,28 @@ function flowPalette() {
   };
 }
 
-function toggleFlowCollapsed(force) {
+/* The flow is the workspace on "Try" and "Edit"; on Tests / History / JSON it starts folded so the tab's own content is in view.
+   Whatever the user chooses is remembered per tab. */
+const FLOW_COLLAPSED_DEFAULT = { try: false, editor: false, tests: true, history: true, json: true };
+const FLOW_COLLAPSED_KEY = 'decision.flowCollapsedByMode';
+
+function loadFlowCollapsedPrefs() {
+  try { return JSON.parse(localStorage.getItem(FLOW_COLLAPSED_KEY) || '{}') || {}; } catch { return {}; }
+}
+
+function isFlowCollapsedFor(mode) {
+  const prefs = loadFlowCollapsedPrefs();
+  if (typeof prefs[mode] === 'boolean') return prefs[mode];
+  // Earlier versions kept a single flag; honor it for the tabs that used to show the flow open.
+  if (localStorage.getItem('decision.flowCollapsed') === '1') return true;
+  return FLOW_COLLAPSED_DEFAULT[mode] ?? false;
+}
+
+function applyFlowCollapsedForMode(mode) {
+  toggleFlowCollapsed(isFlowCollapsedFor(mode), { persist: false });
+}
+
+function toggleFlowCollapsed(force, { persist = true } = {}) {
   const card = document.querySelector('.canvas-card');
   if (!card) return;
   const collapsed = typeof force === 'boolean' ? force : !card.classList.contains('is-collapsed');
@@ -2699,7 +2729,11 @@ function toggleFlowCollapsed(force) {
     if (state.flowFocused) toggleFlowFocus(false);
   }
   updateFlowCollapseButton();
-  localStorage.setItem('decision.flowCollapsed', collapsed ? '1' : '0');
+  if (persist) {
+    const prefs = loadFlowCollapsedPrefs();
+    prefs[state.profileMode] = collapsed;
+    localStorage.setItem(FLOW_COLLAPSED_KEY, JSON.stringify(prefs));
+  }
   if (!collapsed) renderFlowDiagram();
 }
 
@@ -4301,6 +4335,8 @@ function switchMode(name) {
   });
   // Editing needs room: the flow shrinks, but stays visible next to the result.
   document.querySelector('.canvas-card')?.classList.toggle('is-compact', name === 'editor');
+  document.getElementById('profileWorkspace')?.setAttribute('data-mode', name);
+  if (!state.flowFocused) applyFlowCollapsedForMode(name);
   if (name === 'history') mountHistory('profile');
   window.renderChatContext?.();
 }
@@ -4855,11 +4891,38 @@ function renderHistoryMeta() {
     t('history.footnote', { path: meta.filePath });
 }
 
+/* "No history at all" and "nothing matches the filters" are different situations: say which one it is. */
+function renderHistoryEmpty() {
+  const total = state.historyMeta?.total ?? 0;
+  const wrap = (text, action = '') =>
+    `<div class="history-empty muted small"><p>${esc(text)}</p>${action}</div>`;
+  if (!total) return wrap(t('history.empty'));
+  const extraFilters = ['historyModeFilter', 'historySourceFilter', 'historyKeyword']
+    .some(id => document.getElementById(id)?.value?.trim());
+  const profileScoped = state.historyScope === 'profile';
+  if (profileScoped && !extraFilters) {
+    return wrap(t('history.emptyProfile', { total }),
+      `<button class="btn btn-default btn-sm" type="button" onclick="openGlobalHistory()">${esc(t('history.openGlobal'))}</button>`);
+  }
+  return wrap(t('history.emptyFiltered', { total }),
+    `<button class="btn btn-default btn-sm" type="button" onclick="clearHistoryFilters()">${esc(t('history.clearFilters'))}</button>`);
+}
+
+function clearHistoryFilters() {
+  ['historyModeFilter', 'historySourceFilter', 'historyKeyword'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  // In the profile tab the profile filter is the scope itself, so it stays.
+  if (state.historyScope !== 'profile') document.getElementById('historyProfileFilter').value = '';
+  loadHistory();
+}
+
 function renderHistoryTable() {
   const body = document.getElementById('historyBody');
   const entries = state.historyEntries || [];
   if (!entries.length) {
-    body.innerHTML = `<div class="muted small" style="padding:24px;text-align:center;">${esc(t('history.empty'))}</div>`;
+    body.innerHTML = renderHistoryEmpty();
     return;
   }
   // プロファイルで絞り込んでいるときはプロファイル列を省き、入力列に幅を回す
@@ -4887,7 +4950,7 @@ function renderHistoryTable() {
               <td class="mono nowrap">${formatHistoryTime(e.timestamp)}</td>
               ${scoped ? '' : `<td class="mono nowrap history-profile" title="${esc(e.profileName || e.profileKey)}">${esc(e.profileKey)}</td>`}
               <td class="nowrap">${esc(historySourceLabel(e.source))}</td>
-              <td class="nowrap"><span class="badge ${e.mode === 'live' ? 'badge-info' : ''}">${esc(e.mode)}</span></td>
+              <td class="nowrap"><span class="badge history-mode ${e.mode === 'live' ? 'badge-danger is-live' : 'is-mock'}">${esc(e.mode)}</span></td>
               <td class="nowrap">${e.errorKind
                 ? `<span class="badge badge-danger">ERROR (${esc(e.errorKind)})</span>`
                 : `<span class="badge badge-${esc(e.routeColor || 'info')}">${esc(e.routeLabel || e.route)}</span>`}</td>
