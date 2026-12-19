@@ -332,3 +332,18 @@
   .kit-shimmer, .kit-bcard-progress i { animation: none; }
   .kit-conf-step > i, .kit-conf-needle, .kit-seg-thumb, .kit-split i, .kit-lab-card.peek1, .kit-lab-card.peek2 { transition-duration: 0ms; }
 }
+
+/* Automation vs accuracy (calibration) */
+.kit-cal { grid-column: 1 / -1; }
+.kit-cal-body { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr); gap: 14px; align-items: start; }
+.kit-cal-chart { width: 100%; height: auto; max-height: 180px; }
+.kit-cal-chart .axis { stroke: var(--border, #888); stroke-width: 1; }
+.kit-cal-chart .mark { stroke: var(--warn-fg, #c80); stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
+.kit-cal-chart .line { fill: none; stroke: var(--accent-fg, #36f); stroke-width: 2; }
+.kit-cal-chart .dot { fill: var(--accent-fg, #36f); }
+.kit-cal-chart .lbl { font-size: 8px; fill: var(--fg-muted, #888); }
+.kit-cal-big { font-size: 15px; font-weight: 600; }
+.kit-cal-recs { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.kit-cal-recs li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.kit-cal-note { margin: 8px 0 0; }
+@media (max-width: 760px) { .kit-cal-body { grid-template-columns: 1fr; } }

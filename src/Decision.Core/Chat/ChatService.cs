@@ -21,6 +21,11 @@ public sealed class ChatEditorContext
     [JsonPropertyName("pipelineDirty")] public bool PipelineDirty { get; set; }
     [JsonPropertyName("pipeline")] public JsonElement? Pipeline { get; set; }
     [JsonPropertyName("pipelineSelection")] public string? PipelineSelection { get; set; }
+    /// <summary>Settings → Decision engine: "copilot" or "jev" (used when a profile leaves model blank).</summary>
+    [JsonPropertyName("decisionProvider")] public string? DecisionProvider { get; set; }
+    [JsonPropertyName("jevDefaultModel")] public string? JevDefaultModel { get; set; }
+    /// <summary>Compact summary of the last test run on the Tests tab, including automation vs accuracy.</summary>
+    [JsonPropertyName("testsSummary")] public string? TestsSummary { get; set; }
 }
 
 public sealed class ChatSendRequest
@@ -357,6 +362,12 @@ public sealed class ChatService
                 sb.AppendLine("No profile is selected.");
             }
 
+            if (view == "profile" && editor?.ProfileTab == "tests" && !string.IsNullOrWhiteSpace(editor.TestsSummary))
+            {
+                sb.AppendLine("Last test run on the Tests tab:");
+                sb.AppendLine(Truncate(editor.TestsSummary, 2000));
+            }
+
             if (view == "profile" && editor?.ProfileTab == "try" && !string.IsNullOrEmpty(editor.TryContextText))
             {
                 var tryKind = string.IsNullOrWhiteSpace(editor.TryContextKind) ? "text" : editor.TryContextKind;
@@ -372,6 +383,13 @@ public sealed class ChatService
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(editor?.DecisionProvider))
+        {
+            var engine = editor!.DecisionProvider == "jev"
+                ? $"TypeSafe Jev ({(string.IsNullOrWhiteSpace(editor.JevDefaultModel) ? "jev-latest" : editor.JevDefaultModel)})"
+                : "GitHub Copilot";
+            sb.AppendLine($"Decision engine for profiles with a blank model: {engine}");
+        }
         sb.AppendLine($"UI language: {(request.Lang == "ja" ? "Japanese" : "English")}");
         sb.AppendLine();
         sb.AppendLine("[Message]");
@@ -411,6 +429,21 @@ public sealed class ChatService
         - To populate or update the **Try tab input** (sample text/JSON to test a profile):
           Hand it over with propose_try_input (contextKind, contextText, summary).
         - Run live mode only when the user explicitly asks: it calls a real model and costs money.
+
+        # Profile features to use (see get_authoring_guide for exact JSON)
+        - Uncertainty routes: a leaf with "field": "confidence" | "margin" | "tied" compares how sure the model is
+          (e.g. confidence < 0.7 -> review). Put such a route before the value-based routes.
+        - Input conditions: a leaf with "input": "<dot.path>" reads the JSON input directly, no model involved.
+          Decision models are weak at arithmetic, counting, dates and duplicates: compute those in pipeline
+          preprocessing into the JSON input (e.g. checks.*) and route on them with input conditions; ask the model
+          only for judgement.
+        - Escalation (Edit tab, STEP 4): profile.escalation { model, condition } re-asks unsure cases with a stronger
+          model. Pick the cutoff from the Tests tab "Automation vs accuracy" card or run_decision_tests' calibration
+          (recommendations[].cutoff); measure in live mode, since mock answers are synthetic. For mock tests, add
+          mockEscalationAnswers to the cases that escalate.
+        - Decision engine: model ids starting with "jev-" run on TypeSafe Jev, other ids on GitHub Copilot, a blank
+          model follows Settings -> Decision engine (shown in [Screen]). The user switches engines and checks
+          connections in Settings; you cannot change that setting.
 
         # Style
         - Answer in the UI language given in [Screen], briefly. Ask a short clarifying question when the business

@@ -39,6 +39,29 @@ public sealed class DecisionProfile
 
     [JsonPropertyName("routes")]
     public List<DecisionRouteDef> Routes { get; set; } = [];
+
+    /// <summary>
+    /// Optional cascade: when the first answers match <see cref="DecisionEscalationDef.Condition"/>,
+    /// ask again with <see cref="DecisionEscalationDef.Model"/> and route on the second answers.
+    /// </summary>
+    [JsonPropertyName("escalation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DecisionEscalationDef? Escalation { get; set; }
+}
+
+public sealed class DecisionEscalationDef
+{
+    /// <summary>Model to re-ask with (a Copilot decision model or a Jev model such as jev-latest). Null keeps the profile model.</summary>
+    [JsonPropertyName("model")]
+    public string? Model { get; set; }
+
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; set; }
+
+    /// <summary>Same syntax as a route condition, evaluated on the first answers.</summary>
+    [JsonPropertyName("condition")]
+    public DecisionRouteCondition Condition { get; set; } = new();
 }
 
 public sealed class DecisionQuestionDef
@@ -109,6 +132,15 @@ public sealed class DecisionRouteCondition
     [JsonPropertyName("question")]
     public string? Question { get; set; }
 
+    /// <summary>
+    /// Dot path into a JSON input (e.g. "checks.bankMatchesMaster", "items.0.amount") to compare instead of an answer.
+    /// For deterministic facts computed by preprocessing: no model is involved, so the result is certain.
+    /// Booleans compare as "true"/"false" strings or 1/0, arrays as their length, missing / null never match.
+    /// </summary>
+    [JsonPropertyName("input")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Input { get; set; }
+
     [JsonPropertyName("operator")]
     public string? Operator { get; set; }
 
@@ -124,6 +156,15 @@ public sealed class DecisionRouteCondition
     [JsonPropertyName("useProfileWarnThreshold")]
     public bool UseProfileWarnThreshold { get; set; }
 
+    /// <summary>
+    /// Which number of the answer to compare: "value" (default: boolean probability / score value / choice confidence),
+    /// "confidence" (certainty of the top answer: max(p, 1-p) for boolean), "margin" (top-1 minus top-2 probability,
+    /// |2p-1| for boolean) or "tied" (1 when the model reports a tie, else 0).
+    /// </summary>
+    [JsonPropertyName("field")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Field { get; set; }
+
     /// <summary>AND group: every sub-condition must match. Can be nested.</summary>
     [JsonPropertyName("all")]
     public List<DecisionRouteCondition>? All { get; set; }
@@ -135,10 +176,24 @@ public sealed class DecisionRouteCondition
     [JsonIgnore]
     public bool IsCompound => All is { Count: > 0 } || Any is { Count: > 0 };
 
+    /// <summary>True for a leaf that reads the input JSON or an answer.</summary>
+    [JsonIgnore]
+    public bool IsLeaf => !string.IsNullOrWhiteSpace(Input) || !string.IsNullOrWhiteSpace(Question);
+
+    /// <summary>Every input path referenced by this condition and its sub-conditions.</summary>
+    public IEnumerable<string> ReferencedInputs()
+    {
+        if (!string.IsNullOrWhiteSpace(Input)) yield return Input.Trim();
+        foreach (var child in (All ?? []).Concat(Any ?? []))
+        {
+            foreach (var path in child.ReferencedInputs()) yield return path;
+        }
+    }
+
     /// <summary>Every question name referenced by this condition and its sub-conditions.</summary>
     public IEnumerable<string> ReferencedQuestions()
     {
-        if (!string.IsNullOrWhiteSpace(Question)) yield return Question;
+        if (string.IsNullOrWhiteSpace(Input) && !string.IsNullOrWhiteSpace(Question)) yield return Question;
         foreach (var child in (All ?? []).Concat(Any ?? []))
         {
             foreach (var name in child.ReferencedQuestions()) yield return name;
@@ -183,4 +238,9 @@ public sealed class DecisionTestCase
 
     [JsonPropertyName("mockAnswers")]
     public List<DecisionAnswerDto>? MockAnswers { get; set; }
+
+    /// <summary>Mock-mode answers returned by the escalation model when the profile escalates this case.</summary>
+    [JsonPropertyName("mockEscalationAnswers")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<DecisionAnswerDto>? MockEscalationAnswers { get; set; }
 }

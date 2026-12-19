@@ -108,7 +108,66 @@ public sealed class DecisionExecutionService
             }
         }
 
-        var outcome = RouteEvaluator.Evaluate(profile, answers, request.ThresholdOverride);
+        var inputValues = RouteEvaluator.ExtractInputValues(profile, contextKind, request.ContextText);
+        var outcome = RouteEvaluator.Evaluate(profile, answers, request.ThresholdOverride, inputValues);
+        DecisionEscalationInfo? escalation = null;
+
+        if (profile.Escalation is { } rule
+            && (rule.Condition.IsCompound || rule.Condition.IsLeaf)
+            && RouteEvaluator.Matches(profile, rule.Condition, answers, request.ThresholdOverride, inputValues))
+        {
+            var escalationModel = string.IsNullOrWhiteSpace(rule.Model) ? model : rule.Model;
+            escalation = new DecisionEscalationInfo
+            {
+                InitialModel = resolvedModel,
+                InitialRoute = outcome.RouteId,
+                InitialAnswers = answers.ToList(),
+                InitialDecisionConfidence = outcome.DecisionConfidence,
+                InitialLatencyMs = latencyMs,
+                EscalationModel = escalationModel
+            };
+
+            try
+            {
+                IReadOnlyList<DecisionAnswerDto> secondAnswers;
+                long secondLatency;
+                string? secondModel;
+                if (mode == "mock" && (request.MockEscalationAnswers is { Count: > 0 } || request.MockAnswers is { Count: > 0 }))
+                {
+                    // A fixed test case without its own escalation answers keeps its fixture: the mock heuristics
+                    // would otherwise replace a deterministic answer with a guess and break the suite.
+                    secondAnswers = request.MockEscalationAnswers is { Count: > 0 } ? request.MockEscalationAnswers : request.MockAnswers!;
+                    secondLatency = 8;
+                    secondModel = string.IsNullOrWhiteSpace(escalationModel) ? "mock-fixture" : escalationModel;
+                }
+                else
+                {
+                    var backend = mode == "mock" ? _mockBackend : _liveBackend;
+                    var second = await backend.AskAsync(
+                        contextKind: contextKind,
+                        contextText: request.ContextText,
+                        questions: profile.Questions,
+                        model: escalationModel,
+                        timeoutMs: timeoutMs,
+                        purpose: profile.Purpose,
+                        cancellationToken: cancellationToken);
+                    secondAnswers = second.Answers;
+                    secondLatency = second.LatencyMs;
+                    secondModel = second.Model;
+                }
+
+                answers = secondAnswers;
+                latencyMs += secondLatency;
+                resolvedModel = secondModel;
+                escalation.Escalated = true;
+                outcome = RouteEvaluator.Evaluate(profile, answers, request.ThresholdOverride, inputValues);
+            }
+            catch (DecisionBackendException ex)
+            {
+                // Keep the first answers: a failed second opinion must not turn a decision into an error.
+                escalation.ErrorMessage = $"{ex.ErrorKind}: {ex.Message}";
+            }
+        }
 
         return new DecisionExecutionResult
         {
@@ -124,7 +183,10 @@ public sealed class DecisionExecutionService
             PrimaryProbability = outcome.PrimaryProbability,
             Threshold = outcome.Threshold,
             WarnThreshold = outcome.WarnThreshold,
-            Answers = answers.ToList()
+            Answers = answers.ToList(),
+            DecisionConfidence = outcome.DecisionConfidence,
+            InputValues = inputValues,
+            Escalation = escalation
         };
     }
 
@@ -197,7 +259,8 @@ public sealed class DecisionExecutionService
                     ContextText = tc.ContextText,
                     Mode = suiteResult.Mode,
                     ThresholdOverride = thresholdOverride,
-                    MockAnswers = tc.MockAnswers
+                    MockAnswers = tc.MockAnswers,
+                    MockEscalationAnswers = tc.MockEscalationAnswers
                 },
                 cancellationToken);
 
@@ -221,7 +284,94 @@ public sealed class DecisionExecutionService
             }
         }
 
+        suiteResult.Calibration = BuildCalibration(profile, suiteResult.Cases);
         return suiteResult;
+    }
+
+    private static readonly double[] CalibrationTargets = [1.0, 0.95, 0.9];
+    private const int MinCalibrationSample = 10;
+
+    /// <summary>
+    /// Sort cases by how sure the first model was and report the accuracy of automating only the top k.
+    /// Escalated cases are ranked by their first answers, since that is what an escalation rule would read.
+    /// </summary>
+    public static DecisionCalibrationReport? BuildCalibration(DecisionProfile profile, IReadOnlyList<DecisionTestCaseResult> cases)
+    {
+        var samples = new List<(double Confidence, bool Correct)>();
+        foreach (var c in cases)
+        {
+            if (c.Status == "error" || string.IsNullOrWhiteSpace(c.ExpectedRoute))
+            {
+                continue;
+            }
+
+            double? confidence = c.Execution.Escalation is { } esc
+                ? esc.InitialDecisionConfidence ?? RouteEvaluator.Evaluate(profile, esc.InitialAnswers).DecisionConfidence
+                : c.Execution.DecisionConfidence;
+            if (confidence is null)
+            {
+                continue;
+            }
+
+            var correct = string.Equals(c.ActualRoute, c.ExpectedRoute, StringComparison.OrdinalIgnoreCase);
+            samples.Add((confidence.Value, correct));
+        }
+
+        if (samples.Count == 0)
+        {
+            return null;
+        }
+
+        // Most confident first; among ties put wrong answers first so the curve never flatters the model.
+        var ordered = samples.OrderByDescending(s => s.Confidence).ThenBy(s => s.Correct).ToList();
+        var report = new DecisionCalibrationReport
+        {
+            SampleSize = ordered.Count,
+            OverallAccuracy = Math.Round(ordered.Count(s => s.Correct) / (double)ordered.Count, 4)
+        };
+
+        var correctSoFar = 0;
+        for (var k = 1; k <= ordered.Count; k++)
+        {
+            if (ordered[k - 1].Correct) correctSoFar++;
+            // Only cut between distinct confidences: a cutoff cannot split cases with the same confidence.
+            if (k < ordered.Count && Math.Abs(ordered[k].Confidence - ordered[k - 1].Confidence) < 1e-9)
+            {
+                continue;
+            }
+
+            report.Points.Add(new DecisionCalibrationPoint
+            {
+                Count = k,
+                Coverage = Math.Round(k / (double)ordered.Count, 4),
+                Accuracy = Math.Round(correctSoFar / (double)k, 4),
+                Cutoff = Math.Round(ordered[k - 1].Confidence, 4)
+            });
+        }
+
+        var at80 = report.Points.FirstOrDefault(p => p.Coverage >= 0.8 - 1e-9);
+        report.AccuracyAtCoverage80 = at80?.Accuracy;
+
+        foreach (var target in CalibrationTargets)
+        {
+            var best = report.Points.LastOrDefault(p => p.Accuracy + 1e-9 >= target);
+            report.Recommendations.Add(best is null
+                ? new DecisionCalibrationRecommendation { TargetAccuracy = target, Cutoff = null, Coverage = 0, Accuracy = 0 }
+                : new DecisionCalibrationRecommendation
+                {
+                    TargetAccuracy = target,
+                    Cutoff = best.Cutoff,
+                    Coverage = best.Coverage,
+                    Accuracy = best.Accuracy
+                });
+        }
+
+        if (ordered.Count < MinCalibrationSample)
+        {
+            report.Note = $"Only {ordered.Count} cases: add at least {MinCalibrationSample} labelled cases before trusting a cutoff.";
+        }
+
+        return report;
     }
 
     public async Task<List<DecisionTestSuiteResult>> RunAllTestSuitesAsync(

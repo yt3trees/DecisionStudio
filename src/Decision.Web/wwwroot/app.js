@@ -716,6 +716,102 @@ function applyMeta(meta) {
   if (btn) btn.title = meta.profilesDir || '';
 }
 
+/* ---- Decision engine (GitHub Copilot / TypeSafe Jev) and connection checks ---- */
+async function loadProviderSettings() {
+  try {
+    state.providerSettings = await api('/api/settings/decision-provider');
+  } catch { state.providerSettings = null; }
+  renderProviderHint();
+  return state.providerSettings;
+}
+
+function renderProviderHint() {
+  const el = document.getElementById('providerHint');
+  if (!el) return;
+  const ps = state.providerSettings;
+  el.textContent = ps?.provider === 'jev' ? `TypeSafe Jev · ${ps.jevDefaultModel || 'jev-latest'}` : 'GitHub Copilot';
+}
+
+async function openProviderModal() {
+  const settingsMenu = document.getElementById('settingsMenu');
+  if (settingsMenu) settingsMenu.open = false;
+  const ps = await loadProviderSettings() || { provider: 'copilot', jevDefaultModel: 'jev-latest' };
+  document.querySelectorAll('input[name="providerChoice"]').forEach(r => { r.checked = r.value === ps.provider; });
+  const key = document.getElementById('providerJevKey');
+  key.value = '';
+  key.placeholder = ps.jevKeySource === 'settings' ? t('provider.keySaved') : ps.jevKeySource === 'env' ? t('provider.keyEnv') : t('provider.keyPh');
+  document.getElementById('providerKeySource').textContent = ps.jevKeySource ? `(${t(`provider.source.${ps.jevKeySource}`)})` : '';
+  document.getElementById('providerClearKeyBtn').classList.toggle('hidden', ps.jevKeySource !== 'settings');
+  document.getElementById('providerJevModel').value = ps.jevDefaultModel || 'jev-latest';
+  ['copilot', 'jev'].forEach(p => setProviderStatus(p, '', null));
+  document.getElementById('providerError').classList.add('hidden');
+  document.getElementById('providerModal').classList.remove('hidden');
+}
+
+function setProviderStatus(provider, text, ok) {
+  const el = document.getElementById(`providerStatus-${provider}`);
+  if (!el) return;
+  el.textContent = text;
+  el.dataset.state = ok == null ? '' : ok ? 'ok' : 'ng';
+}
+
+async function checkProvider(provider) {
+  // A typed but unsaved Jev key is saved first so the check tests what the user sees.
+  const typedKey = document.getElementById('providerJevKey').value.trim();
+  if (provider === 'jev' && typedKey) {
+    try { await saveProviderSettings({ jevApiKey: typedKey }); }
+    catch (e) { setProviderStatus(provider, e.message, false); return; }
+  }
+  setProviderStatus(provider, t('provider.checking'), null);
+  try {
+    const r = await api(`/api/providers/${provider}/check`, { method: 'POST' });
+    if (r.ok) {
+      const names = (r.models || []).map(m => m.id).slice(0, 4).join(', ');
+      setProviderStatus(provider, t('provider.ok', { n: (r.models || []).length, ms: r.latencyMs, models: names }), true);
+    } else {
+      setProviderStatus(provider, t('provider.ng', { kind: r.errorKind || 'error', msg: r.message || '' }), false);
+    }
+  } catch (e) {
+    setProviderStatus(provider, e.message, false);
+  }
+}
+
+async function saveProviderSettings(body) {
+  delete modelSuggestionCache.live;
+  state.providerSettings = await api('/api/settings/decision-provider', { method: 'PUT', body: JSON.stringify(body) });
+  renderProviderHint();
+  const ps = state.providerSettings;
+  document.getElementById('providerJevKey').value = '';
+  document.getElementById('providerJevKey').placeholder = ps.jevKeySource === 'settings' ? t('provider.keySaved') : ps.jevKeySource === 'env' ? t('provider.keyEnv') : t('provider.keyPh');
+  document.getElementById('providerKeySource').textContent = ps.jevKeySource ? `(${t(`provider.source.${ps.jevKeySource}`)})` : '';
+  document.getElementById('providerClearKeyBtn').classList.toggle('hidden', ps.jevKeySource !== 'settings');
+  return ps;
+}
+
+async function clearJevKey() {
+  try { await saveProviderSettings({ clearJevApiKey: true }); setProviderStatus('jev', t('provider.keyCleared'), null); }
+  catch (e) { setProviderStatus('jev', e.message, false); }
+}
+
+async function submitProviderModal(event) {
+  event.preventDefault();
+  const provider = document.querySelector('input[name="providerChoice"]:checked')?.value || 'copilot';
+  const jevApiKey = document.getElementById('providerJevKey').value.trim() || null;
+  const jevDefaultModel = document.getElementById('providerJevModel').value;
+  const err = document.getElementById('providerError');
+  try {
+    const ps = await saveProviderSettings({ provider, jevApiKey, jevDefaultModel });
+    if (ps.provider === 'jev' && !ps.jevKeySource) showToast(t('provider.noKeyWarn'), true);
+    closeModal('providerModal');
+    showToast(t('provider.saved', { p: ps.provider === 'jev' ? 'TypeSafe Jev' : 'GitHub Copilot' }));
+    delete modelSuggestionCache.live;
+    loadModelSuggestions();
+  } catch (e) {
+    err.textContent = e.message;
+    err.classList.remove('hidden');
+  }
+}
+
 function openProfilesDirModal() {
   const settingsMenu = document.getElementById('settingsMenu');
   if (settingsMenu) settingsMenu.open = false;
@@ -876,6 +972,7 @@ async function init() {
     console.warn('Meta load failed', e);
   }
   loadModelSuggestions();
+  loadProviderSettings();
   const route = parseHash();
   await loadTree(true, route?.view === 'profile' ? route.key : '');
   await window.ensurePipelineList?.();
@@ -1699,7 +1796,7 @@ async function previewGate(seq) {
   // Send only fixed answers and expectations, never the input text.
   function add(exec, test, result) {
     if (!exec || exec.errorKind) return;
-    rows.push({ answers: exec.answers, test });
+    rows.push({ answers: exec.answers, test, inputValues: exec.inputValues || null });
     targets.push({ exec, result });
   }
   cases.forEach((tc, i) => {
@@ -2002,13 +2099,13 @@ function isCompoundCondition(c) {
 
 function forEachLeafCondition(c, fn, depth = 0) {
   if (!c || depth > 16) return;
-  if (c.question) fn(c);
+  if (c.question || c.input) fn(c);
   for (const child of [...(c.all || []), ...(c.any || [])]) forEachLeafCondition(child, fn, depth + 1);
 }
 
 function conditionQuestions(c) {
   const names = [];
-  forEachLeafCondition(c, leaf => { if (!names.includes(leaf.question)) names.push(leaf.question); });
+  forEachLeafCondition(c, leaf => { if (!leaf.input && !names.includes(leaf.question)) names.push(leaf.question); });
   return names;
 }
 
@@ -2025,12 +2122,41 @@ function describeCondition(c, threshold, warn, depth = 0) {
     const terms = [];
     if (c.all?.length) terms.push(group(c.all, 'AND'));
     if (c.any?.length) terms.push(c.all?.length ? `(${group(c.any, 'OR')})` : group(c.any, 'OR'));
-    if (c.question) terms.push(describeCondition({ ...c, all: undefined, any: undefined }, threshold, warn, depth + 1));
+    if (c.question || c.input) terms.push(describeCondition({ ...c, all: undefined, any: undefined }, threshold, warn, depth + 1));
     return terms.join(' AND ');
   }
+  if (c.input) return `input.${c.input} ${formatOperatorSymbol(c.operator || (c.stringValue != null ? 'eq' : 'gte'))} ${c.stringValue ?? c.value ?? 0}`;
   const value = c.stringValue || (c.useProfileThreshold || c.useProfileWarnThreshold
     ? conditionTarget(c, threshold, warn).toFixed(2) : conditionTarget(c, threshold, warn));
-  return `${c.question} ${formatOperatorSymbol(c.operator)} ${value}`;
+  return `${c.question}${metricSuffix(c.field)} ${formatOperatorSymbol(c.operator)} ${value}`;
+}
+
+// Mirror of Decision.Core AnswerMetrics: the number a condition reads from one answer.
+function answerMetric(a, metric) {
+  if (!a || a.kind === 'refused') return null;
+  const probs = a.probabilities ? Object.values(a.probabilities).map(Number).sort((x, y) => y - x) : [];
+  if (metric === 'confidence') {
+    if (a.kind === 'boolean') return a.probability == null ? null : Math.max(a.probability, 1 - a.probability);
+    return a.confidence ?? (probs.length ? probs[0] : null);
+  }
+  if (metric === 'margin') {
+    if (a.kind === 'boolean') return a.probability == null ? null : Math.abs(2 * a.probability - 1);
+    if (probs.length) return probs.length === 1 ? probs[0] : probs[0] - probs[1];
+    return a.tied ? 0 : null;
+  }
+  if (metric === 'tied') return a.kind === 'boolean' ? (a.probability == null ? null : 0) : (a.tied ? 1 : 0);
+  return a.kind === 'boolean' ? a.probability : a.kind === 'score' ? a.score ?? a.confidence : a.confidence;
+}
+
+// Which number of an answer a condition reads: value (default) / confidence / margin / tied.
+const CONDITION_METRICS = ['confidence', 'margin', 'tied'];
+function conditionMetric(c) {
+  const f = String(c?.field || '').toLowerCase();
+  return CONDITION_METRICS.includes(f) ? f : null;
+}
+function metricSuffix(field) {
+  const f = conditionMetric({ field });
+  return f ? `.${f}` : '';
 }
 
 // Explain the route selected by the server, including conditions on non-primary answers.
@@ -2066,16 +2192,23 @@ function explainRoute(exec) {
     return { name: conditionQuestions(c)[0] || '', names: conditionQuestions(c), comparison,
       gateTitle: t('flow.compoundGate'), gateValue: summary, text: `${prefix} · ${comparison}`, gauge: null };
   }
+  if (c.input) {
+    const v = exec.inputValues?.[c.input];
+    const comparison = `${v === undefined ? '?' : JSON.stringify(v)} ${formatOperatorSymbol(c.operator || (c.stringValue != null ? 'eq' : 'gte'))} ${c.stringValue ?? c.value ?? 0}`;
+    return { name: `input.${c.input}`, comparison, text: `${prefix} · input.${c.input}　${comparison}`, gauge: null };
+  }
   const ans = exec.answers?.find(a => a.name.toLowerCase() === c.question?.toLowerCase());
   if (!ans || ans.kind === 'refused') return null;
-  const number = ans.kind === 'boolean' ? ans.probability : ans.kind === 'score' ? ans.score ?? ans.confidence : ans.confidence;
+  const metric = conditionMetric(c);
+  const number = answerMetric(ans, metric);
   const actual = c.stringValue ? ans.value ?? ans.level : number;
   if (actual == null) return null;
   const target = c.stringValue || conditionTarget(c, exec.threshold, exec.warnThreshold);
-  const ratio = !c.stringValue && ans.kind === 'boolean' && target >= 0 && target <= 1;
-  const fmt = n => ratio ? shortPercent(n) : String(n);
+  const ratio = !c.stringValue && metric !== 'tied' && (ans.kind === 'boolean' || metric) && target >= 0 && target <= 1;
+  const fmt = n => ratio ? shortPercent(n) : String(Number.isFinite(Number(n)) ? Number(Number(n).toFixed(4)) : n);
   const comparison = `${fmt(actual)} ${formatOperatorSymbol(c.operator)} ${fmt(target)}`;
-  return { name: ans.name, comparison, text: `${prefix} · ${ans.name}　${comparison}`,
+  const label = metric ? `${ans.name} (${t(`metric.${metric}`)})` : ans.name;
+  return { name: ans.name, comparison, text: `${prefix} · ${label}　${comparison}`,
     gauge: ratio ? { value: actual, target } : null };
 }
 
@@ -2607,7 +2740,13 @@ function renderExecutionSummary() {
     return;
   }
 
-  list.innerHTML = (exec.answers || []).map(a => appendAnswerCriteria(renderAnswerItem(a), a)).join('');
+  const notes = [];
+  if (exec.decisionConfidence != null) notes.push(t('exec.decisionConfidence', { v: formatPercent(exec.decisionConfidence) }));
+  const e = exec.escalation;
+  if (e?.escalated) notes.push(t('exec.escalated', { from: e.initialModel || 'default', to: exec.model || 'default', route: routeLabel(e.initialRoute, state.doc?.profile?.routes || []), c: formatPercent(e.initialDecisionConfidence) }));
+  else if (e?.errorMessage) notes.push(t('exec.escalationFailed', { msg: e.errorMessage }));
+  const notesHtml = notes.length ? `<div class="ans-item exec-escalation${e?.escalated ? ' is-escalated' : ''}">${notes.map(n => `<div class="small">${esc(n)}</div>`).join('')}</div>` : '';
+  list.innerHTML = notesHtml + (exec.answers || []).map(a => appendAnswerCriteria(renderAnswerItem(a), a)).join('');
 }
 
 function appendAnswerCriteria(html, a) {
@@ -3638,12 +3777,15 @@ function describeRouteCondition(r) {
   const c = r.condition || {};
   if (c.isDefault) return t('cond.default');
   if (isCompoundCondition(c)) return t(c.all?.length ? 'cond.all' : 'cond.any', { expr: describeCondition(c, th, warnTh) });
+  if (c.input) return t('cond.input', { p: c.input, op: formatOperatorSymbol(c.operator || (c.stringValue != null ? 'eq' : 'gte')), v: c.stringValue ?? c.value ?? 0 });
   if (c.useProfileThreshold) return t('cond.threshold', { q: c.question || t('cond.primary'), th: th.toFixed(2) });
   if (c.useProfileWarnThreshold) return t('cond.warn', { q: c.question || t('cond.primary'), th: warnTh.toFixed(2) });
   if (c.stringValue) {
     const neq = (c.operator || 'eq').toLowerCase() === 'neq';
     return t(neq ? 'cond.stringNeq' : 'cond.stringEq', { q: c.question || '', v: c.stringValue });
   }
+  const metric = conditionMetric(c);
+  if (metric) return t('cond.metric', { q: c.question || '', m: t(`metric.${metric}`), v: c.value ?? 0.5, op: formatOperatorSymbol(c.operator || 'lt') });
   return t('cond.number', { q: c.question || '', v: c.value ?? 0.5, op: formatOperatorSymbol(c.operator || 'gte') });
 }
 
@@ -3677,10 +3819,15 @@ function validateRouteEditor() {
       cardWarnings[index].push(t('val.dupId', { id }));
     }
     const root = route.condition || {};
-    if (!root.isDefault && !root.question && !isCompoundCondition(root)) {
+    if (!root.isDefault && !root.question && !root.input && !isCompoundCondition(root)) {
       cardWarnings[index].push(t('val.emptyCondition'));
     }
     if (!root.isDefault) forEachLeafCondition(root, condition => {
+      if (condition.input != null) {
+        if (!String(condition.input).trim()) cardWarnings[index].push(t('val.emptyInput'));
+        else if ((state.doc?.profile?.contextKind || 'text') !== 'json') cardWarnings[index].push(t('val.inputNeedsJson'));
+        return;
+      }
       const question = questions.find(item => item.name === condition.question);
       if (!question) {
         cardWarnings[index].push(t('val.missingQuestion', { q: condition.question }));
@@ -3770,9 +3917,11 @@ function renderRouteWarnings() {
 // sub is null for the route's own condition, or the index inside its all/any group.
 function routeLeafEditorHtml(i, sub, cond, qs) {
   const subArg = sub == null ? 'null' : sub;
+  if (cond.input != null) return routeInputLeafEditorHtml(i, subArg, cond);
   const targetQ = qs.find(q => q.name === cond.question) || qs[0];
   const targetKind = (targetQ?.kind || 'boolean').toLowerCase();
-  const isStringTarget = Boolean(cond.stringValue) || (targetKind === 'choice' && cond.value == null);
+  const metric = conditionMetric(cond);
+  const isStringTarget = !metric && (Boolean(cond.stringValue) || (targetKind === 'choice' && cond.value == null));
   const th = Number(state.doc.profile.threshold ?? 0.75);
   const warnTh = Math.max(0, th - Number(state.doc.profile.warnBand ?? 0.15));
   const linked = cond.useProfileThreshold || cond.useProfileWarnThreshold;
@@ -3803,8 +3952,10 @@ function routeLeafEditorHtml(i, sub, cond, qs) {
           <label class="field">
             <span>${esc(t('routes.compareType'))}</span>
             <select class="input-sm" onchange="updateRouteCustomValueType(${i}, this.value, ${subArg})">
-              <option value="number" ${!isStringTarget ? 'selected' : ''}>${esc(t('routes.byNumber'))}</option>
+              <option value="number" ${!isStringTarget && !metric ? 'selected' : ''}>${esc(t('routes.byNumber'))}</option>
               <option value="string" ${isStringTarget ? 'selected' : ''}>${esc(t('routes.byString'))}</option>
+              ${CONDITION_METRICS.map(m => `<option value="${m}" ${!isStringTarget && metric === m ? 'selected' : ''} title="${esc(t(`metric.${m}Hint`))}">${esc(t(`routes.by.${m}`))}</option>`).join('')}
+              <option value="input" title="${esc(t('routes.by.inputHint'))}">${esc(t('routes.by.input'))}</option>
             </select>
           </label>
           <label class="field">
@@ -3826,6 +3977,36 @@ function routeLeafEditorHtml(i, sub, cond, qs) {
           </label>
         </div>
     `;
+}
+
+// A leaf that reads the JSON input (facts computed by preprocessing) instead of an answer.
+function routeInputLeafEditorHtml(i, subArg, cond) {
+  const op = cond.operator || (cond.stringValue != null ? 'eq' : 'gte');
+  return `
+        <div class="form-grid-4">
+          <label class="field">
+            <span>${esc(t('routes.inputPath'))}</span>
+            <input class="input-sm mono" value="${esc(cond.input || '')}" placeholder="checks.totalMatches" oninput="updateRouteCustomCond(${i}, 'input', this.value, ${subArg})" />
+          </label>
+          <label class="field">
+            <span>${esc(t('routes.compareType'))}</span>
+            <select class="input-sm" onchange="updateRouteCustomValueType(${i}, this.value, ${subArg})">
+              <option value="number">${esc(t('routes.byNumber'))}</option>
+              <option value="string">${esc(t('routes.byString'))}</option>
+              <option value="input" selected>${esc(t('routes.by.input'))}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>${esc(t('routes.operator'))}</span>
+            <select class="input-sm mono" onchange="updateRouteCustomCond(${i}, 'operator', this.value, ${subArg})">
+              ${['eq', 'neq', 'gte', 'gt', 'lte', 'lt'].map(o => `<option value="${o}" ${op === o ? 'selected' : ''}>${o} (${formatOperatorSymbol(o)})</option>`).join('')}
+            </select>
+          </label>
+          <label class="field">
+            <span>${esc(t('routes.value'))}</span>
+            <input class="input-sm mono" value="${esc(cond.stringValue ?? cond.value ?? '')}" title="${esc(t('routes.inputValueHint'))}" oninput="updateRouteCustomCond(${i}, 'inputValue', this.value, ${subArg})" />
+          </label>
+        </div>`;
 }
 
 function routeConditionGroupKey(cond) {
@@ -3954,6 +4135,121 @@ function renderRoutesEditor() {
     `;
   }).join('');
   renderRouteWarnings();
+  renderEscalationEditor();
+}
+
+/* ---- STEP 4: escalation (cascade). Re-ask with a stronger model when the first answers are unsure. ---- */
+function defaultEscalationCondition() {
+  const p = state.doc.profile;
+  const names = [...new Set((p.routes || []).filter(r => !r.condition?.isDefault).flatMap(r => conditionQuestions(r.condition)))];
+  const targets = names.length ? names : [p.primaryQuestion || p.questions?.[0]?.name].filter(Boolean);
+  const leaf = name => ({ question: name, field: 'confidence', operator: 'lt', value: 0.8 });
+  return targets.length > 1 ? { any: targets.map(leaf) } : leaf(targets[0] || 'hasRisk');
+}
+
+function toggleEscalation(on) {
+  const p = state.doc.profile;
+  if (on) p.escalation = p.escalation || { model: null, condition: defaultEscalationCondition() };
+  else delete p.escalation;
+  markDirty(true);
+  renderEscalationEditor();
+  renderProfileHeader();
+}
+
+function updateEscalation(field, val) {
+  const esc = state.doc.profile.escalation;
+  if (!esc) return;
+  if (field === 'model') esc.model = String(val).trim() || null;
+  else if (field === 'description') esc.description = val || undefined;
+  markDirty(true);
+  renderProfileHeader();
+}
+
+// Edit one leaf of the escalation condition: the condition itself, or term `sub` of its any/all group.
+function escalationLeaf(sub) {
+  const c = state.doc.profile.escalation.condition;
+  return sub == null ? c : c[c.all?.length ? 'all' : 'any'][sub];
+}
+
+function updateEscalationLeaf(sub, field, val) {
+  const leaf = escalationLeaf(sub);
+  if (field === 'value') leaf.value = Number(val);
+  else if (field === 'field') {
+    leaf.field = val;
+    leaf.operator = val === 'tied' ? 'eq' : 'lt';
+    leaf.value = val === 'tied' ? 1 : val === 'margin' ? 0.2 : 0.8;
+  } else leaf[field] = val;
+  markDirty(true);
+  renderEscalationEditor();
+}
+
+function setEscalationCutoff(cutoff) {
+  // Apply a calibration recommendation: escalate whenever any routed answer is below the cutoff.
+  const p = state.doc.profile;
+  p.escalation = p.escalation || { model: null };
+  const base = defaultEscalationCondition();
+  const set = leaf => Object.assign(leaf, { value: Number(cutoff) });
+  if (base.any) base.any.forEach(set); else set(base);
+  p.escalation.condition = base;
+  markDirty(true);
+  renderEscalationEditor();
+  renderProfileHeader();
+  showToast(t('step4.applied', { v: Number(cutoff).toFixed(2) }));
+}
+
+function escalationLeafHtml(sub, leaf, qs) {
+  const metric = conditionMetric(leaf) || 'value';
+  const subArg = sub == null ? 'null' : sub;
+  return `<div class="form-grid-4">
+    <label class="field"><span>${esc(t('routes.targetQ'))}</span>
+      <select class="input-sm mono" onchange="updateEscalationLeaf(${subArg}, 'question', this.value)">
+        ${qs.map(q => `<option value="${esc(q.name)}" ${leaf.question === q.name ? 'selected' : ''}>${esc(q.name)} (${esc(q.kind)})</option>`).join('')}
+      </select></label>
+    <label class="field"><span>${esc(t('routes.compareType'))}</span>
+      <select class="input-sm" onchange="updateEscalationLeaf(${subArg}, 'field', this.value)">
+        ${[...CONDITION_METRICS, 'value'].map(m => `<option value="${m}" ${metric === m ? 'selected' : ''}>${esc(t(m === 'value' ? 'routes.byNumber' : `routes.by.${m}`))}</option>`).join('')}
+      </select></label>
+    <label class="field"><span>${esc(t('routes.operator'))}</span>
+      <select class="input-sm mono" onchange="updateEscalationLeaf(${subArg}, 'operator', this.value)">
+        ${['lt', 'lte', 'gte', 'gt', 'eq'].map(op => `<option value="${op}" ${(leaf.operator || 'lt') === op ? 'selected' : ''}>${op} (${formatOperatorSymbol(op)})</option>`).join('')}
+      </select></label>
+    <label class="field"><span>${esc(t('routes.value'))}</span>
+      <input class="input-sm mono" type="number" step="0.05" value="${esc(leaf.value ?? 0.8)}" onchange="updateEscalationLeaf(${subArg}, 'value', this.value)" /></label>
+  </div>`;
+}
+
+function renderEscalationEditor() {
+  const host = document.getElementById('escalationEditor');
+  const toggle = document.getElementById('escalationEnabled');
+  if (!host || !state.doc) return;
+  const p = state.doc.profile;
+  const e = p.escalation;
+  toggle.checked = !!e;
+  if (!e) { host.innerHTML = ''; return; }
+  const qs = p.questions || [];
+  const c = e.condition || {};
+  const key = c.all?.length ? 'all' : 'any';
+  const nested = isCompoundCondition(c) && (c.all?.length && c.any?.length || (c[key] || []).some(x => isCompoundCondition(x) || x.stringValue));
+  let condHtml;
+  if (!isCompoundCondition(c)) condHtml = escalationLeafHtml(null, c, qs);
+  else if (nested) condHtml = `<div class="compound-nested mono small">${esc(describeCondition(c, p.threshold, p.threshold - p.warnBand))}<div class="muted">${esc(t('routes.nestedJsonOnly'))}</div></div>`;
+  else condHtml = c[key].map((leaf, i) => `${i ? `<div class="compound-joiner">${key === 'all' ? 'AND' : 'OR'}</div>` : ''}${escalationLeafHtml(i, leaf, qs)}`).join('');
+  host.innerHTML = `
+    <div class="form-grid-2">
+      <label class="field">
+        <span>${esc(t('step4.model'))} <span class="field-key">escalation.model</span></span>
+        <input class="input mono" list="modelSuggestions" value="${esc(e.model || '')}" placeholder="${esc(t('step4.modelPh'))}" oninput="updateEscalation('model', this.value)" />
+      </label>
+      <label class="field">
+        <span>${esc(t('routes.desc'))}</span>
+        <input class="input" value="${esc(e.description || '')}" oninput="updateEscalation('description', this.value)" />
+      </label>
+    </div>
+    <div class="custom-cond-box">
+      <div class="muted small" style="margin-bottom:6px;">${esc(t('step4.when'))}</div>
+      ${condHtml}
+    </div>
+    ${!e.model || e.model === p.model ? `<div class="route-card-warning"><div>⚠ ${esc(t('step4.sameModel'))}</div></div>` : ''}`;
 }
 
 function updateRoute(idx, field, val) {
@@ -4004,7 +4300,13 @@ function updateRouteConditionMode(idx, mode) {
 
 // Copy only the leaf fields that are set (the server echoes false / null defaults).
 function cleanLeafCondition(c) {
+  if (c.input != null) {
+    const inputLeaf = { input: c.input, operator: c.operator || 'eq' };
+    if (c.stringValue != null) inputLeaf.stringValue = c.stringValue; else inputLeaf.value = c.value ?? 0;
+    return inputLeaf;
+  }
   const leaf = { question: c.question, operator: c.operator || 'gte' };
+  if (conditionMetric(c)) leaf.field = conditionMetric(c);
   if (c.stringValue) leaf.stringValue = c.stringValue;
   else if (c.useProfileThreshold) leaf.useProfileThreshold = true;
   else if (c.useProfileWarnThreshold) leaf.useProfileWarnThreshold = true;
@@ -4069,6 +4371,8 @@ function updateRouteCustomQuestion(idx, qName, sub = null) {
   const q = (state.doc.profile.questions || []).find(item => item.name === qName);
   const cond = routeLeafCondition(idx, sub);
   clearThresholdFlags(cond);
+  delete cond.field;
+  delete cond.input;
   cond.question = qName;
   if (q?.kind === 'choice') {
     cond.operator = 'eq';
@@ -4089,8 +4393,25 @@ function updateRouteCustomQuestion(idx, qName, sub = null) {
 function updateRouteCustomValueType(idx, valType, sub = null) {
   const cond = routeLeafCondition(idx, sub);
   clearThresholdFlags(cond);
+  if (valType === 'input') {
+    for (const k of ['question', 'field', 'value']) delete cond[k];
+    Object.assign(cond, { input: cond.input || 'checks.', operator: 'eq', stringValue: 'true' });
+    refreshRouteConditionViews();
+    return;
+  }
+  if (cond.input != null) {
+    delete cond.input;
+    cond.question = state.doc.profile.primaryQuestion || state.doc.profile.questions?.[0]?.name || '';
+  }
   const q = (state.doc.profile.questions || []).find(item => item.name === cond.question);
-  if (valType === 'string') {
+  delete cond.field;
+  if (CONDITION_METRICS.includes(valType)) {
+    // Uncertainty checks: "confidence < 0.7", "margin < 0.2", "tied = 1".
+    cond.field = valType;
+    cond.operator = valType === 'tied' ? 'eq' : 'lt';
+    cond.value = valType === 'tied' ? 1 : valType === 'margin' ? 0.2 : 0.7;
+    delete cond.stringValue;
+  } else if (valType === 'string') {
     cond.operator = 'eq';
     cond.stringValue = q?.options?.[0]?.value || q?.levels?.[0]?.label || '';
     delete cond.value;
@@ -4104,7 +4425,14 @@ function updateRouteCustomValueType(idx, valType, sub = null) {
 
 function updateRouteCustomCond(idx, field, val, sub = null) {
   const cond = routeLeafCondition(idx, sub);
-  if (field === 'value') {
+  if (field === 'inputValue') {
+    // Numbers compare numerically (arrays by length); anything else, including true/false, as a string.
+    const text = String(val).trim();
+    if (text !== '' && Number.isFinite(Number(text))) { cond.value = Number(text); delete cond.stringValue; }
+    else { cond.stringValue = text; delete cond.value; }
+  } else if (field === 'input') {
+    cond.input = String(val).trim();
+  } else if (field === 'value') {
     cond.value = Number(val);
     delete cond.stringValue;
     clearThresholdFlags(cond);

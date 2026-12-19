@@ -504,7 +504,10 @@ function editorContext() {
     pipelineKey: pCtx?.pipelineKey || null,
     pipelineDirty: !!pCtx?.dirty,
     pipeline: pCtx?.pipeline && (pCtx.dirty || !pCtx.pipelineKey) ? pCtx.pipeline : undefined,
-    pipelineSelection: pCtx?.selection || null
+    pipelineSelection: pCtx?.selection || null,
+    decisionProvider: state.providerSettings?.provider || null,
+    jevDefaultModel: state.providerSettings?.jevDefaultModel || null,
+    testsSummary: (state.profileMode === 'tests' && typeof window.testsSummaryForChat === 'function') ? window.testsSummaryForChat() : null
   };
 }
 

@@ -324,6 +324,135 @@ public sealed class ChatTests : IDisposable
             .ToList();
     }
 
+    private static object JsonDraftProfile(object? escalation = null, string contextKind = "json", string? field = "confidence") => new
+    {
+        id = "invoice-draft",
+        name = "Invoice draft",
+        contextKind,
+        primaryQuestion = "hasRisk",
+        threshold = 0.75,
+        warnBand = 0.15,
+        questions = new object[] { new { kind = "boolean", name = "hasRisk", instructions = "Risky?" } },
+        routes = new object[]
+        {
+            new { id = "hold", label = "HOLD", color = "danger", condition = new { input = "checks.totalMatches", @operator = "eq", stringValue = "false" } },
+            new { id = "review", label = "REVIEW", color = "warn", condition = new { question = "hasRisk", field, @operator = "lt", value = 0.7 } },
+            new { id = "approve", label = "OK", color = "success", condition = new { isDefault = true } }
+        },
+        escalation
+    };
+
+    private static object JsonDraftSuite() => new
+    {
+        profileId = "invoice-draft",
+        cases = new object[]
+        {
+            new { id = "TC-01", name = "mismatch", contextKind = "json", contextText = "{\"checks\":{\"totalMatches\":false}}", expectedRoute = "hold",
+                  mockAnswers = new object[] { new { kind = "boolean", name = "hasRisk", probability = 0.05 } } },
+            new { id = "TC-02", name = "unsure", contextKind = "json", contextText = "{\"checks\":{\"totalMatches\":true}}", expectedRoute = "approve",
+                  mockAnswers = new object[] { new { kind = "boolean", name = "hasRisk", probability = 0.5 } },
+                  mockEscalationAnswers = new object[] { new { kind = "boolean", name = "hasRisk", probability = 0.02 } } },
+            new { id = "TC-03", name = "clean", contextKind = "json", contextText = "{\"checks\":{\"totalMatches\":true}}", expectedRoute = "approve",
+                  mockAnswers = new object[] { new { kind = "boolean", name = "hasRisk", probability = 0.03 } } }
+        }
+    };
+
+    private static object Escalation(string? model = "jev-latest") => new
+    {
+        model,
+        condition = new { question = "hasRisk", field = "confidence", @operator = "lt", value = 0.8 }
+    };
+
+    private static JsonElement ToolPayload(JsonElement response) =>
+        JsonDocument.Parse(response.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!).RootElement.Clone();
+
+    [Fact]
+    public async Task ProposeDraft_AcceptsInputConfidenceAndEscalationWithoutWarnings()
+    {
+        var host = CreateHost(chatMode: true);
+
+        var test = ToolPayload(await SendAsync(host, Call("test_draft_profile", new { profileKey = "finance/invoice-draft", profile = JsonDraftProfile(Escalation()), testSuite = JsonDraftSuite() })));
+        var result = test.GetProperty("result");
+        Assert.Equal(0, result.GetProperty("failed").GetInt32());
+        var unsure = result.GetProperty("cases").EnumerateArray().Single(c => c.GetProperty("caseId").GetString() == "TC-02");
+        Assert.True(unsure.GetProperty("execution").GetProperty("escalation").GetProperty("escalated").GetBoolean());
+        Assert.Equal(3, result.GetProperty("calibration").GetProperty("sampleSize").GetInt32());
+
+        var propose = ToolPayload(await SendAsync(host, Call("propose_decision_profile", new { profileKey = "finance/invoice-draft", profile = JsonDraftProfile(Escalation()), testSuite = JsonDraftSuite(), summary = "cascade" })));
+        Assert.True(propose.GetProperty("proposed").GetBoolean());
+        Assert.Empty(propose.GetProperty("warnings").EnumerateArray());
+        Assert.False(Directory.Exists(Path.Combine(ProfilesDir, "finance")));
+    }
+
+    [Fact]
+    public async Task ProposeDraft_WarnsAboutMisusedNewFields()
+    {
+        var host = CreateHost(chatMode: true);
+
+        var propose = ToolPayload(await SendAsync(host, Call("propose_decision_profile", new
+        {
+            profileKey = "finance/invoice-draft",
+            profile = JsonDraftProfile(Escalation(model: null), contextKind: "text", field: "certainty"),
+            testSuite = JsonDraftSuite()
+        })));
+        var warnings = string.Join("\n", propose.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()));
+
+        Assert.Contains("Input conditions only match JSON input", warnings);
+        Assert.Contains("unknown field 'certainty'", warnings);
+        Assert.Contains("escalation.model is empty", warnings);
+        Assert.DoesNotContain("never matches", warnings);
+    }
+
+    [Fact]
+    public async Task AuthoringGuide_DocumentsUncertaintyInputEscalationAndEngines()
+    {
+        var host = CreateHost(chatMode: true);
+        var guide = await SendAsync(host, Call("get_authoring_guide", new { }));
+        var text = guide.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+
+        Assert.Contains("uncertainty", text);
+        Assert.Contains("inputValue", text);
+        Assert.Contains("deterministicFirst", text);
+        Assert.Contains("escalation", text);
+        Assert.Contains("mockEscalationAnswers", text);
+        Assert.Contains("decisionEngines", text);
+    }
+
+    [Fact]
+    public void Prompt_IncludesDecisionEngineAndTestsSummaryOnTestsTab()
+    {
+        var onTests = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "どのしきい値で回送すべき?",
+            Editor = new ChatEditorContext
+            {
+                SelectedKey = "finance/invoice-draft", ProfileTab = "tests", DecisionProvider = "jev", JevDefaultModel = "jev-1.14.0",
+                TestsSummary = "mode=live, cases=12\nrecommended escalation cutoffs: target 100% -> confidence >= 0.82 automates 70%"
+            }
+        });
+        Assert.Contains("Decision engine for profiles with a blank model: TypeSafe Jev (jev-1.14.0)", onTests);
+        Assert.Contains("Last test run on the Tests tab:", onTests);
+        Assert.Contains("confidence >= 0.82", onTests);
+
+        var onTry = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "hi",
+            Editor = new ChatEditorContext { SelectedKey = "a/x", ProfileTab = "try", DecisionProvider = "copilot", TestsSummary = "mode=mock" }
+        });
+        Assert.Contains("GitHub Copilot", onTry);
+        Assert.DoesNotContain("Last test run", onTry);
+    }
+
+    [Fact]
+    public void SystemPrompt_ExplainsNewProfileFeatures()
+    {
+        var prompt = ChatService.BuildSystemPrompt();
+        Assert.Contains("\"field\": \"confidence\"", prompt);
+        Assert.Contains("\"input\"", prompt);
+        Assert.Contains("profile.escalation", prompt);
+        Assert.Contains("Settings -> Decision engine", prompt);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory)) Directory.Delete(_tempDirectory, recursive: true);

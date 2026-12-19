@@ -82,7 +82,9 @@ namespace Decision.Web
             builder.Services.AddSingleton(_ => new PipelineStore(pipelinesDir));
             builder.Services.AddSingleton(_ => new PipelineRunStore(pipelineRunsDir));
             builder.Services.AddSingleton<ScriptExecutionService>();
-            builder.Services.AddSingleton<IDecisionBackend, CopilotDecisionBackend>();
+            builder.Services.AddSingleton(_ => new RoutingDecisionBackend(
+                new CopilotDecisionBackend(), new JevDecisionBackend(settingsStore.GetJevApiKey), settingsStore.Load));
+            builder.Services.AddSingleton<IDecisionBackend>(sp => sp.GetRequiredService<RoutingDecisionBackend>());
             // Both constructor arguments implement IDecisionBackend. Resolve only the Live one.
             builder.Services.AddSingleton(sp => new DecisionExecutionService(
                 sp.GetRequiredService<DecisionProfileStore>(), sp.GetRequiredService<IDecisionBackend>()));
@@ -253,6 +255,19 @@ namespace Decision.Web
             };
         }
 
+        private static object BuildProviderSettingsPayload(UserSettingsStore settings)
+        {
+            var saved = settings.GetJevApiKey();
+            var env = Environment.GetEnvironmentVariable("TYPESAFE_API_KEY");
+            return new
+            {
+                provider = settings.GetDecisionProvider(),
+                jevDefaultModel = settings.GetJevDefaultModel(),
+                jevKeySource = !string.IsNullOrWhiteSpace(saved) ? "settings" : !string.IsNullOrWhiteSpace(env) ? "env" : null,
+                settingsFile = settings.FilePath
+            };
+        }
+
         private static void MapEndpoints(WebApplication app)
         {
             app.UseDefaultFiles();
@@ -343,6 +358,45 @@ namespace Decision.Web
             {
                 history.Clear();
                 return Results.Ok(new { cleared = true });
+            });
+
+            // Decision engine: GitHub Copilot (default) or TypeSafe Jev. The Jev key itself is never sent back.
+            api.MapGet("/settings/decision-provider", (UserSettingsStore settings) =>
+                Results.Ok(BuildProviderSettingsPayload(settings)));
+
+            api.MapPut("/settings/decision-provider", (DecisionProviderSettingsRequest req, UserSettingsStore settings) =>
+            {
+                if (req.Provider is not null)
+                {
+                    var p = req.Provider.Trim().ToLowerInvariant();
+                    if (p != UserSettingsStore.ProviderCopilot && p != UserSettingsStore.ProviderJev)
+                    {
+                        return Results.BadRequest(new { error = $"Unknown provider: {req.Provider}" });
+                    }
+                    settings.SetDecisionProvider(p);
+                }
+                if (req.JevDefaultModel is not null)
+                {
+                    var m = req.JevDefaultModel.Trim();
+                    if (m.Length > 0 && !JevDecisionBackend.IsJevModel(m))
+                    {
+                        return Results.BadRequest(new { error = $"Jev model ids start with 'jev-': {m}" });
+                    }
+                    settings.SetJevDefaultModel(m.Length == 0 ? null : m);
+                }
+                if (req.ClearJevApiKey == true) settings.SetJevApiKey(null);
+                else if (!string.IsNullOrWhiteSpace(req.JevApiKey)) settings.SetJevApiKey(req.JevApiKey.Trim());
+                return Results.Ok(BuildProviderSettingsPayload(settings));
+            });
+
+            api.MapPost("/providers/{provider}/check", async (string provider, RoutingDecisionBackend routing, CancellationToken ct) =>
+            {
+                var p = provider.Trim().ToLowerInvariant();
+                if (p != UserSettingsStore.ProviderCopilot && p != UserSettingsStore.ProviderJev)
+                {
+                    return Results.BadRequest(new { error = $"Unknown provider: {provider}" });
+                }
+                return Results.Ok(await routing.CheckProviderAsync(p, ct));
             });
 
             api.MapGet("/models", async (string? mode, DecisionExecutionService service, CancellationToken ct) =>
@@ -542,8 +596,8 @@ namespace Decision.Web
                 {
                     var rows = req.Rows.Select(row =>
                     {
-                        var before = RouteEvaluator.Evaluate(baseline, row.Answers);
-                        var after = RouteEvaluator.Evaluate(req.Profile, row.Answers);
+                        var before = RouteEvaluator.Evaluate(baseline, row.Answers, null, row.InputValues);
+                        var after = RouteEvaluator.Evaluate(req.Profile, row.Answers, null, row.InputValues);
                         var test = row.Test is null ? null : DecisionExecutionService.EvaluateTestCase(row.Test,
                             new DecisionExecutionResult
                             {
@@ -909,6 +963,7 @@ namespace Decision.Web
 }
 
 public sealed record ProfilesDirUpdateRequest(string? Path);
+public sealed record DecisionProviderSettingsRequest(string? Provider, string? JevDefaultModel, string? JevApiKey, bool? ClearJevApiKey);
 public sealed record FolderPathRequest(string Path);
 public sealed record FolderRenameRequest(string SourcePath, string TargetPath);
 public sealed record ProfileTransferRequest(string SourceKey, string TargetKey);
@@ -916,7 +971,7 @@ public sealed record PipelineTransferRequest(string SourceKey, string TargetKey)
 public sealed record SaveProfileRequest(DecisionProfile Profile, DecisionTestSuite? TestSuite);
 public sealed record TestRunRequest(string? Mode, double? ThresholdOverride);
 public sealed record GatePreviewRequest(DecisionProfile Profile, double SavedThreshold, double SavedWarnBand, List<GatePreviewRow> Rows);
-public sealed record GatePreviewRow(List<DecisionAnswerDto> Answers, DecisionTestCase? Test);
+public sealed record GatePreviewRow(List<DecisionAnswerDto> Answers, DecisionTestCase? Test, Dictionary<string, System.Text.Json.JsonElement>? InputValues = null);
 public sealed record DraftExecuteRequest(
     string? ProfileKey,
     DecisionProfile? Profile,

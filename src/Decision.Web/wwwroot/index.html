@@ -136,6 +136,15 @@
             </div>
             <div class="settings-row">
               <div class="settings-row-head">
+                <span class="settings-label" data-i18n="settings.engine">Decision engine</span>
+                <button class="settings-action-btn" type="button" onclick="openProviderModal()" data-i18n="settings.changeProfilesDir">Change…</button>
+              </div>
+              <button id="providerBtn" class="sidebar-path sidebar-path-btn" type="button" onclick="openProviderModal()">
+                <span id="providerHint" class="mono truncate">GitHub Copilot</span>
+              </button>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-head">
                 <span class="settings-label" data-i18n="settings.profilesDir">Profiles folder</span>
                 <button class="settings-action-btn" type="button" onclick="openProfilesDirModal()" data-i18n="settings.changeProfilesDir">Change…</button>
               </div>
@@ -459,6 +468,19 @@
               </div>
               <p class="step-hint" data-i18n-html="step3.hint"></p>
               <div id="routesEditorList" class="stack-list"></div>
+            </div>
+
+            <!-- STEP 4 -->
+            <div class="panel-card" id="escalationCard">
+              <div class="panel-head">
+                <span class="step-heading"><span class="step-pill">STEP 4</span> <span data-i18n="step4.heading"></span></span>
+                <label class="toggle-inline small">
+                  <input id="escalationEnabled" type="checkbox" onchange="toggleEscalation(this.checked)" />
+                  <span data-i18n="step4.enable"></span>
+                </label>
+              </div>
+              <p class="step-hint" data-i18n="step4.hint"></p>
+              <div id="escalationEditor"></div>
             </div>
           </div>
         </section>
@@ -1229,6 +1251,68 @@
           <div class="modal-footer-actions">
             <button class="btn btn-default" type="button" onclick="closeModal('profilesDirModal')" data-i18n="common.cancel">Cancel</button>
             <button id="profilesDirSubmitBtn" class="btn btn-primary" type="submit" data-i18n="common.save">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Decision Engine Modal -->
+  <div id="providerModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'providerModal')">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h3 data-i18n="provider.title">Decision engine</h3>
+        <button class="icon-btn" type="button" onclick="closeModal('providerModal')">✕</button>
+      </div>
+      <form class="modal-body" onsubmit="submitProviderModal(event)">
+        <p class="muted small" style="margin:0 0 12px;" data-i18n="provider.desc"></p>
+        <div class="stack-list">
+          <label class="provider-option">
+            <input type="radio" name="providerChoice" value="copilot" />
+            <span class="provider-option-body">
+              <strong>GitHub Copilot</strong>
+              <span class="muted small" data-i18n="provider.copilotDesc"></span>
+              <span class="provider-check-row">
+                <button class="btn btn-default btn-sm" type="button" onclick="checkProvider('copilot')" data-i18n="provider.check">Check connection</button>
+                <span id="providerStatus-copilot" class="provider-status small" role="status" aria-live="polite"></span>
+              </span>
+            </span>
+          </label>
+          <label class="provider-option">
+            <input type="radio" name="providerChoice" value="jev" />
+            <span class="provider-option-body">
+              <strong>TypeSafe Jev</strong>
+              <span class="muted small" data-i18n="provider.jevDesc"></span>
+              <span class="form-grid-2">
+                <span class="field">
+                  <span><span data-i18n="provider.jevKey">API key</span> <span id="providerKeySource" class="muted small"></span></span>
+                  <input id="providerJevKey" class="input mono" type="password" autocomplete="off" spellcheck="false" />
+                </span>
+                <span class="field">
+                  <span data-i18n="provider.jevModel">Default Jev model</span>
+                  <select id="providerJevModel" class="input mono">
+                    <option value="jev-latest">jev-latest</option>
+                    <option value="jev-preview">jev-preview</option>
+                    <option value="jev-1.16.0">jev-1.16.0</option>
+                    <option value="jev-1.14.0">jev-1.14.0</option>
+                    <option value="jev-1.13.0">jev-1.13.0</option>
+                  </select>
+                </span>
+              </span>
+              <span class="provider-check-row">
+                <button class="btn btn-default btn-sm" type="button" onclick="checkProvider('jev')" data-i18n="provider.check">Check connection</button>
+                <button id="providerClearKeyBtn" class="btn btn-ghost btn-sm hidden" type="button" onclick="clearJevKey()" data-i18n="provider.clearKey">Remove saved key</button>
+                <span id="providerStatus-jev" class="provider-status small" role="status" aria-live="polite"></span>
+              </span>
+            </span>
+          </label>
+          <p class="muted small" style="margin:0;" data-i18n="provider.note"></p>
+          <p id="providerError" class="form-error hidden"></p>
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button class="btn btn-default" type="button" onclick="closeModal('providerModal')" data-i18n="common.cancel">Cancel</button>
+            <button class="btn btn-primary" type="submit" data-i18n="common.save">Save</button>
           </div>
         </div>
       </form>

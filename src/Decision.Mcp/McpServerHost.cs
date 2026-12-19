@@ -826,8 +826,23 @@ public sealed class McpServerHost
                 or = "{ \"any\": [ <condition>, <condition>, ... ] } matches when at least one sub-condition matches",
                 andOrExample = "{ \"all\": [ { \"question\": \"needsEscalation\", \"operator\": \"gte\", \"useProfileThreshold\": true }, { \"any\": [ { \"question\": \"urgency\", \"operator\": \"eq\", \"stringValue\": \"High\" }, { \"question\": \"category\", \"operator\": \"eq\", \"stringValue\": \"billing\" } ] } ] }",
                 andOrNotes = "Sub-conditions use the same leaf form and can nest all/any. If a node has both all and any, both must hold.",
+                uncertainty = "{ \"question\": \"<qName>\", \"field\": \"confidence|margin|tied\", \"operator\": \"lt\", \"value\": 0.7 } compares how sure the model is instead of its value. field: value (default: boolean probability / score value / choice confidence), confidence (top answer certainty; boolean = max(p, 1-p)), margin (top-1 minus top-2 probability; boolean = |2p-1|), tied (1 when tied, else 0). Use it for an 'unsure -> review' route placed before the value-based routes.",
+                inputValue = "{ \"input\": \"checks.totalMatches\", \"operator\": \"eq\", \"stringValue\": \"false\" } reads a field of a JSON input (dot path, array indexes allowed) instead of an answer, with no model involved. Booleans compare as \"true\"/\"false\" strings or 1/0, arrays by length (e.g. { \"input\": \"checks.missingFields\", \"operator\": \"gte\", \"value\": 1 }), missing or null never matches. Only works when the input is JSON (contextKind json).",
+                deterministicFirst = "Decision models are weak at arithmetic, counting, date comparison and duplicate detection. Compute those in pipeline preprocessing, put the results into the JSON input (e.g. checks.*), and route on them with input conditions. Ask the model only for judgement (suspicious wording, intent, category).",
                 defaultRoute = "{ \"isDefault\": true }",
                 colors = new[] { "danger", "warn", "success", "info", "purple" }
+            },
+            escalation = new
+            {
+                overview = "Optional profile.escalation: accept when confident, escalate when unsure. When the first answers match escalation.condition, the same questions are asked again with escalation.model and the route is decided on the second answers. The result carries escalation { escalated, initialModel, initialRoute, initialAnswers, initialDecisionConfidence }. If the second call fails, the first answers are kept.",
+                example = "\"escalation\": { \"model\": \"jev-latest or a stronger Copilot decision model\", \"condition\": { \"any\": [ { \"question\": \"hasRisk\", \"field\": \"confidence\", \"operator\": \"lt\", \"value\": 0.8 } ] } }",
+                pickingTheCutoff = "run_decision_tests returns calibration { overallAccuracy, accuracyAtCoverage80, points[{coverage, accuracy, cutoff}], recommendations[{targetAccuracy, cutoff, coverage}] } ranked by decisionConfidence (the lowest confidence among answers the routes read). Escalate below the recommended cutoff. Measure in live mode; mock answers are synthetic. Re-measure when the model changes.",
+                mockTests = "Test cases may add mockEscalationAnswers (DecisionAnswerDto[]) returned by the escalation model in mock mode."
+            },
+            decisionEngines = new
+            {
+                overview = "profile.model selects the engine: ids starting with 'jev-' (jev-latest, jev-preview, jev-1.16.0, jev-1.14.0, jev-1.13.0) run on TypeSafe Jev; any other id runs on the GitHub Copilot decisions API; a blank model follows the user's Settings -> Decision engine (Copilot by default).",
+                jevNotes = "Jev needs TYPESAFE_API_KEY (or a key saved in Settings). It answers in ~0.2 s at $0.042 per 1M input tokens. Its Japanese quality is below English, so verify with tests. Images are not supported by Decision Studio yet."
             },
             testSuiteSchema = new
             {
@@ -938,11 +953,32 @@ public sealed class McpServerHost
                         warnings.Add($"Route '{r.Id}' references an undefined question '{name}'.");
                     }
                 }
-                if (!r.Condition.IsCompound && string.IsNullOrWhiteSpace(r.Condition.Question))
+                if (!r.Condition.IsCompound && !r.Condition.IsLeaf)
                 {
-                    warnings.Add($"Route '{r.Id}' has no question and no all/any group, so it never matches.");
+                    warnings.Add($"Route '{r.Id}' has no question, no input and no all/any group, so it never matches.");
+                }
+                ValidateConditionExtras($"Route '{r.Id}'", r.Condition, profile, warnings);
+            }
+        }
+
+        if (profile.Escalation is { } esc)
+        {
+            if (!esc.Condition.IsCompound && !esc.Condition.IsLeaf)
+            {
+                warnings.Add("escalation.condition is empty, so escalation never happens.");
+            }
+            foreach (var name in esc.Condition.ReferencedQuestions().Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!qNames.Contains(name))
+                {
+                    warnings.Add($"escalation.condition references an undefined question '{name}'.");
                 }
             }
+            if (string.IsNullOrWhiteSpace(esc.Model) || string.Equals(esc.Model?.Trim(), profile.Model?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                warnings.Add("escalation.model is empty or equal to profile.model, so the second answer will be the same as the first.");
+            }
+            ValidateConditionExtras("escalation.condition", esc.Condition, profile, warnings);
         }
 
         var routeIds = new HashSet<string>(profile.Routes.Select(r => r.Id), StringComparer.OrdinalIgnoreCase);
@@ -955,6 +991,27 @@ public sealed class McpServerHost
         }
 
         return warnings;
+    }
+
+    private static void ValidateConditionExtras(string owner, DecisionRouteCondition condition, DecisionProfile profile, List<string> warnings, int depth = 0)
+    {
+        if (depth > 16) return;
+        if (!AnswerMetrics.IsKnownField(condition.Field))
+        {
+            warnings.Add($"{owner} uses unknown field '{condition.Field}'. Use value, confidence, margin or tied.");
+        }
+        if (!string.IsNullOrWhiteSpace(condition.Input) && !string.Equals(profile.ContextKind, "json", StringComparison.OrdinalIgnoreCase))
+        {
+            warnings.Add($"{owner} reads input '{condition.Input}', but contextKind is '{profile.ContextKind}'. Input conditions only match JSON input.");
+        }
+        if (!string.IsNullOrWhiteSpace(condition.Field) && condition.StringValue is not null)
+        {
+            warnings.Add($"{owner} sets both field and stringValue; field comparisons are numeric.");
+        }
+        foreach (var child in (condition.All ?? []).Concat(condition.Any ?? []))
+        {
+            ValidateConditionExtras(owner, child, profile, warnings, depth + 1);
+        }
     }
 
     private static (DecisionProfile? Profile, DecisionTestSuite Suite, string? Error) ReadDraft(JsonObject args)

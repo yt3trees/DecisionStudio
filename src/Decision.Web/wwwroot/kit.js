@@ -46,6 +46,19 @@
     'kit.cm.error': 'Error',
     'kit.cm.cell': '{n} case(s): expected {e}, got {a}',
     'kit.cm.hint': 'Off-diagonal cells are wrong routes. Click one to open its first case.',
+    'kit.cal.title': 'Automation vs accuracy',
+    'kit.cal.sub': 'Automate only the cases the model is most sure of (by first-pass decision confidence) and send the rest to review or a stronger model.',
+    'kit.cal.at80': 'Top 80% automated: {a} correct',
+    'kit.cal.overall': 'all cases: {a}',
+    'kit.cal.target': 'Target {t}',
+    'kit.cal.row': 'automate when confidence ≥ {c} → {cov} of cases',
+    'kit.cal.none': 'not reachable',
+    'kit.cal.apply': 'Escalate below this',
+    'kit.cal.applyTitle': 'Set STEP 4 so that answers below {c} are re-asked with the escalation model',
+    'kit.cal.few': 'Only {n} cases with a confidence: add at least 10 labelled cases before trusting a cutoff.',
+    'kit.cal.mock': 'Mock answers are synthetic. Measure in Live, and measure again whenever the model changes.',
+    'kit.cal.axisX': 'share automated',
+    'kit.cal.axisY': 'accuracy',
     'kit.grid.button': 'Compare with saved',
     'kit.grid.title': 'Saved vs draft',
     'kit.grid.titlePrev': 'Previous run vs this run',
@@ -167,6 +180,19 @@
     'kit.cm.error': 'エラー',
     'kit.cm.cell': '{n} 件: 期待 {e} → 実際 {a}',
     'kit.cm.hint': '対角線の外が取り違えです。押すとその最初のケースを開きます。',
+    'kit.cal.title': '自動化率と正答率',
+    'kit.cal.sub': 'モデルの確信度 (1 回目の判定確信度) が高いケースだけを自動処理し、残りを人の確認や上位モデルに回した場合の正答率です。',
+    'kit.cal.at80': '上位 80% を自動処理: 正答率 {a}',
+    'kit.cal.overall': '全件: {a}',
+    'kit.cal.target': '目標 {t}',
+    'kit.cal.row': '確信度 ≥ {c} なら自動処理 → 全体の {cov}',
+    'kit.cal.none': '達成できない',
+    'kit.cal.apply': 'これ未満を回送',
+    'kit.cal.applyTitle': '確信度が {c} 未満の回答を回送先モデルで判定し直すよう STEP 4 を設定します',
+    'kit.cal.few': '確信度のあるケースが {n} 件だけです。しきい値を決めるには、ラベル付きケースを 10 件以上にしてください。',
+    'kit.cal.mock': 'Mock の回答は擬似値です。Live で測り、モデルを変えたら測り直してください。',
+    'kit.cal.axisX': '自動化率',
+    'kit.cal.axisY': '正答率',
     'kit.grid.button': '保存版と比較',
     'kit.grid.title': '保存版と編集中の比較',
     'kit.grid.titlePrev': '前回の実行と今回の比較',
@@ -714,7 +740,11 @@
           }).join('')}</tr>`).join('')}</tbody>
         </table>
         <div class="kit-cm-axis"><span>${esc(t('kit.cm.expected'))}</span><span>${esc(t('kit.cm.hint'))}</span></div>
-      </section>`;
+      </section>
+      ${calibrationCardHtml(s)}`;
+    host.querySelectorAll('[data-cal-cutoff]').forEach(b => b.addEventListener('click', () => {
+      if (typeof setEscalationCutoff === 'function') setEscalationCutoff(Number(b.dataset.calCutoff));
+    }));
     host.querySelectorAll('[data-case]').forEach(b => b.addEventListener('click', () => {
       const i = Number(b.dataset.case);
       if (typeof selectQuickCase === 'function') selectQuickCase(i);
@@ -725,6 +755,85 @@
       const bar = host.querySelector('.kit-bar > i');
       if (bar && !reduced()) requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = `${bar.dataset.w}%`; }));
     }
+  }
+
+  /* Automation vs accuracy: computed here (not from the server report) so it follows gate re-scoring. */
+  function calibrationOf(s) {
+    const samples = (s?.cases || []).filter(c => c && c.status !== 'error' && c.expectedRoute).map(c => {
+      const e = c.execution || {};
+      const conf = e.escalation ? (e.escalation.initialDecisionConfidence ?? null) : e.decisionConfidence;
+      return conf == null ? null : { conf: Number(conf), ok: c.actualRoute === c.expectedRoute };
+    }).filter(Boolean);
+    if (!samples.length) return null;
+    samples.sort((a, b) => b.conf - a.conf || Number(a.ok) - Number(b.ok));
+    const points = [];
+    let ok = 0;
+    samples.forEach((x, i) => {
+      if (x.ok) ok++;
+      const next = samples[i + 1];
+      if (next && Math.abs(next.conf - x.conf) < 1e-9) return;
+      points.push({ k: i + 1, coverage: (i + 1) / samples.length, accuracy: ok / (i + 1), cutoff: x.conf });
+    });
+    const overall = samples.filter(x => x.ok).length / samples.length;
+    const at80 = points.find(p => p.coverage >= 0.8 - 1e-9);
+    const recs = [1, 0.95, 0.9].map(target => ({ target, best: [...points].reverse().find(p => p.accuracy + 1e-9 >= target) || null }));
+    return { n: samples.length, points, overall, at80, recs };
+  }
+
+  // Plain-text summary of the last test run for the in-app AI chat [Screen] block.
+  window.testsSummaryForChat = function () {
+    const s = state.lastSuiteResult;
+    if (!s?.cases?.length || !state.doc) return null;
+    const lines = [`mode=${s.mode}, cases=${s.cases.length}, pass=${s.passed}, warn=${s.warned}, fail=${s.failed}, error=${s.errors}`];
+    const failing = s.cases.filter(c => c.status === 'fail' || c.status === 'error').slice(0, 5)
+      .map(c => `${c.caseId}: expected ${c.expectedRoute}, got ${c.actualRoute}`);
+    if (failing.length) lines.push('failing: ' + failing.join('; '));
+    const cal = calibrationOf(s);
+    if (cal) {
+      lines.push(`automation vs accuracy (n=${cal.n}): overall ${pct(cal.overall)}, top 80% automated ${cal.at80 ? pct(cal.at80.accuracy) : '-'}`);
+      lines.push('recommended escalation cutoffs: ' + cal.recs.map(r => r.best
+        ? `target ${pct(r.target)} -> confidence >= ${r.best.cutoff.toFixed(2)} automates ${pct(r.best.coverage)}`
+        : `target ${pct(r.target)} not reachable`).join('; '));
+    }
+    return lines.join('\n');
+  };
+
+  function calibrationCardHtml(s) {
+    const cal = calibrationOf(s);
+    if (!cal) return '';
+    const W = 260, H = 120, P = 22;
+    const minY = Math.min(0.5, ...cal.points.map(p => p.accuracy));
+    const x = c => P + c * (W - P - 6);
+    const y = a => 6 + (1 - (a - minY) / Math.max(1e-6, 1 - minY)) * (H - P - 6);
+    const path = cal.points.map((p, i) => `${i ? 'L' : 'M'}${x(p.coverage).toFixed(1)},${y(p.accuracy).toFixed(1)}`).join(' ');
+    const at80x = x(0.8);
+    return `
+      <section class="kit-card kit-cal" aria-labelledby="kitCalTitle">
+        <div class="kit-card-title"><span id="kitCalTitle">${esc(t('kit.cal.title'))}</span><span>${s.mode === 'live' ? 'Live' : 'Mock'}</span></div>
+        <p class="kit-score-sub" style="margin:0 0 8px">${esc(t('kit.cal.sub'))}</p>
+        <div class="kit-cal-body">
+          <svg class="kit-cal-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(cal.points.map(p => `${pct(p.coverage)}: ${pct(p.accuracy)}`).join(', '))}">
+            <line x1="${P}" y1="${H - P}" x2="${W - 6}" y2="${H - P}" class="axis" />
+            <line x1="${P}" y1="6" x2="${P}" y2="${H - P}" class="axis" />
+            <line x1="${at80x}" y1="6" x2="${at80x}" y2="${H - P}" class="mark" />
+            <text x="${P}" y="${H - 6}" class="lbl">0%</text><text x="${W - 6}" y="${H - 6}" class="lbl" text-anchor="end">100% ${esc(t('kit.cal.axisX'))}</text>
+            <text x="${P - 3}" y="12" class="lbl" text-anchor="end">100</text><text x="${P - 3}" y="${H - P}" class="lbl" text-anchor="end">${Math.round(minY * 100)}</text>
+            <path d="${path}" class="line" />
+            ${cal.points.map(p => `<circle cx="${x(p.coverage).toFixed(1)}" cy="${y(p.accuracy).toFixed(1)}" r="2.5" class="dot"><title>${esc(t('kit.cal.row', { c: p.cutoff.toFixed(2), cov: pct(p.coverage) }))} · ${pct(p.accuracy)}</title></circle>`).join('')}
+          </svg>
+          <div class="kit-cal-side">
+            <div class="kit-cal-big">${esc(t('kit.cal.at80', { a: cal.at80 ? pct(cal.at80.accuracy) : '-' }))}</div>
+            <div class="kit-score-sub">${esc(t('kit.cal.overall', { a: pct(cal.overall) }))}</div>
+            <ul class="kit-cal-recs">${cal.recs.map(({ target, best }) => `
+              <li><span class="kit-chip" data-tone="${best ? 'success' : 'muted'}">${esc(t('kit.cal.target', { t: pct(target) }))}</span>
+                <span class="small">${best ? esc(t('kit.cal.row', { c: best.cutoff.toFixed(2), cov: pct(best.coverage) })) : esc(t('kit.cal.none'))}</span>
+                ${best && best.coverage < 1 ? `<button type="button" class="btn btn-ghost btn-sm" data-cal-cutoff="${best.cutoff}" title="${esc(t('kit.cal.applyTitle', { c: best.cutoff.toFixed(2) }))}">${esc(t('kit.cal.apply'))}</button>` : ''}</li>`).join('')}
+            </ul>
+          </div>
+        </div>
+        ${cal.n < 10 ? `<p class="kit-score-sub kit-cal-note">⚠ ${esc(t('kit.cal.few', { n: cal.n }))}</p>` : ''}
+        ${s.mode !== 'live' ? `<p class="kit-score-sub kit-cal-note">${esc(t('kit.cal.mock'))}</p>` : ''}
+      </section>`;
   }
 
   /* ======================================================================

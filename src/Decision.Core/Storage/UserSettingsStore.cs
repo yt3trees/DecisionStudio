@@ -8,6 +8,18 @@ namespace Decision.Core.Storage;
 public sealed class UserSettings
 {
     public string? ProfilesDir { get; set; }
+
+    /// <summary>Live decision provider used when a request names no explicit model: "copilot" (default) or "jev".</summary>
+    public string? DecisionProvider { get; set; }
+
+    /// <summary>
+    /// TypeSafe AI (Jev) API key. NOTE: stored in plain text in the settings file.
+    /// When unset, the TYPESAFE_API_KEY environment variable is used.
+    /// </summary>
+    public string? JevApiKey { get; set; }
+
+    /// <summary>Model id passed to Jev when the provider is "jev" and no model is given (default "jev-latest").</summary>
+    public string? JevDefaultModel { get; set; }
 }
 
 public sealed class UserSettingsStore
@@ -99,6 +111,49 @@ public sealed class UserSettingsStore
     {
         var settings = Load();
         settings.ProfilesDir = string.IsNullOrWhiteSpace(profilesDir) ? null : Path.GetFullPath(profilesDir.Trim());
+        Save(settings);
+    }
+
+    public const string ProviderCopilot = "copilot";
+    public const string ProviderJev = "jev";
+    public const string DefaultJevModel = "jev-latest";
+
+    public static string NormalizeProvider(string? provider) =>
+        string.Equals(provider?.Trim(), ProviderJev, StringComparison.OrdinalIgnoreCase) ? ProviderJev : ProviderCopilot;
+
+    public string GetDecisionProvider() => NormalizeProvider(Load().DecisionProvider);
+
+    public void SetDecisionProvider(string? provider)
+    {
+        var settings = Load();
+        settings.DecisionProvider = NormalizeProvider(provider);
+        Save(settings);
+    }
+
+    /// <summary>Returns the API key saved in the settings file (plain text), or null.</summary>
+    public string? GetJevApiKey()
+    {
+        var value = Load().JevApiKey;
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
+    public void SetJevApiKey(string? apiKey)
+    {
+        var settings = Load();
+        settings.JevApiKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim();
+        Save(settings);
+    }
+
+    public string GetJevDefaultModel()
+    {
+        var value = Load().JevDefaultModel;
+        return string.IsNullOrWhiteSpace(value) ? DefaultJevModel : value.Trim();
+    }
+
+    public void SetJevDefaultModel(string? model)
+    {
+        var settings = Load();
+        settings.JevDefaultModel = string.IsNullOrWhiteSpace(model) ? null : model.Trim();
         Save(settings);
     }
 }

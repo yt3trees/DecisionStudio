@@ -54,6 +54,40 @@ public sealed class DecisionExecutionRequest
 
     [JsonPropertyName("mockAnswers")]
     public List<DecisionAnswerDto>? MockAnswers { get; set; }
+
+    [JsonPropertyName("mockEscalationAnswers")]
+    public List<DecisionAnswerDto>? MockEscalationAnswers { get; set; }
+}
+
+public sealed class DecisionEscalationInfo
+{
+    /// <summary>True when the second model answered and its answers decided the route.</summary>
+    [JsonPropertyName("escalated")]
+    public bool Escalated { get; set; }
+
+    [JsonPropertyName("initialModel")]
+    public string? InitialModel { get; set; }
+
+    [JsonPropertyName("initialRoute")]
+    public string InitialRoute { get; set; } = string.Empty;
+
+    [JsonPropertyName("initialAnswers")]
+    public List<DecisionAnswerDto> InitialAnswers { get; set; } = [];
+
+    /// <summary>Decision confidence of the first answers (what the escalation rule and calibration read).</summary>
+    [JsonPropertyName("initialDecisionConfidence")]
+    public double? InitialDecisionConfidence { get; set; }
+
+    [JsonPropertyName("initialLatencyMs")]
+    public long InitialLatencyMs { get; set; }
+
+    [JsonPropertyName("escalationModel")]
+    public string? EscalationModel { get; set; }
+
+    /// <summary>Set when the escalation call failed; the first answers were kept.</summary>
+    [JsonPropertyName("errorMessage")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ErrorMessage { get; set; }
 }
 
 public sealed class DecisionExecutionResult
@@ -96,6 +130,20 @@ public sealed class DecisionExecutionResult
 
     [JsonPropertyName("answers")]
     public List<DecisionAnswerDto> Answers { get; set; } = [];
+
+    /// <summary>Certainty of the decision: the lowest confidence among the answers the routes read (0..1).</summary>
+    [JsonPropertyName("decisionConfidence")]
+    public double? DecisionConfidence { get; set; }
+
+    /// <summary>Values of the input paths the routes read (so a gate preview can re-route without the input text).</summary>
+    [JsonPropertyName("inputValues")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, System.Text.Json.JsonElement>? InputValues { get; set; }
+
+    /// <summary>Present when the profile has an escalation rule and it fired.</summary>
+    [JsonPropertyName("escalation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DecisionEscalationInfo? Escalation { get; set; }
 
     [JsonPropertyName("errorKind")]
     public string? ErrorKind { get; set; }
@@ -159,6 +207,70 @@ public sealed class DecisionTestSuiteResult
 
     [JsonPropertyName("cases")]
     public List<DecisionTestCaseResult> Cases { get; set; } = [];
+
+    /// <summary>How accuracy changes when only the most confident cases are automated.</summary>
+    [JsonPropertyName("calibration")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DecisionCalibrationReport? Calibration { get; set; }
+}
+
+public sealed class DecisionCalibrationPoint
+{
+    /// <summary>Share of cases automated (0..1): the top-k most confident cases.</summary>
+    [JsonPropertyName("coverage")]
+    public double Coverage { get; set; }
+
+    /// <summary>Share of correct routes among those automated cases.</summary>
+    [JsonPropertyName("accuracy")]
+    public double Accuracy { get; set; }
+
+    /// <summary>Confidence of the least confident automated case: automate when confidence ≥ this.</summary>
+    [JsonPropertyName("cutoff")]
+    public double Cutoff { get; set; }
+
+    [JsonPropertyName("count")]
+    public int Count { get; set; }
+}
+
+public sealed class DecisionCalibrationRecommendation
+{
+    [JsonPropertyName("targetAccuracy")]
+    public double TargetAccuracy { get; set; }
+
+    /// <summary>Lowest confidence that still keeps accuracy ≥ target; null when even the top case misses it.</summary>
+    [JsonPropertyName("cutoff")]
+    public double? Cutoff { get; set; }
+
+    [JsonPropertyName("coverage")]
+    public double Coverage { get; set; }
+
+    [JsonPropertyName("accuracy")]
+    public double Accuracy { get; set; }
+}
+
+public sealed class DecisionCalibrationReport
+{
+    /// <summary>Cases with a route and a confidence (errors excluded).</summary>
+    [JsonPropertyName("sampleSize")]
+    public int SampleSize { get; set; }
+
+    [JsonPropertyName("overallAccuracy")]
+    public double OverallAccuracy { get; set; }
+
+    /// <summary>Accuracy among the most confident 80% (the "automate 80%" check).</summary>
+    [JsonPropertyName("accuracyAtCoverage80")]
+    public double? AccuracyAtCoverage80 { get; set; }
+
+    [JsonPropertyName("points")]
+    public List<DecisionCalibrationPoint> Points { get; set; } = [];
+
+    [JsonPropertyName("recommendations")]
+    public List<DecisionCalibrationRecommendation> Recommendations { get; set; } = [];
+
+    /// <summary>Set when there are too few cases for the numbers to mean much.</summary>
+    [JsonPropertyName("note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; set; }
 }
 
 public sealed class FolderBatchRequest
