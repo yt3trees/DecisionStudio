@@ -209,10 +209,7 @@ class Prism(cinema.Compositor):
 
 def gauge(t, beat):
     r.stage(t, intensity=.95)
-    return threshold_panel(5.79+beat*(16.27-5.79)/8)
-
-
-def threshold_panel(b, *, draw_mail=True):
+    b=5.79+beat*(16.27-5.79)/8
     enter=ease((b-5.79)/.94)
     out=sm((b-15.36)/.91)
     q=T(0,1240*(1-enter)-1150*out, -270*(1-enter), rx=16*(1-enter))
@@ -244,11 +241,10 @@ def threshold_panel(b, *, draw_mail=True):
     glow(q @ T(mx,band-5,6),165,col,.41)
     bar(q,mx,band-63,4,125,MILK,8)
     disc(q @ T(mx,band,10),11,MILK)
-    if draw_mail:
-        env=q @ T(mx,-190+6*sin(b),28,ry=9*sin(b*.74),rz=-6+4*cos(b),s=.98+.16*pulse)
-        glow(env @ T(z=-42),520,col,.26+.24*pulse)
-        r.mail(env,col)
-        r.ping(q @ T(mx,band,14),66,RED,(b-11.5)/1.07)
+    env=q @ T(mx,-190+6*sin(b),28,ry=9*sin(b*.74),rz=-6+4*cos(b),s=.98+.16*pulse)
+    glow(env @ T(z=-42),520,col,.26+.24*pulse)
+    r.mail(env,col)
+    r.ping(q @ T(mx,band,14),66,RED,(b-11.5)/1.07)
     title=ease((b-6.22)/.82)
     label(q,'引き継ぎの必要性',93,-379,56,MILK,'bold','r',title)
     label(q,'67%',125,-389,116,ICE,'e','l',title,track=-4)
@@ -260,24 +256,20 @@ def threshold_panel(b, *, draw_mail=True):
 
 def test(t, beat, ok):
     b=16+beat*4/3
-    r.stage(t, sm((b-23.42)/1.16), intensity=1.02)
-    return test_panel(b,ok)
-
-
-def test_panel(b, ok, *, short=False):
     enter=ease((b-15.95)/1.25)
-    focus=sm((b-17.25)/1.17) if short else sm((b-16.9)/1.04)
-    out=sm((b-30.86)/.82) if short else sm((b-31.34)/.86)
+    focus=sm((b-16.9)/1.04)
+    out=sm((b-31.34)/.86)
     turn=sm((b-23.42)/1.16)
     show=abs(2*turn-1)
     tilt=sin(turn*pi)
+    r.stage(t, turn, intensity=1.02)
     q=T(0, 36+990*(1-enter)-75*focus+1120*out, -137*(1-enter)-122*focus-310*tilt,
         ry=-16*(1-enter)+8*tilt,rx=8*(1-enter)-8*tilt)
     monitor(q,'tests-75' if ok else 'tests-65',1512)
     headline='通知基準を75%に戻して、再テスト。' if ok else '想定外の通知を、テストで発見。'
-    label(I,headline,0,-412-420*out+54*(1-enter),76,'#122345' if ok and not short else MILK,'black',alpha=enter*show,track=-2)
+    label(I,headline,0,-412-420*out+54*(1-enter),76,'#122345' if ok else MILK,'black',alpha=enter*show,track=-2)
     if focus:
-        w=T(0,155+83*focus+1040*out+(398 if short else 484)*tilt,45*focus,s=.78+.22*focus)
+        w=T(0,155+83*focus+1040*out+484*tilt,45*focus,s=.78+.22*focus)
         edge,base=('#43cdae','#082323') if ok else ('#d5737b','#241423')
         shade(w @ T(0,19,-18),2110,475,.93*focus)
         slab(w @ T(z=1),1590,245,36,6,2,edge,3,a=focus)
@@ -295,7 +287,7 @@ def test_panel(b, ok, *, short=False):
             label(w,'→',-88,20,72,MILK,alpha=focus)
     if ok:
         a=ease((b-25.31)/1.08)
-        label(I,'4件すべて合格',0,439+35*(1-a)+420*out,60,r.MINT if short else '#006151','black',alpha=a*(1-out))
+        label(I,'4件すべて合格',0,439+35*(1-a)+420*out,60,'#006151','black',alpha=a*(1-out))
     else:
         label(I,'通知基準 75% → 65%  ／  4件中1件が不合格',0,443+320*out,42,ICE,'bold',alpha=focus*show)
     return 0,1.,.33*(1-enter+out+tilt)

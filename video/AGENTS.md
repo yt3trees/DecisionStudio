@@ -9,7 +9,6 @@
 ```powershell
 .\render.cmd --prism --out output/prism-release
 .\render.cmd --prism --uhd --out output/prism-release
-.\render.cmd --short --out output/prism-release
 ```
 
 生成先は `output/` です。同じ名前の生成物は再実行で置き換わります。残しておきたい試作には `--out output/take2` のように別のフォルダを指定します。`video` 直下の完成版 MP4 と元の MP3 は通常の再生成では変わりません。
@@ -18,7 +17,6 @@
 | --- | --- | --- |
 | `.\render.cmd --prism` | Prism。障害報告の振り分けと通知基準の変更をテストする例 | `Decision-Studio-Prism.mp4` |
 | `.\render.cmd --prism --uhd` | Prism を 3840×2160 で合成 | `Decision-Studio-Prism-4K.mp4` |
-| `.\render.cmd --short` | 短尺版。判定値 67% の依頼で通知基準の変更と再テストを紹介 | `Decision-Studio-67.mp4` |
 | `.\render.cmd --blender` | Sapphire。Cycles の封筒、ロゴ、業務例のアイコンと実画面を合成 | `Decision-Studio-Sapphire.mp4` |
 | `.\render.cmd --blender --uhd` | Sapphire を 3840×2160 で合成 | `Decision-Studio-Sapphire-4K.mp4` |
 | `.\render.cmd --flow` | 判定フロー拡大版。全サービス停止の報告から判定値と通知基準の比較、振り分けまでをカメラで追う | `Decision-Studio-Flow.mp4` |
@@ -31,7 +29,7 @@
 | `.\render.cmd` | キック連動版。しきい値を調整してテストする流れを紹介 | `Decision-Studio-Sync.mp4` |
 | `.\render.cmd --original` | 初版。一定の拍に合わせた背景 | `Decision-Studio.mp4` |
 
-どの版でも `--frame 12.5` のように秒数を付けると、その時刻の PNG だけを生成します。指定範囲は 0 秒以上、動画の終了時刻未満です。`--prism`、`--flow`、`--blender` は約 51.77 秒、`--short` は約 20.68 秒、ほかの版は約 47.33 秒です。`render.cmd` は同じフォルダの `.venv\Scripts\python.exe` で `render.py` を実行します。
+どの版でも `--frame 12.5` のように秒数を付けると、その時刻の PNG だけを生成します。指定範囲は 0 秒以上、動画の終了時刻未満です。`--prism`、`--flow`、`--blender` は約 51.77 秒、ほかの版は約 47.33 秒です。`render.cmd` は同じフォルダの `.venv\Scripts\python.exe` で `render.py` を実行します。
 
 ## 別の PC で準備する
 
@@ -149,4 +147,4 @@ Blender で対象のシーンを編集して保存すると、次回の `--blend
 
 `studio.py` の `response()` が光の立ち上がりと減衰、背景シェーダーの `wash` が明るさを制御します。曲を差し替える場合は `kicks.py` の参照キック（現曲は 4.520 秒）、`studio.py` の `begin()` の拍間隔、`render.py` のカット位置、フェード、フレーム数、曲名を一緒に見直します。
 
-既定の解像度は 1920×1080 です。`--uhd` を付けると 3840×2160 で描画し、ファイル名に `-4K` が付きます。どちらも 60 fps、H.264 と AAC ステレオです。`--prism`、`--flow`、`--blender` は 3106 フレーム、`--short` は 1241 フレーム、ほかの版は 2840 フレームです。書き出し後は字幕の見切れ、実画面の拡大位置、音と背景の同期、最後の余韻を確認します。`.venv/`、`output/`、`__pycache__/` はこのフォルダの Git 管理対象から外しています。
+既定の解像度は 1920×1080 です。`--uhd` を付けると 3840×2160 で描画し、ファイル名に `-4K` が付きます。どちらも 60 fps、H.264 と AAC ステレオです。`--prism`、`--flow`、`--blender` は 3106 フレーム、ほかの版は 2840 フレームです。書き出し後は字幕の見切れ、実画面の拡大位置、音と背景の同期、最後の余韻を確認します。`.venv/`、`output/`、`__pycache__/` はこのフォルダの Git 管理対象から外しています。
