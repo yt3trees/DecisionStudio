@@ -50,6 +50,8 @@ python -m venv .venv
 
 Blender とフォントの設定は Sapphire と共通です。`blender/letter.blend` と `blender/logo.blend` を読み、`prism_cycles.py` がメモリ上で赤い封筒、障害報告の動き、ガラスの照明を調整します。元のプロジェクトには保存しません。冒頭の青い封筒は Sapphire の `output/atelier/letter/` の先頭 150 フレームを使います。赤い封筒とロゴは `output/prism-plates/` の透過 PNG（約 7 GB）です。両解像度で共有し、不足したフレームや素材の更新分だけを再生成します。
 
+Prism のロゴは `prism_cycles.py` の `sapphire_logo()` でガラスの透過率と青い下地を調整し、48 サンプルで描画します。左上まで青の階調を残すため、下地の対角方向の値（−0.62〜0.68）をグラデーション全体に割り当てています。色を変更したら `--prism --frame 10.6333`（タイトル）と `--prism --frame 49.4167`（エンディング）で確認できます。
+
 カットと音は `prism.py` で編集します。拍を秒に換算する式は `0.095 + 拍数 × 0.5535` です。画面の例と単体テストは Mock です。実際の通知や AI への問い合わせは行いません。
 
 | 拍 | 内容 |
