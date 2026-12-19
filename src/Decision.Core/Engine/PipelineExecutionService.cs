@@ -536,15 +536,37 @@ public sealed class PipelineExecutionService
             });
         }
 
-        foreach (var rec in inputRecords)
+        var concurrency = PipelineConcurrency.Resolve(pipeline.Concurrency);
+        result.Concurrency = concurrency;
+        var slots = new PipelineRecordResult?[inputRecords.Count];
+        var stateLock = new object();
+        // The progress callback writes to one response stream, so events go out one at a time.
+        var progressGate = new SemaphoreSlim(1, 1);
+
+        async Task ReportAsync(string kind, object payload, CancellationToken token)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var recordCountBefore = result.Records.Count;
-            if (onProgress is not null)
+            if (onProgress is null)
             {
-                await onProgress("working", new { recordId = rec.RecordId, index = rec.Index });
+                return;
             }
 
+            await progressGate.WaitAsync(token);
+            try
+            {
+                await onProgress(kind, payload);
+            }
+            finally
+            {
+                progressGate.Release();
+            }
+        }
+
+        await ForEachBoundedAsync(inputRecords.Count, concurrency, async (i, token) =>
+        {
+            var rec = inputRecords[i];
+            await ReportAsync("working", new { recordId = rec.RecordId, index = rec.Index }, token);
+
+            PipelineRecordResult recordResult;
             try
             {
                 var exec = await _decisionService.ExecuteLoadedProfileAsync(
@@ -557,51 +579,42 @@ public sealed class PipelineExecutionService
                         Mode = mode,
                         ThresholdOverride = request.ThresholdOverride
                     },
-                    cancellationToken);
+                    token);
 
                 TryRecordHistory(exec, rec.ContextKind, rec.ContextText, rec.Source, profile.Name);
 
-                if (!string.IsNullOrEmpty(exec.ErrorKind))
+                var failed = !string.IsNullOrEmpty(exec.ErrorKind);
+                recordResult = new PipelineRecordResult
                 {
-                    result.ErrorCount++;
-                    result.Records.Add(new PipelineRecordResult
-                    {
-                        RecordId = rec.RecordId,
-                        Index = rec.Index,
-                        Source = rec.Source,
-                        Fields = rec.Fields,
-                        ContextKind = rec.ContextKind,
-                        ContextText = rec.ContextText,
-                        ContextPreview = rec.ContextPreview,
-                        Truncated = rec.Truncated,
-                        Status = "error",
-                        Note = $"{exec.ErrorKind}: {exec.ErrorMessage}",
-                        Execution = exec
-                    });
-                }
-                else
+                    RecordId = rec.RecordId,
+                    Index = rec.Index,
+                    Source = rec.Source,
+                    Fields = rec.Fields,
+                    ContextKind = rec.ContextKind,
+                    ContextText = rec.ContextText,
+                    ContextPreview = rec.ContextPreview,
+                    Truncated = rec.Truncated,
+                    Status = failed ? "error" : "ok",
+                    Note = failed ? $"{exec.ErrorKind}: {exec.ErrorMessage}" : null,
+                    Execution = exec
+                };
+
+                lock (stateLock)
                 {
-                    result.ProcessedCount++;
-                    result.RouteCounts[exec.Route] = result.RouteCounts.GetValueOrDefault(exec.Route) + 1;
-                    result.Records.Add(new PipelineRecordResult
+                    if (failed)
                     {
-                        RecordId = rec.RecordId,
-                        Index = rec.Index,
-                        Source = rec.Source,
-                        Fields = rec.Fields,
-                        ContextKind = rec.ContextKind,
-                        ContextText = rec.ContextText,
-                        ContextPreview = rec.ContextPreview,
-                        Truncated = rec.Truncated,
-                        Status = "ok",
-                        Execution = exec
-                    });
+                        result.ErrorCount++;
+                    }
+                    else
+                    {
+                        result.ProcessedCount++;
+                        result.RouteCounts[exec.Route] = result.RouteCounts.GetValueOrDefault(exec.Route) + 1;
+                    }
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!token.IsCancellationRequested)
             {
-                result.ErrorCount++;
-                result.Records.Add(new PipelineRecordResult
+                recordResult = new PipelineRecordResult
                 {
                     RecordId = rec.RecordId,
                     Index = rec.Index,
@@ -613,13 +626,22 @@ public sealed class PipelineExecutionService
                     Truncated = rec.Truncated,
                     Status = "error",
                     Note = ex.Message
-                });
+                };
+                lock (stateLock)
+                {
+                    result.ErrorCount++;
+                }
             }
 
-            if (onProgress is not null && result.Records.Count > recordCountBefore)
-            {
-                await onProgress("record", result.Records[^1]);
-            }
+            slots[i] = recordResult;
+            await ReportAsync("record", recordResult, token);
+        }, cancellationToken);
+
+        // Keep the input order in the saved run, whatever order the records finished in.
+        result.Records.AddRange(slots.Where(r => r is not null)!);
+        if (concurrency > 1)
+        {
+            logs.Add(Log("info", "decision", $"Judged up to {concurrency} record(s) at a time."));
         }
 
         if (request.AutoRunPostActions && pipeline.PostActions is { Count: > 0 })
@@ -639,7 +661,8 @@ public sealed class PipelineExecutionService
                 chainDepth: 1,
                 logs,
                 result.PostActionResults,
-                cancellationToken);
+                cancellationToken,
+                concurrency);
         }
 
         sw.Stop();
@@ -691,6 +714,7 @@ public sealed class PipelineExecutionService
         }
 
         var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
+        var concurrency = PipelineConcurrency.Resolve(request.Concurrency);
         var actionResult = await RunSinglePostActionInternalAsync(
             request.Action,
             matching,
@@ -700,7 +724,8 @@ public sealed class PipelineExecutionService
             visited,
             chainDepth: 1,
             logs,
-            cancellationToken);
+            cancellationToken,
+            concurrency);
 
         var childResults = new List<PipelinePostActionRunResult>();
         if (string.Equals(actionResult.Status, "ok", StringComparison.OrdinalIgnoreCase)
@@ -719,7 +744,8 @@ public sealed class PipelineExecutionService
                 chainDepth: 2,
                 logs,
                 childResults,
-                cancellationToken);
+                cancellationToken,
+                concurrency);
         }
 
         if (!string.IsNullOrWhiteSpace(request.RunId))
@@ -769,10 +795,10 @@ public sealed class PipelineExecutionService
         var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
         var contextKind = string.IsNullOrWhiteSpace(request.ContextKind) ? profile.ContextKind : request.ContextKind;
 
-        var results = new List<PipelineRecordResult>(request.Records.Count);
-        foreach (var rec in request.Records)
+        var slots = new PipelineRecordResult[request.Records.Count];
+        await ForEachBoundedAsync(request.Records.Count, PipelineConcurrency.Resolve(request.Concurrency), async (i, token) =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            var rec = request.Records[i];
             var contextText = !string.IsNullOrWhiteSpace(request.ContextTemplate)
                 ? RecordTemplateRenderer.Render(request.ContextTemplate, rec, contextKind)
                 : rec.ContextText;
@@ -787,11 +813,11 @@ public sealed class PipelineExecutionService
                     Mode = mode,
                     ThresholdOverride = request.ThresholdOverride
                 },
-                cancellationToken);
+                token);
 
             TryRecordHistory(exec, contextKind, contextText, rec.Source, profile.Name);
 
-            results.Add(new PipelineRecordResult
+            slots[i] = new PipelineRecordResult
             {
                 RecordId = rec.RecordId,
                 Index = rec.Index,
@@ -804,9 +830,10 @@ public sealed class PipelineExecutionService
                 Status = string.IsNullOrEmpty(exec.ErrorKind) ? "ok" : "error",
                 Note = string.IsNullOrEmpty(exec.ErrorKind) ? null : $"{exec.ErrorKind}: {exec.ErrorMessage}",
                 Execution = exec
-            });
-        }
+            };
+        }, cancellationToken);
 
+        var results = slots.ToList();
         return results;
     }
 
@@ -922,6 +949,38 @@ public sealed class PipelineExecutionService
         }
     }
 
+    /// <summary>
+    /// Runs <paramref name="body"/> for indexes 0..count-1 with at most <paramref name="concurrency"/> in flight.
+    /// With a concurrency of 1 the indexes run one after another, in order.
+    /// </summary>
+    internal static async Task ForEachBoundedAsync(
+        int count,
+        int concurrency,
+        Func<int, CancellationToken, Task> body,
+        CancellationToken cancellationToken)
+    {
+        if (count <= 0)
+        {
+            return;
+        }
+
+        if (concurrency <= 1)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await body(i, cancellationToken);
+            }
+
+            return;
+        }
+
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, count),
+            new ParallelOptions { MaxDegreeOfParallelism = concurrency, CancellationToken = cancellationToken },
+            async (i, token) => await body(i, token));
+    }
+
     private async Task RunPostActionTreeAsync(
         IEnumerable<PipelinePostActionDef> actions,
         List<PipelineRecordResult> candidateRecords,
@@ -934,7 +993,8 @@ public sealed class PipelineExecutionService
         int chainDepth,
         List<PipelineLogEntry> logs,
         List<PipelinePostActionRunResult> resultsCollector,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int concurrency = 1)
     {
         foreach (var action in actions.Where(a => a.Enabled && !string.Equals(a.ActionType, "none", StringComparison.OrdinalIgnoreCase)))
         {
@@ -967,7 +1027,8 @@ public sealed class PipelineExecutionService
                 branchVisited,
                 chainDepth,
                 logs,
-                cancellationToken);
+                cancellationToken,
+                concurrency);
 
             resultsCollector.Add(actionRes);
 
@@ -987,7 +1048,8 @@ public sealed class PipelineExecutionService
                     chainDepth + 1,
                     logs,
                     resultsCollector,
-                    cancellationToken);
+                    cancellationToken,
+                    concurrency);
             }
         }
     }
@@ -1001,7 +1063,8 @@ public sealed class PipelineExecutionService
         HashSet<string> visitedProfiles,
         int chainDepth,
         List<PipelineLogEntry> logs,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int concurrency = 1)
     {
         var sw = Stopwatch.StartNew();
         var targetIds = matchingRecords.Select(r => r.RecordId).ToList();
@@ -1090,9 +1153,10 @@ public sealed class PipelineExecutionService
             }
 
             var chainedCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var rec in matchingRecords)
+            var countsLock = new object();
+            await ForEachBoundedAsync(matchingRecords.Count, concurrency, async (i, token) =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                var rec = matchingRecords[i];
                 var pRec = new PipelineRecord
                 {
                     RecordId = rec.RecordId,
@@ -1119,10 +1183,11 @@ public sealed class PipelineExecutionService
                         Mode = mode,
                         ThresholdOverride = thresholdOverride
                     },
-                    cancellationToken);
+                    token);
 
                 TryRecordHistory(exec, targetDoc.Profile.ContextKind, contextText, rec.Source, targetDoc.Profile.Name);
 
+                // Each record is handled by one worker, so its own list needs no lock.
                 rec.ChainedResults.Add(new PipelineChainedResult
                 {
                     ActionId = action.Id,
@@ -1131,8 +1196,11 @@ public sealed class PipelineExecutionService
                     Execution = exec
                 });
 
-                chainedCounts[exec.Route] = chainedCounts.GetValueOrDefault(exec.Route) + 1;
-            }
+                lock (countsLock)
+                {
+                    chainedCounts[exec.Route] = chainedCounts.GetValueOrDefault(exec.Route) + 1;
+                }
+            }, cancellationToken);
 
             sw.Stop();
             var summaryText = string.Join(", ", chainedCounts.Select(kv => $"{kv.Key}: {kv.Value}"));

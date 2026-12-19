@@ -30,6 +30,22 @@ public sealed class PipelineDefinition
 
     [JsonPropertyName("schedule")]
     public PipelineScheduleConfig Schedule { get; set; } = new();
+
+    /// <summary>
+    /// How many records are judged at the same time (the decision step and chained profiles).
+    /// Null uses <see cref="PipelineConcurrency.Default"/>; values are clamped to 1..<see cref="PipelineConcurrency.Max"/>.
+    /// </summary>
+    [JsonPropertyName("concurrency")]
+    public int? Concurrency { get; set; }
+}
+
+/// <summary>Bounds for judging pipeline records in parallel.</summary>
+public static class PipelineConcurrency
+{
+    public const int Default = 4;
+    public const int Max = 64;
+
+    public static int Resolve(int? value) => Math.Clamp(value ?? Default, 1, Max);
 }
 
 public sealed class PipelineInputConfig
@@ -466,6 +482,10 @@ public sealed class PipelineRunResult
     [JsonPropertyName("threshold")]
     public double Threshold { get; set; }
 
+    /// <summary>How many records were judged at the same time in this run.</summary>
+    [JsonPropertyName("concurrency")]
+    public int Concurrency { get; set; } = 1;
+
     [JsonPropertyName("durationMs")]
     public long DurationMs { get; set; }
 
@@ -565,6 +585,10 @@ public sealed class PipelineRecordRerunRequest
     [JsonPropertyName("contextKind")]
     public string? ContextKind { get; set; }
 
+    /// <summary>Records judged at the same time; null uses the default.</summary>
+    [JsonPropertyName("concurrency")]
+    public int? Concurrency { get; set; }
+
     [JsonPropertyName("records")]
     public List<PipelineRecord> Records { get; set; } = [];
 }
@@ -585,6 +609,10 @@ public sealed class PipelinePostActionExecuteRequest
 
     [JsonPropertyName("pipelineKey")]
     public string? PipelineKey { get; set; }
+
+    /// <summary>Records judged at the same time by a chained profile; null uses the default.</summary>
+    [JsonPropertyName("concurrency")]
+    public int? Concurrency { get; set; }
 
     [JsonPropertyName("runId")]
     public string? RunId { get; set; }

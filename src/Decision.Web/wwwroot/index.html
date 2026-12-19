@@ -898,6 +898,11 @@
                   </span>
                 </label>
                 <div id="pipeProfileSummary" class="pipe-profile-preview muted small">-</div>
+                <label class="field pipe-concurrency-field">
+                  <span data-i18n="pipe.concurrency">Records judged at once</span>
+                  <input id="pipeConcurrency" type="number" min="1" max="64" step="1" value="4" class="input mono" oninput="syncPipelineFromForm()" />
+                  <span class="muted small" data-i18n="pipe.concurrencyHint">Higher values finish batches sooner. Lower it if the decision API returns rate-limit errors. 1 = one at a time.</span>
+                </label>
                 <div class="pipe-exec-strip">
                   <div class="pipe-exec-strip-left">
                     <span id="pipeModeBadge" class="badge">mock</span>

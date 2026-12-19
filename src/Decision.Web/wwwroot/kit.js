@@ -1126,7 +1126,7 @@
      Pipeline results: #6 streamed run + board view, #11 histogram, #1 labeler entry points.
      ====================================================================== */
   const P = () => window.kitPipeline;
-  const run = { active: false, total: 0, order: [], working: null, startedAt: 0, endedAt: 0, done: 0 };
+  const run = { active: false, total: 0, order: [], working: new Set(), startedAt: 0, endedAt: 0, done: 0 };
   let resultsView = localStorage.getItem('ds.pipeResultsView') === 'board' ? 'board' : 'table';
 
   function pipelineProfile() {
@@ -1164,7 +1164,7 @@
     const handle = ev => {
       const d = ev.data;
       if (ev.type === 'start') {
-        Object.assign(run, { active: true, total: d.totalRecords, order: d.records || [], working: null, startedAt: performance.now(), endedAt: 0, done: 0 });
+        Object.assign(run, { active: true, total: d.totalRecords, order: d.records || [], working: new Set(), startedAt: performance.now(), endedAt: 0, done: 0 });
         ps.runResult = {
           runId: d.runId, mode: d.mode, threshold: d.threshold, columns: d.columns || [], questionColumns: d.questionColumns || [],
           records: [], routeCounts: {}, processedCount: 0, errorCount: 0, totalRecords: d.totalRecords, durationMs: 0, postActionResults: [], logs: []
@@ -1173,17 +1173,23 @@
         P().switchPipelineSubTab('results');
         paint();
       } else if (ev.type === 'working') {
-        run.working = d.recordId;
+        run.working.add(d.recordId);
         paint();
       } else if (ev.type === 'record') {
         const rr = ps.runResult;
-        rr.records.push(d);
+        // Records can finish out of order when several are judged at once; keep them in input order.
+        const at = rr.records.findIndex(r => (r.index ?? 0) > (d.index ?? 0));
+        if (at < 0) rr.records.push(d);
+        else {
+          rr.records.splice(at, 0, d);
+          if (typeof ps.selectedRecordIndex === 'number' && ps.selectedRecordIndex >= at) ps.selectedRecordIndex++;
+        }
         run.done = rr.records.length;
         if (d.status === 'ok' && d.execution) {
           rr.processedCount++;
           rr.routeCounts[d.execution.route] = (rr.routeCounts[d.execution.route] || 0) + 1;
         } else rr.errorCount++;
-        if (run.working === d.recordId) run.working = null;
+        run.working.delete(d.recordId);
         paint();
       } else if (ev.type === 'done') {
         final = d;
@@ -1206,7 +1212,7 @@
       if (buf.trim()) handle(JSON.parse(buf.trim()));
     } finally {
       run.active = false;
-      run.working = null;
+      run.working = new Set();
       run.endedAt = performance.now();
     }
     if (!final) throw new Error('The run ended before it finished.');
@@ -1378,10 +1384,11 @@
 
     const lanes = [];
     if (run.active) {
-      const queued = run.order.filter(o => !doneIds.has(o.recordId) && o.recordId !== run.working);
+      const working = run.working instanceof Set ? run.working : new Set();
+      const queued = run.order.filter(o => !doneIds.has(o.recordId) && !working.has(o.recordId));
       lanes.push({ id: '__queued', label: t('kit.lane.queued'), tone: 'muted', cards: queued.slice(0, 8).map(o => ({ kind: 'queued', o })), more: Math.max(0, queued.length - 8), count: queued.length });
-      const w = run.order.find(o => o.recordId === run.working);
-      lanes.push({ id: '__working', label: t('kit.lane.working'), tone: 'info', cards: w ? [{ kind: 'working', o: w }] : [], count: w ? 1 : 0 });
+      const w = run.order.filter(o => working.has(o.recordId) && !doneIds.has(o.recordId));
+      lanes.push({ id: '__working', label: t('kit.lane.working'), tone: 'info', cards: w.slice(0, 8).map(o => ({ kind: 'working', o })), more: Math.max(0, w.length - 8), count: w.length });
     }
     const ids = [...routes.map(r => r.id), ...Object.keys(rr.routeCounts || {}).filter(id => !routes.some(r => r.id === id))];
     ids.forEach(id => {

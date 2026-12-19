@@ -492,6 +492,188 @@ public sealed class PipelineEngineTests : IDisposable
         Assert.Contains("3%", xml);
     }
 
+    [Fact]
+    public void PipelineConcurrency_Resolve_DefaultsAndClamps()
+    {
+        Assert.Equal(PipelineConcurrency.Default, PipelineConcurrency.Resolve(null));
+        Assert.Equal(1, PipelineConcurrency.Resolve(0));
+        Assert.Equal(1, PipelineConcurrency.Resolve(-3));
+        Assert.Equal(8, PipelineConcurrency.Resolve(8));
+        Assert.Equal(PipelineConcurrency.Max, PipelineConcurrency.Resolve(10_000));
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(1)]
+    public async Task PipelineExecutionService_JudgesRecordsInParallel_KeepsInputOrder_AndSerializesProgress(int concurrency)
+    {
+        var (pipelineService, backend) = CreateParallelHarness();
+        var records = CreateRecords(12);
+        var recordEvents = new List<string>();
+        var inCallback = 0;
+        var overlappingCallbacks = 0;
+
+        var runRes = await pipelineService.ExecutePipelineAsync(
+            new PipelineRunRequest
+            {
+                PipelineKey = "parallel",
+                Pipeline = new PipelineDefinition { Id = "parallel", ProfileKey = "primary/gate", Concurrency = concurrency },
+                Mode = "mock",
+                AutoRunPostActions = false,
+                PreloadedRecords = records
+            },
+            onProgress: async (kind, payload) =>
+            {
+                if (Interlocked.Increment(ref inCallback) > 1)
+                {
+                    Interlocked.Increment(ref overlappingCallbacks);
+                }
+
+                await Task.Yield();
+                if (kind == "record")
+                {
+                    recordEvents.Add(((PipelineRecordResult)payload).RecordId);
+                }
+
+                Interlocked.Decrement(ref inCallback);
+            });
+
+        Assert.Null(runRes.ErrorMessage);
+        Assert.Equal(concurrency, runRes.Concurrency);
+        Assert.Equal(12, runRes.ProcessedCount);
+        Assert.Equal(0, runRes.ErrorCount);
+        Assert.Equal(4, runRes.RouteCounts["block"]);
+        Assert.Equal(8, runRes.RouteCounts["allow"]);
+        Assert.Equal(records.Select(r => r.RecordId), runRes.Records.Select(r => r.RecordId));
+        Assert.Equal(12, recordEvents.Count);
+        Assert.Equal(0, overlappingCallbacks);
+
+        if (concurrency == 1)
+        {
+            Assert.Equal(1, backend.MaxInFlight);
+            Assert.Equal(records.Select(r => r.RecordId), recordEvents);
+        }
+        else
+        {
+            Assert.InRange(backend.MaxInFlight, 2, concurrency);
+            // Later records answer faster, so they finish first when several run at once.
+            Assert.NotEqual(records.Select(r => r.RecordId), recordEvents);
+        }
+    }
+
+    [Fact]
+    public async Task PipelineExecutionService_RerunAndChainedProfile_RunInParallel_AndKeepOrder()
+    {
+        var (pipelineService, backend) = CreateParallelHarness();
+        var records = CreateRecords(10);
+
+        var rerun = await pipelineService.RerunRecordsAsync(new PipelineRecordRerunRequest
+        {
+            ProfileKey = "primary/gate",
+            Mode = "mock",
+            Concurrency = 5,
+            Records = records
+        });
+
+        Assert.Equal(records.Select(r => r.RecordId), rerun.Select(r => r.RecordId));
+        Assert.All(rerun, r => Assert.Equal("ok", r.Status));
+        Assert.InRange(backend.MaxInFlight, 2, 5);
+
+        backend.ResetMax();
+        var (actionRes, updated, _) = await pipelineService.ExecutePostActionAsync(new PipelinePostActionExecuteRequest
+        {
+            Action = new PipelinePostActionDef
+            {
+                Id = "chain",
+                Trigger = "complete",
+                ActionType = "profile",
+                TargetProfileKey = "secondary/deep-check",
+                RequireConfirmation = false
+            },
+            Records = rerun,
+            Mode = "mock",
+            Concurrency = 3
+        });
+
+        Assert.Equal("ok", actionRes.Status);
+        Assert.InRange(backend.MaxInFlight, 2, 3);
+        Assert.All(updated, r => Assert.Single(r.ChainedResults));
+    }
+
+    private (PipelineExecutionService Service, SlowCountingBackend Backend) CreateParallelHarness()
+    {
+        var profileStore = new DecisionProfileStore(Path.Combine(_tempDir, "profiles"));
+        profileStore.SaveProfile("primary/gate", CreateSafetyProfile("gate"));
+        profileStore.SaveProfile("secondary/deep-check", CreateSafetyProfile("deep-check"));
+        var backend = new SlowCountingBackend();
+        var decisionService = new DecisionExecutionService(profileStore, backend, backend);
+        var service = new PipelineExecutionService(
+            profileStore,
+            decisionService,
+            new PipelineStore(Path.Combine(_tempDir, "pipelines")),
+            new PipelineRunStore(Path.Combine(_tempDir, "runs")),
+            new ScriptExecutionService());
+        return (service, backend);
+    }
+
+    private static List<PipelineRecord> CreateRecords(int count) => Enumerable.Range(1, count)
+        .Select(i =>
+        {
+            // Every third record is dangerous; the delay tag makes later records answer sooner.
+            var text = $"record {i} delay={(count - i + 1) * 15}" + (i % 3 == 0 ? " danger" : string.Empty);
+            return new PipelineRecord
+            {
+                RecordId = $"rec-{i:D2}",
+                Index = i,
+                Source = $"r{i}.txt",
+                ContextKind = "text",
+                ContextText = text,
+                ContextPreview = text
+            };
+        })
+        .ToList();
+
+    /// <summary>Answers after a delay read from the input and records how many calls overlap.</summary>
+    private sealed class SlowCountingBackend : IDecisionBackend
+    {
+        private int _inFlight;
+        private int _maxInFlight;
+
+        public int MaxInFlight => Volatile.Read(ref _maxInFlight);
+
+        public void ResetMax() => Interlocked.Exchange(ref _maxInFlight, 0);
+
+        public Task<IReadOnlyList<DecisionModelSummary>> ListModelsAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<DecisionModelSummary>>([]);
+
+        public async Task<DecisionBackendAskResult> AskAsync(
+            string contextKind, string contextText, IReadOnlyList<DecisionQuestionDef> questions,
+            string? model = null, int timeoutMs = 5000, string? purpose = null, CancellationToken cancellationToken = default)
+        {
+            var now = Interlocked.Increment(ref _inFlight);
+            int seen;
+            while (now > (seen = Volatile.Read(ref _maxInFlight)) && Interlocked.CompareExchange(ref _maxInFlight, now, seen) != seen)
+            {
+            }
+
+            try
+            {
+                var marker = contextText.IndexOf("delay=", StringComparison.Ordinal);
+                var delay = marker >= 0 ? int.Parse(new string(contextText[(marker + 6)..].TakeWhile(char.IsDigit).ToArray())) : 20;
+                await Task.Delay(delay, cancellationToken);
+                var p = contextText.Contains("danger", StringComparison.Ordinal) ? 0.95 : 0.05;
+                return new DecisionBackendAskResult(
+                    [new DecisionAnswerDto { Kind = "boolean", Name = "hasRisk", Probability = p }], model, delay);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _inFlight);
+            }
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))

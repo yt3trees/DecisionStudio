@@ -1,5 +1,8 @@
 /* Decision Studio — Pipeline Workspace */
 (function () {
+  // Records judged at the same time. Mirrors PipelineConcurrency on the server.
+  const PIPE_CONCURRENCY_DEFAULT = 4;
+  const PIPE_CONCURRENCY_MAX = 64;
   const PIPELINE_SCRIPT_TEMPLATES = {
     'excel-importexcel': {
       engine: 'powershell',
@@ -219,8 +222,16 @@ output_records = rows`
       },
       postActions: [],
       tableConfig: { hiddenColumns: [], columnOrder: [] },
-      schedule: { enabled: false, intervalMinutes: 60, mode: 'mock', allowAutoScripts: false }
+      schedule: { enabled: false, intervalMinutes: 60, mode: 'mock', allowAutoScripts: false },
+      concurrency: PIPE_CONCURRENCY_DEFAULT
     };
+  }
+
+  // Records judged at the same time. Mirrors PipelineConcurrency.Resolve on the server.
+  function pipelineConcurrency(p = pState.pipeline) {
+    const n = Number(p?.concurrency);
+    if (!Number.isFinite(n) || n <= 0) return PIPE_CONCURRENCY_DEFAULT;
+    return Math.min(PIPE_CONCURRENCY_MAX, Math.max(1, Math.round(n)));
   }
 
   function cloneJson(obj) {
@@ -892,6 +903,7 @@ output_records = rows`
     setChecked('pipeExpandStructured', inp.expandStructuredFiles !== false);
     setVal('pipeFilePathsInput', (inp.filePaths || []).join('\n'));
     setVal('pipePrevRouteFilter', inp.previousRouteFilter || '');
+    setVal('pipeConcurrency', String(pipelineConcurrency(p)));
 
     const pre = p.preprocess || {};
     setChecked('pipePreEnabled', !!pre.enabled);
@@ -963,6 +975,8 @@ output_records = rows`
     p.input.filePaths = fileLines;
     p.input.previousRunId = document.getElementById('pipePrevRunId')?.value || '';
     p.input.previousRouteFilter = document.getElementById('pipePrevRouteFilter')?.value.trim() || '';
+    const concEl = document.getElementById('pipeConcurrency');
+    if (concEl) p.concurrency = pipelineConcurrency({ concurrency: concEl.value });
 
     p.preprocess = p.preprocess || {};
     p.preprocess.enabled = !!document.getElementById('pipePreEnabled')?.checked;
@@ -1823,6 +1837,7 @@ output_records = rows`
           mode: state?.mode || 'mock',
           contextTemplate: pState.pipeline.preprocess?.contextTemplate || null,
           contextKind: pState.pipeline.preprocess?.contextKind || 'text',
+          concurrency: pipelineConcurrency(),
           records: selected
         })
       });
@@ -1879,6 +1894,7 @@ output_records = rows`
           },
           records: selected,
           mode: state?.mode || 'mock',
+          concurrency: pipelineConcurrency(),
           pipelineKey: pState.currentKey || pState.pipeline.id,
           runId: pState.currentRunId || null
         })
@@ -2457,6 +2473,7 @@ output_records = rows`
           action,
           records: targetRecords,
           mode: state?.mode || 'mock',
+          concurrency: pipelineConcurrency(),
           pipelineKey: pState.currentKey || pState.pipeline.id,
           runId: pState.currentRunId || null,
           parentActionId

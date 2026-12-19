@@ -218,7 +218,7 @@ public sealed class McpServerHost
                 ["properties"] = new JsonObject
                 {
                     ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Pipeline key (e.g. design-review or folder/design-review). Use the current key when editing an existing pipeline." },
-                    ["pipeline"] = new JsonObject { ["type"] = "object", ["description"] = "Complete PipelineDefinition JSON (id, name, description, profileKey, input, preprocess, postActions, tableConfig, schedule)" },
+                    ["pipeline"] = new JsonObject { ["type"] = "object", ["description"] = "Complete PipelineDefinition JSON (id, name, description, profileKey, input, preprocess, postActions, tableConfig, schedule, concurrency)" },
                     ["summary"] = new JsonObject { ["type"] = "string", ["description"] = "One or two sentences, in the user's language, on what changed and why" }
                 }
             }
@@ -875,13 +875,15 @@ public sealed class McpServerHost
                 {
                     variables = "$InputFolder, $InputFiles, $InputRecords (Python: InputFolder, InputFiles, InputRecords, assign output_records = [...])",
                     output = "Emit PSCustomObject / dict objects. Use {{fieldName}} placeholders in preprocess.contextTemplate so only minimal fields are sent to the AI.",
-                    postActions = "trigger: 'route' | 'complete', actionType: 'none' | 'profile' | 'script', executionMode: 'batch' | 'per-item'. Scripts default to requireConfirmation=true."
+                    postActions = "trigger: 'route' | 'complete', actionType: 'none' | 'profile' | 'script', executionMode: 'batch' | 'per-item'. Scripts default to requireConfirmation=true.",
+                    concurrency = $"Optional top-level integer: how many records the decision step (and chained profiles) judge at the same time. Omit for the default ({PipelineConcurrency.Default}); clamped to 1..{PipelineConcurrency.Max}. Raise it for large batches on fast decision models such as Jev; lower it when the decision API returns rateLimited errors. Records stay in input order in the saved run."
                 },
                 samplePipeline = new
                 {
                     id = "design-review",
                     name = "Design Spec Review",
                     profileKey = "engineering/pr-review/pr-risk-gate-ja",
+                    concurrency = 8,
                     input = new { sourceType = "folder", folderPath = "C:\\Design", searchPattern = "*.xlsx", maxRecords = 500 },
                     preprocess = new
                     {
