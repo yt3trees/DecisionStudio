@@ -26,6 +26,7 @@ public sealed class TreeManagementTests(BrowserFixture fixture)
     {
         await s.Page.Locator("#profileTreeHead button[onclick^='openNewProfileModal']").ClickAsync();
         await s.Page.ExpectModalOpenAsync("newProfileModal");
+        await Expect(s.Page.Locator("#newProfName")).ToBeFocusedAsync();
         await s.Page.Locator("#newProfFolderSelect").SelectOptionAsync(folder);
         await s.Page.Locator("#newProfName").FillAsync(name);
         await s.Page.Locator("#newProfId").FillAsync(id);
@@ -103,6 +104,7 @@ public sealed class TreeManagementTests(BrowserFixture fixture)
         {
             await s.Page.Locator("#profileTreeHead button[onclick^='openNewProfileModal']").ClickAsync();
             await s.Page.ExpectModalOpenAsync("newProfileModal");
+        await Expect(s.Page.Locator("#newProfName")).ToBeFocusedAsync();
             await s.Page.Locator("#templatePicker > *").Nth(i).ClickAsync();
             await s.Page.Locator("#newProfFolderSelect").SelectOptionAsync("templates");
             await s.Page.Locator("#newProfName").FillAsync($"Template case {i}");
@@ -126,8 +128,11 @@ public sealed class TreeManagementTests(BrowserFixture fixture)
         await using var s = await AppSession.StartAsync(fixture);
         await s.OpenAsync();
         await s.Page.Locator("#profileTreeHead button[onclick^='openNewProfileModal']").ClickAsync();
+        await Expect(s.Page.Locator("#newProfName")).ToBeFocusedAsync();
         await s.Page.Locator("#newProfFolderSelect").SelectOptionAsync("__new__");
         await Expect(s.Page.Locator("#newProfCustomFolderWrap")).ToBeVisibleAsync();
+        // The app focuses the folder field 20 ms later; typing elsewhere before that would land in it.
+        await Expect(s.Page.Locator("#newProfCustomFolder")).ToBeFocusedAsync();
         await s.Page.Locator("#newProfCustomFolder").FillAsync("brand-new/nested");
         await s.Page.Locator("#newProfName").FillAsync("Nested profile");
         await s.Page.Locator("#newProfId").FillAsync("nested-profile");
@@ -165,7 +170,7 @@ public sealed class TreeManagementTests(BrowserFixture fixture)
         await Expect(s.Page.TreeProfile("Sample/finance/bug-triage-copy")).ToHaveCountAsync(0);
         Assert.False(File.Exists(ProfileFile(s, "Sample/finance/bug-triage-copy")));
         // Deleting the open profile opens another one instead of leaving a dead workspace.
-        Assert.NotEqual("Sample/finance/bug-triage-copy", await s.EvalAsync<string?>("state.doc?.profileKey ?? null"));
+        await s.Page.WaitForFunctionAsync("() => state.doc && state.doc.profileKey !== 'Sample/finance/bug-triage-copy' && state.lastSuiteResult");
         await Expect(s.Page.Locator("#profileTitle")).Not.ToHaveTextAsync("Loading...");
         await s.AssertNoProblemsAsync();
     }
@@ -217,6 +222,11 @@ public sealed class TreeManagementTests(BrowserFixture fixture)
             await s.Page.Locator("#saveProfileBtn").ClickAsync();
             await Expect(s.Page.Locator("#dirtyBadge")).ToBeHiddenAsync();
             Assert.Equal("saved", JsonNode.Parse(File.ReadAllText(ProfileFile(s, $"{folder}/gate")))!["description"]!.GetValue<string>());
+
+            // The URL hash brings the same profile back after a reload.
+            await s.Page.ReloadAsync();
+            await s.WaitForAppReadyAsync();
+            await s.WaitForProfileAsync($"{folder}/gate");
         }
 
         await s.AssertNoProblemsAsync();
@@ -230,6 +240,7 @@ public sealed class TreeManagementTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#emptyState")).ToBeVisibleAsync();
         await s.Page.Locator("#emptyState .btn-primary").ClickAsync();
         await s.Page.ExpectModalOpenAsync("newProfileModal");
+        await Expect(s.Page.Locator("#newProfName")).ToBeFocusedAsync();
         await s.Page.Locator("#newProfName").FillAsync("First");
         await s.Page.Locator("#newProfId").FillAsync("first");
         await s.Page.Locator("#newProfileModal button[type=submit]").ClickAsync();

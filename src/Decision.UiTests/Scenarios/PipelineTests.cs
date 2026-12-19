@@ -230,4 +230,102 @@ public sealed class PipelineTests(BrowserFixture fixture)
         Assert.False(Directory.Exists(Path.Combine(s.PipelinesDir, "batch", "nightly")));
         await s.AssertNoProblemsAsync();
     }
+
+    private static ILocator PipelineFolder(IPage page, string name) =>
+        page.Locator($"#pipelineTree .tree-item[aria-expanded]:has(.tree-label[title=\"{name}\"])");
+
+    private static string PipelineFile(AppSession s, string key) =>
+        Path.Combine(s.PipelinesDir, key.Replace('/', Path.DirectorySeparatorChar) + ".pipeline.json");
+
+    [UiFact]
+    public async Task PipelineNamesWithApostropheAndHash_CreateOpenDuplicateMoveDelete()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        const string folder = "it's #1";
+
+        await s.Page.Locator("#pipelineTreeHead button[onclick^='openCreateFolderModal']").ClickAsync();
+        await s.Page.Locator("#folderModalInput").FillAsync(folder);
+        await s.Page.Locator("#folderModalSubmit").ClickAsync();
+        await s.Page.ExpectModalClosedAsync("folderModal");
+        await Expect(PipelineFolder(s.Page, folder)).ToBeVisibleAsync();
+
+        // New pipeline from the folder's + button.
+        await PipelineFolder(s.Page, folder).HoverAsync();
+        await PipelineFolder(s.Page, folder).Locator("button[onclick^='newPipelineFromSidebar']").ClickAsync();
+        await Expect(s.Page.Locator("#pipelineKeyInput")).ToHaveValueAsync(new Regex("^" + Regex.Escape(folder) + "/"));
+        await s.Page.Locator("#pipelineNameInput").FillAsync("Quoted pipeline");
+        await s.Page.Locator("#pipelineKeyInput").FillAsync($"{folder}/quoted");
+        await s.Page.Locator("#pipelineSaveBtn").ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => !window.chatPipelineBridge.getContext().dirty");
+        Assert.True(File.Exists(PipelineFile(s, $"{folder}/quoted")));
+
+        // Open it from the tree after switching to another pipeline.
+        await OpenPipelineAsync(s, SampleKeys(s).First(k => k.StartsWith("Sample/")));
+        await OpenPipelineAsync(s, $"{folder}/quoted");
+        await Expect(s.Page.Locator("#pipelineTitle")).ToContainTextAsync("Quoted pipeline");
+
+        // Duplicate, move and delete from the row actions.
+        var row = TreePipeline(s.Page, $"{folder}/quoted");
+        await row.HoverAsync();
+        await row.Locator("button[onclick*=\"'duplicate'\"]").ClickAsync();
+        await s.Page.ExpectModalOpenAsync("transferProfileModal");
+        await s.Page.Locator("#transferNewId").FillAsync("quoted-copy");
+        await s.Page.Locator("#transferModalSubmit").ClickAsync();
+        await s.Page.ExpectModalClosedAsync("transferProfileModal");
+        Assert.True(File.Exists(PipelineFile(s, $"{folder}/quoted-copy")));
+
+        var copyRow = TreePipeline(s.Page, $"{folder}/quoted-copy");
+        await copyRow.HoverAsync();
+        await copyRow.Locator("button[onclick*=\"'move'\"]").ClickAsync();
+        await s.Page.Locator("#transferFolderSelect").SelectOptionAsync("Sample");
+        await s.Page.Locator("#transferModalSubmit").ClickAsync();
+        await s.Page.ExpectModalClosedAsync("transferProfileModal");
+        Assert.False(File.Exists(PipelineFile(s, $"{folder}/quoted-copy")));
+        Assert.True(File.Exists(PipelineFile(s, "Sample/quoted-copy")));
+
+        var movedRow = TreePipeline(s.Page, "Sample/quoted-copy");
+        await movedRow.HoverAsync();
+        await movedRow.Locator("button[onclick^='confirmDeletePipelineKey']").ClickAsync();
+        await s.Page.ConfirmAsync();
+        await Expect(movedRow).ToHaveCountAsync(0);
+        Assert.False(File.Exists(PipelineFile(s, "Sample/quoted-copy")));
+
+        // Reload: the URL keeps the open pipeline even with ' and # in its key.
+        await OpenPipelineAsync(s, $"{folder}/quoted");
+        await s.Page.ReloadAsync();
+        await s.WaitForAppReadyAsync();
+        await s.Page.WaitForFunctionAsync("k => window.kitPipeline?.state?.currentKey === k", $"{folder}/quoted");
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task RenamingTheFolderOfAnOpenUnsavedPipeline_KeepsItUnsaved_AndSavesToTheNewPlace()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, "Sample/log-triage-sample");
+        await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
+        await s.Page.Locator("#pipelineDescInput").FillAsync("edited before the rename");
+        Assert.True(await PipelineDirtyAsync(s));
+
+        var sample = PipelineFolder(s.Page, "Sample");
+        await sample.HoverAsync();
+        await sample.Locator("button[onclick^='openRenameFolderModal']").ClickAsync();
+        await s.Page.Locator("#folderModalInput").FillAsync("Renamed");
+        await s.Page.Locator("#folderModalSubmit").ClickAsync();
+        await s.Page.ExpectModalClosedAsync("folderModal");
+
+        Assert.Equal("Renamed/log-triage-sample", await s.EvalAsync<string>("window.kitPipeline.state.currentKey"));
+        Assert.True(await PipelineDirtyAsync(s), "the unsaved edit must still count as unsaved after the folder rename");
+        await Expect(s.Page.Locator("#pipelineDirtyBadge")).ToBeVisibleAsync();
+
+        await s.Page.Locator("#pipelineSaveBtn").ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => !window.chatPipelineBridge.getContext().dirty");
+        Assert.Contains("edited before the rename", File.ReadAllText(PipelineFile(s, "Renamed/log-triage-sample")));
+        Assert.False(Directory.Exists(Path.Combine(s.PipelinesDir, "Sample")), "saving must not bring the old folder back");
+        await s.AssertNoProblemsAsync();
+    }
 }

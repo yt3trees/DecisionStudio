@@ -73,9 +73,15 @@ public sealed class ProfileWorkspaceTests(BrowserFixture fixture)
         {
             await pills.Nth(i).ClickAsync();
             await Expect(pills.Nth(i)).ToHaveAttributeAsync("aria-pressed", "true");
+            // Selecting a case shows its suite result (mockAnswers), which must be the expected route.
+            var expected = await s.Page.EvaluateAsync<string>("i => state.doc.testSuite.cases[i].expectedRoute", i);
+            Assert.Equal(expected, await s.EvalAsync<string?>("state.lastExecution?.route ?? null"));
             await s.Page.EvaluateAsync("() => { state.lastExecution = null; }");
             await s.Page.Locator("#playRunBtn").ClickAsync();
             await s.Page.WaitForFunctionAsync("() => state.lastExecution && !state.playAbort");
+            // Running uses the keyword-based Mock simulator (not mockAnswers): any defined route is valid.
+            Assert.True(await s.EvalAsync<bool>("state.doc.profile.routes.some(r => r.id === state.lastExecution.route)"),
+                "the run should end on one of the profile's routes");
             var routeLabel = await s.EvalAsync<string>("state.lastExecution.routeLabel || state.lastExecution.route");
             Assert.False(string.IsNullOrWhiteSpace(routeLabel));
             await Expect(s.Page.Locator("#playRouteBadge")).ToContainTextAsync(routeLabel);

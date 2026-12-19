@@ -502,6 +502,8 @@ output_records = rows`
       renderPipelineTree();
       return res.path;
     }
+    // Unsaved edits stay unsaved: the rename moves the saved file, not the draft in the form.
+    const wasDirty = isPipelineDirty();
     const res = await api('/api/pipeline-folders/rename', {
       method: 'POST',
       body: JSON.stringify({ sourcePath, targetPath: value })
@@ -511,7 +513,8 @@ output_records = rows`
     if (pState.currentKey && pState.currentKey.startsWith(sourcePath + '/')) {
       pState.currentKey = res.path + pState.currentKey.slice(sourcePath.length);
       setVal('pipelineKeyInput', pState.currentKey);
-      markPipelineClean();
+      if (wasDirty) updatePipelineDirtyUi();
+      else markPipelineClean();
     }
     expandPipelineFolderPath(res.path);
     renderPipelineSelect();
