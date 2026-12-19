@@ -11,6 +11,10 @@ internal sealed class WindowPlacement
     public bool Maximized { get; set; }
     public double Zoom { get; set; } = 1.0;
 
+    // Port of the embedded web server. Reusing it keeps the page origin stable, so the WebView's
+    // localStorage (theme, sidebar, guided tour seen, ...) survives a restart.
+    public int Port { get; set; }
+
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "DecisionStudio",

@@ -199,7 +199,8 @@ internal sealed class MainForm : Form
             Width = bounds.Width,
             Height = bounds.Height,
             Maximized = WindowState == System.Windows.Forms.FormWindowState.Maximized,
-            Zoom = _webView.CoreWebView2 is null ? _savedState?.Zoom ?? 1.0 : _webView.ZoomFactor
+            Zoom = _webView.CoreWebView2 is null ? _savedState?.Zoom ?? 1.0 : _webView.ZoomFactor,
+            Port = _baseUrl is not null && Uri.TryCreate(_baseUrl, UriKind.Absolute, out var url) ? url.Port : _savedState?.Port ?? 0
         }.Save();
     }
 
@@ -416,12 +417,36 @@ internal sealed class MainForm : Form
 
     private async Task<string> StartWebServerAsync()
     {
+        // Prefer the port used last time so the origin (and its localStorage) stays the same;
+        // fall back to any free port when it is taken.
+        var savedPort = _savedState?.Port ?? 0;
+        if (savedPort is > 1024 and < 65536)
+        {
+            try
+            {
+                return await StartWebServerAsync(savedPort);
+            }
+            catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or InvalidOperationException)
+            {
+                if (_webApp is not null)
+                {
+                    await _webApp.DisposeAsync();
+                    _webApp = null;
+                }
+            }
+        }
+
+        return await StartWebServerAsync(0);
+    }
+
+    private async Task<string> StartWebServerAsync(int port)
+    {
         var baseDir = AppContext.BaseDirectory;
         _webApp = DecisionWebApp.Create(_args.Where(a => a != "--devtools").ToArray(), new DecisionWebAppOptions
         {
             ContentRootPath = baseDir,
             WebRootPath = Path.Combine(baseDir, "wwwroot"),
-            Urls = ["http://127.0.0.1:0"]
+            Urls = [$"http://127.0.0.1:{port}"]
         });
         await _webApp.StartAsync();
         var address = DecisionWebApp.GetListeningAddress(_webApp)

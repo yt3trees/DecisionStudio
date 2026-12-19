@@ -397,7 +397,12 @@
       if (tour || seen()) return;
       const loaded = typeof state !== 'undefined' && (state.doc || state.profileEmpty);
       const modalOpen = document.querySelector('.modal-backdrop:not(.hidden)');
-      if (loaded && !modalOpen) { setTimeout(start, 400); return; }
+      if (loaded && !modalOpen) {
+        // Shown once: mark it seen now, so closing the app mid-tour does not bring it back.
+        try { localStorage.setItem(SEEN_KEY, 'shown'); } catch { /* storage unavailable */ }
+        setTimeout(start, 400);
+        return;
+      }
       if (Date.now() - begun < 10000) setTimeout(tick, 250);
     };
     tick();
