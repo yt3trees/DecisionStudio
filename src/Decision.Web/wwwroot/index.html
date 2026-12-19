@@ -17,7 +17,7 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=tour1" />
+  <link rel="stylesheet" href="/styles.css?v=tour6" />
   <link rel="stylesheet" href="/chat.css?v=uistacks11" />
   <link rel="stylesheet" href="/kit.css?v=uistacks7" />
 </head>
@@ -1326,11 +1326,6 @@
               </span>
             </span>
           </label>
-          <p class="muted small" style="margin:0;" data-i18n="provider.note"></p>
-          <p id="providerError" class="form-error hidden"></p>
-        </div>
-        <div class="modal-footer">
-          <div class="modal-footer-actions">
           <label class="provider-option">
             <input type="radio" name="providerChoice" value="openai" />
             <span class="provider-option-body">
@@ -1386,6 +1381,11 @@
               </span>
             </span>
           </label>
+          <p class="muted small" style="margin:0;" data-i18n="provider.note"></p>
+          <p id="providerError" class="form-error hidden"></p>
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
             <button class="btn btn-default" type="button" onclick="closeModal('providerModal')" data-i18n="common.cancel">Cancel</button>
             <button class="btn btn-primary" type="submit" data-i18n="common.save">Save</button>
           </div>
@@ -1572,10 +1572,30 @@
             </select>
           </label>
           <button id="pipeCodeEditorLoadBtn" class="btn btn-default btn-sm hidden" type="button" onclick="pickScriptFileFromEditor()" data-i18n="pipe.loadScriptFile">Load file</button>
+          <button id="pipeCodeEditorFormatBtn" class="btn btn-default btn-sm hidden" type="button" onclick="formatCodeEditorScript()" title="Format code (Shift+Alt+F)" data-i18n-title="pipe.editorFormatTitle" data-i18n="pipe.editorFormat">Format</button>
+          <button id="pipeCodeEditorFindBtn" class="btn btn-default btn-sm" type="button" onclick="openCodeEditorFind()" title="Find (Ctrl+F)" data-i18n-title="pipe.editorFindTitle" data-i18n="pipe.editorFind">Find</button>
+          <button id="pipeCodeEditorInspectToggle" class="btn btn-default btn-sm pipe-inspect-toggle hidden" type="button" aria-pressed="true" onclick="toggleCodeEditorInspector()" title="Toggle sample data preview" data-i18n-title="pipe.inspectToggleTitle">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M9.5 2.5v11"></path></svg>
+            <span data-i18n="pipe.inspectToggle">Data preview</span>
+          </button>
         </div>
         <div id="pipeCodeEditorVars" class="pipe-editor-vars"></div>
-        <div class="pipe-editor-stage">
-          <textarea id="pipeCodeEditorTextarea" class="code-textarea pipe-editor-textarea" spellcheck="false" oninput="onCodeEditorInput()"></textarea>
+        <div id="pipeCodeEditorStage" class="pipe-editor-stage">
+          <div class="pipe-editor-code-pane">
+            <div id="pipeCodeEditorFindBar" class="pipe-find-bar hidden" role="search">
+              <input id="pipeCodeEditorFindInput" class="input-sm pipe-find-input" type="text" spellcheck="false" placeholder="Find…" data-i18n-placeholder="pipe.editorFindPh" oninput="onCodeEditorFindInput()" />
+              <button id="pipeCodeEditorFindCase" class="pipe-find-btn mono" type="button" aria-pressed="false" title="Match case" data-i18n-title="pipe.editorFindCase" onclick="toggleCodeEditorFindCase()">Aa</button>
+              <span id="pipeCodeEditorFindCount" class="pipe-find-count mono"></span>
+              <button class="pipe-find-btn" type="button" title="Previous (Shift+Enter)" data-i18n-title="pipe.editorFindPrev" onclick="stepCodeEditorFind(-1)">↑</button>
+              <button class="pipe-find-btn" type="button" title="Next (Enter)" data-i18n-title="pipe.editorFindNext" onclick="stepCodeEditorFind(1)">↓</button>
+              <button class="pipe-find-btn" type="button" title="Close (Esc)" data-i18n-title="pipe.editorFindClose" onclick="closeCodeEditorFind()">✕</button>
+            </div>
+            <div class="pipe-editor-code-body">
+              <div id="pipeCodeEditorGutter" class="pipe-code-gutter mono" aria-hidden="true"></div>
+              <textarea id="pipeCodeEditorTextarea" class="code-textarea pipe-editor-textarea" spellcheck="false" oninput="onCodeEditorInput()"></textarea>
+            </div>
+          </div>
+          <aside id="pipeCodeEditorInspector" class="pipe-editor-inspector hidden" aria-label="Sample data preview"></aside>
         </div>
         <div id="pipeCodeEditorSample" class="pipe-tpl-sample pipe-editor-sample hidden"></div>
         <div class="modal-footer pipe-editor-footer">
@@ -1742,11 +1762,11 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/i18n.js?v=pipe23"></script>
+  <script src="/i18n.js?v=pipe26"></script>
   <script src="/chat-i18n.js?v=pipe22"></script>
   <script>applyI18n();</script>
   <script src="/app.js?v=pipe22"></script>
-  <script src="/pipeline.js?v=uistacks14"></script>
+  <script src="/pipeline.js?v=uistacks19"></script>
   <script src="/kit.js?v=uistacks6"></script>
   <script src="/chat.js?v=uistacks10"></script>
   <script src="/tour.js?v=tour4"></script>
