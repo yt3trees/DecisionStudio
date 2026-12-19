@@ -6,6 +6,117 @@
   "timeoutMs": 5000,
   "purpose": "decision-studio.invoice-risk-check-ja",
   "contextKind": "json",
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "checks",
+      "body"
+    ],
+    "properties": {
+      "file": {
+        "type": "string",
+        "description": "元ファイル名"
+      },
+      "checks": {
+        "type": "object",
+        "description": "前処理で計算した検査結果。null は読み取れず判定不能",
+        "required": [
+          "lineTotalMatches",
+          "taxMatches",
+          "totalMatches",
+          "dueAfterIssue",
+          "missingFields",
+          "duplicateInvoiceNo",
+          "duplicateContent",
+          "vendorRegistered",
+          "bankMatchesMaster"
+        ],
+        "properties": {
+          "lineTotalMatches": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "明細の合計が小計と一致する"
+          },
+          "taxMatches": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "消費税額の検算が合う"
+          },
+          "totalMatches": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "小計 + 税額が請求金額と一致する"
+          },
+          "dueAfterIssue": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "支払期日が発行日より後"
+          },
+          "missingFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "欠落している必須項目の名前"
+          },
+          "duplicateInvoiceNo": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "同じ請求書番号が過去にある"
+          },
+          "duplicateContent": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "同じ内容の請求が過去にある"
+          },
+          "vendorRegistered": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "取引先がマスタに登録されている"
+          },
+          "bankMatchesMaster": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "振込先がマスタの登録口座と一致する"
+          },
+          "registrationMatchesMaster": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "登録番号がマスタと一致する"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "前処理が見つけた問題の説明"
+          }
+        }
+      },
+      "body": {
+        "type": "string",
+        "description": "請求書の本文テキスト"
+      }
+    }
+  },
   "primaryQuestion": "hasRisk",
   "threshold": 0.75,
   "warnBand": 0.15,

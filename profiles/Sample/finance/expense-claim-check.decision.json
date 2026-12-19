@@ -6,6 +6,112 @@
   "timeoutMs": 5000,
   "purpose": "decision-studio.expense-claim-check",
   "contextKind": "json",
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "checks",
+      "claim"
+    ],
+    "properties": {
+      "file": {
+        "type": "string",
+        "description": "Source file name or record id"
+      },
+      "checks": {
+        "type": "object",
+        "description": "Results computed by preprocessing; null means it could not be determined",
+        "required": [
+          "overLimit",
+          "receiptMissing",
+          "duplicateClaim",
+          "weekendOrHoliday",
+          "amountMatchesReceipt",
+          "missingFields"
+        ],
+        "properties": {
+          "overLimit": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Over the limit for its category"
+          },
+          "receiptMissing": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "No receipt attached"
+          },
+          "duplicateClaim": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "A matching claim was filed before"
+          },
+          "weekendOrHoliday": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Spent on a weekend or holiday"
+          },
+          "amountMatchesReceipt": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Claimed amount equals the receipt amount"
+          },
+          "missingFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of required fields that are missing"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Problems found by preprocessing"
+          }
+        }
+      },
+      "claim": {
+        "type": "object",
+        "description": "The expense claim",
+        "properties": {
+          "employee": {
+            "type": "string",
+            "description": "Employee id"
+          },
+          "date": {
+            "type": "string",
+            "description": "Date spent (YYYY-MM-DD)"
+          },
+          "category": {
+            "type": "string",
+            "description": "Expense category"
+          },
+          "amountYen": {
+            "type": "number",
+            "description": "Claimed amount in yen"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "Business purpose"
+          },
+          "description": {
+            "type": "string",
+            "description": "Explanation"
+          }
+        }
+      }
+    }
+  },
   "primaryQuestion": "hasConcern",
   "threshold": 0.75,
   "warnBand": 0.15,

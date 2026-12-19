@@ -126,6 +126,32 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 
 GUI のルート編集では、分岐条件の種類で「複合条件 (AND / OR)」を選ぶと1階層の AND / OR を編集できます。入れ子のグループは JSON タブで編集してください。
 
+### 入力の形を宣言する (`contextKind` / `inputSchema`)
+
+`contextKind: "json"` のプロファイルには、受け取る JSON の形を `inputSchema` (JSON Schema のサブセット: `type`, `required`, `properties`, `additionalProperties: false`, `items`, `enum`, `description`) で書きます (GUI では編集画面の STEP 5)。`list_decision_profiles` と `get_decision_profile` が返すので、MCP 経由で呼ぶ AI エージェントは推測せずに入力を組み立てられます。
+
+```json
+"contextKind": "json",
+"inputSchema": {
+  "type": "object",
+  "required": ["checks", "body"],
+  "properties": {
+    "body": { "type": "string", "description": "請求書の本文" },
+    "checks": {
+      "type": "object",
+      "required": ["totalMatches"],
+      "properties": {
+        "totalMatches": { "type": ["boolean", "null"], "description": "小計 + 税額が請求金額と一致する (null は判定不能)" }
+      }
+    }
+  }
+}
+```
+
+- 入力条件 (`input`) が参照するパスはすべて `inputSchema` で宣言し、`description` を書く。`save_decision_profile` は未宣言のパスや、スキーマに合わないテストケース入力を警告する
+- 判定時、種類の指定がない入力はプロファイルの `contextKind` で読む。JSON プロファイルに text として JSON オブジェクトや配列が来たときは JSON として読む
+- スキーマと合わない入力は判定を止めず、結果の `inputWarnings` に返す。結果の `contextKind` は実際の読み方。エージェントは `inputWarnings` があれば入力を直して再実行してから、ルートに従って動く
+
 ### 迷った回答を上位モデルに回す (`escalation`)
 
 プロファイルに `escalation` を書くと、1 回目の回答が `condition` を満たしたときだけ `model` で同じ設問を判定し直し、その回答でルートを決めます (GUI では編集画面の STEP 4)。

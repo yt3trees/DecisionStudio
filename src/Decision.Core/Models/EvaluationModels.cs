@@ -145,6 +145,16 @@ public sealed class DecisionExecutionResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DecisionEscalationInfo? Escalation { get; set; }
 
+    /// <summary>How the input was read (text or json) after applying the profile's contextKind.</summary>
+    [JsonPropertyName("contextKind")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContextKind { get; set; }
+
+    /// <summary>Problems with the input: wrong format for the profile, or mismatches with its inputSchema. The judgement still ran.</summary>
+    [JsonPropertyName("inputWarnings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? InputWarnings { get; set; }
+
     [JsonPropertyName("errorKind")]
     public string? ErrorKind { get; set; }
 

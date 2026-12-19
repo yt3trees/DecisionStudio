@@ -329,6 +329,9 @@ public sealed class ChatTests : IDisposable
         id = "invoice-draft",
         name = "Invoice draft",
         contextKind,
+        inputSchema = contextKind == "json"
+            ? (object)new { type = "object", properties = new { checks = new { type = "object", properties = new { totalMatches = new { type = new[] { "boolean", "null" } } } } } }
+            : null,
         primaryQuestion = "hasRisk",
         threshold = 0.75,
         warnBand = 0.15,

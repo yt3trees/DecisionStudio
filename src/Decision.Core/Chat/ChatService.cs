@@ -449,6 +449,11 @@ public sealed class ChatService
           model. Pick the cutoff from the Tests tab "Automation vs accuracy" card or run_decision_tests' calibration
           (recommendations[].cutoff); measure in live mode, since mock answers are synthetic. For mock tests, add
           mockEscalationAnswers to the cases that escalate.
+        - Input contract (Edit tab, STEP 5): profile.contextKind (text | json) and, for JSON profiles,
+          profile.inputSchema (JSON Schema subset: type, required, properties, additionalProperties, items, enum,
+          description). Agents calling the profile over MCP read it to build their input, and runs report mismatches
+          as inputWarnings. Declare every path that input conditions read, with a description, and keep test case
+          inputs and propose_try_input samples valid against it.
         - Decision engine: model ids starting with "jev-" run on TypeSafe Jev, "openai:<model>" on OpenAI,
           "foundry:<deployment>" on Microsoft Foundry (both need a model that returns logprobs, not a reasoning
           model; choice questions are limited to 20 options there), other ids on GitHub Copilot, a blank

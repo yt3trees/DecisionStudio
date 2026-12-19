@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Decision.Core.Models;
@@ -24,6 +25,15 @@ public sealed class DecisionProfile
 
     [JsonPropertyName("contextKind")]
     public string ContextKind { get; set; } = "text";
+
+    /// <summary>
+    /// Optional JSON Schema (subset: type, required, properties, additionalProperties: false, items, enum, description)
+    /// of the JSON input this profile reads. Agents read it from list/get to build the input;
+    /// a run compares JSON input with it and reports mismatches as inputWarnings.
+    /// </summary>
+    [JsonPropertyName("inputSchema")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonObject? InputSchema { get; set; }
 
     [JsonPropertyName("primaryQuestion")]
     public string? PrimaryQuestion { get; set; }

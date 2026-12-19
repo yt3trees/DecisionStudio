@@ -50,7 +50,9 @@ public sealed class DecisionExecutionService
     {
         var mode = string.Equals(request.Mode, "mock", StringComparison.OrdinalIgnoreCase) ? "mock" : "live";
         var model = string.IsNullOrWhiteSpace(request.ModelOverride) ? profile.Model : request.ModelOverride;
-        var contextKind = string.IsNullOrWhiteSpace(request.ContextKind) ? profile.ContextKind : request.ContextKind;
+        var resolvedInput = InputSchemaValidator.Resolve(profile, request.ContextKind, request.ContextText);
+        var contextKind = resolvedInput.ContextKind;
+        var inputWarnings = resolvedInput.Warnings.Count > 0 ? resolvedInput.Warnings : null;
         var timeoutMs = Math.Clamp(profile.TimeoutMs <= 0 ? 5000 : profile.TimeoutMs, 250, 30000);
 
         IReadOnlyList<DecisionAnswerDto> answers;
@@ -103,7 +105,9 @@ public sealed class DecisionExecutionService
                     Answers = [],
                     ErrorKind = ex.ErrorKind,
                     ErrorMessage = ex.Message,
-                    RetryAfterMs = ex.RetryAfterMs
+                    RetryAfterMs = ex.RetryAfterMs,
+                    ContextKind = contextKind,
+                    InputWarnings = inputWarnings
                 };
             }
         }
@@ -186,7 +190,9 @@ public sealed class DecisionExecutionService
             Answers = answers.ToList(),
             DecisionConfidence = outcome.DecisionConfidence,
             InputValues = inputValues,
-            Escalation = escalation
+            Escalation = escalation,
+            ContextKind = contextKind,
+            InputWarnings = inputWarnings
         };
     }
 

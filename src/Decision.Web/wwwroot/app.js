@@ -2796,7 +2796,10 @@ function renderExecutionSummary() {
   if (e?.escalated) notes.push(t('exec.escalated', { from: e.initialModel || 'default', to: exec.model || 'default', route: routeLabel(e.initialRoute, state.doc?.profile?.routes || []), c: formatPercent(e.initialDecisionConfidence) }));
   else if (e?.errorMessage) notes.push(t('exec.escalationFailed', { msg: e.errorMessage }));
   const notesHtml = notes.length ? `<div class="ans-item exec-escalation${e?.escalated ? ' is-escalated' : ''}">${notes.map(n => `<div class="small">${esc(n)}</div>`).join('')}</div>` : '';
-  list.innerHTML = notesHtml + (exec.answers || []).map(a => appendAnswerCriteria(renderAnswerItem(a), a)).join('');
+  const inputWarningsHtml = exec.inputWarnings?.length
+    ? `<div class="ans-item exec-input-warnings"><div class="small" style="color:var(--warn-fg);"><strong>⚠ ${esc(t('exec.inputWarnings'))}</strong></div>${exec.inputWarnings.map(w => `<div class="small mono">${esc(w)}</div>`).join('')}</div>`
+    : '';
+  list.innerHTML = inputWarningsHtml + notesHtml + (exec.answers || []).map(a => appendAnswerCriteria(renderAnswerItem(a), a)).join('');
 }
 
 function appendAnswerCriteria(html, a) {
@@ -4186,6 +4189,7 @@ function renderRoutesEditor() {
   }).join('');
   renderRouteWarnings();
   renderEscalationEditor();
+  renderInputContractEditor();
 }
 
 /* ---- STEP 4: escalation (cascade). Re-ask with a stronger model when the first answers are unsure. ---- */
@@ -4300,6 +4304,146 @@ function renderEscalationEditor() {
       ${condHtml}
     </div>
     ${!e.model || e.model === p.model ? `<div class="route-card-warning"><div>⚠ ${esc(t('step4.sameModel'))}</div></div>` : ''}`;
+}
+
+/* ---- STEP 5: input contract. contextKind and the JSON Schema of the input that agents and callers read. ---- */
+function conditionInputs(c) {
+  const paths = [];
+  forEachLeafCondition(c, leaf => {
+    const path = leaf.input != null ? String(leaf.input).trim() : '';
+    if (path && !paths.includes(path)) paths.push(path);
+  });
+  return paths;
+}
+
+function profileInputPaths(p) {
+  const paths = [];
+  for (const r of p.routes || []) if (!r.condition?.isDefault) for (const x of conditionInputs(r.condition)) if (!paths.includes(x)) paths.push(x);
+  for (const x of conditionInputs(p.escalation?.condition)) if (!paths.includes(x)) paths.push(x);
+  return paths;
+}
+
+function schemaDeclaresPath(schema, path) {
+  let cur = schema;
+  for (const seg of path.split('.').map(x => x.trim()).filter(Boolean)) {
+    if (cur && cur.items && !cur.properties) cur = cur.items;
+    const props = cur && typeof cur.properties === 'object' ? cur.properties : null;
+    if (!props || !props[seg] || typeof props[seg] !== 'object') return false;
+    cur = props[seg];
+  }
+  return true;
+}
+
+// Builds a schema from one sample value: every key present becomes required; null leaves the type open.
+function inferSchemaFromSample(v) {
+  if (v === null || v === undefined) return {};
+  if (Array.isArray(v)) return v.length ? { type: 'array', items: inferSchemaFromSample(v[0]) } : { type: 'array' };
+  if (typeof v === 'object') {
+    const properties = {};
+    for (const [k, x] of Object.entries(v)) properties[k] = inferSchemaFromSample(x);
+    return { type: 'object', required: Object.keys(v), properties };
+  }
+  if (typeof v === 'boolean') return { type: 'boolean' };
+  if (typeof v === 'number') return { type: Number.isInteger(v) ? 'integer' : 'number' };
+  return { type: 'string' };
+}
+
+function inputSampleText() {
+  const cases = state.doc?.testSuite?.cases || [];
+  const fromCase = cases.find(tc => { try { const v = JSON.parse(tc.contextText || ''); return v && typeof v === 'object'; } catch { return false; } });
+  if (fromCase) return fromCase.contextText;
+  const play = document.getElementById('playContextText')?.value || '';
+  try { const v = JSON.parse(play); if (v && typeof v === 'object') return play; } catch { /* not JSON */ }
+  return null;
+}
+
+function setProfileContextKind(kind) {
+  const p = state.doc.profile;
+  p.contextKind = kind === 'json' ? 'json' : 'text';
+  markDirty(true);
+  renderProfileHeader();
+  renderRoutesEditor();
+}
+
+function updateInputSchemaText(text) {
+  const p = state.doc.profile;
+  const status = document.getElementById('inputSchemaStatus');
+  const raw = String(text || '').trim();
+  if (!raw) {
+    delete p.inputSchema;
+    if (status) status.textContent = '';
+  } else {
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (e) {
+      if (status) { status.className = 'route-card-warning'; status.textContent = `⚠ ${t('step5.invalidJson', { msg: e.message })}`; }
+      return;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      if (status) { status.className = 'route-card-warning'; status.textContent = `⚠ ${t('step5.notObject')}`; }
+      return;
+    }
+    p.inputSchema = parsed;
+    if (status) status.textContent = '';
+  }
+  markDirty(true);
+  renderProfileHeader();
+  renderInputContractWarnings();
+}
+
+function generateInputSchemaFromSample() {
+  const sample = inputSampleText();
+  if (!sample) { showToast(t('step5.noSample')); return; }
+  const p = state.doc.profile;
+  p.inputSchema = inferSchemaFromSample(JSON.parse(sample));
+  if (p.contextKind !== 'json') p.contextKind = 'json';
+  markDirty(true);
+  renderProfileHeader();
+  renderRoutesEditor();
+  showToast(t('step5.generated'));
+}
+
+function renderInputContractWarnings() {
+  const host = document.getElementById('inputContractWarnings');
+  if (!host || !state.doc) return;
+  const p = state.doc.profile;
+  const isJson = (p.contextKind || 'text') === 'json';
+  const paths = profileInputPaths(p);
+  const warnings = [];
+  if (p.inputSchema && !isJson) warnings.push(t('step5.schemaNeedsJson'));
+  if (isJson && !p.inputSchema && paths.length) warnings.push(t('step5.missingSchema', { paths: paths.slice(0, 3).join(', ') }));
+  if (p.inputSchema) for (const path of paths) if (!schemaDeclaresPath(p.inputSchema, path)) warnings.push(t('step5.undeclared', { path }));
+  host.innerHTML = warnings.map(w => `<div class="route-card-warning"><div>⚠ ${esc(w)}</div></div>`).join('');
+}
+
+function renderInputContractEditor() {
+  const host = document.getElementById('inputContractEditor');
+  if (!host || !state.doc) return;
+  const p = state.doc.profile;
+  const kind = (p.contextKind || 'text') === 'json' ? 'json' : 'text';
+  const schemaText = p.inputSchema ? JSON.stringify(p.inputSchema, null, 2) : '';
+  const active = document.activeElement?.id === 'inputSchemaText';
+  if (active) { renderInputContractWarnings(); return; }
+  host.innerHTML = `
+    <div class="form-grid-2">
+      <label class="field">
+        <span>${esc(t('step5.kind'))} <span class="field-key">contextKind</span></span>
+        <select class="input mono" onchange="setProfileContextKind(this.value)">
+          <option value="text"${kind === 'text' ? ' selected' : ''}>${esc(t('step5.kindText'))}</option>
+          <option value="json"${kind === 'json' ? ' selected' : ''}>${esc(t('step5.kindJson'))}</option>
+        </select>
+      </label>
+    </div>
+    ${kind === 'json' || p.inputSchema ? `
+    <label class="field full" style="margin-top:8px;">
+      <span>${esc(t('step5.schema'))} <span class="field-key">inputSchema</span></span>
+      <textarea id="inputSchemaText" class="input mono" rows="10" spellcheck="false" placeholder="${esc(t('step5.schemaPh'))}" oninput="updateInputSchemaText(this.value)">${esc(schemaText)}</textarea>
+    </label>
+    <div id="inputSchemaStatus"></div>
+    <div style="margin-top:6px;">
+      <button class="btn btn-default btn-sm" type="button" onclick="generateInputSchemaFromSample()">${esc(t('step5.generate'))}</button>
+    </div>` : ''}
+    <div id="inputContractWarnings"></div>`;
+  renderInputContractWarnings();
 }
 
 function updateRoute(idx, field, val) {

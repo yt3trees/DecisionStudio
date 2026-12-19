@@ -6,6 +6,112 @@
   "timeoutMs": 5000,
   "purpose": "decision-studio.expense-claim-check-ja",
   "contextKind": "json",
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "checks",
+      "claim"
+    ],
+    "properties": {
+      "file": {
+        "type": "string",
+        "description": "元ファイル名またはレコード ID"
+      },
+      "checks": {
+        "type": "object",
+        "description": "前処理で計算した検査結果。null は判定不能",
+        "required": [
+          "overLimit",
+          "receiptMissing",
+          "duplicateClaim",
+          "weekendOrHoliday",
+          "amountMatchesReceipt",
+          "missingFields"
+        ],
+        "properties": {
+          "overLimit": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "区分ごとの上限額を超えている"
+          },
+          "receiptMissing": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "領収書が添付されていない"
+          },
+          "duplicateClaim": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "同じ内容の申請が過去にある"
+          },
+          "weekendOrHoliday": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "利用日が土日祝日"
+          },
+          "amountMatchesReceipt": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "申請額が領収書の金額と一致する"
+          },
+          "missingFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "欠落している必須項目の名前"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "前処理が見つけた問題の説明"
+          }
+        }
+      },
+      "claim": {
+        "type": "object",
+        "description": "経費申請の内容",
+        "properties": {
+          "employee": {
+            "type": "string",
+            "description": "社員番号"
+          },
+          "date": {
+            "type": "string",
+            "description": "利用日 (YYYY-MM-DD)"
+          },
+          "category": {
+            "type": "string",
+            "description": "経費区分"
+          },
+          "amountYen": {
+            "type": "number",
+            "description": "申請額 (円)"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "目的"
+          },
+          "description": {
+            "type": "string",
+            "description": "説明"
+          }
+        }
+      }
+    }
+  },
   "primaryQuestion": "hasConcern",
   "threshold": 0.75,
   "warnBand": 0.15,

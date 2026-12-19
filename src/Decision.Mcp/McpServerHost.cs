@@ -270,7 +270,7 @@ public sealed class McpServerHost
             new JsonObject
             {
                 ["name"] = "list_decision_profiles",
-                ["description"] = "Lists Decision Studio profiles organized in folders, including folder path, questions, and route definitions.",
+                ["description"] = "Lists Decision Studio profiles organized in folders, including folder path, questions, route definitions, and the input each expects (contextKind and inputSchema, a JSON Schema of the JSON input).",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
@@ -287,7 +287,7 @@ public sealed class McpServerHost
             new JsonObject
             {
                 ["name"] = "run_decision_profile",
-                ["description"] = "Runs a decision profile and returns the probability distribution for each question and the selected route from the threshold gate.",
+                ["description"] = "Runs a decision profile and returns the probability distribution for each question and the selected route from the threshold gate. Check the profile's contextKind and inputSchema (list_decision_profiles) first and send input in that shape. The result's inputWarnings lists format or schema mismatches; when it is present, fix the input and run again before acting on the route.",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
@@ -302,7 +302,7 @@ public sealed class McpServerHost
                         ["text"] = new JsonObject
                         {
                             ["type"] = "string",
-                            ["description"] = "Text context to evaluate"
+                            ["description"] = "Context to evaluate. It is read with the profile's contextKind, so JSON text sent to a JSON profile is read as JSON."
                         },
                         ["json"] = new JsonObject
                         {
@@ -577,6 +577,8 @@ public sealed class McpServerHost
             id = p.Profile.Id,
             name = p.Profile.Name,
             description = p.Profile.Description,
+            contextKind = p.Profile.ContextKind,
+            inputSchema = p.Profile.InputSchema,
             threshold = p.Profile.Threshold,
             questions = p.Profile.Questions.Select(q => new { q.Name, q.Kind, q.Instructions }),
             routes = p.Profile.Routes.Select(r => new { r.Id, r.Label }),
@@ -596,7 +598,8 @@ public sealed class McpServerHost
 
         var jsonCtx = args["json"]?.GetValue<string>();
         var textCtx = args["text"]?.GetValue<string>();
-        var contextKind = !string.IsNullOrWhiteSpace(jsonCtx) ? "json" : "text";
+        // "text" leaves the kind to the profile's contextKind, so JSON passed as text still reaches a JSON profile as JSON.
+        string? contextKind = !string.IsNullOrWhiteSpace(jsonCtx) ? "json" : null;
         var contextText = !string.IsNullOrWhiteSpace(jsonCtx) ? jsonCtx! : (textCtx ?? string.Empty);
 
         var mode = args["mode"]?.GetValue<string>() ?? _defaultMode;
@@ -608,7 +611,7 @@ public sealed class McpServerHost
                 profileId,
                 new DecisionExecutionRequest
                 {
-                    ContextKind = contextKind,
+                    ContextKind = contextKind ?? string.Empty,
                     ContextText = contextText,
                     Mode = mode,
                     ThresholdOverride = thresholdOverride
@@ -839,6 +842,13 @@ public sealed class McpServerHost
                 pickingTheCutoff = "run_decision_tests returns calibration { overallAccuracy, accuracyAtCoverage80, points[{coverage, accuracy, cutoff}], recommendations[{targetAccuracy, cutoff, coverage}] } ranked by decisionConfidence (the lowest confidence among answers the routes read). Escalate below the recommended cutoff. Measure in live mode; mock answers are synthetic. Re-measure when the model changes.",
                 mockTests = "Test cases may add mockEscalationAnswers (DecisionAnswerDto[]) returned by the escalation model in mock mode."
             },
+            inputContract = new
+            {
+                overview = "profile.contextKind (text | json) says how the input is read; profile.inputSchema (optional, JSON profiles) describes the JSON input with a JSON Schema subset: type, required, properties, additionalProperties: false, items, enum, description. list_decision_profiles and get_decision_profile return both, so an agent calling run_decision_profile can build the input without guessing.",
+                example = "\"contextKind\": \"json\", \"inputSchema\": { \"type\": \"object\", \"required\": [\"body\", \"checks\"], \"properties\": { \"body\": { \"type\": \"string\", \"description\": \"Invoice text\" }, \"checks\": { \"type\": \"object\", \"required\": [\"totalMatches\"], \"properties\": { \"totalMatches\": { \"type\": [\"boolean\", \"null\"], \"description\": \"Line items add up to the subtotal (null = could not read)\" } } } } }",
+                atRunTime = "Input without an explicit kind is read with the profile's contextKind; text that is a JSON object or array sent to a JSON profile is read as JSON. JSON input is compared with inputSchema. Problems come back in the result's inputWarnings (the judgement still runs), and the result's contextKind says how the input was read.",
+                authoring = "Declare every input path that routes or escalation read (input conditions) in inputSchema; save_decision_profile warns about undeclared paths and about test cases whose input does not match the schema. Add descriptions so callers know what each field means."
+            },
             decisionEngines = new
             {
                 overview = "profile.model selects the engine: ids starting with 'jev-' (jev-latest, jev-preview, jev-1.16.0, or any other published version such as jev-1.17.0) run on TypeSafe Jev; 'openai:<model>' (e.g. openai:gpt-4.1-mini) runs on OpenAI; 'foundry:<deployment>' runs on a Microsoft Foundry / Azure OpenAI deployment; any other id runs on the GitHub Copilot decisions API; a blank model follows the user's Settings -> Decision engine (Copilot by default).",
@@ -984,6 +994,8 @@ public sealed class McpServerHost
             ValidateConditionExtras("escalation.condition", esc.Condition, profile, warnings);
         }
 
+        ValidateInputSchema(profile, suite, warnings);
+
         var routeIds = new HashSet<string>(profile.Routes.Select(r => r.Id), StringComparer.OrdinalIgnoreCase);
         foreach (var tc in suite.Cases)
         {
@@ -994,6 +1006,48 @@ public sealed class McpServerHost
         }
 
         return warnings;
+    }
+
+    private static void ValidateInputSchema(DecisionProfile profile, DecisionTestSuite suite, List<string> warnings)
+    {
+        var isJson = string.Equals(profile.ContextKind, "json", StringComparison.OrdinalIgnoreCase);
+        var inputPaths = profile.Routes.SelectMany(r => r.Condition.ReferencedInputs())
+            .Concat(profile.Escalation?.Condition.ReferencedInputs() ?? [])
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (profile.InputSchema is not { } schema)
+        {
+            if (isJson && inputPaths.Count > 0)
+            {
+                warnings.Add("Routes read JSON input, but the profile has no inputSchema. Add one so agents and callers know which fields to send (e.g. " + string.Join(", ", inputPaths.Take(3)) + ").");
+            }
+            return;
+        }
+
+        if (!isJson)
+        {
+            warnings.Add($"inputSchema is set, but contextKind is '{profile.ContextKind}'. The schema is only checked for JSON input; set contextKind to json.");
+        }
+
+        warnings.AddRange(InputSchemaValidator.CheckSchemaShape(schema));
+
+        foreach (var path in inputPaths)
+        {
+            if (!InputSchemaValidator.DeclaresPath(schema, path))
+            {
+                warnings.Add($"Routes read input '{path}', but inputSchema does not declare it.");
+            }
+        }
+
+        foreach (var tc in suite.Cases)
+        {
+            var resolved = InputSchemaValidator.Resolve(profile, tc.ContextKind, tc.ContextText);
+            foreach (var w in resolved.Warnings)
+            {
+                warnings.Add($"Test case '{tc.Id}': {w}");
+            }
+        }
     }
 
     private static void ValidateConditionExtras(string owner, DecisionRouteCondition condition, DecisionProfile profile, List<string> warnings, int depth = 0)
