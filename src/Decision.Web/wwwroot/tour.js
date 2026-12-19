@@ -10,7 +10,6 @@
 
   /* ---------- strings ---------- */
   Object.assign(I18N.en, {
-    'tour.nav': 'Guided tour',
     'tour.next': 'Next',
     'tour.back': 'Back',
     'tour.skip': 'Skip tour',
@@ -50,7 +49,6 @@
   });
 
   Object.assign(I18N.ja, {
-    'tour.nav': 'ガイドツアー',
     'tour.next': '次へ',
     'tour.back': '戻る',
     'tour.skip': 'ツアーを終了',

@@ -421,7 +421,7 @@ function renderProposalCard(p) {
       <div class="chat-proposal-actions">
         ${applied
           ? `<div class="chat-proposal-done"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg>${esc(t('chat.proposalApplied'))}</div>`
-          : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${esc(p.toolId)}')">${esc(t('chat.proposalReview'))}</button>`}
+          : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${jsAttr(esc(p.toolId))}')">${esc(t('chat.proposalReview'))}</button>`}
       </div>
     </div>`;
   }
@@ -444,7 +444,7 @@ function renderProposalCard(p) {
       <div class="chat-proposal-actions">
         ${applied
           ? `<div class="chat-proposal-done"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg>${esc(t('chat.proposalAppliedTry'))}</div>`
-          : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${esc(p.toolId)}')">${esc(t('chat.proposalReview'))}</button>`}
+          : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${jsAttr(esc(p.toolId))}')">${esc(t('chat.proposalReview'))}</button>`}
       </div>
     </div>`;
   }
@@ -468,7 +468,7 @@ function renderProposalCard(p) {
     <div class="chat-proposal-actions">
       ${applied
         ? `<div class="chat-proposal-done"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg>${esc(t('chat.proposalApplied'))}</div>`
-        : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${esc(p.toolId)}')">${esc(t('chat.proposalReview'))}</button>`}
+        : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${jsAttr(esc(p.toolId))}')">${esc(t('chat.proposalReview'))}</button>`}
     </div>
   </div>`;
 }
@@ -849,11 +849,11 @@ async function showChatSessions() {
     if (!list.length) { box.innerHTML = `<div class="chat-notice">${esc(t('chat.sessionsEmpty'))}</div>`; return; }
     box.innerHTML = list.map(s => `
       <div class="chat-session${s.chatId === chat.chatId ? ' is-current' : ''}">
-        <button class="chat-session-main" type="button" onclick="openChatSession('${esc(s.chatId)}')">
+        <button class="chat-session-main" type="button" onclick="openChatSession('${jsAttr(esc(s.chatId))}')">
           <span class="chat-session-title">${esc(s.title || s.chatId)}</span>
           <span class="chat-session-meta">${esc(formatHistoryTime(s.updatedAt))} · ${esc(s.backend)}${s.model ? ' · ' + esc(s.model) : ''} · ${esc(t('chat.sessionTurns', { turns: s.turns }))}</span>
         </button>
-        <button class="icon-btn" type="button" title="${esc(t('chat.deleteSession'))}" aria-label="${esc(t('chat.deleteSession'))}" onclick="deleteChatSession('${esc(s.chatId)}', ${esc(JSON.stringify(s.title || s.chatId))})">✕</button>
+        <button class="icon-btn" type="button" title="${esc(t('chat.deleteSession'))}" aria-label="${esc(t('chat.deleteSession'))}" onclick="deleteChatSession('${jsAttr(esc(s.chatId))}', ${esc(JSON.stringify(s.title || s.chatId))})">✕</button>
       </div>`).join('');
   } catch (e) {
     box.innerHTML = `<div class="chat-notice is-error">${esc(e.message)}</div>`;

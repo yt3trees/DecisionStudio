@@ -439,6 +439,19 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
+// For text already passed through esc() that goes inside a quoted JS string of an inline handler
+// (onclick="fn('${jsAttr(esc(value))}')"): the browser decodes &#39; back to ' before running the
+// handler, so quotes and backslashes need a JS escape too, or a name like "it's" breaks the handler.
+function jsAttr(escaped) {
+  return String(escaped ?? '').replace(/\\/g, '\\\\').replace(/&#39;/g, '\\&#39;');
+}
+
+// A profile or pipeline key in an API path. encodeURI() leaves # and ? alone, so a folder named "R&D #1"
+// would cut the URL short; encode each segment and keep the slashes.
+function encodeKeyPath(key) {
+  return String(key ?? '').split('/').map(encodeURIComponent).join('/');
+}
+
 // Gate values can be replayed. Changed questions or route definitions need fresh results.
 function currentLogic() {
   const p = state.doc?.profile;
@@ -1275,7 +1288,7 @@ function renderProfilePipelines() {
   if (!el) return;
   const docs = state.selectedKey ? (window.pipelinesUsingProfile?.(state.selectedKey) || []) : [];
   el.innerHTML = docs.length
-    ? docs.map(doc => `<button class="link-btn" type="button" onclick="navigateTo('pipeline', '${esc(doc.pipelineKey)}')">${esc(doc.pipeline?.name || doc.pipelineKey)} ↗</button>`).join('')
+    ? docs.map(doc => `<button class="link-btn" type="button" onclick="navigateTo('pipeline', '${jsAttr(esc(doc.pipelineKey))}')">${esc(doc.pipeline?.name || doc.pipelineKey)} ↗</button>`).join('')
     : `<span class="muted small">${esc(t('meta.pipelinesNone'))}</span>`;
 }
 
@@ -1342,15 +1355,15 @@ function renderTreeNodes(nodes, depth, filter) {
       const safePath = esc(node.path);
       html += `
         <div class="tree-item" style="padding-left:${indent}px;" role="treeitem" aria-expanded="${expanded}"
-             onclick="toggleFolder('${safePath}')">
+             onclick="toggleFolder('${jsAttr(safePath)}')">
           <span class="tree-caret ${expanded ? 'is-open' : ''}" aria-hidden="true">${TREE_ICONS.chevron}</span>
           <span class="tree-icon" aria-hidden="true">${expanded ? TREE_ICONS.folderOpen : TREE_ICONS.folder}</span>
           <span class="tree-label" title="${esc(node.name)}">${esc(node.name)}</span>
           <span class="tree-row-actions" onclick="event.stopPropagation()">
-            <button class="tree-mini-btn" title="${esc(t('tree.newProfileInFolder'))}" aria-label="${esc(t('tree.newProfileInFolder'))}" onclick="openNewProfileModal('${safePath}')">${TREE_ICONS.plus}</button>
-            <button class="tree-mini-btn" title="${esc(t('tree.newSubfolder'))}" aria-label="${esc(t('tree.newSubfolder'))}" onclick="openCreateFolderModal('${safePath}')">${TREE_ICONS.folderPlus}</button>
-            <button class="tree-mini-btn" title="${esc(t('tree.renameFolder'))}" aria-label="${esc(t('tree.renameFolder'))}" onclick="openRenameFolderModal('${safePath}')">${TREE_ICONS.pencil}</button>
-            <button class="tree-mini-btn" title="${esc(t('tree.deleteFolder'))}" aria-label="${esc(t('tree.deleteFolder'))}" onclick="confirmDeleteFolder('${safePath}')">${TREE_ICONS.trash}</button>
+            <button class="tree-mini-btn" title="${esc(t('tree.newProfileInFolder'))}" aria-label="${esc(t('tree.newProfileInFolder'))}" onclick="openNewProfileModal('${jsAttr(safePath)}')">${TREE_ICONS.plus}</button>
+            <button class="tree-mini-btn" title="${esc(t('tree.newSubfolder'))}" aria-label="${esc(t('tree.newSubfolder'))}" onclick="openCreateFolderModal('${jsAttr(safePath)}')">${TREE_ICONS.folderPlus}</button>
+            <button class="tree-mini-btn" title="${esc(t('tree.renameFolder'))}" aria-label="${esc(t('tree.renameFolder'))}" onclick="openRenameFolderModal('${jsAttr(safePath)}')">${TREE_ICONS.pencil}</button>
+            <button class="tree-mini-btn" title="${esc(t('tree.deleteFolder'))}" aria-label="${esc(t('tree.deleteFolder'))}" onclick="confirmDeleteFolder('${jsAttr(safePath)}')">${TREE_ICONS.trash}</button>
           </span>
         </div>
       `;
@@ -1362,14 +1375,14 @@ function renderTreeNodes(nodes, depth, filter) {
       const safePath = esc(node.path);
       html += `
         <div class="tree-item ${selected ? 'selected' : ''}" style="padding-left:${indent + 12}px;" role="treeitem"
-             onclick="selectProfile('${safePath}')">
+             onclick="selectProfile('${jsAttr(safePath)}')">
           <span class="tree-icon tree-icon-profile" aria-hidden="true">${TREE_ICONS.profile}</span>
           <span class="tree-label" title="${esc(node.name)}&#10;${esc(node.path)}">${esc(node.name)}</span>
           ${renderTreeTestBadge(node)}
           <span class="tree-row-actions" onclick="event.stopPropagation()">
-            <button class="tree-mini-btn" title="${esc(t('common.duplicate'))}" aria-label="${esc(t('common.duplicate'))}" onclick="openDuplicateProfileModal('${safePath}')">${TREE_ICONS.copy}</button>
-            <button class="tree-mini-btn" title="${esc(t('tree.move'))}" aria-label="${esc(t('tree.move'))}" onclick="openMoveProfileModal('${safePath}')">${TREE_ICONS.move}</button>
-            <button class="tree-mini-btn" title="${esc(t('common.delete'))}" aria-label="${esc(t('common.delete'))}" onclick="confirmDeleteProfile('${safePath}')">${TREE_ICONS.trash}</button>
+            <button class="tree-mini-btn" title="${esc(t('common.duplicate'))}" aria-label="${esc(t('common.duplicate'))}" onclick="openDuplicateProfileModal('${jsAttr(safePath)}')">${TREE_ICONS.copy}</button>
+            <button class="tree-mini-btn" title="${esc(t('tree.move'))}" aria-label="${esc(t('tree.move'))}" onclick="openMoveProfileModal('${jsAttr(safePath)}')">${TREE_ICONS.move}</button>
+            <button class="tree-mini-btn" title="${esc(t('common.delete'))}" aria-label="${esc(t('common.delete'))}" onclick="confirmDeleteProfile('${jsAttr(safePath)}')">${TREE_ICONS.trash}</button>
           </span>
         </div>
       `;
@@ -1432,7 +1445,9 @@ async function submitFolderModal(e) {
     if (state.folderModalMode === 'create') {
       const res = await api('/api/folders', { method: 'POST', body: JSON.stringify({ path: val }) });
       state.tree = res.tree;
-      state.expandedFolders.add(res.path);
+      // Open every parent too, or "team/inbox" stays hidden under a collapsed "team".
+      const parts = res.path.split('/');
+      for (let i = 1; i <= parts.length; i++) state.expandedFolders.add(parts.slice(0, i).join('/'));
       renderTree();
       closeModal('folderModal');
       showToast(t('toast.folderCreated', { path: res.path }));
@@ -1449,6 +1464,13 @@ async function submitFolderModal(e) {
       state.expandedFolders.add(res.path);
       if (state.selectedKey && state.selectedKey.startsWith(state.folderModalSource + '/')) {
         state.selectedKey = res.path + state.selectedKey.slice(state.folderModalSource.length);
+        // The open profile moved with its folder: later saves must go to the new file, not recreate the old one.
+        if (state.doc) {
+          state.doc.profileKey = state.selectedKey;
+          document.getElementById('headerBreadcrumb').textContent = state.selectedKey;
+          renderProfileHeader();
+          if (state.view === 'profile') syncHash(true);
+        }
       }
       renderTree();
       closeModal('folderModal');
@@ -1573,7 +1595,7 @@ async function submitNewProfileModal(e) {
   const { profile, testSuite } = tpl.build(id, name, desc);
 
   try {
-    await api(`/api/profiles/${encodeURI(cleanKey)}`, {
+    await api(`/api/profiles/${encodeKeyPath(cleanKey)}`, {
       method: 'PUT',
       body: JSON.stringify({ profile, testSuite })
     });
@@ -1638,11 +1660,24 @@ async function submitTransferProfileModal(e) {
       return;
     }
     const endpoint = state.transferMode === 'duplicate' ? '/api/profiles/duplicate' : '/api/profiles/move';
+    // Moving the open profile while it has unsaved edits: the draft moves with it. Without this, the
+    // "save and leave" prompt would write the draft back to the old key and bring the old file back.
+    const movingOpenDraft = state.transferMode === 'move' && state.dirty && state.doc?.profileKey === state.transferSourceKey;
     const res = await api(endpoint, {
       method: 'POST',
       body: JSON.stringify({ sourceKey: state.transferSourceKey, targetKey })
     });
     state.tree = res.tree;
+    if (movingOpenDraft) {
+      state.selectedKey = state.doc.profileKey = res.document.profileKey;
+      document.getElementById('headerBreadcrumb').textContent = state.selectedKey;
+      renderTree();
+      renderProfileHeader();
+      if (state.view === 'profile') syncHash(true);
+      closeModal('transferProfileModal');
+      showToast(t('toast.moved', { key: res.document.profileKey }));
+      return;
+    }
     renderTree();
     closeModal('transferProfileModal');
     await selectProfile(res.document.profileKey);
@@ -1657,7 +1692,7 @@ function confirmDeleteProfile(key) {
     t('profile.deleteTitle'),
     t('profile.deleteMessage', { key }),
     async () => {
-      await api(`/api/profiles/${encodeURI(key)}`, { method: 'DELETE' });
+      await api(`/api/profiles/${encodeKeyPath(key)}`, { method: 'DELETE' });
       if (state.selectedKey === key) state.selectedKey = null;
       await loadTree(true);
       showToast(t('toast.deleted', { key }));
@@ -1731,7 +1766,7 @@ async function selectProfile(key, opts = {}) {
     if (!(await confirmLeaveDirty())) return false;
   }
   try {
-    const doc = await api(`/api/profiles/${encodeURI(key)}`);
+    const doc = await api(`/api/profiles/${encodeKeyPath(key)}`);
     state.flowSelection = null;
     state.previewSeq++;
     state.selectedKey = doc.profileKey;
@@ -1800,6 +1835,15 @@ function renderProfileHeader() {
     } else {
       rawEl.textContent = JSON.stringify(p, null, 2);
     }
+    // The text now matches the profile: drop the verdict about the previous text.
+    clearTimeout(profileJsonValidateTimer);
+    const statusEl = document.getElementById('profileJsonStatus');
+    if (statusEl) {
+      statusEl.textContent = '';
+      statusEl.className = 'json-status';
+    }
+    const applyButton = document.getElementById('applyProfileJsonBtn');
+    if (applyButton) applyButton.disabled = false;
   }
 }
 
@@ -1982,7 +2026,7 @@ async function runAllTests() {
         <tbody>
           ${suites.map(s => `
             <tr>
-              <td class="mono"><a href="#" style="color:var(--accent-fg);" onclick="closeModal('allSuitesModal');selectProfile('${esc(s.profileKey)}');return false;">${esc(s.profileKey)}</a></td>
+              <td class="mono"><a href="#" style="color:var(--accent-fg);" onclick="closeModal('allSuitesModal');selectProfile('${jsAttr(esc(s.profileKey))}');return false;">${esc(s.profileKey)}</a></td>
               <td class="mono">${Number(s.threshold).toFixed(2)}</td>
               <td><span class="badge badge-pass">${s.passed}</span></td>
               <td><span class="badge ${s.warned > 0 ? 'badge-warn' : ''}">${s.warned}</span></td>
@@ -4858,7 +4902,7 @@ function applyProfileJsonEditor() {
 async function saveCurrentProfile() {
   if (!state.doc) return;
   try {
-    const res = await api(`/api/profiles/${encodeURI(state.doc.profileKey)}`, {
+    const res = await api(`/api/profiles/${encodeKeyPath(state.doc.profileKey)}`, {
       method: 'PUT',
       body: JSON.stringify({
         profile: state.doc.profile,

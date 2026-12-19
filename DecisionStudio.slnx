@@ -6,5 +6,6 @@
     <Project Path="src/Decision.Mcp/Decision.Mcp.csproj" />
     <Project Path="src/Decision.Cli/Decision.Cli.csproj" />
     <Project Path="src/Decision.Tests/Decision.Tests.csproj" />
+    <Project Path="src/Decision.UiTests/Decision.UiTests.csproj" />
   </Folder>
 </Solution>

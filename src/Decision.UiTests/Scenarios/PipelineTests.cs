@@ -1,0 +1,233 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+using Xunit;
+using static Microsoft.Playwright.Assertions;
+
+namespace Decision.UiTests.Scenarios;
+
+/// <summary>The pipeline studio: open, edit, save, run in Mock mode, look at the results.</summary>
+[Collection(UiCollection.Name)]
+public sealed class PipelineTests(BrowserFixture fixture)
+{
+    private static ILocator TreePipeline(IPage page, string key) =>
+        page.Locator($"#pipelineTree .tree-item:has(.tree-label[title$=\"{key}\"])");
+
+    private static async Task OpenPipelineViewAsync(AppSession s)
+    {
+        await s.Page.Locator("#viewTabPipeline").ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => window.kitPipeline?.state?.initialized && !document.getElementById('pipelineWorkspace').classList.contains('hidden')");
+    }
+
+    private static async Task OpenPipelineAsync(AppSession s, string key)
+    {
+        await TreePipeline(s.Page, key).First.ClickAsync();
+        await s.Page.WaitForFunctionAsync("k => window.kitPipeline.state.currentKey === k", key);
+    }
+
+    private static Task<bool> PipelineDirtyAsync(AppSession s) =>
+        s.EvalAsync<bool>("window.chatPipelineBridge.getContext().dirty");
+
+    private static string[] SampleKeys(AppSession s) =>
+        Directory.EnumerateFiles(s.PipelinesDir, "*.pipeline.json", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(s.PipelinesDir, f).Replace('\\', '/').Replace(".pipeline.json", ""))
+            .OrderBy(k => k)
+            .ToArray();
+
+    [UiFact]
+    public async Task EverySamplePipeline_OpensWithoutErrorsAndStaysClean()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        foreach (var key in SampleKeys(s))
+        {
+            await OpenPipelineAsync(s, key);
+            await Expect(s.Page.Locator("#pipeCanvas")).ToBeVisibleAsync();
+            foreach (var tab in new[] { "preview", "results", "post", "logs" })
+            {
+                await s.Page.Locator($"#pipeDrawer [data-subtab={tab}]").ClickAsync();
+                await Expect(s.Page.Locator($"#pipeSubPanel-{tab}")).Not.ToHaveClassAsync(new Regex("\\bhidden\\b"));
+            }
+
+            foreach (var step in new[] { "#pipeStepInput", "#pipeStepPreprocess", "#pipeStepDecision", "#pipeStepPost" })
+            {
+                var summary = s.Page.Locator($"{step} > summary, {step} .pipe-step-summary").First;
+                if (await summary.IsVisibleAsync())
+                {
+                    await summary.ClickAsync();
+                }
+            }
+
+            Assert.False(await PipelineDirtyAsync(s), $"{key}: opening a pipeline must not make it dirty");
+            await Expect(s.Page.Locator("#pipelineDirtyBadge")).ToBeHiddenAsync();
+        }
+
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task NewPipeline_SaveDuplicateDelete()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await s.Page.Locator("#pipelineTreeHead button[onclick^='newPipelineFromSidebar']").First.ClickAsync();
+        await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
+        await s.Page.Locator("#pipelineNameInput").FillAsync("UI test pipeline");
+        await s.Page.Locator("#pipelineKeyInput").FillAsync("ui-tests/new-pipeline");
+        await s.Page.Locator("#pipelineDescInput").FillAsync("made by a UI test");
+        Assert.True(await PipelineDirtyAsync(s));
+
+        await s.Page.Locator("#pipelineSaveBtn").ClickAsync();
+        var file = Path.Combine(s.PipelinesDir, "ui-tests", "new-pipeline.pipeline.json");
+        await s.Page.WaitForFunctionAsync("() => !window.chatPipelineBridge.getContext().dirty");
+        Assert.True(File.Exists(file));
+        Assert.Equal("UI test pipeline", JsonNode.Parse(File.ReadAllText(file))!["name"]!.GetValue<string>());
+        await Expect(TreePipeline(s.Page, "ui-tests/new-pipeline")).ToBeVisibleAsync();
+
+        await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
+        await s.Page.Locator("#pipelineDupBtn").ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => window.kitPipeline.state.currentKey !== 'ui-tests/new-pipeline'");
+        var dupKey = await s.EvalAsync<string>("window.kitPipeline.state.currentKey");
+        Assert.True(File.Exists(Path.Combine(s.PipelinesDir, dupKey.Replace('/', Path.DirectorySeparatorChar) + ".pipeline.json")), "duplicate should be saved as " + dupKey);
+
+        if (await s.Page.Locator("#pipelineMetaMenu").GetAttributeAsync("open") is null)
+        {
+            await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
+        }
+
+        await s.Page.Locator("#pipelineDelBtn").ClickAsync();
+        await s.Page.ConfirmAsync();
+        await Expect(TreePipeline(s.Page, dupKey)).ToHaveCountAsync(0);
+        Assert.False(File.Exists(Path.Combine(s.PipelinesDir, dupKey.Replace('/', Path.DirectorySeparatorChar) + ".pipeline.json")));
+        Assert.True(File.Exists(file));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task LeavingAnUnsavedPipeline_AsksFirst()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        var keys = SampleKeys(s);
+        await OpenPipelineAsync(s, keys[0]);
+        await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
+        await s.Page.Locator("#pipelineDescInput").FillAsync("unsaved edit");
+        Assert.True(await PipelineDirtyAsync(s));
+
+        await TreePipeline(s.Page, keys[1]).ClickAsync();
+        await s.Page.CancelConfirmAsync();
+        Assert.Equal(keys[0], await s.EvalAsync<string>("window.kitPipeline.state.currentKey"));
+        Assert.True(await PipelineDirtyAsync(s), "cancel keeps the draft");
+
+        await TreePipeline(s.Page, keys[1]).ClickAsync();
+        await s.Page.ExpectModalOpenAsync("confirmModal");
+        await s.Page.Locator("#confirmModalAltBtn").ClickAsync();
+        await s.Page.WaitForFunctionAsync("k => window.kitPipeline.state.currentKey === k", keys[1]);
+        Assert.DoesNotContain("unsaved edit", File.ReadAllText(Path.Combine(s.PipelinesDir, keys[0] + ".pipeline.json")));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task ScriptSourcePipeline_RunsInMock_AndShowsResults()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, "Sample/log-triage-sample");
+
+        await s.Page.Locator("#pipelineRunBtn").ClickAsync();
+        // Scripts ask for confirmation before they run.
+        var scriptConfirm = s.Page.Locator("#scriptConfirmModal");
+        await s.Page.WaitForFunctionAsync(
+            "() => !document.getElementById('scriptConfirmModal').classList.contains('hidden') || document.getElementById('pipelineRunBtn').classList.contains('is-busy')",
+            null, new() { Timeout = 30_000 });
+        if (await scriptConfirm.IsVisibleAsync())
+        {
+            await s.Page.Locator("#scriptConfirmRunBtn").ClickAsync();
+        }
+
+        await s.Page.WaitForFunctionAsync(
+            "() => window.kitPipeline.state.runResult?.runId && !document.getElementById('pipelineRunBtn').classList.contains('is-busy')",
+            null, new() { Timeout = 60_000 });
+        var processed = await s.EvalAsync<int>("window.kitPipeline.state.runResult.processedCount");
+        Assert.True(processed > 0, "the sample script should produce records: " + await s.EvalAsync<string>(
+            "(() => { const r = window.kitPipeline.state.runResult; return JSON.stringify({ error: r.errorMessage, logs: (r.logs || []).slice(0, 20), problems: r.preprocess }); })()"));
+        Assert.Equal(0, await s.EvalAsync<int>("window.kitPipeline.state.runResult.errorCount"));
+        await Expect(s.Page.Locator("#pipeSubPanel-results")).Not.ToHaveClassAsync(new Regex("\\bhidden\\b"));
+        await Expect(s.Page.Locator("#batchResultsTbody tr")).ToHaveCountAsync(processed);
+
+        // Filtering and searching the result table.
+        await s.Page.Locator("#pipeResultSearchInput").FillAsync("zzz-no-such-record");
+        await Expect(s.Page.Locator("#batchResultsTbody tr.batch-row-clickable")).ToHaveCountAsync(0);
+        await s.Page.Locator("#pipeResultSearchInput").FillAsync("");
+        await Expect(s.Page.Locator("#batchResultsTbody tr.batch-row-clickable")).ToHaveCountAsync(processed);
+
+        // Record detail modal opens and closes.
+        await s.Page.Locator("#batchResultsTbody tr.batch-row-clickable").First.ClickAsync();
+        await s.Page.ExpectModalOpenAsync("recordDetailModal");
+        await s.Page.Keyboard.PressAsync("Escape");
+        await s.Page.ExpectModalClosedAsync("recordDetailModal");
+
+        // The run is listed in the run history and CSV export downloads a file.
+        await Expect(s.Page.Locator("#pipelineRunHistorySelect option")).Not.ToHaveCountAsync(1);
+        var download = await s.Page.RunAndWaitForDownloadAsync(() => s.Page.Locator("#pipeExportCsvBtn").ClickAsync());
+        var path = await download.PathAsync();
+        Assert.True(new FileInfo(path!).Length > 0);
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task FolderPipeline_PreprocessOnly_PreviewsTheSandboxCopyOfTheSamples()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, "Sample/invoice-risk-batch");
+        var folder = await s.Page.Locator("#batchFolderPath").InputValueAsync();
+        Assert.StartsWith(s.Root, folder, StringComparison.OrdinalIgnoreCase);
+
+        await s.Page.Locator("#pipeDrawer [data-subtab=preview]").ClickAsync();
+        await s.Page.Locator("#pipeSubPanel-preview button[onclick^='runPipelinePreprocessOnly']").ClickAsync();
+        await s.Page.WaitForFunctionAsync(
+            "() => !document.getElementById('scriptConfirmModal').classList.contains('hidden') || window.kitPipeline.state.previewResult",
+            null, new() { Timeout = 30_000 });
+        if (await s.Page.Locator("#scriptConfirmModal").IsVisibleAsync())
+        {
+            await s.Page.Locator("#scriptConfirmRunBtn").ClickAsync();
+        }
+
+        await s.Page.WaitForFunctionAsync("() => window.kitPipeline.state.previewResult", null, new() { Timeout = 60_000 });
+        Assert.True(await s.EvalAsync<bool>("window.kitPipeline.state.previewResult.success"),
+            await s.EvalAsync<string>("JSON.stringify(window.kitPipeline.state.previewResult.errorMessage || window.kitPipeline.state.previewResult.logs || '')"));
+        var inbox = Directory.GetFiles(Path.Combine(s.Root, "samples", "invoice-risk", "inbox"), "*.txt").Length;
+        await Expect(s.Page.Locator("#pipePreviewTbody tr")).ToHaveCountAsync(inbox);
+        Assert.False(await PipelineDirtyAsync(s), "a preview must not change the pipeline");
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task PipelineFolder_CreateAndDeleteFromTheSidebar()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await s.Page.Locator("#pipelineTreeHead button[onclick^='openCreateFolderModal']").ClickAsync();
+        await s.Page.ExpectModalOpenAsync("folderModal");
+        await s.Page.Locator("#folderModalInput").FillAsync("batch/nightly");
+        await s.Page.Locator("#folderModalSubmit").ClickAsync();
+        await s.Page.ExpectModalClosedAsync("folderModal");
+        Assert.True(Directory.Exists(Path.Combine(s.PipelinesDir, "batch", "nightly")));
+        var nightly = s.Page.Locator("#pipelineTree .tree-item[aria-expanded]:has(.tree-label[title=\"nightly\"])");
+        await Expect(nightly).ToBeVisibleAsync();
+
+        await nightly.HoverAsync();
+        await nightly.Locator("button[onclick^='confirmDeleteFolder']").ClickAsync();
+        await s.Page.ConfirmAsync();
+        await Expect(nightly).ToHaveCountAsync(0);
+        Assert.False(Directory.Exists(Path.Combine(s.PipelinesDir, "batch", "nightly")));
+        await s.AssertNoProblemsAsync();
+    }
+}
