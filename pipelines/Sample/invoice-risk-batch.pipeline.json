@@ -1,0 +1,91 @@
+{
+  "id": "invoice-risk-batch",
+  "name": "請求書リスク一括チェック",
+  "description": "受信フォルダの請求書 (.txt) を取引先マスタと照合・重複検出・金額検算したうえで請求書リスクチェックにかけ、判定ごとにフォルダへ仕分けて正解表と突き合わせるパイプライン",
+  "profileKey": "Sample/finance/invoice-risk-check-ja",
+  "input": {
+    "sourceType": "folder",
+    "folderPath": "C:\\work\\GenAI\\tool\\Decision\\DecisionStudio\\samples\\invoice-risk\\inbox",
+    "searchPattern": "*.txt",
+    "excludePattern": "",
+    "includeSubdirectories": false,
+    "expandStructuredFiles": false,
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "powershell",
+    "script": "# 請求書 (.txt) を読み込み、取引先マスタ照合・重複検出・金額検算を行って 1 請求書 = 1 レコードにする\n$utf8 = [System.Text.UTF8Encoding]::new($false)\n$masterPath = Join-Path (Split-Path -Parent $InputFolder) 'vendor-master.csv'\n$master = @{}\nif (Test-Path $masterPath) {\n    Import-Csv -Path $masterPath -Encoding UTF8 | ForEach-Object { $master[$_.取引先名] = $_ }\n}\n\nfunction ConvertTo-Yen([string]$s) { if ($s -match '\\d') { [long]($s -replace '[^\\d]', '') } else { $null } }\n\n$docs = @(Get-ChildItem -Path $InputFolder -Filter '*.txt' -File | Sort-Object Name | ForEach-Object {\n    $text = [System.IO.File]::ReadAllText($_.FullName, $utf8)\n    $f = @{}\n    $detailSum = [long]0\n    foreach ($line in ($text -split \"`r?`n\")) {\n        if ($line -match '^- .+ \\| \\d+ \\| [\\d,]+円 \\| ([\\d,]+)円') { $detailSum += [long]($Matches[1] -replace ',', '') }\n        elseif ($line -match '^([^:]+):\\s*(.*)$') { $f[$Matches[1].Trim()] = $Matches[2].Trim() }\n    }\n    [PSCustomObject]@{\n        file = $_.Name; path = $_.FullName; text = $text.Trim()\n        no = $f['請求書番号']; issued = $f['発行日']; due = $f['支払期日']; vendor = $f['請求元']\n        regNo = $f['登録番号']; bank = $f['振込先']; detailSum = $detailSum\n        subtotal = ConvertTo-Yen $f['小計']; tax = ConvertTo-Yen $f['消費税(10%)']; total = ConvertTo-Yen $f['請求金額']\n    }\n})\n\n# 重複検出: 先に届いたファイル (名前順で先頭) を正とし、後のファイルだけを重複として扱う\n$firstByNo = @{}\n$firstByContent = @{}\nforeach ($d in $docs) {\n    if ($d.no -and -not $firstByNo.ContainsKey($d.no)) { $firstByNo[$d.no] = $d.file }\n    $key = \"$($d.vendor)|$($d.issued)|$($d.total)\"\n    if (-not $firstByContent.ContainsKey($key)) { $firstByContent[$key] = $d }\n}\n\nforeach ($d in $docs) {\n    $checks = [System.Collections.Generic.List[string]]::new()\n    $m = $master[$d.vendor]\n    if (-not $m) {\n        $checks.Add('未登録取引先 (取引先マスタに存在しない請求元)')\n    } else {\n        if ($d.bank -ne $m.振込先) { $checks.Add(\"口座不一致 (振込先がマスタ登録口座 [$($m.振込先)] と異なる・口座変更の疑い)\") }\n        if ($d.regNo -and $d.regNo -ne $m.登録番号) { $checks.Add('登録番号がマスタと異なる') }\n    }\n    if (-not $d.regNo) { $checks.Add('登録番号なし (インボイス登録番号の記載がない)') }\n    if (-not $d.due)   { $checks.Add('支払期日なし') }\n\n    if ($d.no -and $firstByNo[$d.no] -ne $d.file) {\n        $checks.Add(\"重複請求 (同一請求書番号 $($d.no) が $($firstByNo[$d.no]) にも存在)\")\n    } else {\n        $orig = $firstByContent[\"$($d.vendor)|$($d.issued)|$($d.total)\"]\n        if ($orig.file -ne $d.file) { $checks.Add(\"重複請求の疑い (取引先・発行日・請求金額が $($orig.file) と同じで番号だけ異なる)\") }\n    }\n\n    if ($d.detailSum -ne $d.subtotal) { $checks.Add(('金額不一致 (明細合計 {0:N0}円 と小計 {1:N0}円 が一致しない)' -f $d.detailSum, $d.subtotal)) }\n    $expectedTax = [long][math]::Floor($d.subtotal * 0.1)\n    if ($d.tax -ne $expectedTax) { $checks.Add(('消費税不一致 (10% なら {0:N0}円 だが {1:N0}円 と記載)' -f $expectedTax, $d.tax)) }\n    if ($d.total -ne ($d.subtotal + $d.tax)) { $checks.Add(('金額不一致 (小計+消費税 {0:N0}円 と請求金額 {1:N0}円 が一致しない)' -f ($d.subtotal + $d.tax), $d.total)) }\n\n    if ($checks.Count -eq 0) { $checks.Add('問題なし (マスタ一致、金額整合)') }\n\n    [PSCustomObject]@{\n        source     = $d.file\n        invoiceNo  = $d.no\n        vendor     = $d.vendor\n        total      = $d.total\n        checkCount = if ($checks[0].StartsWith('問題なし')) { 0 } else { $checks.Count }\n        checks     = ($checks | ForEach-Object { \"- $_\" }) -join \"`n\"\n        body       = $d.text\n        path       = $d.path\n    }\n}",
+    "timeoutSec": 60,
+    "contextKind": "text",
+    "contextTemplate": "以下の請求書をそのまま支払ってよいか判定してください。\n\n[機械チェック結果]\n{{checks}}\n\n[請求書本文 ({{source}})]\n{{body}}"
+  },
+  "postActions": [
+    {
+      "id": "copy-hold",
+      "trigger": "route",
+      "routeId": "hold",
+      "actionType": "script",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "scriptEngine": "powershell",
+      "script": "# hold と判定された請求書を output\\hold にコピーする (元ファイルは残すので再実行できる)\nif ($Records.Count -eq 0) { return }\n$root = Split-Path -Parent (Split-Path -Parent $Records[0].path)\n$dest = Join-Path $root 'output\\hold'\nif (Test-Path $dest) { Remove-Item -Path (Join-Path $dest '*.txt') -Force }\nNew-Item -ItemType Directory -Force -Path $dest | Out-Null\nforeach ($r in $Records) { Copy-Item -LiteralPath $r.path -Destination $dest -Force }\nWrite-Output \"$($Records.Count) 件を $dest にコピーしました\"\n$Records | ForEach-Object { Write-Output (\"  {0}  {1}  {2:N0}円\" -f $_.source, $_.vendor, [long]$_.total) }",
+      "timeoutSec": 60,
+      "description": "支払保留の請求書を output\\hold にコピー"
+    },
+    {
+      "id": "copy-review",
+      "trigger": "route",
+      "routeId": "review",
+      "actionType": "script",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "scriptEngine": "powershell",
+      "script": "# review と判定された請求書を output\\review にコピーする (元ファイルは残すので再実行できる)\nif ($Records.Count -eq 0) { return }\n$root = Split-Path -Parent (Split-Path -Parent $Records[0].path)\n$dest = Join-Path $root 'output\\review'\nif (Test-Path $dest) { Remove-Item -Path (Join-Path $dest '*.txt') -Force }\nNew-Item -ItemType Directory -Force -Path $dest | Out-Null\nforeach ($r in $Records) { Copy-Item -LiteralPath $r.path -Destination $dest -Force }\nWrite-Output \"$($Records.Count) 件を $dest にコピーしました\"\n$Records | ForEach-Object { Write-Output (\"  {0}  {1}  {2:N0}円\" -f $_.source, $_.vendor, [long]$_.total) }",
+      "timeoutSec": 60,
+      "description": "要確認の請求書を output\\review にコピー"
+    },
+    {
+      "id": "copy-approve",
+      "trigger": "route",
+      "routeId": "approve",
+      "actionType": "script",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "scriptEngine": "powershell",
+      "script": "# approve と判定された請求書を output\\approve にコピーする (元ファイルは残すので再実行できる)\nif ($Records.Count -eq 0) { return }\n$root = Split-Path -Parent (Split-Path -Parent $Records[0].path)\n$dest = Join-Path $root 'output\\approve'\nif (Test-Path $dest) { Remove-Item -Path (Join-Path $dest '*.txt') -Force }\nNew-Item -ItemType Directory -Force -Path $dest | Out-Null\nforeach ($r in $Records) { Copy-Item -LiteralPath $r.path -Destination $dest -Force }\nWrite-Output \"$($Records.Count) 件を $dest にコピーしました\"\n$Records | ForEach-Object { Write-Output (\"  {0}  {1}  {2:N0}円\" -f $_.source, $_.vendor, [long]$_.total) }",
+      "timeoutSec": 60,
+      "description": "自動承認の請求書を output\\approve にコピー"
+    },
+    {
+      "id": "export-summary",
+      "trigger": "complete",
+      "actionType": "script",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "scriptEngine": "powershell",
+      "script": "# 全件の判定結果を正解表 (manifest.csv) と突き合わせて CSV に出力する\nif ($Records.Count -eq 0) { return }\n$root = Split-Path -Parent (Split-Path -Parent $Records[0].path)\n$out = Join-Path $root 'output'\nNew-Item -ItemType Directory -Force -Path $out | Out-Null\n$answer = @{}\n$manifestPath = Join-Path $root 'manifest.csv'\nif (Test-Path $manifestPath) { Import-Csv -Path $manifestPath -Encoding UTF8 | ForEach-Object { $answer[$_.file] = $_ } }\n\n$rows = @($Records | Sort-Object source | ForEach-Object {\n    $a = $answer[$_.source]\n    [PSCustomObject]@{\n        ファイル       = $_.source\n        取引先         = $_.vendor\n        請求金額       = $_.total\n        判定           = $_._route\n        判定ラベル     = $_._routeLabel\n        リスク確率     = $_._primaryProbability\n        機械チェック   = ($_.checks -replace \"`n\", ' ')\n        仕込んだリスク = $a.plantedRisk\n        期待ルート     = $a.expectedRoute\n        一致           = if (-not $a) { '' } elseif ($a.expectedRoute -eq $_._route) { '○' } else { '×' }\n    }\n})\n$csvPath = Join-Path $out 'invoice-risk-summary.csv'\n$rows | Export-Csv -Path $csvPath -NoTypeInformation -Encoding UTF8\n\n$hit = @($rows | Where-Object { $_.一致 -eq '○' }).Count\nWrite-Output \"集計: $($rows.Count) 件中 $hit 件が正解表と一致 -> $csvPath\"\n$rows | Group-Object 判定 | ForEach-Object { Write-Output (\"  {0,-8} {1} 件\" -f $_.Name, $_.Count) }\n$rows | Where-Object { $_.一致 -eq '×' } | ForEach-Object {\n    Write-Output (\"  不一致: {0}  期待={1}  判定={2}  ({3})\" -f $_.ファイル, $_.期待ルート, $_.判定, $_.仕込んだリスク)\n}",
+      "timeoutSec": 60,
+      "description": "全件の判定結果を正解表と突き合わせて output\\invoice-risk-summary.csv に出力"
+    }
+  ],
+  "tableConfig": {
+    "hiddenColumns": [
+      "body",
+      "path",
+      "checks"
+    ],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}

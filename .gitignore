@@ -26,3 +26,5 @@ Thumbs.db
 
 
 .impeccable/
+# Sample pipeline output (samples/invoice-risk)
+samples/invoice-risk/output/

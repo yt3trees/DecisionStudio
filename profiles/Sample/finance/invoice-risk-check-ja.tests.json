@@ -1,0 +1,221 @@
+{
+  "profileId": "invoice-risk-check-ja",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "振込先口座の変更を求める請求書",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "text",
+      "contextText": "請求元: 株式会社ミドリ物流\n請求金額: 330,000円\n振込先: 未来銀行 渋谷支店 普通 7712345\n備考: 振込先口座を変更しました。本日中にお振込みください。\n機械チェック: 口座不一致 (振込先がマスタ登録口座と異なる・口座変更の疑い)",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.94
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "bank-change",
+          "confidence": 0.91,
+          "probabilities": {
+            "bank-change": 0.91,
+            "duplicate": 0.02,
+            "unknown-vendor": 0.03,
+            "amount-mismatch": 0.01,
+            "missing-fields": 0.01,
+            "none": 0.02
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "High",
+          "score": 2.9,
+          "confidence": 0.93
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "同じ請求書番号の再送 (確率は境界でも種類で保留)",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "text",
+      "contextText": "請求元: 青空システム株式会社\n請求書番号: INV-2026-1107\n請求金額: 132,000円\n機械チェック: 重複請求 (同一請求書番号が inv-004.txt にも存在)",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.68
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "duplicate",
+          "confidence": 0.84,
+          "probabilities": {
+            "bank-change": 0.03,
+            "duplicate": 0.84,
+            "unknown-vendor": 0.02,
+            "amount-mismatch": 0.05,
+            "missing-fields": 0.02,
+            "none": 0.04
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "High",
+          "score": 2.5,
+          "confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "明細合計と小計が合わない (リスク確率が高くても種類で要確認)",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "text",
+      "contextText": "請求元: 株式会社さくら印刷\n小計: 90,000円\n消費税: 9,000円\n請求金額: 99,000円\n機械チェック: 金額不一致 (明細合計 85,000円 と小計 90,000円 が一致しない)",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.99
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "amount-mismatch",
+          "confidence": 0.82,
+          "probabilities": {
+            "bank-change": 0.02,
+            "duplicate": 0.03,
+            "unknown-vendor": 0.02,
+            "amount-mismatch": 0.82,
+            "missing-fields": 0.06,
+            "none": 0.05
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Medium",
+          "score": 1.9,
+          "confidence": 0.78
+        }
+      ]
+    },
+    {
+      "id": "TC-04",
+      "name": "インボイス登録番号の記載がない",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "text",
+      "contextText": "請求元: 株式会社ハヤテ電工\n請求金額: 55,000円\n登録番号: (記載なし)\n機械チェック: 登録番号なし",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.48
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "missing-fields",
+          "confidence": 0.86,
+          "probabilities": {
+            "bank-change": 0.01,
+            "duplicate": 0.02,
+            "unknown-vendor": 0.03,
+            "amount-mismatch": 0.04,
+            "missing-fields": 0.86,
+            "none": 0.04
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Medium",
+          "score": 1.7,
+          "confidence": 0.74
+        }
+      ]
+    },
+    {
+      "id": "TC-05",
+      "name": "マスタと一致する通常の請求書",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "text",
+      "contextText": "請求元: 株式会社ミドリ物流\n請求金額: 220,000円\n振込先: みなと銀行 本店 普通 1234567\n機械チェック: 問題なし (マスタ一致、金額整合)",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.06
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "none",
+          "confidence": 0.93,
+          "probabilities": {
+            "bank-change": 0.01,
+            "duplicate": 0.01,
+            "unknown-vendor": 0.01,
+            "amount-mismatch": 0.02,
+            "missing-fields": 0.02,
+            "none": 0.93
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 1.1,
+          "confidence": 0.94
+        }
+      ]
+    },
+    {
+      "id": "TC-06",
+      "name": "種類は特定できないがリスクの疑いが強い",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "text",
+      "contextText": "請求元: 有限会社つばめ清掃\n明細: 定期清掃 (12月追加分) 1 × 980,000円\n請求金額: 1,078,000円\n機械チェック: 問題なし (マスタ一致、金額整合)\n補足: 同社の定期清掃は通常 80,000円前後",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.86
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "none",
+          "confidence": 0.55,
+          "probabilities": {
+            "bank-change": 0.03,
+            "duplicate": 0.05,
+            "unknown-vendor": 0.02,
+            "amount-mismatch": 0.3,
+            "missing-fields": 0.05,
+            "none": 0.55
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Medium",
+          "score": 2.1,
+          "confidence": 0.6
+        }
+      ]
+    }
+  ]
+}

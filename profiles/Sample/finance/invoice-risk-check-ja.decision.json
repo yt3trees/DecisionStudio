@@ -1,0 +1,106 @@
+{
+  "id": "invoice-risk-check-ja",
+  "name": "請求書リスクチェック",
+  "description": "請求書本文と前処理の機械チェック結果 (取引先マスタ照合・番号重複・金額検算) から、支払保留・要確認・自動承認を判定します。",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.invoice-risk-check-ja",
+  "contextKind": "text",
+  "primaryQuestion": "hasRisk",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "hasRisk",
+      "instructions": "この請求書をそのまま支払うと、二重払い・詐欺・税務上の不備につながるリスクがありますか？本文と機械チェック結果の両方を見て判断してください。",
+      "whenTrue": "口座不一致、口座変更、重複請求、金額不一致、消費税不一致、登録番号なし、支払期日なし、未登録取引先、至急、本日中",
+      "whenFalse": "問題なし、マスタ一致、金額整合"
+    },
+    {
+      "kind": "choice",
+      "name": "riskType",
+      "instructions": "最も重大なリスクの種類を1つ選んでください。複数ある場合は上にある種類を優先してください。",
+      "options": [
+        {
+          "value": "bank-change",
+          "description": "口座不一致、口座変更、振込先がマスタ登録口座と異なる"
+        },
+        {
+          "value": "duplicate",
+          "description": "重複請求、同一請求書番号が他にも存在する"
+        },
+        {
+          "value": "unknown-vendor",
+          "description": "未登録取引先、取引実績のない請求元"
+        },
+        {
+          "value": "amount-mismatch",
+          "description": "金額不一致、消費税不一致、明細合計と請求額が合わない"
+        },
+        {
+          "value": "missing-fields",
+          "description": "登録番号なし、支払期日なし、必須項目の欠落"
+        },
+        {
+          "value": "none",
+          "description": "問題なし、マスタ一致、金額整合"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "severity",
+      "instructions": "支払前の確認がどれだけ急ぐ必要があるかを3段階で評価してください。",
+      "levels": [
+        {
+          "label": "Low",
+          "description": "通常どおり支払処理に進めてよい"
+        },
+        {
+          "label": "Medium",
+          "description": "支払前に担当者が記載内容を確認すべき"
+        },
+        {
+          "label": "High",
+          "description": "支払を止めて経理責任者が請求元に直接確認すべき"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "hold",
+      "label": "HOLD (支払保留)",
+      "color": "danger",
+      "description": "口座変更・重複請求・未登録取引先: 支払を止めて経理責任者へエスカレーション",
+      "condition": {
+        "any": [
+          { "question": "riskType", "operator": "eq", "stringValue": "bank-change" },
+          { "question": "riskType", "operator": "eq", "stringValue": "duplicate" },
+          { "question": "riskType", "operator": "eq", "stringValue": "unknown-vendor" }
+        ]
+      }
+    },
+    {
+      "id": "review",
+      "label": "REVIEW (要確認)",
+      "color": "warn",
+      "description": "金額のズレや記載漏れ、または種類を問わずリスクの疑いあり: 担当者が目視で確認",
+      "condition": {
+        "any": [
+          { "question": "hasRisk", "operator": "gte", "useProfileWarnThreshold": true },
+          { "question": "riskType", "operator": "eq", "stringValue": "amount-mismatch" },
+          { "question": "riskType", "operator": "eq", "stringValue": "missing-fields" }
+        ]
+      }
+    },
+    {
+      "id": "approve",
+      "label": "APPROVE (自動承認)",
+      "color": "success",
+      "description": "リスクなし: 自動承認して支払処理へ進む",
+      "condition": { "isDefault": true }
+    }
+  ]
+}
