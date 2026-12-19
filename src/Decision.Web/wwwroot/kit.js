@@ -1472,7 +1472,7 @@
     ids.forEach(id => {
       const r = routeOf(routes, id);
       const items = scoped.filter(x => x.rec.execution && x.rec.status === 'ok' && x.rec.execution.route === id);
-      lanes.push({ id, label: r?.label || id, tone: tone(r?.color || items[0]?.rec.execution.routeColor), cards: items.map(x => ({ kind: 'done', ...x })), count: items.length, review: rv?.id === id });
+      lanes.push({ id, label: r?.label || items[0]?.rec.execution?.routeLabel || id, tone: tone(r?.color || items[0]?.rec.execution.routeColor), cards: items.map(x => ({ kind: 'done', ...x })), count: items.length, review: rv?.id === id });
     });
     const skipped = scoped.filter(x => x.rec.skippedAi && x.rec.status === 'ok');
     if (skipped.length) lanes.push({ id: '__skipped_ai', label: t('pipe.branchSkipBadge'), tone: 'muted', cards: skipped.map(x => ({ kind: 'skip', ...x })), count: skipped.length });
@@ -1495,10 +1495,11 @@
       const sel = ps.selectedRecordIndex === c.idx ? ' is-selected' : '';
       const cardTone = c.kind === 'error' ? 'danger' : c.kind === 'unmatched' ? 'warn' : c.kind === 'skip' ? tone(c.rec.branchColor || 'muted') : tone(ex?.routeColor);
       const branchMeta = showBranchTag && c.rec.branchId
-        ? `<span class="badge badge-${esc(c.rec.branchColor || 'info')}" style="font-size:10px;padding:1px 6px;">${esc(c.rec.branchLabel || c.rec.branchId)}</span>`
+        ? `<span class="badge badge-${esc(c.rec.branchColor || 'info')} kit-bcard-branch" title="${esc(c.rec.branchLabel || c.rec.branchId)}">${esc(c.rec.branchLabel || c.rec.branchId)}</span>`
         : '';
       return `<button type="button" class="kit-bcard${sel}" data-rid="${esc(c.rec.recordId)}" data-idx="${c.idx}" data-tone="${cardTone}">
-        <span class="kit-bcard-row">${(c.kind === 'error' || c.kind === 'unmatched') ? '' : '<span class="kit-bcard-check" aria-hidden="true">✓</span>'}<span class="kit-bcard-title">${esc(c.rec.source || c.rec.recordId)}</span>${branchMeta}</span>
+        <span class="kit-bcard-row">${(c.kind === 'error' || c.kind === 'unmatched') ? '' : '<span class="kit-bcard-check" aria-hidden="true">✓</span>'}<span class="kit-bcard-title" title="${esc(c.rec.source || c.rec.recordId)}">${esc(c.rec.source || c.rec.recordId)}</span></span>
+        ${branchMeta}
         <span class="kit-bcard-sub" title="${esc(first)}">${esc((c.kind === 'error' || c.kind === 'unmatched') ? (c.rec.note || c.kind) : first)}</span>
         ${ex ? `<span class="kit-bcard-foot"><span>${esc(ex.primaryQuestion || qName)} <span class="p">${fmtP(ex.primaryProbability)}</span></span><span>${ex.latencyMs} ms</span></span>` : ''}
       </button>`;

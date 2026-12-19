@@ -1748,8 +1748,10 @@ output_records = rows`
         ...summaries.map(s => {
           const isAct = activeBranchId.toLowerCase() === (s.branchId || '').toLowerCase();
           const dotColor = LANE_COLOR[s.color] || 'var(--accent-fg)';
-          const skipTxt = s.skippedAi ? ` · ${t('pipe.branchSkipBadge')}` : '';
-          return `<button type="button" class="pipe-branch-chip-btn ${isAct ? 'is-active' : ''}" onclick="setPipelineResultBranchFilter('${jsAttr(esc(s.branchId))}')"><span class="pipe-branch-chip-dot" style="background:${dotColor}"></span>${esc(s.label || s.branchId)}${esc(skipTxt)} <span class="mono small">${s.recordCount || 0}</span></button>`;
+          const rawLabel = s.label || s.branchId;
+          const alreadyMentionsNoAi = /AI\s*なし|no\s*ai/i.test(rawLabel);
+          const skipTxt = s.skippedAi && !alreadyMentionsNoAi ? ` · ${t('pipe.branchSkipKicker')}` : '';
+          return `<button type="button" class="pipe-branch-chip-btn ${isAct ? 'is-active' : ''}" onclick="setPipelineResultBranchFilter('${jsAttr(esc(s.branchId))}')"><span class="pipe-branch-chip-dot" style="background:${dotColor}"></span>${esc(rawLabel)}${esc(skipTxt)} <span class="mono small">${s.recordCount || 0}</span></button>`;
         })
       ];
       const unmatchedN = run.unmatchedCount || records.filter(r => r.status === 'unmatched').length;
@@ -4379,7 +4381,7 @@ output_records = rows`
     const key = `step:${step}`;
     const selected = selKey(pState.sel) === key;
     return `
-      <button type="button" class="pc-node pc-step ${selected ? 'is-selected' : ''} ${opts.warn ? 'is-warn' : ''} ${opts.accent ? 'is-accent' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('step', '${step}')">
+      <button type="button" class="pc-node pc-step ${selected ? 'is-selected' : ''} ${opts.warn ? 'is-warn' : ''} ${opts.accent ? 'is-accent' : ''} ${opts.ai ? 'is-ai' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('step', '${step}')">
         <span class="pc-node-kicker">${esc(kicker)}</span>
         <span class="pc-node-title">${esc(title)}</span>
         ${sub ? `<span class="pc-node-sub">${esc(sub)}</span>` : ''}
@@ -4734,7 +4736,7 @@ output_records = rows`
           ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
           ${stepNodeHtml('preprocess', preSub, preOn ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `2 · ${t('pipe.cvPre')}`, { issue: ctx.issues.get('step:preprocess') })}
           ${wireHtml()}
-          ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || '-', `3 · ${t('pipe.cvDecision')}`, { accent: true, warn: !p.profileKey, meta: decMeta, issue: ctx.issues.get('step:decision') })}
+          ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || '-', `✦ 3 · ${t('pipe.cvDecision')}`, { ai: true, warn: !p.profileKey, meta: decMeta, issue: ctx.issues.get('step:decision') })}
           ${wireHtml('', 'is-fan-in')}
         </div>`;
         html += fanHtml(p.postActions || [], p.profileKey, '', { ...ctx, ancestors });
@@ -4743,8 +4745,8 @@ output_records = rows`
       const path = pState.canvasRoot;
       const key = `action:${path}`;
       html += `<div class="pc-trunk">
-        <button type="button" class="pc-node pc-act is-profile is-accent ${selKey(pState.sel) === key ? 'is-selected' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('action', '${jsAttr(esc(path))}')">
-          <span class="pc-node-kicker">${esc(t('pipe.cvEntered'))}</span>
+        <button type="button" class="pc-node pc-act is-profile is-ai ${selKey(pState.sel) === key ? 'is-selected' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('action', '${jsAttr(esc(path))}')">
+          <span class="pc-node-kicker">✦ ${esc(t('pipe.cvEntered'))}</span>
           <span class="pc-node-title">${esc(nodeTitleFor(rootAct))}</span>
           ${rootAct.description ? `<span class="pc-node-sub">${esc(rootAct.description)}</span>` : ''}
           ${memoHtml(rootAct.note)}
