@@ -6080,6 +6080,44 @@ output_records = rows`
     return out.join('\n');
   }
 
+  // Pretty-prints a JSON template. {{placeholders}} outside string literals
+  // (e.g. "checks": {{checksJson}}) are not valid JSON, so they are swapped for
+  // sentinel strings before parsing and put back afterwards. Throws if the rest
+  // is not valid JSON.
+  function formatJsonTemplate(src) {
+    let prefix = '__DS_TPL_';
+    while (src.includes(prefix)) prefix += '_';
+    const placeholders = [];
+    let out = '';
+    let inStr = false;
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (inStr) {
+        out += ch;
+        if (ch === '\\') { out += src[i + 1] ?? ''; i++; }
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') { inStr = true; out += ch; continue; }
+      if (ch === '{' && src[i + 1] === '{') {
+        const end = src.indexOf('}}', i + 2);
+        if (end >= 0) {
+          // The first "}}" closes the placeholder, so in {{x}}} the last brace stays JSON.
+          placeholders.push(src.slice(i, end + 2));
+          out += `"${prefix}${placeholders.length - 1}__"`;
+          i = end + 1;
+          continue;
+        }
+      }
+      out += ch;
+    }
+    let formatted = JSON.stringify(JSON.parse(out), null, 2);
+    placeholders.forEach((ph, idx) => {
+      formatted = formatted.split(`"${prefix}${idx}__"`).join(ph);
+    });
+    return formatted;
+  }
+
   function formatCodeEditorScript() {
     const m = pState.editorModal;
     const ta = document.getElementById('pipeCodeEditorTextarea');
@@ -6091,7 +6129,7 @@ output_records = rows`
       const fmt = document.getElementById('pipeCodeEditorFormat')?.value || 'text';
       if (fmt === 'json') {
         try {
-          formatted = JSON.stringify(JSON.parse(current), null, 2);
+          formatted = formatJsonTemplate(current);
         } catch {
           if (typeof showToast === 'function') showToast(t('pipe.editorFormatInvalidJson'));
           return;
