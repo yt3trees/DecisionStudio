@@ -1,0 +1,129 @@
+{
+  "id": "inquiry-triage-confidence-ja",
+  "name": "問い合わせ振り分け (確信度ルート)",
+  "description": "問い合わせの担当部署を選び、確信が低い・上位 2 候補が拮抗・同点のときは担当者の確認 (review) に回します。確信度が 0.8 未満なら上位モデル (jev-latest) で再判定してから振り分けます。",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.inquiry-triage-confidence-ja",
+  "contextKind": "text",
+  "primaryQuestion": "category",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "choice",
+      "name": "category",
+      "instructions": "この問い合わせを最初に受け持つべきチームを1つ選んでください。",
+      "options": [
+        {
+          "value": "billing",
+          "description": "請求書・支払い・返金・契約金額に関する問い合わせ"
+        },
+        {
+          "value": "technical",
+          "description": "障害・操作方法・製品の挙動などの技術的な問い合わせ"
+        },
+        {
+          "value": "account",
+          "description": "アカウント・権限・ログインに関する問い合わせ"
+        },
+        {
+          "value": "general",
+          "description": "営業時間など、定型回答で足りる一般的な問い合わせ"
+        }
+      ]
+    }
+  ],
+  "escalation": {
+    "model": "jev-latest",
+    "description": "確信度が 0.8 未満、または同点のときは上位モデルで再判定する",
+    "condition": {
+      "any": [
+        {
+          "question": "category",
+          "field": "confidence",
+          "operator": "lt",
+          "value": 0.8
+        },
+        {
+          "question": "category",
+          "field": "tied",
+          "operator": "gte",
+          "value": 1
+        }
+      ]
+    }
+  },
+  "routes": [
+    {
+      "id": "review",
+      "label": "REVIEW (担当者が確認)",
+      "color": "warn",
+      "description": "再判定後も確信が低い・上位 2 候補の差が小さい・同点: 担当者が振り分け先を決める",
+      "condition": {
+        "any": [
+          {
+            "question": "category",
+            "field": "margin",
+            "operator": "lt",
+            "value": 0.2
+          },
+          {
+            "question": "category",
+            "field": "tied",
+            "operator": "gte",
+            "value": 1
+          },
+          {
+            "question": "category",
+            "field": "confidence",
+            "operator": "lt",
+            "value": 0.6
+          }
+        ]
+      }
+    },
+    {
+      "id": "billing-team",
+      "label": "BILLING (請求チーム)",
+      "color": "info",
+      "description": "請求チームの窓口へ振り分ける。",
+      "condition": {
+        "question": "category",
+        "operator": "eq",
+        "stringValue": "billing"
+      }
+    },
+    {
+      "id": "technical-team",
+      "label": "TECHNICAL (技術サポート)",
+      "color": "info",
+      "description": "技術サポートの窓口へ振り分ける。",
+      "condition": {
+        "question": "category",
+        "operator": "eq",
+        "stringValue": "technical"
+      }
+    },
+    {
+      "id": "account-team",
+      "label": "ACCOUNT (アカウント担当)",
+      "color": "info",
+      "description": "アカウント担当の窓口へ振り分ける。",
+      "condition": {
+        "question": "category",
+        "operator": "eq",
+        "stringValue": "account"
+      }
+    },
+    {
+      "id": "general-queue",
+      "label": "GENERAL (定型回答)",
+      "color": "success",
+      "description": "定型回答または一般窓口で対応する。",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

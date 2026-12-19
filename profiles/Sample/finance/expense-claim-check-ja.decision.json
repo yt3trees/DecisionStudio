@@ -1,0 +1,157 @@
+{
+  "id": "expense-claim-check-ja",
+  "name": "経費精算チェック",
+  "description": "前処理で計算済みの機械チェック (checks: 上限超過・領収書・二重申請・休日・金額照合・必須項目) を入力値条件で決定的に判定し、AI には目的が業務に関係あるか・説明が不自然かといった意味の判断だけを任せます。",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.expense-claim-check-ja",
+  "contextKind": "json",
+  "primaryQuestion": "hasConcern",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "hasConcern",
+      "instructions": "入力 JSON の claim (申請内容: 目的・説明・区分) を読み、業務と無関係な私的支出の疑い、または説明が曖昧・不自然で承認できない点がありますか？金額・上限・領収書・日付・二重申請は前処理で別に判定済みなので、ここでは考えないでください。",
+      "whenTrue": "目的が業務と結びつかない、私的な支出に見える、説明が曖昧・不自然",
+      "whenFalse": "目的と説明が業務として自然で、区分とも整合している"
+    },
+    {
+      "kind": "choice",
+      "name": "concernType",
+      "instructions": "最も強い懸念の種類を1つ選んでください。複数あれば上にある種類を優先してください。",
+      "options": [
+        {
+          "value": "personal-use",
+          "description": "業務と無関係な私的支出に見える"
+        },
+        {
+          "value": "vague-explanation",
+          "description": "目的や参加者の説明が曖昧・不自然で、業務との関係を確認できない"
+        },
+        {
+          "value": "excessive-entertainment",
+          "description": "接待・会食として華美、または参加者に比べて不自然に高額"
+        },
+        {
+          "value": "none",
+          "description": "懸念なし"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "severity",
+      "instructions": "説明内容の疑わしさを3段階で評価してください。",
+      "levels": [
+        {
+          "label": "Low",
+          "description": "問題なし"
+        },
+        {
+          "label": "Medium",
+          "description": "担当者が申請者に確認すべき"
+        },
+        {
+          "label": "High",
+          "description": "差し戻して理由を再提出させるべき"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "hold",
+      "label": "HOLD (差し戻し)",
+      "color": "danger",
+      "description": "二重申請・領収書と金額の不一致・上限超過かつ領収書なし、または私的利用の疑いが強い: 差し戻して申請者に再提出させる",
+      "condition": {
+        "any": [
+          {
+            "input": "checks.duplicateClaim",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.amountMatchesReceipt",
+            "operator": "eq",
+            "stringValue": "false"
+          },
+          {
+            "all": [
+              {
+                "input": "checks.overLimit",
+                "operator": "eq",
+                "stringValue": "true"
+              },
+              {
+                "input": "checks.receiptMissing",
+                "operator": "eq",
+                "stringValue": "true"
+              }
+            ]
+          },
+          {
+            "all": [
+              {
+                "question": "hasConcern",
+                "operator": "gte",
+                "useProfileThreshold": true
+              },
+              {
+                "question": "concernType",
+                "operator": "eq",
+                "stringValue": "personal-use"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "review",
+      "label": "REVIEW (要確認)",
+      "color": "warn",
+      "description": "上限超過・領収書なし・休日利用・必須項目の欠落、または説明に不自然さがある: 経理担当が確認する",
+      "condition": {
+        "any": [
+          {
+            "input": "checks.overLimit",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.receiptMissing",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.weekendOrHoliday",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.missingFields",
+            "operator": "gte",
+            "value": 1
+          },
+          {
+            "question": "hasConcern",
+            "operator": "gte",
+            "useProfileWarnThreshold": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "approve",
+      "label": "APPROVE (承認)",
+      "color": "success",
+      "description": "checks に問題がなく、説明にも不自然さがない: 承認して精算へ進む",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

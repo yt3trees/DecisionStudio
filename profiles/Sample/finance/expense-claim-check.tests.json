@@ -1,0 +1,345 @@
+{
+  "profileId": "expense-claim-check",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "Routine meeting expense with clean checks",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-001\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"claim\": {\n    \"employee\": \"E1001\",\n    \"date\": \"2026-04-14\",\n    \"category\": \"meeting\",\n    \"amountYen\": 4800,\n    \"purpose\": \"Weekly sync follow-up\",\n    \"description\": \"Coffee for 4 internal attendees\"\n  }\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.05
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.2,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "Duplicate claim (HOLD even if the AI sees no concern)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-002\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": true,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": [\n      \"Same employee, date and amount as claim-001\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1001\",\n    \"date\": \"2026-04-14\",\n    \"category\": \"meeting\",\n    \"amountYen\": 4800,\n    \"purpose\": \"Weekly sync follow-up\",\n    \"description\": \"Coffee for 4 internal attendees\"\n  }\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.04
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.2,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "Over the limit with no receipt (HOLD)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-003\",\n  \"checks\": {\n    \"overLimit\": true,\n    \"receiptMissing\": true,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": null,\n    \"missingFields\": [],\n    \"issues\": [\n      \"Over limit\",\n      \"No receipt\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1002\",\n    \"date\": \"2026-04-16\",\n    \"category\": \"entertainment\",\n    \"amountYen\": 86000,\n    \"purpose\": \"Dinner with a client\",\n    \"description\": \"Dinner with 3 client attendees\"\n  }\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.1
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.4,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-04",
+      "name": "Amount differs from the receipt (HOLD)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-004\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": false,\n    \"missingFields\": [],\n    \"issues\": [\n      \"Receipt 12,000 yen vs claimed 21,000 yen\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1003\",\n    \"date\": \"2026-04-17\",\n    \"category\": \"supplies\",\n    \"amountYen\": 21000,\n    \"purpose\": \"Team supplies\",\n    \"description\": \"Monitor stands\"\n  }\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.05
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.3,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-05",
+      "name": "Over the limit only (REVIEW)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-005\",\n  \"checks\": {\n    \"overLimit\": true,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": [\n      \"Over limit\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1004\",\n    \"date\": \"2026-04-18\",\n    \"category\": \"transport\",\n    \"amountYen\": 42000,\n    \"purpose\": \"Osaka business trip\",\n    \"description\": \"Round-trip bullet train and taxi\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.06
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.3,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-06",
+      "name": "Weekend use (REVIEW)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-006\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": true,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": [\n      \"Used on a weekend or holiday\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1005\",\n    \"date\": \"2026-04-19\",\n    \"category\": \"meeting\",\n    \"amountYen\": 3200,\n    \"purpose\": \"Meeting during weekend work\",\n    \"description\": \"Cafe near the meeting room on a weekend shift\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.07
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.3,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-07",
+      "name": "Strong personal-use suspicion (HOLD by the AI's judgment)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-007\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"claim\": {\n    \"employee\": \"E1006\",\n    \"date\": \"2026-04-15\",\n    \"category\": \"entertainment\",\n    \"amountYen\": 18000,\n    \"purpose\": \"Dinner\",\n    \"description\": \"Birthday dinner with family\"\n  }\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.95
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "personal-use",
+          "confidence": 0.9,
+          "probabilities": {
+            "personal-use": 0.9,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333,
+            "none": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "High",
+          "score": 2.8,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-08",
+      "name": "Vague explanation (REVIEW by the AI's judgment)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-008\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"claim\": {\n    \"employee\": \"E1007\",\n    \"date\": \"2026-04-15\",\n    \"category\": \"entertainment\",\n    \"amountYen\": 24000,\n    \"purpose\": \"Meeting\",\n    \"description\": \"Dinner with some people\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.82
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "vague-explanation",
+          "confidence": 0.9,
+          "probabilities": {
+            "vague-explanation": 0.9,
+            "personal-use": 0.0333,
+            "excessive-entertainment": 0.0333,
+            "none": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Medium",
+          "score": 1.8,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-09",
+      "name": "Missing field: purpose (REVIEW)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-009\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [\n      \"purpose\"\n    ],\n    \"issues\": [\n      \"Missing field: purpose\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1008\",\n    \"date\": \"2026-04-20\",\n    \"category\": \"transport\",\n    \"amountYen\": 1280,\n    \"purpose\": \"\",\n    \"description\": \"Taxi\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.12
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.5,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-10",
+      "name": "Receipt match unknown (null) but nothing else wrong",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-010\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": null,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"claim\": {\n    \"employee\": \"E1009\",\n    \"date\": \"2026-04-21\",\n    \"category\": \"transport\",\n    \"amountYen\": 640,\n    \"purpose\": \"Client visit\",\n    \"description\": \"Train fare (IC card history)\"\n  }\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.04
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.2,
+          "confidence": 0.85
+        }
+      ]
+    }
+  ]
+}

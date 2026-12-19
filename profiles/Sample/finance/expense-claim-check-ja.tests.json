@@ -1,0 +1,345 @@
+{
+  "profileId": "expense-claim-check-ja",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "通常の会議費 (チェック問題なし)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-001\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"claim\": {\n    \"employee\": \"E1001\",\n    \"date\": \"2026-04-14\",\n    \"category\": \"会議費\",\n    \"amountYen\": 4800,\n    \"purpose\": \"週次定例後の打合せ\",\n    \"description\": \"社内 4 名でのコーヒー代\"\n  }\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.05
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.2,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "二重申請 (AI が問題なしでも HOLD)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-002\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": true,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": [\n      \"同一申請者・日付・金額の申請が claim-001 にもある\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1001\",\n    \"date\": \"2026-04-14\",\n    \"category\": \"会議費\",\n    \"amountYen\": 4800,\n    \"purpose\": \"週次定例後の打合せ\",\n    \"description\": \"社内 4 名でのコーヒー代\"\n  }\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.04
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.2,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "上限超過かつ領収書なし (HOLD)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-003\",\n  \"checks\": {\n    \"overLimit\": true,\n    \"receiptMissing\": true,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": null,\n    \"missingFields\": [],\n    \"issues\": [\n      \"上限超過\",\n      \"領収書なし\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1002\",\n    \"date\": \"2026-04-16\",\n    \"category\": \"接待交際費\",\n    \"amountYen\": 86000,\n    \"purpose\": \"取引先との会食\",\n    \"description\": \"取引先 3 名と会食\"\n  }\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.1
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.4,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-04",
+      "name": "領収書と申請金額が違う (HOLD)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-004\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": false,\n    \"missingFields\": [],\n    \"issues\": [\n      \"領収書 12,000円 と申請 21,000円 が一致しない\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1003\",\n    \"date\": \"2026-04-17\",\n    \"category\": \"備品\",\n    \"amountYen\": 21000,\n    \"purpose\": \"チーム用の備品購入\",\n    \"description\": \"モニタースタンド\"\n  }\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.05
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.3,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-05",
+      "name": "上限超過のみ (REVIEW)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-005\",\n  \"checks\": {\n    \"overLimit\": true,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": [\n      \"上限超過\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1004\",\n    \"date\": \"2026-04-18\",\n    \"category\": \"交通費\",\n    \"amountYen\": 42000,\n    \"purpose\": \"大阪出張\",\n    \"description\": \"新幹線往復と宿泊先までのタクシー\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.06
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.3,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-06",
+      "name": "休日の利用 (REVIEW)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-006\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": true,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": [\n      \"利用日が休日\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1005\",\n    \"date\": \"2026-04-19\",\n    \"category\": \"会議費\",\n    \"amountYen\": 3200,\n    \"purpose\": \"休日出勤での打合せ\",\n    \"description\": \"休日出勤時の会議室近くのカフェ\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.07
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.3,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-07",
+      "name": "私的利用の疑いが強い (AI の意味判断で HOLD)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-007\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"claim\": {\n    \"employee\": \"E1006\",\n    \"date\": \"2026-04-15\",\n    \"category\": \"接待交際費\",\n    \"amountYen\": 18000,\n    \"purpose\": \"会食\",\n    \"description\": \"家族との誕生日ディナー\"\n  }\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.95
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "personal-use",
+          "confidence": 0.9,
+          "probabilities": {
+            "personal-use": 0.9,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333,
+            "none": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "High",
+          "score": 2.8,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-08",
+      "name": "説明が曖昧 (AI の意味判断で REVIEW)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-008\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"claim\": {\n    \"employee\": \"E1007\",\n    \"date\": \"2026-04-15\",\n    \"category\": \"接待交際費\",\n    \"amountYen\": 24000,\n    \"purpose\": \"打合せ\",\n    \"description\": \"関係者と会食\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.82
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "vague-explanation",
+          "confidence": 0.9,
+          "probabilities": {
+            "vague-explanation": 0.9,
+            "personal-use": 0.0333,
+            "excessive-entertainment": 0.0333,
+            "none": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Medium",
+          "score": 1.8,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-09",
+      "name": "必須項目 (目的) の欠落 (REVIEW)",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-009\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": true,\n    \"missingFields\": [\n      \"purpose\"\n    ],\n    \"issues\": [\n      \"必須項目の欠落: 目的\"\n    ]\n  },\n  \"claim\": {\n    \"employee\": \"E1008\",\n    \"date\": \"2026-04-20\",\n    \"category\": \"交通費\",\n    \"amountYen\": 1280,\n    \"purpose\": \"\",\n    \"description\": \"タクシー\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.12
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.5,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-10",
+      "name": "領収書の照合が不明 (null) でも他に問題なし",
+      "caller": "Expense Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"claim-010\",\n  \"checks\": {\n    \"overLimit\": false,\n    \"receiptMissing\": false,\n    \"duplicateClaim\": false,\n    \"weekendOrHoliday\": false,\n    \"amountMatchesReceipt\": null,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"claim\": {\n    \"employee\": \"E1009\",\n    \"date\": \"2026-04-21\",\n    \"category\": \"交通費\",\n    \"amountYen\": 640,\n    \"purpose\": \"客先訪問\",\n    \"description\": \"電車代 (IC カード履歴)\"\n  }\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasConcern",
+          "probability": 0.04
+        },
+        {
+          "kind": "choice",
+          "name": "concernType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "personal-use": 0.0333,
+            "vague-explanation": 0.0333,
+            "excessive-entertainment": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.2,
+          "confidence": 0.85
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,157 @@
+{
+  "id": "expense-claim-check",
+  "name": "Expense Claim Check",
+  "description": "Judges an expense claim. Preprocessed checks (limit, receipt, duplicate, weekend/holiday, amount match, missing fields) are evaluated deterministically by input conditions; the AI only judges meaning, such as whether the purpose is business-related or the explanation looks unnatural.",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.expense-claim-check",
+  "contextKind": "json",
+  "primaryQuestion": "hasConcern",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "hasConcern",
+      "instructions": "Read the claim (purpose, description, category) in the input JSON. Is there a suspicion of personal spending unrelated to business, or an explanation too vague or unnatural to approve? Amounts, limits, receipts, dates and duplicates are already checked elsewhere, so ignore them.",
+      "whenTrue": "The purpose does not connect to business, looks personal, or the explanation is vague or unnatural",
+      "whenFalse": "The purpose and description are natural for business and fit the category"
+    },
+    {
+      "kind": "choice",
+      "name": "concernType",
+      "instructions": "Choose the single strongest concern. If several apply, prefer the one listed first.",
+      "options": [
+        {
+          "value": "personal-use",
+          "description": "Looks like personal spending unrelated to business"
+        },
+        {
+          "value": "vague-explanation",
+          "description": "The purpose or attendees are vague or unnatural, so the business link cannot be confirmed"
+        },
+        {
+          "value": "excessive-entertainment",
+          "description": "Lavish for entertainment, or unnaturally expensive for the attendees"
+        },
+        {
+          "value": "none",
+          "description": "No concern"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "severity",
+      "instructions": "Rate how suspicious the explanation is on three levels.",
+      "levels": [
+        {
+          "label": "Low",
+          "description": "No issue"
+        },
+        {
+          "label": "Medium",
+          "description": "A reviewer should ask the claimant"
+        },
+        {
+          "label": "High",
+          "description": "Send back and require a new explanation"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "hold",
+      "label": "HOLD (send back)",
+      "color": "danger",
+      "description": "Duplicate claim, amount differs from the receipt, over the limit with no receipt, or a strong personal-use suspicion: send back to the claimant",
+      "condition": {
+        "any": [
+          {
+            "input": "checks.duplicateClaim",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.amountMatchesReceipt",
+            "operator": "eq",
+            "stringValue": "false"
+          },
+          {
+            "all": [
+              {
+                "input": "checks.overLimit",
+                "operator": "eq",
+                "stringValue": "true"
+              },
+              {
+                "input": "checks.receiptMissing",
+                "operator": "eq",
+                "stringValue": "true"
+              }
+            ]
+          },
+          {
+            "all": [
+              {
+                "question": "hasConcern",
+                "operator": "gte",
+                "useProfileThreshold": true
+              },
+              {
+                "question": "concernType",
+                "operator": "eq",
+                "stringValue": "personal-use"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "review",
+      "label": "REVIEW",
+      "color": "warn",
+      "description": "Over the limit, missing receipt, weekend/holiday use, missing fields, or an unnatural explanation: accounting reviews",
+      "condition": {
+        "any": [
+          {
+            "input": "checks.overLimit",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.receiptMissing",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.weekendOrHoliday",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.missingFields",
+            "operator": "gte",
+            "value": 1
+          },
+          {
+            "question": "hasConcern",
+            "operator": "gte",
+            "useProfileWarnThreshold": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "approve",
+      "label": "APPROVE",
+      "color": "success",
+      "description": "No check problems and a natural explanation: approve for payment",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

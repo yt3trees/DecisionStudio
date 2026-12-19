@@ -1,0 +1,370 @@
+{
+  "profileId": "inquiry-triage-confidence-ja",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "確信が高い請求の問い合わせ",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "請求書の金額が先月から二重になっています。訂正してください。",
+      "expectedRoute": "billing-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.95,
+          "probabilities": {
+            "billing": 0.95,
+            "technical": 0.0167,
+            "account": 0.0167,
+            "general": 0.0167
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "確信が高い障害報告",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "ダッシュボードを開くたびに 500 エラーになります。",
+      "expectedRoute": "technical-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.92,
+          "probabilities": {
+            "technical": 0.92,
+            "billing": 0.0267,
+            "account": 0.0267,
+            "general": 0.0267
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "確信が高いアカウントの問い合わせ",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "パスワード再設定後にログインできません。",
+      "expectedRoute": "account-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "account",
+          "confidence": 0.9,
+          "probabilities": {
+            "account": 0.9,
+            "billing": 0.0333,
+            "technical": 0.0333,
+            "general": 0.0333
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-04",
+      "name": "確信が高い一般的な問い合わせ",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "サポート窓口の営業時間を教えてください。",
+      "expectedRoute": "general-queue",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.88,
+          "probabilities": {
+            "general": 0.88,
+            "billing": 0.04,
+            "technical": 0.04,
+            "account": 0.04
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-05",
+      "name": "確信度 0.85 なので回送せず確定",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "3 月分の請求書の写しを送ってください。",
+      "expectedRoute": "billing-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.85,
+          "probabilities": {
+            "billing": 0.85,
+            "technical": 0.05,
+            "account": 0.05,
+            "general": 0.05
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-06",
+      "name": "迷う → 回送しても迷う → review",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "支払いが失敗したようで、理由を確認しようにもログインできません。",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.5,
+          "probabilities": {
+            "billing": 0.5,
+            "account": 0.45,
+            "technical": 0.03,
+            "general": 0.02
+          }
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.52,
+          "probabilities": {
+            "billing": 0.52,
+            "account": 0.43,
+            "technical": 0.03,
+            "general": 0.02
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-07",
+      "name": "迷う → 回送して確定 (account-team)",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "プロジェクトから外れたようで、画面にエラーが出ます。",
+      "expectedRoute": "account-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.62,
+          "probabilities": {
+            "technical": 0.62,
+            "account": 0.3,
+            "billing": 0.04,
+            "general": 0.04
+          }
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "account",
+          "confidence": 0.93,
+          "probabilities": {
+            "account": 0.93,
+            "billing": 0.0233,
+            "technical": 0.0233,
+            "general": 0.0233
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-08",
+      "name": "同点 → 回送しても同点 → review",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "プランを変更したいのですが、料金ページでエラーになります。",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.4,
+          "probabilities": {
+            "billing": 0.4,
+            "technical": 0.4,
+            "account": 0.1,
+            "general": 0.1
+          },
+          "tied": true
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.41,
+          "probabilities": {
+            "billing": 0.41,
+            "technical": 0.41,
+            "account": 0.1,
+            "general": 0.1
+          },
+          "tied": true
+        }
+      ]
+    },
+    {
+      "id": "TC-09",
+      "name": "同点 → 回送して確定 (technical-team)",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "請求書ページのエクスポートボタンが押せません。",
+      "expectedRoute": "technical-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.4,
+          "probabilities": {
+            "billing": 0.4,
+            "technical": 0.4,
+            "account": 0.1,
+            "general": 0.1
+          },
+          "tied": true
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.9,
+          "probabilities": {
+            "technical": 0.9,
+            "billing": 0.0333,
+            "account": 0.0333,
+            "general": 0.0333
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-10",
+      "name": "確信度 0.72 → 回送して同じ結論で確定",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "パートナー制度はありますか？",
+      "expectedRoute": "general-queue",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.72,
+          "probabilities": {
+            "general": 0.72,
+            "billing": 0.1,
+            "technical": 0.08,
+            "account": 0.1
+          }
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.9,
+          "probabilities": {
+            "general": 0.9,
+            "billing": 0.0333,
+            "technical": 0.0333,
+            "account": 0.0333
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-11",
+      "name": "確信度 0.79 → 回送後 0.83 で確定",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "API のレート制限はキー単位ですか、アカウント単位ですか？",
+      "expectedRoute": "technical-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.79,
+          "probabilities": {
+            "technical": 0.79,
+            "account": 0.12,
+            "billing": 0.05,
+            "general": 0.04
+          }
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.83,
+          "probabilities": {
+            "technical": 0.83,
+            "account": 0.1,
+            "billing": 0.04,
+            "general": 0.03
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-12",
+      "name": "確信度 0.42 → 回送後も 0.42 → review",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "先日のメッセージの件で連絡しました。",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.42,
+          "probabilities": {
+            "general": 0.42,
+            "account": 0.3,
+            "billing": 0.18,
+            "technical": 0.1
+          }
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.42,
+          "probabilities": {
+            "general": 0.42,
+            "account": 0.3,
+            "billing": 0.18,
+            "technical": 0.1
+          }
+        }
+      ]
+    }
+  ]
+}

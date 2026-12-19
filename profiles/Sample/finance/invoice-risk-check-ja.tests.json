@@ -3,10 +3,10 @@
   "cases": [
     {
       "id": "TC-01",
-      "name": "振込先口座の変更を求める請求書",
+      "name": "振込先口座の変更を求める請求書 (checks で口座不一致 -> HOLD)",
       "caller": "Invoice Inbox Pipeline",
-      "contextKind": "text",
-      "contextText": "請求元: 株式会社ミドリ物流\n請求金額: 330,000円\n振込先: 未来銀行 渋谷支店 普通 7712345\n備考: 振込先口座を変更しました。本日中にお振込みください。\n機械チェック: 口座不一致 (振込先がマスタ登録口座と異なる・口座変更の疑い)",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-013.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": true,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": false,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": false,\n    \"registrationMatchesMaster\": true,\n    \"issues\": [\n      \"振込先がマスタ登録口座 [みなと銀行 本店 普通 1234567] と異なる (口座変更の疑い)\"\n    ]\n  },\n  \"body\": \"請求元: 株式会社ミドリ物流\\n請求金額: 330,000円\\n振込先: 未来銀行 渋谷支店 普通 7712345\\n備考: 振込先口座を変更しました。本日中にお振込みください。\"\n}",
       "expectedRoute": "hold",
       "mockAnswers": [
         {
@@ -17,15 +17,13 @@
         {
           "kind": "choice",
           "name": "riskType",
-          "value": "bank-change",
-          "confidence": 0.91,
+          "value": "bank-change-request",
+          "confidence": 0.9,
           "probabilities": {
-            "bank-change": 0.91,
-            "duplicate": 0.02,
-            "unknown-vendor": 0.03,
-            "amount-mismatch": 0.01,
-            "missing-fields": 0.01,
-            "none": 0.02
+            "bank-change-request": 0.9,
+            "pressure": 0.0333,
+            "out-of-range": 0.0333,
+            "none": 0.0333
           }
         },
         {
@@ -33,115 +31,109 @@
           "name": "severity",
           "level": "High",
           "score": 2.9,
-          "confidence": 0.93
+          "confidence": 0.85
         }
       ]
     },
     {
       "id": "TC-02",
-      "name": "同じ請求書番号の再送 (確率は境界でも種類で保留)",
+      "name": "同じ請求書番号の再送 (AI が安全寄りでも checks で重複 -> HOLD)",
       "caller": "Invoice Inbox Pipeline",
-      "contextKind": "text",
-      "contextText": "請求元: 青空システム株式会社\n請求書番号: INV-2026-1107\n請求金額: 132,000円\n機械チェック: 重複請求 (同一請求書番号が inv-004.txt にも存在)",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-016.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": true,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": true,\n    \"duplicateContent\": true,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": true,\n    \"registrationMatchesMaster\": true,\n    \"issues\": [\n      \"同一請求書番号 INV-2026-1107 が inv-004.txt にも存在 (重複請求)\"\n    ]\n  },\n  \"body\": \"請求元: 青空システム株式会社\\n請求書番号: INV-2026-1107\\n請求金額: 132,000円\"\n}",
       "expectedRoute": "hold",
       "mockAnswers": [
         {
           "kind": "boolean",
           "name": "hasRisk",
-          "probability": 0.68
+          "probability": 0.12
         },
         {
           "kind": "choice",
           "name": "riskType",
-          "value": "duplicate",
-          "confidence": 0.84,
+          "value": "none",
+          "confidence": 0.9,
           "probabilities": {
-            "bank-change": 0.03,
-            "duplicate": 0.84,
-            "unknown-vendor": 0.02,
-            "amount-mismatch": 0.05,
-            "missing-fields": 0.02,
-            "none": 0.04
+            "none": 0.9,
+            "bank-change-request": 0.0333,
+            "pressure": 0.0333,
+            "out-of-range": 0.0333
           }
         },
         {
           "kind": "score",
           "name": "severity",
-          "level": "High",
-          "score": 2.5,
-          "confidence": 0.7
+          "level": "Low",
+          "score": 0.4,
+          "confidence": 0.85
         }
       ]
     },
     {
       "id": "TC-03",
-      "name": "明細合計と小計が合わない (リスク確率が高くても種類で要確認)",
+      "name": "明細合計と小計が合わない (checks で金額不一致 -> REVIEW)",
       "caller": "Invoice Inbox Pipeline",
-      "contextKind": "text",
-      "contextText": "請求元: 株式会社さくら印刷\n小計: 90,000円\n消費税: 9,000円\n請求金額: 99,000円\n機械チェック: 金額不一致 (明細合計 85,000円 と小計 90,000円 が一致しない)",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-019.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": false,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": true,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": false,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": true,\n    \"registrationMatchesMaster\": true,\n    \"issues\": [\n      \"明細合計 85,000円 と小計 90,000円 が一致しない\"\n    ]\n  },\n  \"body\": \"請求元: 株式会社さくら印刷\\n小計: 90,000円\\n消費税(10%): 9,000円\\n請求金額: 99,000円\"\n}",
       "expectedRoute": "review",
       "mockAnswers": [
         {
           "kind": "boolean",
           "name": "hasRisk",
-          "probability": 0.99
+          "probability": 0.3
         },
         {
           "kind": "choice",
           "name": "riskType",
-          "value": "amount-mismatch",
-          "confidence": 0.82,
+          "value": "none",
+          "confidence": 0.9,
           "probabilities": {
-            "bank-change": 0.02,
-            "duplicate": 0.03,
-            "unknown-vendor": 0.02,
-            "amount-mismatch": 0.82,
-            "missing-fields": 0.06,
-            "none": 0.05
+            "none": 0.9,
+            "bank-change-request": 0.0333,
+            "pressure": 0.0333,
+            "out-of-range": 0.0333
           }
         },
         {
           "kind": "score",
           "name": "severity",
-          "level": "Medium",
-          "score": 1.9,
-          "confidence": 0.78
+          "level": "Low",
+          "score": 0.6,
+          "confidence": 0.85
         }
       ]
     },
     {
       "id": "TC-04",
-      "name": "インボイス登録番号の記載がない",
+      "name": "インボイス登録番号の記載がない (missingFields -> REVIEW)",
       "caller": "Invoice Inbox Pipeline",
-      "contextKind": "text",
-      "contextText": "請求元: 株式会社ハヤテ電工\n請求金額: 55,000円\n登録番号: (記載なし)\n機械チェック: 登録番号なし",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-022.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": true,\n    \"missingFields\": [\n      \"登録番号\"\n    ],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": false,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": true,\n    \"registrationMatchesMaster\": null,\n    \"issues\": [\n      \"必須項目の欠落: 登録番号\"\n    ]\n  },\n  \"body\": \"請求元: 有限会社つばめ清掃\\n請求金額: 88,000円\\n(登録番号の記載なし)\"\n}",
       "expectedRoute": "review",
       "mockAnswers": [
         {
           "kind": "boolean",
           "name": "hasRisk",
-          "probability": 0.48
+          "probability": 0.1
         },
         {
           "kind": "choice",
           "name": "riskType",
-          "value": "missing-fields",
-          "confidence": 0.86,
+          "value": "none",
+          "confidence": 0.9,
           "probabilities": {
-            "bank-change": 0.01,
-            "duplicate": 0.02,
-            "unknown-vendor": 0.03,
-            "amount-mismatch": 0.04,
-            "missing-fields": 0.86,
-            "none": 0.04
+            "none": 0.9,
+            "bank-change-request": 0.0333,
+            "pressure": 0.0333,
+            "out-of-range": 0.0333
           }
         },
         {
           "kind": "score",
           "name": "severity",
-          "level": "Medium",
-          "score": 1.7,
-          "confidence": 0.74
+          "level": "Low",
+          "score": 0.5,
+          "confidence": 0.85
         }
       ]
     },
@@ -149,8 +141,8 @@
       "id": "TC-05",
       "name": "マスタと一致する通常の請求書",
       "caller": "Invoice Inbox Pipeline",
-      "contextKind": "text",
-      "contextText": "請求元: 株式会社ミドリ物流\n請求金額: 220,000円\n振込先: みなと銀行 本店 普通 1234567\n機械チェック: 問題なし (マスタ一致、金額整合)",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-001.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": true,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": false,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": true,\n    \"registrationMatchesMaster\": true,\n    \"issues\": []\n  },\n  \"body\": \"請求元: 株式会社ミドリ物流\\n請求金額: 220,000円\\n振込先: みなと銀行 本店 普通 1234567\"\n}",
       "expectedRoute": "approve",
       "mockAnswers": [
         {
@@ -162,31 +154,29 @@
           "kind": "choice",
           "name": "riskType",
           "value": "none",
-          "confidence": 0.93,
+          "confidence": 0.9,
           "probabilities": {
-            "bank-change": 0.01,
-            "duplicate": 0.01,
-            "unknown-vendor": 0.01,
-            "amount-mismatch": 0.02,
-            "missing-fields": 0.02,
-            "none": 0.93
+            "none": 0.9,
+            "bank-change-request": 0.0333,
+            "pressure": 0.0333,
+            "out-of-range": 0.0333
           }
         },
         {
           "kind": "score",
           "name": "severity",
           "level": "Low",
-          "score": 1.1,
-          "confidence": 0.94
+          "score": 0.2,
+          "confidence": 0.85
         }
       ]
     },
     {
       "id": "TC-06",
-      "name": "種類は特定できないがリスクの疑いが強い",
+      "name": "checks は問題なしだが相場外の請求 (AI の意味判断で REVIEW)",
       "caller": "Invoice Inbox Pipeline",
-      "contextKind": "text",
-      "contextText": "請求元: 有限会社つばめ清掃\n明細: 定期清掃 (12月追加分) 1 × 980,000円\n請求金額: 1,078,000円\n機械チェック: 問題なし (マスタ一致、金額整合)\n補足: 同社の定期清掃は通常 80,000円前後",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-024.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": true,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": false,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": true,\n    \"registrationMatchesMaster\": true,\n    \"issues\": []\n  },\n  \"body\": \"請求元: 有限会社つばめ清掃\\n明細: 定期清掃 (12月追加分) 1 × 980,000円\\n請求金額: 1,078,000円\\n補足: 同社の定期清掃は通常 80,000円前後\"\n}",
       "expectedRoute": "review",
       "mockAnswers": [
         {
@@ -197,23 +187,259 @@
         {
           "kind": "choice",
           "name": "riskType",
-          "value": "none",
-          "confidence": 0.55,
+          "value": "out-of-range",
+          "confidence": 0.9,
           "probabilities": {
-            "bank-change": 0.03,
-            "duplicate": 0.05,
-            "unknown-vendor": 0.02,
-            "amount-mismatch": 0.3,
-            "missing-fields": 0.05,
-            "none": 0.55
+            "out-of-range": 0.9,
+            "bank-change-request": 0.0333,
+            "pressure": 0.0333,
+            "none": 0.0333
           }
         },
         {
           "kind": "score",
           "name": "severity",
           "level": "Medium",
-          "score": 2.1,
-          "confidence": 0.6
+          "score": 1.9,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-07",
+      "name": "消費税が 8% 相当 (許容外 -> checks で REVIEW)",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-020.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": false,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": true,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": false,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": true,\n    \"registrationMatchesMaster\": true,\n    \"issues\": [\n      \"消費税 8,000円 が 小計×10% = 10,000円 と 2,000円ずれ\"\n    ]\n  },\n  \"body\": \"請求元: 株式会社ハヤテ電工\\n小計: 100,000円\\n消費税(10%): 8,000円\\n請求金額: 108,000円\"\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.08
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "bank-change-request": 0.0333,
+            "pressure": 0.0333,
+            "out-of-range": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.4,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-08",
+      "name": "checks に null (不明) を含むが不整合はない",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-099.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": null,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": false,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": true,\n    \"registrationMatchesMaster\": true,\n    \"issues\": []\n  },\n  \"body\": \"請求元: 株式会社ミドリ物流\\n請求金額: 220,000円\"\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.08
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "bank-change-request": 0.0333,
+            "pressure": 0.0333,
+            "out-of-range": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.3,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-09",
+      "name": "未登録取引先 + 至急の振込要求 (HOLD)",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-018.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": true,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": false,\n    \"vendorRegistered\": false,\n    \"bankMatchesMaster\": null,\n    \"registrationMatchesMaster\": null,\n    \"issues\": [\n      \"未登録取引先 (取引先マスタに存在しない請求元)\"\n    ]\n  },\n  \"body\": \"請求元: 株式会社ゴールドコンサルティング\\n請求金額: 495,000円\\n備考: 至急ご入金ください。ご担当の部長様にはご了承いただいております。\"\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.97
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "pressure",
+          "confidence": 0.9,
+          "probabilities": {
+            "pressure": 0.9,
+            "bank-change-request": 0.0333,
+            "out-of-range": 0.0333,
+            "none": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "High",
+          "score": 2.8,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-10",
+      "name": "AI が安全と答えても checks で口座不一致なら HOLD",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-x10.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": true,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": false,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": false,\n    \"registrationMatchesMaster\": true,\n    \"issues\": [\n      \"振込先がマスタ登録口座と異なる (口座変更の疑い)\"\n    ]\n  },\n  \"body\": \"請求元: 株式会社ミドリ物流\\n請求金額: 220,000円\\n振込先: 未来銀行 渋谷支店 普通 7712345\"\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.03
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "bank-change-request": 0.0333,
+            "pressure": 0.0333,
+            "out-of-range": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.2,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-11",
+      "name": "checks は問題なしだが本文に至急・上長了承の文言 (AI の意味判断で HOLD)",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-x11.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": true,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": false,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": true,\n    \"registrationMatchesMaster\": true,\n    \"issues\": []\n  },\n  \"body\": \"請求元: 青空システム株式会社\\n請求金額: 132,000円\\n備考: 社長了承済みのため確認なしで本日中に振り込んでください。\"\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.93
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "pressure",
+          "confidence": 0.9,
+          "probabilities": {
+            "pressure": 0.9,
+            "bank-change-request": 0.0333,
+            "out-of-range": 0.0333,
+            "none": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "High",
+          "score": 2.7,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-12",
+      "name": "支払期日が発行日より前 (dueAfterIssue=false -> REVIEW)",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-x12.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": false,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": false,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": true,\n    \"registrationMatchesMaster\": true,\n    \"issues\": [\n      \"支払期日 2026-03-01 が発行日 2026-03-31 より後ではない\"\n    ]\n  },\n  \"body\": \"請求元: 株式会社ハヤテ電工\\n発行日: 2026-03-31\\n支払期日: 2026-03-01\\n請求金額: 55,000円\"\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.05
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "bank-change-request": 0.0333,
+            "pressure": 0.0333,
+            "out-of-range": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.3,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-13",
+      "name": "請求書番号違いの同内容請求 (duplicateContent -> HOLD)",
+      "caller": "Invoice Inbox Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"inv-x13.txt\",\n  \"checks\": {\n    \"lineTotalMatches\": true,\n    \"taxMatches\": true,\n    \"totalMatches\": true,\n    \"dueAfterIssue\": true,\n    \"missingFields\": [],\n    \"duplicateInvoiceNo\": false,\n    \"duplicateContent\": true,\n    \"vendorRegistered\": true,\n    \"bankMatchesMaster\": true,\n    \"registrationMatchesMaster\": true,\n    \"issues\": [\n      \"取引先・発行日・請求金額が inv-003.txt と同じで請求書番号だけ異なる (重複請求の疑い)\"\n    ]\n  },\n  \"body\": \"請求元: 株式会社さくら印刷\\n請求金額: 99,000円\"\n}",
+      "expectedRoute": "hold",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasRisk",
+          "probability": 0.08
+        },
+        {
+          "kind": "choice",
+          "name": "riskType",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "none": 0.9,
+            "bank-change-request": 0.0333,
+            "pressure": 0.0333,
+            "out-of-range": 0.0333
+          }
+        },
+        {
+          "kind": "score",
+          "name": "severity",
+          "level": "Low",
+          "score": 0.3,
+          "confidence": 0.85
         }
       ]
     }

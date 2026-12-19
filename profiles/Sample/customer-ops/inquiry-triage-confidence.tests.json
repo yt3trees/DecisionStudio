@@ -1,0 +1,370 @@
+{
+  "profileId": "inquiry-triage-confidence",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "Clear billing question",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "I was charged twice for last month's invoice. Please correct the amount.",
+      "expectedRoute": "billing-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.95,
+          "probabilities": {
+            "billing": 0.95,
+            "technical": 0.0167,
+            "account": 0.0167,
+            "general": 0.0167
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "Clear technical outage",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "The dashboard returns a 500 error every time I open it.",
+      "expectedRoute": "technical-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.92,
+          "probabilities": {
+            "technical": 0.92,
+            "billing": 0.0267,
+            "account": 0.0267,
+            "general": 0.0267
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "Clear account question",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "I cannot sign in after resetting my password.",
+      "expectedRoute": "account-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "account",
+          "confidence": 0.9,
+          "probabilities": {
+            "account": 0.9,
+            "billing": 0.0333,
+            "technical": 0.0333,
+            "general": 0.0333
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-04",
+      "name": "Clear general question",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "What are your support desk's business hours?",
+      "expectedRoute": "general-queue",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.88,
+          "probabilities": {
+            "general": 0.88,
+            "billing": 0.04,
+            "technical": 0.04,
+            "account": 0.04
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-05",
+      "name": "Confident enough to skip escalation (0.85)",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "Please send me a copy of the March invoice.",
+      "expectedRoute": "billing-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.85,
+          "probabilities": {
+            "billing": 0.85,
+            "technical": 0.05,
+            "account": 0.05,
+            "general": 0.05
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-06",
+      "name": "Unsure, still unsure after escalation -> review",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "My payment failed and now I cannot log in to see why.",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.5,
+          "probabilities": {
+            "billing": 0.5,
+            "account": 0.45,
+            "technical": 0.03,
+            "general": 0.02
+          }
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.52,
+          "probabilities": {
+            "billing": 0.52,
+            "account": 0.43,
+            "technical": 0.03,
+            "general": 0.02
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-07",
+      "name": "Unsure, escalation resolves it -> account-team",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "I was removed from the project and now see an error page.",
+      "expectedRoute": "account-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.62,
+          "probabilities": {
+            "technical": 0.62,
+            "account": 0.3,
+            "billing": 0.04,
+            "general": 0.04
+          }
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "account",
+          "confidence": 0.93,
+          "probabilities": {
+            "account": 0.93,
+            "billing": 0.0233,
+            "technical": 0.0233,
+            "general": 0.0233
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-08",
+      "name": "Tied candidates, still tied after escalation -> review",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "I want to change the plan but the price page shows an error.",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.4,
+          "probabilities": {
+            "billing": 0.4,
+            "technical": 0.4,
+            "account": 0.1,
+            "general": 0.1
+          },
+          "tied": true
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.41,
+          "probabilities": {
+            "billing": 0.41,
+            "technical": 0.41,
+            "account": 0.1,
+            "general": 0.1
+          },
+          "tied": true
+        }
+      ]
+    },
+    {
+      "id": "TC-09",
+      "name": "Tied candidates, escalation resolves it -> technical-team",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "The export button is greyed out on the invoice page.",
+      "expectedRoute": "technical-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "billing",
+          "confidence": 0.4,
+          "probabilities": {
+            "billing": 0.4,
+            "technical": 0.4,
+            "account": 0.1,
+            "general": 0.1
+          },
+          "tied": true
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.9,
+          "probabilities": {
+            "technical": 0.9,
+            "billing": 0.0333,
+            "account": 0.0333,
+            "general": 0.0333
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-10",
+      "name": "Low confidence confirmed by escalation -> general-queue",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "Do you have a partner program?",
+      "expectedRoute": "general-queue",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.72,
+          "probabilities": {
+            "general": 0.72,
+            "billing": 0.1,
+            "technical": 0.08,
+            "account": 0.1
+          }
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.9,
+          "probabilities": {
+            "general": 0.9,
+            "billing": 0.0333,
+            "technical": 0.0333,
+            "account": 0.0333
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-11",
+      "name": "Escalation raises confidence to 0.83 -> technical-team",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "Is the API rate limit applied per key or per account?",
+      "expectedRoute": "technical-team",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.79,
+          "probabilities": {
+            "technical": 0.79,
+            "account": 0.12,
+            "billing": 0.05,
+            "general": 0.04
+          }
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "technical",
+          "confidence": 0.83,
+          "probabilities": {
+            "technical": 0.83,
+            "account": 0.1,
+            "billing": 0.04,
+            "general": 0.03
+          }
+        }
+      ]
+    },
+    {
+      "id": "TC-12",
+      "name": "Low confidence even after escalation -> review",
+      "caller": "Customer Support Agent",
+      "contextKind": "text",
+      "contextText": "Following up on my earlier message.",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.42,
+          "probabilities": {
+            "general": 0.42,
+            "account": 0.3,
+            "billing": 0.18,
+            "technical": 0.1
+          }
+        }
+      ],
+      "mockEscalationAnswers": [
+        {
+          "kind": "choice",
+          "name": "category",
+          "value": "general",
+          "confidence": 0.42,
+          "probabilities": {
+            "general": 0.42,
+            "account": 0.3,
+            "billing": 0.18,
+            "technical": 0.1
+          }
+        }
+      ]
+    }
+  ]
+}

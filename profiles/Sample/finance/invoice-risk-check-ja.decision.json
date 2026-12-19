@@ -1,11 +1,11 @@
 {
   "id": "invoice-risk-check-ja",
   "name": "請求書リスクチェック",
-  "description": "請求書本文と前処理の機械チェック結果 (取引先マスタ照合・番号重複・金額検算) から、支払保留・要確認・自動承認を判定します。",
+  "description": "前処理で計算済みの機械チェック結果 (checks: 金額検算・日付比較・必須項目・重複・取引先マスタ照合) と請求書本文から、支払保留・要確認・自動承認を判定します。checks で決定的に分かる不備は入力値条件でルート判定し、AI には本文の不審な文言・相場外の内容など意味の判断だけを任せます。",
   "model": null,
   "timeoutMs": 5000,
   "purpose": "decision-studio.invoice-risk-check-ja",
-  "contextKind": "text",
+  "contextKind": "json",
   "primaryQuestion": "hasRisk",
   "threshold": 0.75,
   "warnBand": 0.15,
@@ -13,45 +13,37 @@
     {
       "kind": "boolean",
       "name": "hasRisk",
-      "instructions": "この請求書をそのまま支払うと、二重払い・詐欺・税務上の不備につながるリスクがありますか？本文と機械チェック結果の両方を見て判断してください。",
-      "whenTrue": "口座不一致、口座変更、重複請求、金額不一致、消費税不一致、登録番号なし、支払期日なし、未登録取引先、至急、本日中",
-      "whenFalse": "問題なし、マスタ一致、金額整合"
+      "instructions": "入力 JSON の body (請求書本文) を読み、そのまま支払うと二重払い・詐欺・不正支払につながる意味上のリスクがありますか？金額・日付・重複・取引先マスタとの照合は前処理で別に判定済みなので、ここでは考えないでください。本文に、振込先口座の変更依頼、至急・本日中の支払要求、上長了承や口頭了承をうたう文言、相場や過去の取引とかけ離れた請求内容などの不審な点があればリスクありとしてください。",
+      "whenTrue": "振込先変更の依頼、至急・本日中の要求、了承済みをうたう文言、相場外の請求内容など、本文に不審な点がある",
+      "whenFalse": "本文に不審な点がなく、通常の請求として自然な内容"
     },
     {
       "kind": "choice",
       "name": "riskType",
-      "instructions": "最も重大なリスクの種類を1つ選んでください。複数ある場合は上にある種類を優先してください。",
+      "instructions": "本文から読み取れる最も重大な不審点の種類を1つ選んでください。複数ある場合は上にある種類を優先してください。数値や日付の整合性は判断対象外です。",
       "options": [
         {
-          "value": "bank-change",
-          "description": "口座不一致、口座変更、振込先がマスタ登録口座と異なる"
+          "value": "bank-change-request",
+          "description": "本文に振込先口座の変更や、新しい口座への振込依頼がある"
         },
         {
-          "value": "duplicate",
-          "description": "重複請求、同一請求書番号が他にも存在する"
+          "value": "pressure",
+          "description": "至急・本日中の支払要求や、上長・経営層の了承済みをうたって確認を省かせようとする文言がある"
         },
         {
-          "value": "unknown-vendor",
-          "description": "未登録取引先、取引実績のない請求元"
-        },
-        {
-          "value": "amount-mismatch",
-          "description": "金額不一致、消費税不一致、明細合計と請求額が合わない"
-        },
-        {
-          "value": "missing-fields",
-          "description": "登録番号なし、支払期日なし、必須項目の欠落"
+          "value": "out-of-range",
+          "description": "請求内容や金額が、過去の取引や相場と著しくかけ離れている"
         },
         {
           "value": "none",
-          "description": "問題なし、マスタ一致、金額整合"
+          "description": "本文に不審な点がない"
         }
       ]
     },
     {
       "kind": "score",
       "name": "severity",
-      "instructions": "支払前の確認がどれだけ急ぐ必要があるかを3段階で評価してください。",
+      "instructions": "本文の不審さについて、支払前の確認をどれだけ急ぐ必要があるかを3段階で評価してください。",
       "levels": [
         {
           "label": "Low",
@@ -73,12 +65,52 @@
       "id": "hold",
       "label": "HOLD (支払保留)",
       "color": "danger",
-      "description": "口座変更・重複請求・未登録取引先: 支払を止めて経理責任者へエスカレーション",
+      "description": "checks で口座不一致・重複請求・未登録取引先と判明、または本文に口座変更依頼・支払の急かしがある: 支払を止めて経理責任者へエスカレーション",
       "condition": {
         "any": [
-          { "question": "riskType", "operator": "eq", "stringValue": "bank-change" },
-          { "question": "riskType", "operator": "eq", "stringValue": "duplicate" },
-          { "question": "riskType", "operator": "eq", "stringValue": "unknown-vendor" }
+          {
+            "input": "checks.bankMatchesMaster",
+            "operator": "eq",
+            "stringValue": "false"
+          },
+          {
+            "input": "checks.duplicateInvoiceNo",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.duplicateContent",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.vendorRegistered",
+            "operator": "eq",
+            "stringValue": "false"
+          },
+          {
+            "all": [
+              {
+                "question": "hasRisk",
+                "operator": "gte",
+                "useProfileThreshold": true
+              },
+              {
+                "any": [
+                  {
+                    "question": "riskType",
+                    "operator": "eq",
+                    "stringValue": "bank-change-request"
+                  },
+                  {
+                    "question": "riskType",
+                    "operator": "eq",
+                    "stringValue": "pressure"
+                  }
+                ]
+              }
+            ]
+          }
         ]
       }
     },
@@ -86,12 +118,39 @@
       "id": "review",
       "label": "REVIEW (要確認)",
       "color": "warn",
-      "description": "金額のズレや記載漏れ、または種類を問わずリスクの疑いあり: 担当者が目視で確認",
+      "description": "checks で金額・日付のズレや記載漏れと判明、または本文に不審な点の疑いがある: 担当者が目視で確認",
       "condition": {
         "any": [
-          { "question": "hasRisk", "operator": "gte", "useProfileWarnThreshold": true },
-          { "question": "riskType", "operator": "eq", "stringValue": "amount-mismatch" },
-          { "question": "riskType", "operator": "eq", "stringValue": "missing-fields" }
+          {
+            "input": "checks.lineTotalMatches",
+            "operator": "eq",
+            "stringValue": "false"
+          },
+          {
+            "input": "checks.taxMatches",
+            "operator": "eq",
+            "stringValue": "false"
+          },
+          {
+            "input": "checks.totalMatches",
+            "operator": "eq",
+            "stringValue": "false"
+          },
+          {
+            "input": "checks.dueAfterIssue",
+            "operator": "eq",
+            "stringValue": "false"
+          },
+          {
+            "input": "checks.missingFields",
+            "operator": "gte",
+            "value": 1
+          },
+          {
+            "question": "hasRisk",
+            "operator": "gte",
+            "useProfileWarnThreshold": true
+          }
         ]
       }
     },
@@ -99,8 +158,10 @@
       "id": "approve",
       "label": "APPROVE (自動承認)",
       "color": "success",
-      "description": "リスクなし: 自動承認して支払処理へ進む",
-      "condition": { "isDefault": true }
+      "description": "checks に不備がなく、本文にも不審な点がない: 自動承認して支払処理へ進む",
+      "condition": {
+        "isDefault": true
+      }
     }
   ]
 }

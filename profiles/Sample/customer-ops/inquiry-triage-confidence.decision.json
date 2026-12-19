@@ -1,0 +1,129 @@
+{
+  "id": "inquiry-triage-confidence",
+  "name": "Inquiry Triage (confidence routing)",
+  "description": "Picks the owning team for a customer inquiry. When the model is unsure, the top two candidates are close, or they tie, the inquiry goes to a human review queue. If confidence is below 0.8 it is re-judged by jev-latest first.",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.inquiry-triage-confidence",
+  "contextKind": "text",
+  "primaryQuestion": "category",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "choice",
+      "name": "category",
+      "instructions": "Choose the one team that should handle this inquiry first.",
+      "options": [
+        {
+          "value": "billing",
+          "description": "Invoices, payments, refunds, or contract amounts"
+        },
+        {
+          "value": "technical",
+          "description": "Outages, how-to questions, product behavior, or other technical issues"
+        },
+        {
+          "value": "account",
+          "description": "Accounts, permissions, or login"
+        },
+        {
+          "value": "general",
+          "description": "General questions, such as business hours, that a standard answer covers"
+        }
+      ]
+    }
+  ],
+  "escalation": {
+    "model": "jev-latest",
+    "description": "Re-judge with a stronger model when confidence is below 0.8 or the candidates tie",
+    "condition": {
+      "any": [
+        {
+          "question": "category",
+          "field": "confidence",
+          "operator": "lt",
+          "value": 0.8
+        },
+        {
+          "question": "category",
+          "field": "tied",
+          "operator": "gte",
+          "value": 1
+        }
+      ]
+    }
+  },
+  "routes": [
+    {
+      "id": "review",
+      "label": "REVIEW (human check)",
+      "color": "warn",
+      "description": "Still unsure after the second opinion: the top two are close, tied, or confidence is low. A person picks the team.",
+      "condition": {
+        "any": [
+          {
+            "question": "category",
+            "field": "margin",
+            "operator": "lt",
+            "value": 0.2
+          },
+          {
+            "question": "category",
+            "field": "tied",
+            "operator": "gte",
+            "value": 1
+          },
+          {
+            "question": "category",
+            "field": "confidence",
+            "operator": "lt",
+            "value": 0.6
+          }
+        ]
+      }
+    },
+    {
+      "id": "billing-team",
+      "label": "BILLING TEAM",
+      "color": "info",
+      "description": "Send to the billing team's queue.",
+      "condition": {
+        "question": "category",
+        "operator": "eq",
+        "stringValue": "billing"
+      }
+    },
+    {
+      "id": "technical-team",
+      "label": "TECHNICAL TEAM",
+      "color": "info",
+      "description": "Send to the technical support queue.",
+      "condition": {
+        "question": "category",
+        "operator": "eq",
+        "stringValue": "technical"
+      }
+    },
+    {
+      "id": "account-team",
+      "label": "ACCOUNT TEAM",
+      "color": "info",
+      "description": "Send to the account team's queue.",
+      "condition": {
+        "question": "category",
+        "operator": "eq",
+        "stringValue": "account"
+      }
+    },
+    {
+      "id": "general-queue",
+      "label": "GENERAL QUEUE",
+      "color": "success",
+      "description": "Handle with a standard answer or the general queue.",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}
