@@ -988,6 +988,11 @@
             <div class="panel-card">
               <div class="panel-head">
                 <span data-i18n="pipe.subPost">Post-actions</span>
+                <div class="panel-head-actions">
+                  <button id="pipePostApproveAllBtn" class="btn btn-primary btn-sm hidden" type="button" onclick="openBulkApproveModal()">
+                    <span data-i18n="pipe.bulkApproveBtn">Review all &amp; run</span> <span id="pipePostApproveAllCount" class="counter">0</span>
+                  </button>
+                </div>
               </div>
               <div id="pipePostResultsList" class="stack-list"></div>
             </div>
@@ -1245,6 +1250,43 @@
           <button id="confirmModalOkBtn" class="btn btn-danger" type="button" onclick="executeConfirmModal()" data-i18n="confirm.delete">Delete</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Bulk Approval Modal -->
+  <div id="bulkApproveModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'bulkApproveModal')">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3 data-i18n="pipe.bulkApproveTitle">Review pending post-actions</h3>
+        <button class="icon-btn" type="button" onclick="closeModal('bulkApproveModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="bulk-approve-toolbar">
+          <label class="bulk-approve-all"><input id="bulkApproveToggleAll" type="checkbox" checked onchange="toggleBulkApproveAll(this.checked)"> <span data-i18n="pipe.bulkApproveSelectAll">Select all</span></label>
+          <span id="bulkApproveSummary" class="muted small"></span>
+        </div>
+        <div id="bulkApproveList" class="bulk-approve-list"></div>
+        <div class="modal-footer">
+          <button class="btn btn-default" type="button" onclick="closeModal('bulkApproveModal')" data-i18n="common.cancel">Cancel</button>
+          <button id="bulkApproveRunBtn" class="btn btn-primary" type="button" onclick="executeBulkApprove()">Approve &amp; Run</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pipeline Record Detail Modal -->
+  <div id="recordDetailModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'recordDetailModal')">
+    <div class="modal-dialog modal-lg rec-detail-dialog">
+      <div class="modal-head">
+        <div id="recordDetailHead" class="rec-detail-head"></div>
+        <div class="rec-detail-nav">
+          <button class="btn btn-default btn-sm" type="button" onclick="stepPipelineRecordDetail(-1)" title="←">‹</button>
+          <span id="recordDetailPos" class="muted small mono"></span>
+          <button class="btn btn-default btn-sm" type="button" onclick="stepPipelineRecordDetail(1)" title="→">›</button>
+          <button class="icon-btn" type="button" onclick="closeModal('recordDetailModal')">✕</button>
+        </div>
+      </div>
+      <div id="recordDetailBody" class="modal-body"></div>
     </div>
   </div>
 

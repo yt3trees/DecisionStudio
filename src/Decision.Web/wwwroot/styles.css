@@ -2282,6 +2282,49 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 #pipePostResultsList { display: flex; flex-direction: column; gap: 8px; }
 .pipe-post-tree-node { display: flex; flex-direction: column; gap: 8px; }
 .pipe-post-tree-children { display: flex; flex-direction: column; gap: 8px; margin-left: 14px; padding-left: 14px; border-left: 2px solid var(--border-default); }
+.rec-detail-dialog { width: min(1180px, 96vw); max-width: none; }
+.rec-detail-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rec-detail-head h3 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-detail-nav { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.rec-detail-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; height: min(66vh, 760px); }
+@media (max-width: 860px) { .rec-detail-grid { grid-template-columns: 1fr; height: auto; } }
+.rec-detail-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.rec-detail-col:first-child { overflow: hidden; }
+.rec-detail-label { font-size: 12px; font-weight: 600; color: var(--fg-muted); margin-bottom: 6px; }
+.rec-detail-text { white-space: pre-wrap; word-break: break-word; flex: 1; min-height: 0; max-height: none; overflow: auto; margin: 0; }
+.rec-detail-gauge { padding: 10px 12px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-inset); display: flex; flex-direction: column; gap: 6px; }
+.rec-detail-gauge-top { display: flex; justify-content: space-between; align-items: baseline; }
+.rec-detail-gauge-top strong { font-size: 20px; }
+.rec-detail-track { position: relative; height: 8px; border-radius: 4px; background: var(--border-default); }
+.rec-detail-track .fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--accent-fg); }
+.rec-detail-track .mark { position: absolute; top: -4px; bottom: -4px; width: 2px; transform: translateX(-1px); }
+.rec-detail-track .mark.warn { background: var(--warn-fg); }
+.rec-detail-track .mark.thr { background: var(--danger-fg); }
+.rec-detail-answers { display: flex; flex-direction: column; gap: 8px; }
+.rec-detail-criteria { margin-top: 6px; }
+.rec-detail-fields { width: 100%; border-collapse: collapse; font-size: 12px; }
+.rec-detail-fields th, .rec-detail-fields td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border-default); vertical-align: top; word-break: break-word; }
+.rec-detail-fields th { width: 34%; color: var(--fg-muted); font-weight: 500; }
+.rec-detail-after { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.rec-detail-dialog .modal-footer { align-items: center; }
+.rec-detail-dialog .modal-footer > .muted { margin-right: auto; }
+.bulk-approve-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.bulk-approve-all { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.bulk-approve-list { display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow-y: auto; }
+.bulk-approve-item {
+  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; cursor: pointer;
+  border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-inset);
+}
+.bulk-approve-item:has(.bulk-approve-check:checked) { border-color: rgba(210, 153, 34, 0.55); }
+.bulk-approve-check { margin-top: 3px; }
+.bulk-approve-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.bulk-approve-details summary { cursor: pointer; color: var(--fg-muted); margin-top: 2px; }
+.bulk-approve-records { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 6px 0; color: var(--fg-muted); }
+.bulk-approve-rec {
+  font: inherit; color: var(--fg-default); cursor: pointer; padding: 2px 8px;
+  border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-default);
+}
+.bulk-approve-rec:hover { border-color: var(--accent-fg); color: var(--accent-fg); }
 
 /* Pipeline header: split run button, approvals, schedule pill, dirty save */
 .pipeline-workspace .page-actions { flex-wrap: wrap; justify-content: flex-end; align-items: center; }

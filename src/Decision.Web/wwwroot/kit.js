@@ -1308,7 +1308,12 @@
         ${l.review && !run.active && l.count ? `<button type="button" class="kit-pill-btn kit-lane-action" data-lab="${esc(l.id)}">${esc(t('kit.lane.label', { n: l.count }))}</button>` : ''}
       </section>`).join('')}</div>`;
     host.querySelectorAll('.kit-lane').forEach(l => { const b = l.querySelector('.kit-lane-body'); if (b) b.scrollTop = scrolls.get(l.dataset.lane) || 0; });
-    host.querySelectorAll('.kit-bcard[data-idx]').forEach(b => b.addEventListener('click', () => P().selectPipelineRecord(Number(b.dataset.idx))));
+    host.querySelectorAll('.kit-bcard[data-idx]').forEach(b => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.idx);
+      const laneIdx = [...(b.closest('.kit-lane')?.querySelectorAll('.kit-bcard[data-idx]') || [])].map(x => Number(x.dataset.idx));
+      P().selectPipelineRecord(idx);
+      P().openPipelineRecordDetail?.(idx, laneIdx);
+    }));
     host.querySelectorAll('[data-lab]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.lab;
       const idx = recs.map((r, i) => (r.execution?.route === id ? i : -1)).filter(i => i >= 0);

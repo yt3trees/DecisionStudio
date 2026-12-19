@@ -1509,6 +1509,7 @@ output_records = rows`
       <th style="width:136px;">${esc(t('tests.colActions'))}</th>
     </tr>`;
 
+    pState.tableOrder = filtered.map(({ idx }) => idx);
     tbody.innerHTML = filtered.map(({ r, idx }) => {
       const exec = r.execution;
       const checked = pState.selectedRecordIds.has(r.recordId);
@@ -1521,7 +1522,7 @@ output_records = rows`
         .join(' ');
       const statusBadge = r.status === 'ok' ? 'badge-pass' : r.status === 'ready' ? 'badge-info' : 'badge-fail';
 
-      return `<tr class="batch-row-clickable ${selected}" onclick="selectPipelineRecord(${idx})">
+      return `<tr class="batch-row-clickable ${selected}" onclick="openPipelineRecordFromTable(${idx})">
         <td onclick="event.stopPropagation()"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleSelectPipelineRecord('${esc(r.recordId)}', this.checked)" /></td>
         <td class="mono">${r.index}</td>
         <td>${routeHtml}</td>
@@ -1643,6 +1644,142 @@ output_records = rows`
     renderPipelineResultsTable();
     renderRecordTrail();
   }
+
+  /* Record detail: the full input, every answer against its criteria, and where the record went,
+     so a reviewer can check the judgment before approving post-actions. ←/→ walk the same lane. */
+  function openPipelineRecordDetail(idx, laneIdx) {
+    const recs = pState.runResult?.records || [];
+    if (!recs[idx]) return;
+    const route = recs[idx].execution?.route;
+    pState.recordDetail = {
+      idx,
+      list: Array.isArray(laneIdx) && laneIdx.includes(idx)
+        ? laneIdx
+        : recs.map((r, i) => (r.execution?.route === route ? i : -1)).filter(i => i >= 0)
+    };
+    if (!pState.recordDetail.list.includes(idx)) pState.recordDetail.list = [idx];
+    renderPipelineRecordDetail();
+    openModalById('recordDetailModal');
+  }
+
+  // Table rows walk the table as currently filtered, not the route lane.
+  function openPipelineRecordFromTable(idx) {
+    selectPipelineRecord(idx);
+    const order = pState.tableOrder?.includes(idx) ? pState.tableOrder.slice() : null;
+    openPipelineRecordDetail(idx, order);
+  }
+
+  function stepPipelineRecordDetail(delta) {
+    const d = pState.recordDetail;
+    if (!d) return;
+    const pos = d.list.indexOf(d.idx);
+    const next = d.list[pos + delta];
+    if (next == null) return;
+    d.idx = next;
+    selectPipelineRecord(next);
+    renderPipelineRecordDetail();
+  }
+
+  function recordCriteriaHtml(q, a) {
+    if (!q) return '';
+    const hit = cond => cond ? ' is-hit' : '';
+    const probs = a.probabilities || {};
+    const pct = v => v == null ? '' : ` <span class="mono muted">${(Number(v) * 100).toFixed(0)}%</span>`;
+    let items = '';
+    if (q.kind === 'boolean') {
+      const p = Number(a.probability ?? NaN);
+      const yes = Number.isFinite(p) && p >= 0.5;
+      items = `${q.whenTrue ? `<li class="${hit(yes)}"><span class="criteria-key">YES</span>${esc(q.whenTrue)}</li>` : ''}
+        ${q.whenFalse ? `<li class="${hit(Number.isFinite(p) && !yes)}"><span class="criteria-key">NO</span>${esc(q.whenFalse)}</li>` : ''}`;
+    } else if (q.kind === 'choice') {
+      items = (q.options || []).map(o => `<li class="${hit(o.value === a.value)}"><span class="criteria-key mono">${esc(o.value)}</span>${esc(o.description || '')}${pct(probs[o.value])}</li>`).join('');
+    } else if (q.kind === 'score') {
+      items = (q.levels || []).map(l => `<li class="${hit(l.label === a.level)}"><span class="criteria-key mono">${esc(l.label)}</span>${esc(l.description || '')}${pct(probs[l.label])}</li>`).join('');
+    }
+    return `${q.instructions ? `<p class="criteria-q">${esc(q.instructions)}</p>` : ''}${items ? `<ul class="criteria-list">${items}</ul>` : ''}`;
+  }
+
+  function renderPipelineRecordDetail() {
+    const d = pState.recordDetail;
+    const rec = pState.runResult?.records?.[d?.idx];
+    const head = document.getElementById('recordDetailHead');
+    const body = document.getElementById('recordDetailBody');
+    const posEl = document.getElementById('recordDetailPos');
+    if (!rec || !head || !body) return;
+    const ex = rec.execution;
+    const profile = getProfileByKey(ex?.profileKey) || getProfileByKey(pState.pipeline.profileKey);
+    const questions = profile?.questions || [];
+    if (posEl) posEl.textContent = `${d.list.indexOf(d.idx) + 1} / ${d.list.length}`;
+
+    head.innerHTML = `
+      <h3 class="mono">${esc(rec.source || rec.recordId)}</h3>
+      ${ex ? `<span class="badge badge-${esc(ex.routeColor || 'info')}">${esc(ex.routeLabel || ex.route)}</span>` : `<span class="badge badge-fail">${esc(rec.status)}</span>`}`;
+
+    const p = ex?.primaryProbability;
+    const gauge = ex && p != null ? `
+      <div class="rec-detail-gauge">
+        <div class="rec-detail-gauge-top">
+          <span class="mono">${esc(ex.primaryQuestion || profile?.primaryQuestion || '')}</span>
+          <strong class="mono">${Number(p).toFixed(2)}</strong>
+        </div>
+        <div class="rec-detail-track">
+          <i class="fill" style="width:${Math.min(100, Math.max(0, p * 100))}%"></i>
+          <i class="mark warn" style="left:${ex.warnThreshold * 100}%" title="warn ${ex.warnThreshold.toFixed(2)}"></i>
+          <i class="mark thr" style="left:${ex.threshold * 100}%" title="threshold ${ex.threshold.toFixed(2)}"></i>
+        </div>
+        <div class="muted small mono">warn ${ex.warnThreshold.toFixed(2)} · threshold ${ex.threshold.toFixed(2)} · ${esc(ex.mode || '')}${ex.model ? ` · ${esc(ex.model)}` : ''} · ${ex.latencyMs} ms</div>
+      </div>` : '';
+
+    const answers = (ex?.answers || []).map(a => {
+      const q = questions.find(x => x.name === a.name);
+      const itemHtml = typeof renderAnswerItem === 'function' ? renderAnswerItem(a) : `<div class="ans-item mono">${esc(a.name)}</div>`;
+      const crit = recordCriteriaHtml(q, a);
+      return crit ? itemHtml.replace(/<\/div>\s*$/, `<div class="rec-detail-criteria">${crit}</div></div>`) : itemHtml;
+    }).join('');
+
+    const fieldEntries = Object.entries(rec.fields || {}).filter(([k]) => !/^(content|text|body|contextText)$/i.test(k));
+    const fmt = v => v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+    const fields = fieldEntries.length ? `
+      <div class="rec-detail-section">
+        <div class="rec-detail-label">${esc(t('pipe.detailFields'))}</div>
+        <table class="rec-detail-fields">${fieldEntries.map(([k, v]) => `<tr><th class="mono">${esc(k)}</th><td class="mono">${esc(fmt(v))}</td></tr>`).join('')}</table>
+      </div>` : '';
+
+    const trail = ex ? buildRecordTrail(rec) : { steps: [] };
+    const after = trail.steps.filter(s => s.kind === 'script').map(s => {
+      const cls = s.status === 'ok' ? 'badge-pass' : s.status === 'pending_approval' ? 'badge-warn' : s.status === 'skipped' ? '' : 'badge-fail';
+      const st = s.status === 'pending_approval' ? t('pipe.pendingApproval') : String(s.status || '').toUpperCase();
+      return `<li><span>⚙ ${esc(s.title)}</span> <span class="badge ${cls}">${esc(st)}</span></li>`;
+    }).join('');
+
+    body.innerHTML = `
+      <div class="rec-detail-grid">
+        <div class="rec-detail-col">
+          <div class="rec-detail-label">${esc(t('pipe.detailInput'))}${rec.truncated ? ` <span class="badge badge-warn">truncated</span>` : ''}</div>
+          <pre class="code-pre rec-detail-text">${esc(rec.contextText || rec.contextPreview || '')}</pre>
+        </div>
+        <div class="rec-detail-col">
+          ${gauge}
+          ${ex?.errorMessage || rec.note ? `<div class="small" style="color:var(--danger-fg);">${esc(ex?.errorMessage || rec.note)}</div>` : ''}
+          ${answers ? `<div class="rec-detail-section"><div class="rec-detail-label">${esc(t('pipe.detailAnswers'))}</div><div class="rec-detail-answers">${answers}</div></div>` : ''}
+          ${fields}
+          ${after ? `<div class="rec-detail-section"><div class="rec-detail-label">${esc(t('pipe.detailAfter'))}</div><ul class="rec-detail-after">${after}</ul></div>` : ''}
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span class="muted small">${esc(t('pipe.detailKeys'))}</span>
+        ${state?.doc ? `<button class="btn btn-default btn-sm" type="button" onclick="addPipelineRecordAsTest(${d.idx})">${esc(t('pipe.detailAddTest'))}</button>` : ''}
+        <button class="btn btn-default btn-sm" type="button" onclick="closeModal('recordDetailModal')">${esc(t('common.close'))}</button>
+      </div>`;
+  }
+
+  document.addEventListener('keydown', e => {
+    const modal = document.getElementById('recordDetailModal');
+    if (!modal || modal.classList.contains('hidden') || e.isComposing) return;
+    if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); stepPipelineRecordDetail(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); stepPipelineRecordDetail(1); }
+  });
 
   function addPipelineRecordAsTest(idx) {
     const rec = pState.runResult?.records?.[idx];
@@ -2312,7 +2449,7 @@ output_records = rows`
     await executePostActionDirect(pending.action, pending.targetRecords, pending.parentActionId || null);
   }
 
-  async function executePostActionDirect(action, targetRecords, parentActionId = null) {
+  async function executePostActionDirect(action, targetRecords, parentActionId = null, opts = {}) {
     try {
       const res = await api('/api/pipelines/post-action', {
         method: 'POST',
@@ -2337,9 +2474,11 @@ output_records = rows`
         renderPipelineResultsTable();
         renderPostResults();
       }
-      showToast(t('pipe.toastPostOk', { id: action.id, status: res.actionResult.status }));
+      if (!opts.silent) showToast(t('pipe.toastPostOk', { id: action.id, status: res.actionResult.status }));
+      return res.actionResult?.status === 'ok';
     } catch (e) {
-      showToast(e.message, true);
+      if (!opts.silent) showToast(e.message, true);
+      return false;
     }
   }
 
@@ -2423,6 +2562,10 @@ output_records = rows`
     const countEl = document.getElementById('pipelinePendingCount');
     if (countEl) countEl.textContent = String(n);
     btn?.classList.toggle('hidden', n === 0);
+    const bulkBtn = document.getElementById('pipePostApproveAllBtn');
+    const bulkCount = document.getElementById('pipePostApproveAllCount');
+    if (bulkCount) bulkCount.textContent = String(n);
+    bulkBtn?.classList.toggle('hidden', n === 0);
   }
 
   function openPendingApprovals() {
@@ -2436,8 +2579,117 @@ output_records = rows`
   }
 
   function approvePendingPostAction(idx) {
+    const entry = resolvePendingEntry(idx);
+    if (!entry) return;
+    openScriptConfirmModal(entry.action, entry.targets, entry.parentActionId);
+  }
+
+  /* Bulk approval: review every pending post-action in one dialog and run the checked ones in order. */
+  function listPendingEntries() {
+    const results = pState.runResult?.postActionResults || [];
+    const entries = results
+      .map((pr, idx) => pr.status === 'pending_approval' ? resolvePendingEntry(idx) : null)
+      .filter(Boolean);
+    // Configured order (route lanes first, "on complete" last) so summary steps see the copies done.
+    const order = [];
+    const walk = list => (list || []).forEach(a => { order.push(a.id); walk(a.postActions); });
+    walk(pState.pipeline.postActions);
+    const rank = e => {
+      const i = order.indexOf(e.pr.actionId);
+      return (e.action.trigger === 'complete' ? 100000 : 0) + (i < 0 ? 50000 + e.idx : i);
+    };
+    return entries.sort((a, b) => rank(a) - rank(b));
+  }
+
+  function openBulkApproveModal() {
+    const entries = listPendingEntries();
+    if (!entries.length) return;
+    pState.bulkApprove = entries;
+    const list = document.getElementById('bulkApproveList');
+    if (list) {
+      list.innerHTML = entries.map((e, i) => {
+        const { pr, action } = e;
+        const parentAct = e.parentActionId ? findPostActionById(pState.pipeline.postActions || [], e.parentActionId)?.action : null;
+        const ctx = action && findPostActionById(pState.pipeline.postActions || [], pr.actionId)
+          ? postRouteContextHtml(parentAct, action)
+          : `<span class="pipe-post-ctx mono">${esc(pr.trigger)}${pr.routeId ? `=${esc(pr.routeId)}` : ''}</span>`;
+        const allRecs = pState.runResult?.records || [];
+        const idxs = e.targets.map(r => allRecs.indexOf(r)).filter(x => x >= 0);
+        const shown = idxs.slice(0, 80);
+        const ids = idxs;
+        return `
+          <label class="bulk-approve-item">
+            <input type="checkbox" class="bulk-approve-check" data-bulk-idx="${i}" checked onchange="updateBulkApproveSummary()">
+            <div class="bulk-approve-body">
+              ${ctx}
+              <strong>${esc(pr.description || pr.actionId)}</strong>
+              <span class="muted small mono">${esc(action.scriptEngine || 'powershell')} · ${esc(action.executionMode || 'batch')} · ${e.targets.length} record(s)</span>
+              <details class="bulk-approve-details" onclick="event.stopPropagation()">
+                <summary class="small">${esc(t('pipe.bulkApproveDetails'))}</summary>
+                <div class="bulk-approve-records small mono">${shown.map(ri => `<button type="button" class="bulk-approve-rec" title="${esc(allRecs[ri].execution?.routeLabel || '')}" onclick="event.preventDefault(); openPipelineRecordDetail(${ri}, [${idxs.join(',')}])">${esc(allRecs[ri].source || allRecs[ri].recordId)}</button>`).join('')}${ids.length > shown.length ? `<span class="muted">… +${ids.length - shown.length}</span>` : ''}</div>
+                <pre class="code-pre" style="max-height:200px;">${esc(action.script || '')}</pre>
+              </details>
+            </div>
+          </label>`;
+      }).join('');
+    }
+    const all = document.getElementById('bulkApproveToggleAll');
+    if (all) all.checked = true;
+    updateBulkApproveSummary();
+    openModalById('bulkApproveModal');
+  }
+
+  function toggleBulkApproveAll(checked) {
+    document.querySelectorAll('#bulkApproveList .bulk-approve-check').forEach(cb => { cb.checked = checked; });
+    updateBulkApproveSummary();
+  }
+
+  function selectedBulkEntries() {
+    const entries = pState.bulkApprove || [];
+    return [...document.querySelectorAll('#bulkApproveList .bulk-approve-check')]
+      .filter(cb => cb.checked)
+      .map(cb => entries[Number(cb.dataset.bulkIdx)])
+      .filter(Boolean);
+  }
+
+  function updateBulkApproveSummary() {
+    const total = (pState.bulkApprove || []).length;
+    const sel = selectedBulkEntries();
+    const records = sel.reduce((n, e) => n + e.targets.length, 0);
+    const summary = document.getElementById('bulkApproveSummary');
+    if (summary) summary.textContent = t('pipe.bulkApproveSummary', { n: sel.length, total, records });
+    const all = document.getElementById('bulkApproveToggleAll');
+    if (all) {
+      all.checked = sel.length === total;
+      all.indeterminate = sel.length > 0 && sel.length < total;
+    }
+    const btn = document.getElementById('bulkApproveRunBtn');
+    if (btn) {
+      btn.textContent = t('pipe.bulkApproveRun', { n: sel.length });
+      btn.disabled = sel.length === 0;
+    }
+  }
+
+  async function executeBulkApprove() {
+    const sel = selectedBulkEntries();
+    if (!sel.length) return;
+    closeModal('bulkApproveModal');
+    pState.bulkApprove = null;
+    let ok = 0;
+    let failed = 0;
+    for (const e of sel) {
+      // Re-resolve targets from the latest records: an earlier step may have updated them.
+      const idSet = new Set(e.targets.map(r => r.recordId));
+      const targets = (pState.runResult?.records || []).filter(r => idSet.has(r.recordId));
+      const success = await executePostActionDirect(e.action, targets, e.parentActionId, { silent: true });
+      if (success) ok++; else failed++;
+    }
+    showToast(t('pipe.bulkApproveDone', { ok, failed }), failed > 0);
+  }
+
+  function resolvePendingEntry(idx) {
     const pr = pState.runResult?.postActionResults?.[idx];
-    if (!pr) return;
+    if (!pr) return null;
     const found = findPostActionById(pState.pipeline.postActions || [], pr.actionId);
     const configured = found?.action || null;
     const action = configured || {
@@ -2453,7 +2705,7 @@ output_records = rows`
     };
     const idSet = new Set(pr.targetRecordIds || []);
     const targets = (pState.runResult?.records || []).filter(r => idSet.has(r.recordId));
-    openScriptConfirmModal(action, targets, found?.parent?.id || null);
+    return { idx, pr, action, targets, parentActionId: found?.parent?.id || null };
   }
 
   /* Logs */
@@ -5136,6 +5388,7 @@ output_records = rows`
     getProfileByKey,
     renderPipelineResultsTable,
     selectPipelineRecord,
+    openPipelineRecordDetail,
     switchPipelineSubTab
   };
 
@@ -5290,6 +5543,9 @@ output_records = rows`
     toggleSelectPipelineRecord,
     toggleSelectAllFiltered,
     selectPipelineRecord,
+    openPipelineRecordDetail,
+    openPipelineRecordFromTable,
+    stepPipelineRecordDetail,
     addPipelineRecordAsTest,
     rerunSelectedPipelineRecords,
     openChainProfileModal,
@@ -5309,6 +5565,10 @@ output_records = rows`
     runConfiguredPostActionNow,
     executeConfirmedScriptAction,
     approvePendingPostAction,
+    openBulkApproveModal,
+    toggleBulkApproveAll,
+    updateBulkApproveSummary,
+    executeBulkApprove,
     exportPipelineCsv,
     exportPipelineXlsx,
     exportPipelineJson,
