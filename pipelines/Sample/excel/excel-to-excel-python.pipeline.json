@@ -1,0 +1,55 @@
+{
+  "id": "excel-to-excel-python",
+  "name": "Excel→Excel サンプル: 障害報告 Excel 判定 → 判定列付きコピー出力 (Python openpyxl 版)",
+  "description": "Excel→Excel の流れを示すサンプル。samples/bug-triage-excel/inbox の障害報告 Excel (報告一覧シート) を前処理で 1 行 = 1 レコードにし、障害トリアージで行ごとに判定したあと、後続処理で元のブックを samples/bug-triage-excel/output にコピーして、コピーの各行に判定・確率・領域・重大度・判定理由の列を書き込む (元のブックは変更しない)。Python と openpyxl だけで動く (Excel 本体は不要)。",
+  "profileKey": "Sample/engineering/bug-triage-ja",
+  "input": {
+    "sourceType": "folder",
+    "folderPath": "C:\\work\\GenAI\\tool\\Decision\\DecisionStudio\\samples\\bug-triage-excel\\inbox",
+    "searchPattern": "*.xlsx",
+    "excludePattern": "~$*",
+    "includeSubdirectories": false,
+    "expandStructuredFiles": false,
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "python",
+    "script": "# inbox の *.xlsx の「報告一覧」シートを 1 行 = 1 レコードにする (要 openpyxl: pip install openpyxl)。\n# 後続処理で元の行に書き戻せるよう、ファイルパス・シート名・行番号もレコードに入れる。\nimport datetime, glob, os\nfrom openpyxl import load_workbook\n\noutput_records = []\nfor path in sorted(glob.glob(os.path.join(InputFolder, \"*.xlsx\"))):\n    if os.path.basename(path).startswith(\"~$\"):\n        continue\n    wb = load_workbook(path, read_only=True, data_only=True)\n    try:\n        ws = wb[\"報告一覧\"]\n        for r, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):\n            no, title, body, reporter, reported = (list(row) + [None] * 5)[:5]\n            if not (no or title):\n                continue\n            if isinstance(reported, (datetime.date, datetime.datetime)):\n                reported = reported.strftime(\"%Y-%m-%d\")\n            output_records.append({\n                \"source\": os.path.basename(path),\n                \"path\": path,\n                \"sheet\": ws.title,\n                \"row\": r,\n                \"no\": str(no or \"\"),\n                \"title\": str(title or \"\"),\n                \"body\": str(body or \"\"),\n                \"reporter\": str(reporter or \"\"),\n                \"reportedAt\": str(reported or \"\"),\n            })\n    finally:\n        wb.close()\n",
+    "timeoutSec": 120,
+    "contextKind": "text",
+    "contextTemplate": "以下の報告を分類してください。\n\n件名: {{title}}\n報告内容: {{body}}\n報告者: {{reporter}} ({{reportedAt}})"
+  },
+  "stepNotes": {
+    "preprocess": "Excel の行をレコードにする。path / sheet / row は書き戻し用なので消さない",
+    "post": "出力: samples/bug-triage-excel/output/<元の名前>_判定済_python.xlsx"
+  },
+  "postActions": [
+    {
+      "id": "write-judged-copy",
+      "trigger": "complete",
+      "actionType": "script",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "scriptEngine": "python",
+      "script": "# 元のブックを output フォルダにコピーし、コピーの各行に判定列を書き込む (元のブックは変更しない)。\nimport datetime, os, shutil\nfrom collections import defaultdict\nfrom openpyxl import load_workbook\nfrom openpyxl.styles import Font, PatternFill\n\nHEADERS = [\"判定\", \"不具合の確率\", \"領域\", \"重大度\", \"判定理由\", \"判定日時\"]\nFILLS = {\"bug\": \"F8CBAD\", \"triage\": \"FFE699\", \"feature\": \"BDD7EE\"}\nnow = datetime.datetime.now().strftime(\"%Y-%m-%d %H:%M\")\n\n\ndef answer(rec, name):\n    for a in rec.get(\"_answers\") or []:\n        if a.get(\"name\") == name:\n            return a\n    return {}\n\n\nby_file = defaultdict(list)\nfor rec in Records:\n    by_file[rec[\"path\"]].append(rec)\n\nfor src, recs in by_file.items():\n    out_dir = os.path.join(os.path.dirname(os.path.dirname(src)), \"output\")\n    os.makedirs(out_dir, exist_ok=True)\n    dst = os.path.join(out_dir, os.path.splitext(os.path.basename(src))[0] + \"_判定済_python.xlsx\")\n    shutil.copyfile(src, dst)\n\n    wb = load_workbook(dst)\n    ws = wb[recs[0][\"sheet\"]]\n    c0 = ws.max_column + 1\n    for i, h in enumerate(HEADERS):\n        cell = ws.cell(row=1, column=c0 + i, value=h)\n        cell.font = Font(bold=True)\n    for rec in recs:\n        r = int(rec[\"row\"])\n        ws.cell(row=r, column=c0, value=rec.get(\"_routeLabel\"))\n        p = ws.cell(row=r, column=c0 + 1, value=rec.get(\"_primaryProbability\"))\n        p.number_format = \"0%\"\n        ws.cell(row=r, column=c0 + 2, value=answer(rec, \"area\").get(\"value\"))\n        ws.cell(row=r, column=c0 + 3, value=answer(rec, \"severity\").get(\"level\"))\n        ws.cell(row=r, column=c0 + 4, value=answer(rec, \"isBug\").get(\"reason\"))\n        ws.cell(row=r, column=c0 + 5, value=now)\n        color = FILLS.get(rec.get(\"_route\"))\n        if color:\n            ws.cell(row=r, column=c0).fill = PatternFill(\"solid\", fgColor=color)\n    wb.save(dst)\n    print(f\"Wrote {dst} ({len(recs)} rows)\")\n",
+      "timeoutSec": 120,
+      "description": "元のブックのコピーに判定列を書き込んで output フォルダに保存する"
+    }
+  ],
+  "tableConfig": {
+    "hiddenColumns": [
+      "path",
+      "sheet"
+    ],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}
