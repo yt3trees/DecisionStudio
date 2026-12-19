@@ -512,9 +512,13 @@ output_records = rows`
     pState.pipelines = res.pipelines || pState.pipelines;
     if (pState.currentKey && pState.currentKey.startsWith(sourcePath + '/')) {
       pState.currentKey = res.path + pState.currentKey.slice(sourcePath.length);
-      setVal('pipelineKeyInput', pState.currentKey);
-      if (wasDirty) updatePipelineDirtyUi();
-      else markPipelineClean();
+      // The file moved on disk: undo must not bring back the old folder in the key.
+      rebasePipelineHistory(() => {
+        setVal('pipelineKeyInput', pState.currentKey);
+        if (wasDirty) updatePipelineDirtyUi();
+        else markPipelineClean();
+      });
+      renamePipelineHistoryKeys(sourcePath, res.path);
     }
     expandPipelineFolderPath(res.path);
     renderPipelineSelect();
@@ -869,11 +873,22 @@ output_records = rows`
   }
 
   /* Undo / redo: every edit ends in updatePipelineDirtyUi(), so that is where the history records a snapshot.
-     Edits that arrive close together (typing in one field) fold into a single step. Saving keeps the history;
-     loading another pipeline or starting a new draft clears it. */
+     Typing in one text field folds into a single step while the pauses stay short; every other edit is a step
+     of its own. Saving keeps the history; loading another pipeline or starting a new draft clears it. */
   const HISTORY_LIMIT = 100;
-  const HISTORY_MERGE_MS = 800;
-  const pHistory = { undo: [], redo: [], current: null, lastAt: 0, restoring: false };
+  const HISTORY_MERGE_MS = 1000;
+  const pHistory = { undo: [], redo: [], current: null, lastAt: 0, lastField: null, restoring: false };
+
+  function isTextEditTarget(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName === 'INPUT') return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'color', 'range'].includes(el.type);
+    return !!el.closest?.('[contenteditable=""], [contenteditable="true"]');
+  }
+  function focusedTextField() {
+    const el = document.activeElement;
+    return isTextEditTarget(el) ? el : null;
+  }
 
   function historySnapshot() {
     return JSON.stringify({ key: document.getElementById('pipelineKeyInput')?.value.trim() || '', pipeline: pState.pipeline });
@@ -883,19 +898,49 @@ output_records = rows`
     pHistory.redo = [];
     pHistory.current = historySnapshot();
     pHistory.lastAt = 0;
+    pHistory.lastField = null;
     updateHistoryButtons();
+  }
+  /* Runs fn without recording it, then takes the result as the current state: for changes that only reshape
+     the same content (the saved copy coming back from the server). */
+  function rebasePipelineHistory(fn) {
+    const wasRestoring = pHistory.restoring;
+    pHistory.restoring = true;
+    try {
+      fn();
+    } finally {
+      pHistory.restoring = wasRestoring;
+    }
+    if (pHistory.current != null) pHistory.current = historySnapshot();
+    pHistory.lastField = null;
+  }
+  function renamePipelineHistoryKeys(fromFolder, toFolder) {
+    const move = snap => {
+      const data = JSON.parse(snap);
+      if (!data.key.startsWith(fromFolder + '/')) return snap;
+      data.key = toFolder + data.key.slice(fromFolder.length);
+      return JSON.stringify(data);
+    };
+    pHistory.undo = pHistory.undo.map(move);
+    pHistory.redo = pHistory.redo.map(move);
+    // The saved baseline moved with the file too; otherwise undoing every edit would still read as unsaved.
+    if (pState.savedSnapshot) pState.savedSnapshot = move(pState.savedSnapshot);
+    updatePipelineDirtyUi();
   }
   function recordPipelineHistory() {
     if (pHistory.restoring || pHistory.current == null) return;
     const snap = historySnapshot();
     if (snap === pHistory.current) return;
     const now = Date.now();
-    if (!pHistory.undo.length || now - pHistory.lastAt > HISTORY_MERGE_MS) {
+    const field = focusedTextField();
+    const merge = field && field === pHistory.lastField && now - pHistory.lastAt <= HISTORY_MERGE_MS && pHistory.undo.length;
+    if (!merge) {
       pHistory.undo.push(pHistory.current);
       if (pHistory.undo.length > HISTORY_LIMIT) pHistory.undo.shift();
     }
     pHistory.current = snap;
     pHistory.lastAt = now;
+    pHistory.lastField = field;
     pHistory.redo = [];
     updateHistoryButtons();
   }
@@ -913,13 +958,17 @@ output_records = rows`
       if (titleEl) titleEl.textContent = pState.pipeline.name || t('pipe.draftOption');
       applyPipelineSelection();
       renderPipelineFlowDiagram();
+      renderPipelineResultsTable();
       updatePipelineDirtyUi();
       window.renderChatContext?.();
     } finally {
       pHistory.restoring = false;
     }
-    pHistory.current = snap;
+    // Re-read rather than reuse snap: re-rendering the form can normalise values (sizes in KB, for example),
+    // and a stale baseline would make the next sync look like a new edit and wipe the redo stack.
+    pHistory.current = historySnapshot();
     pHistory.lastAt = 0;
+    pHistory.lastField = null;
     updateHistoryButtons();
   }
   function undoPipelineEdit() {
@@ -945,11 +994,14 @@ output_records = rows`
     const isUndo = key === 'z' && !ev.shiftKey;
     const isRedo = key === 'y' || (key === 'z' && ev.shiftKey);
     if (!isUndo && !isRedo) return;
+    // Not offsetParent: the full-screen canvas is position: fixed, which makes offsetParent null.
+    if (document.getElementById('pipelineWorkspace')?.classList.contains('hidden')) return;
     const studio = document.getElementById('pipeStudio');
-    if (!studio || !studio.offsetParent) return;
+    if (!studio || !studio.getClientRects().length) return;
     if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
-    // Text fields keep their own native undo while they have focus.
-    if (ev.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    // Text fields keep their own native undo while they have focus. Checkboxes, selects and buttons have none,
+    // so the pipeline history handles Ctrl+Z right after toggling one in the inspector.
+    if (isTextEditTarget(ev.target)) return;
     ev.preventDefault();
     if (isUndo) undoPipelineEdit(); else redoPipelineEdit();
   });
@@ -1172,9 +1224,12 @@ output_records = rows`
       pState.pipelines = res.pipelines || [];
       pState.currentKey = res.document.pipelineKey;
       pState.pipeline = res.document.pipeline;
-      renderPipelineSelect();
-      renderPipelineForm();
-      markPipelineClean();
+      // The server sends back its normalised copy: that is the same edit state, not a new step to undo.
+      rebasePipelineHistory(() => {
+        renderPipelineSelect();
+        renderPipelineForm();
+        markPipelineClean();
+      });
       showToast(t('pipe.toastSaved', { key: pState.currentKey }));
       if (res.warnings?.length) {
         showToast(res.warnings[0], true);
@@ -1705,6 +1760,7 @@ output_records = rows`
     pState.pipeline.tableConfig = pState.pipeline.tableConfig || {};
     pState.pipeline.tableConfig.hiddenColumns = Array.from(pState.hiddenColumns);
     renderPipelineResultsTable();
+    updatePipelineDirtyUi();
   }
 
   function toggleSelectPipelineRecord(recordId, checked) {
@@ -7001,6 +7057,9 @@ output_records = rows`
       });
       applyPipelineSelection();
       updatePipelineDirtyUi();
+      // A new pipeline starts its own history, as a new draft does: undoing into the previous pipeline's
+      // content under the new key would mix the two.
+      if (isNew) resetPipelineHistory();
       ensurePipelineProfilesLoaded();
       window.renderChatContext?.();
     }
