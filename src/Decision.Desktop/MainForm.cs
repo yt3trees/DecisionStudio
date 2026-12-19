@@ -117,11 +117,6 @@ internal sealed class MainForm : Form
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.Settings.AreDevToolsEnabled = Debugger.IsAttached || _args.Contains("--devtools");
-        core.DocumentTitleChanged += (_, _) =>
-        {
-            var title = core.DocumentTitle;
-            Text = string.IsNullOrWhiteSpace(title) || title.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? AppTitle : title;
-        };
         core.NewWindowRequested += (_, args) =>
         {
             args.Handled = true;
