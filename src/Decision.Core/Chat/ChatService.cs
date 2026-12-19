@@ -458,6 +458,10 @@ public sealed class ChatService
           tells an agent calling the profile what to do next; profile.onErrorAction (default stop) applies when the
           judgement fails. For profiles used by agents, set agentAction on every route and write the route
           description as the instruction the agent should follow.
+        - Memos: question.note and route.note on profiles, pipeline.stepNotes { input, preprocess, decision, post }
+          and postAction.note on pipelines are notes for people (rationale, owners, caveats). They never reach the
+          model or the result. Keep existing memos when proposing changes; when asked to annotate, write them there
+          instead of in instructions or route descriptions.
         - Decision engine: model ids starting with "jev-" run on TypeSafe Jev, "openai:<model>" on OpenAI,
           "foundry:<deployment>" on Microsoft Foundry (decision models only: OpenAI uses the Decisions API with
           gpt-6-luna, Foundry a Microsoft-Decision-1.1 deployment; chat models do not work; choice questions need

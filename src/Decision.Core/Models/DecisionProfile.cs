@@ -104,6 +104,11 @@ public sealed class DecisionQuestionDef
 
     [JsonPropertyName("levels")]
     public List<DecisionLevelDef>? Levels { get; set; }
+
+    /// <summary>Free-text memo for people editing the profile. Never sent to a model or returned on results.</summary>
+    [JsonPropertyName("note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; set; }
 }
 
 public sealed class DecisionOptionDef
@@ -148,6 +153,11 @@ public sealed class DecisionRouteDef
 
     [JsonPropertyName("condition")]
     public DecisionRouteCondition Condition { get; set; } = new();
+
+    /// <summary>Free-text memo for people editing the profile. Never sent to a model or returned on results.</summary>
+    [JsonPropertyName("note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; set; }
 }
 
 /// <summary>The actions a route can tell a calling agent to take.</summary>

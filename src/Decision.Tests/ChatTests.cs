@@ -105,6 +105,77 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public async Task Memos_RoundTripThroughStoresAndProposals_AndStayOutWhenEmpty()
+    {
+        // Profile: question.note and route.note survive save / load; an empty memo is not written.
+        var profileStore = new DecisionProfileStore(ProfilesDir);
+        var profile = new DecisionProfile
+        {
+            Id = "memo",
+            Name = "Memo",
+            PrimaryQuestion = "isRisky",
+            Questions = [new DecisionQuestionDef { Kind = "boolean", Name = "isRisky", Instructions = "Is it risky?", Note = "Owner: QA team" }],
+            Routes =
+            [
+                new DecisionRouteDef { Id = "stop", Label = "STOP", Note = "Agreed in the 12/1 review", Condition = new DecisionRouteCondition { Question = "isRisky", Operator = "gte", UseProfileThreshold = true } },
+                new DecisionRouteDef { Id = "go", Label = "GO", Condition = new DecisionRouteCondition { IsDefault = true } }
+            ]
+        };
+        profileStore.SaveProfile("memo/memo", profile);
+        var loaded = profileStore.GetProfile("memo/memo")!.Profile;
+        Assert.Equal("Owner: QA team", loaded.Questions[0].Note);
+        Assert.Equal("Agreed in the 12/1 review", loaded.Routes[0].Note);
+        Assert.Null(loaded.Routes[1].Note);
+        var profileJson = File.ReadAllText(Directory.GetFiles(ProfilesDir, "*.decision.json", SearchOption.AllDirectories).Single());
+        Assert.Equal(2, CountOccurrences(profileJson, "\"note\""));
+
+        // Pipeline: stepNotes and postAction.note (nested too) survive save / load.
+        var pipelineStore = new PipelineStore(Path.Combine(_tempDirectory, "pipelines"));
+        var pipeline = new PipelineDefinition
+        {
+            Id = "memo-pipe",
+            Name = "Memo pipe",
+            ProfileKey = "memo/memo",
+            StepNotes = new PipelineStepNotes { Input = "Shared folder of the design team", Decision = "Threshold tuned on 50 samples" },
+            PostActions =
+            [
+                new PipelinePostActionDef
+                {
+                    Id = "chain", ActionType = "profile", TargetProfileKey = "memo/memo", Note = "Second opinion",
+                    PostActions = [new PipelinePostActionDef { Id = "csv", ActionType = "script", Note = "Writes to C:\\temp" }]
+                }
+            ]
+        };
+        pipelineStore.SavePipeline("ops/memo-pipe", pipeline);
+        var loadedPipe = pipelineStore.GetPipeline("ops/memo-pipe")!.Pipeline;
+        Assert.Equal("Shared folder of the design team", loadedPipe.StepNotes!.Input);
+        Assert.Null(loadedPipe.StepNotes.Preprocess);
+        Assert.Equal("Threshold tuned on 50 samples", loadedPipe.StepNotes.Decision);
+        Assert.Equal("Second opinion", loadedPipe.PostActions[0].Note);
+        Assert.Equal("Writes to C:\\temp", loadedPipe.PostActions[0].PostActions[0].Note);
+
+        var bare = JsonSerializer.Serialize(new PipelineDefinition { Id = "bare", PostActions = [new PipelinePostActionDef { Id = "a" }] });
+        Assert.DoesNotContain("stepNotes", bare);
+        Assert.DoesNotContain("\"note\"", bare);
+
+        // Chat proposals accept drafts with memos (the GUI applies the draft as sent).
+        var host = CreateHost(chatMode: true);
+        var draft = JsonSerializer.SerializeToNode(DraftProfile())!.AsObject();
+        draft["questions"]![0]!["note"] = "memo for people";
+        var propose = await SendAsync(host, Call("propose_decision_profile", new { profileKey = "risk/memo-draft", profile = draft, testSuite = DraftSuite(), summary = "memo" }));
+        Assert.False(propose.GetProperty("result").GetProperty("isError").GetBoolean());
+        var pipeRes = await SendAsync(host, Call("propose_decision_pipeline", new { pipelineKey = "ops/memo", pipeline, summary = "memo" }));
+        Assert.False(pipeRes.GetProperty("result").GetProperty("isError").GetBoolean());
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        for (var i = text.IndexOf(value, StringComparison.Ordinal); i >= 0; i = text.IndexOf(value, i + value.Length, StringComparison.Ordinal)) count++;
+        return count;
+    }
+
+    [Fact]
     public async Task ProposePipelineAndTryInput_ValidateWithoutWritingFiles()
     {
         var host = CreateHost(chatMode: true);

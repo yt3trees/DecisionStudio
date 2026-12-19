@@ -3064,6 +3064,11 @@ function renderFlowDiagram() {
   const textX = compact ? 40 : 54;
   const label = (x, y, width, value, color = fc.text, size = 13, weight = 550) =>
     `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${color}" data-fit="${width}">${esc(value)}</text>`;
+  function memoMark(width, note) {
+    if (!String(note || '').trim()) return '';
+    return `<text class="flow-memo-mark" x="${width - 10}" y="16" font-size="12" text-anchor="end" fill="${(colorMap.warn || info).text}">✎<title>${esc(note)}</title></text>`;
+  }
+
   function node(key, x, y, width, height, heading, detail, content, tone) {
     details.set(key, { heading, detail });
     return `<g class="svg-node" data-node="${key}" transform="translate(${x} ${y})" role="button" tabindex="0"
@@ -3117,9 +3122,10 @@ function renderFlowDiagram() {
     const thX = textX + barW * (idx === activeQuestion && reason?.gauge ? reason.gauge.target : th);
     const heading = `${q.name} (${kind})${valueText ? ' · ' + valueText : ''}`;
     const role = activeQuestions.includes(idx) ? t('flow.deciding') : routes.some(r => !r.condition?.isDefault && conditionQuestions(r.condition).some(n => questionIndex(n) === idx)) ? '' : t('flow.reference');
-    const detail = [role, isPrimary ? t('flow.primaryQuestion') : '', q.instructions].filter(Boolean).join(' · ');
+    const detail = [role, isPrimary ? t('flow.primaryQuestion') : '', q.instructions, q.note ? `✎ ${q.note}` : ''].filter(Boolean).join(' · ');
     out += node(`q${idx}`, qX, y, qW, rowH, heading, detail,
       icon(kind, kindStyle)
+      + memoMark(qW, q.note)
       + label(textX, 23, barW, q.name)
       + label(textX, 43, barW, [valueText || kind, role].filter(Boolean).join(' · '), kindStyle.text, 12, 550)
       + `<rect x="${textX}" y="52" width="${barW}" height="3" rx="1.5" fill="${fc.track}"/>
@@ -3147,8 +3153,9 @@ function renderFlowDiagram() {
       ? condDesc.slice(primary.length).trim()
       : condDesc;
     out += node(`r${idx}`, rX, y, rW, rowH,
-      heading, `${condDesc} · ${r.description || r.id}`,
-      `<text x="${textX / 2}" y="39" font-size="14" font-weight="650" text-anchor="middle" fill="${active ? c.text : fc.muted}">${idx + 1}</text>`
+      heading, `${condDesc} · ${r.description || r.id}${r.note ? ` · ✎ ${r.note}` : ''}`,
+      memoMark(rW, r.note)
+      + `<text x="${textX / 2}" y="39" font-size="14" font-weight="650" text-anchor="middle" fill="${active ? c.text : fc.muted}">${idx + 1}</text>`
       + (state.flowDetailed ? label(12, 79, rW - 24, r.description || r.id, fc.soft, 12, 400) : '')
       + label(textX, 29, rW - textX - 10, heading, active ? c.text : fc.soft)
       + label(textX, 48, rW - textX - 10, condition, fc.muted, 12, 400), active ? c : null);
@@ -3717,6 +3724,10 @@ function renderQuestionsEditor() {
           </label>
         </div>
         ${detailHtml}
+        <label class="field memo-field" style="margin-top:10px;">
+          <span>${esc(t('memo.label'))} <span class="field-key">note</span></span>
+          <textarea class="input" rows="2" placeholder="${esc(t('memo.ph'))}" oninput="updateProfileNote('questions', ${i}, this.value)">${esc(q.note || '')}</textarea>
+        </label>
       </div>
     `;
   }).join('');
@@ -3739,6 +3750,16 @@ function updateQuestionName(idx, newName) {
   renderPrimaryQuestionSelect();
   renderRoutesEditor();
   renderProfileHeader();
+  renderFlowDiagram();
+}
+
+/** Memos (note) on questions and routes: display only, never sent to the model. Cleared text removes the key. */
+function updateProfileNote(listName, idx, val) {
+  const item = state.doc?.profile?.[listName]?.[idx];
+  if (!item) return;
+  if (String(val).trim()) item.note = val;
+  else delete item.note;
+  markDirty(true);
   renderFlowDiagram();
 }
 
@@ -4233,6 +4254,10 @@ function renderRoutesEditor() {
             <select class="input" onchange="updateRouteAgentAction(${i}, this.value)">
               ${agentActionOptions(r.agentAction, t('routes.agentActionNone'))}
             </select>
+          </label>
+          <label class="field full memo-field">
+            <span>${esc(t('memo.label'))} <span class="field-key">note</span></span>
+            <textarea class="input" rows="2" placeholder="${esc(t('memo.ph'))}" oninput="updateProfileNote('routes', ${i}, this.value)">${esc(r.note || '')}</textarea>
           </label>
         </div>
         ${customCondHtml}
@@ -5363,6 +5388,30 @@ function renderBatchFilterChips() {
 }
 
 window.addEventListener('DOMContentLoaded', init);
+// Pinned STEP headings: each card tells its question / route headers how far down to stick,
+// and a heading gets a bottom rule once it is actually stuck to the top.
+window.addEventListener('DOMContentLoaded', () => {
+  const heads = document.querySelectorAll('.editor-grid > .panel-card > .panel-head');
+  const grid = document.querySelector('.editor-grid');
+  const syncPad = () => {
+    const ws = grid?.closest('.workspace');
+    if (ws) grid.style.setProperty('--ws-pad-top', getComputedStyle(ws).paddingTop);
+  };
+  syncPad();
+  window.addEventListener('resize', syncPad);
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(entries => {
+      for (const e of entries) e.target.parentElement?.style.setProperty('--step-head-h', `${Math.ceil(e.target.getBoundingClientRect().height)}px`);
+    });
+    heads.forEach(h => ro.observe(h));
+  }
+  const markStuck = () => heads.forEach(h => {
+    const card = h.parentElement.getBoundingClientRect();
+    const top = h.getBoundingClientRect().top;
+    h.classList.toggle('is-stuck', top - card.top > 1 && card.bottom > top + h.offsetHeight);
+  });
+  document.addEventListener('scroll', markStuck, { capture: true, passive: true });
+});
 window.addEventListener('DOMContentLoaded', () => {
   setupTheme();
   setupLanguageSwitch();

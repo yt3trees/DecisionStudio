@@ -857,6 +857,13 @@ public sealed class McpServerHost
                 example = "{ \"id\": \"block\", \"label\": \"BLOCK\", \"color\": \"danger\", \"description\": \"Do not run; explain the risk to the user\", \"agentAction\": \"stop\", \"condition\": { ... } }",
                 authoring = "For a profile meant for agents, set agentAction on every route (save_decision_profile warns when only some routes have it) and write routeDescription as the instruction the agent should follow or show. Typical mapping: danger -> stop, warn -> ask_human, success -> proceed."
             },
+            memos = new
+            {
+                overview = "Optional free-text memos for people editing the files. They are display only: never sent to a decision model, never returned on results, and never change routing or runs.",
+                profile = "question.note and route.note (shown on the Edit tab cards and as a pen mark on the flow diagram). Do not confuse route.note with route.description, which is returned to agents as routeDescription.",
+                pipeline = "pipeline.stepNotes { input, preprocess, decision, post } for the fixed steps, and postAction.note on each post-process action (also inside nested postActions). The flow canvas shows them under the nodes.",
+                authoring = "Keep memos short. Put rationale, owners, open questions or caveats there instead of in instructions, descriptions or templates. Omit the key when empty."
+            },
             decisionEngines = new
             {
                 overview = "profile.model selects the engine: ids starting with 'jev-' (jev-latest, jev-preview, jev-1.16.0, or any other published version such as jev-1.17.0) run on TypeSafe Jev; 'openai:<model>' (openai:gpt-6-luna) runs on the OpenAI Decisions API; 'foundry:<deployment>' runs on a Microsoft-Decision deployment in Microsoft Foundry; any other id runs on the GitHub Copilot decisions API; a blank model follows the user's Settings -> Decision engine (Copilot by default).",
@@ -893,7 +900,7 @@ public sealed class McpServerHost
                 {
                     variables = "$InputFolder, $InputFiles, $InputRecords (Python: InputFolder, InputFiles, InputRecords, assign output_records = [...])",
                     output = "Emit PSCustomObject / dict objects. Use {{fieldName}} placeholders in preprocess.contextTemplate so only minimal fields are sent to the AI.",
-                    postActions = "trigger: 'route' | 'complete', actionType: 'none' | 'profile' | 'script', executionMode: 'batch' | 'per-item'. Scripts default to requireConfirmation=true.",
+                    postActions = "trigger: 'route' | 'complete', actionType: 'none' | 'profile' | 'script', executionMode: 'batch' | 'per-item'. Scripts default to requireConfirmation=true. Optional note is a memo shown on the canvas (see memos).",
                     concurrency = $"Optional top-level integer: how many records the decision step (and chained profiles) judge at the same time. Omit for the default ({PipelineConcurrency.Default}); clamped to 1..{PipelineConcurrency.Max}. Raise it for large batches on fast decision models such as Jev; lower it when the decision API returns rateLimited errors. Records stay in input order in the saved run."
                 },
                 samplePipeline = new

@@ -170,6 +170,15 @@ AI エージェントから呼ぶプロファイルでは、各ルートに `age
 - ルートの `description` は結果の `routeDescription` に返り、エージェントがユーザーに見せる指示になる
 - 結果を受け取ったエージェントは、`inputWarnings` があれば入力を直して呼び直し、なければ `agentAction` に従う
 
+### 編集者向けのメモ (`note` / `stepNotes`)
+
+設問・ルート・パイプラインの各ステップと後続処理には、編集する人向けのメモを書けます。メモは判定モデルに渡らず、判定結果にも返らず、ルートや実行に影響しません。
+
+- プロファイル: `questions[].note` と `routes[].note` (GUI では編集画面の設問カード・ルートカード。フロー図には ✎ が付く)
+- パイプライン: `stepNotes` (`input` / `preprocess` / `decision` / `post`) と、`postActions[].note` (入れ子の `postActions` も同じ)。フロー図ではノードの下に表示される
+- `routes[].description` はエージェントに `routeDescription` として返る指示文なので、背景や判断理由、担当者、未決事項はメモに書き分ける
+- 空のときはキーごと省略する
+
 ### 迷った回答を上位モデルに回す (`escalation`)
 
 プロファイルに `escalation` を書くと、1 回目の回答が `condition` を満たしたときだけ `model` で同じ設問を判定し直し、その回答でルートを決めます (GUI では編集画面の STEP 4)。

@@ -37,6 +37,31 @@ public sealed class PipelineDefinition
     /// </summary>
     [JsonPropertyName("concurrency")]
     public int? Concurrency { get; set; }
+
+    /// <summary>Free-text memos for the input, preprocess, decision and post-process steps. Never sent to a model.</summary>
+    [JsonPropertyName("stepNotes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PipelineStepNotes? StepNotes { get; set; }
+}
+
+/// <summary>Memos people leave on the pipeline's fixed steps. Display only: the run ignores them.</summary>
+public sealed class PipelineStepNotes
+{
+    [JsonPropertyName("input")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Input { get; set; }
+
+    [JsonPropertyName("preprocess")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Preprocess { get; set; }
+
+    [JsonPropertyName("decision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Decision { get; set; }
+
+    [JsonPropertyName("post")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Post { get; set; }
 }
 
 /// <summary>Bounds for judging pipeline records in parallel.</summary>
@@ -163,6 +188,11 @@ public sealed class PipelinePostActionDef
 
     [JsonPropertyName("description")]
     public string? Description { get; set; }
+
+    /// <summary>Free-text memo shown on the flow. Display only: never run or sent to a model.</summary>
+    [JsonPropertyName("note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; set; }
 
     [JsonPropertyName("postActions")]
     public List<PipelinePostActionDef> PostActions { get; set; } = [];

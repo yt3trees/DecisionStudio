@@ -2314,6 +2314,10 @@ output_records = rows`
               <span>${esc(t('pipe.descLabel'))}</span>
               <input class="input input-sm" value="${esc(act.description || '')}" placeholder="${esc(t('pipe.postDescPh'))}" oninput="updatePostActionField('${jsAttr(safePath)}', 'description', this.value)" />
             </label>
+            <label class="field pipe-memo-field">
+              <span>${esc(t('memo.label'))} <span class="field-key">note</span></span>
+              <textarea class="input input-sm" rows="2" placeholder="${esc(t('memo.ph'))}" oninput="updatePostActionNote('${jsAttr(safePath)}', this.value)">${esc(act.note || '')}</textarea>
+            </label>
             ${actType === 'profile' ? `
               <div class="${insp ? 'pipe-insp-stack' : 'form-grid-2'}">
                 <label class="field">
@@ -2523,6 +2527,59 @@ output_records = rows`
     renderPipelineFlowDiagram();
     updateStepperBadges();
     updatePipelineDirtyUi();
+  }
+
+  /** Memo edits only touch the model and the canvas, so the textarea keeps focus while typing. */
+  function updatePostActionNote(path, val) {
+    const act = getActionByPath(path);
+    if (!act) return;
+    if (String(val).trim()) act.note = val;
+    else delete act.note;
+    renderPipelineCanvas();
+    updatePipelineDirtyUi();
+  }
+
+  function stepNoteOf(step) {
+    return pState.pipeline?.stepNotes?.[step] || '';
+  }
+
+  function setPipelineStepNote(step, val) {
+    const p = pState.pipeline;
+    if (!p) return;
+    const notes = { ...(p.stepNotes || {}) };
+    if (String(val).trim()) notes[step] = val;
+    else delete notes[step];
+    if (Object.keys(notes).length) p.stepNotes = notes;
+    else delete p.stepNotes;
+    renderPipelineCanvas();
+    updatePipelineDirtyUi();
+  }
+
+  /** Puts a memo field at the top of each step card (STEP 1-4) and fills it from the pipeline. */
+  function renderStepNoteFields() {
+    for (const step of ['input', 'preprocess', 'decision', 'post']) {
+      const body = document.querySelector(`.pipe-acc-card[data-acc-step="${step}"] > .pipe-acc-body`);
+      if (!body) continue;
+      let ta = body.querySelector(':scope > .pipe-memo-field textarea');
+      if (!ta) {
+        const label = document.createElement('label');
+        label.className = 'field pipe-memo-field';
+        label.innerHTML = `<span>${esc(t('memo.label'))} <span class="field-key">stepNotes.${step}</span></span>
+          <textarea class="input input-sm" rows="2" data-step-note="${step}" placeholder="${esc(t('memo.ph'))}"></textarea>`;
+        body.prepend(label);
+        ta = label.querySelector('textarea');
+        ta.addEventListener('input', () => setPipelineStepNote(step, ta.value));
+      }
+      if (document.activeElement !== ta) ta.value = stepNoteOf(step);
+      // On the canvas, STEP 4's card also hosts a selected action or route: show the step memo only for the step itself.
+      const own = pState.view !== 'canvas' || step !== 'post' || pState.sel?.kind === 'step';
+      ta.closest('.pipe-memo-field').classList.toggle('hidden', !own);
+    }
+  }
+
+  function memoHtml(note) {
+    const text = String(note || '').trim();
+    return text ? `<span class="pc-memo" title="${esc(text)}">${esc(text)}</span>` : '';
   }
 
   function runConfiguredPostActionNow(path) {
@@ -3135,6 +3192,7 @@ output_records = rows`
             ${cnt != null ? `<span class="pc-count">${esc(t('pipe.recordsCountUnit', { n: cnt }))}</span>` : ''}
           </div>
           ${r?.description ? `<p class="muted small">${esc(r.description)}</p>` : ''}
+          ${r?.note ? `<div class="pipe-memo-readonly"><span class="pipe-insp-sub">${esc(t('memo.profileRoute'))}</span><p class="small">${esc(r.note)}</p></div>` : ''}
           <div class="pipe-insp-sub">${esc(t('pipe.inspLaneActions'))}</div>
           ${lane.length
             ? `<div class="pipe-insp-lane">${lane.map(({ a, path }) => `
@@ -3197,6 +3255,7 @@ output_records = rows`
         <span class="pc-node-title">${esc(title)}</span>
         ${sub ? `<span class="pc-node-sub">${esc(sub)}</span>` : ''}
         ${opts.meta ? `<span class="pc-node-meta">${opts.meta}</span>` : ''}
+        ${memoHtml(stepNoteOf(step))}
         ${canvasIssueDot(opts.issue)}
       </button>`;
   }
@@ -3264,6 +3323,7 @@ output_records = rows`
           <span class="pc-node-title">${esc(nodeTitleFor(act))}</span>
           ${act.description ? `<span class="pc-node-sub">${esc(act.description)}</span>` : ''}
           ${metas.length ? `<span class="pc-node-meta">${metas.join('')}</span>` : ''}
+          ${memoHtml(act.note)}
           ${canvasIssueDot(ctx.issues.get(key))}
         </button>
         ${below}
@@ -3301,6 +3361,7 @@ output_records = rows`
       return `<button type="button" class="pc-route ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('route', '${jsAttr(esc(prefix))}', '${jsAttr(esc(r.id))}')">
         <span class="badge badge-${esc(r.color || 'info')}">${esc(r.label || r.id)}</span>
         ${cnt != null ? `<span class="pc-count ${cnt ? '' : 'is-zero'}">${esc(t('pipe.recordsCountUnit', { n: cnt }))}</span>` : ''}
+        ${r.note ? `<span class="pc-memo-mark" title="${esc(r.note)}">✎</span>` : ''}
       </button>`;
     };
 
@@ -3323,6 +3384,7 @@ output_records = rows`
               <button type="button" class="pc-chip-main" onclick="selectPipelineNode('route', '${jsAttr(esc(prefix))}', '${jsAttr(esc(r.id))}')">
                 <span class="pc-chip-dot" style="background:${LANE_COLOR[r.color] || 'var(--fg-muted)'}"></span>
                 <span class="pc-chip-label">${esc(r.label || r.id)}</span>
+                ${r.note ? `<span class="pc-memo-mark" title="${esc(r.note)}">✎</span>` : ''}
                 <span class="pc-chip-state">${cnt != null ? esc(String(cnt)) : esc(logOnly)}</span>
               </button>
               <button type="button" class="pc-chip-add" title="${esc(t('pipe.cvAdd'))}" onclick="addPipelinePostActionForRoute('route', '${jsAttr(esc(r.id))}', '${jsAttr(esc(prefix))}', 'script')">+</button>
@@ -3418,6 +3480,7 @@ output_records = rows`
           <span class="pc-node-kicker">${esc(t('pipe.cvEntered'))}</span>
           <span class="pc-node-title">${esc(nodeTitleFor(rootAct))}</span>
           ${rootAct.description ? `<span class="pc-node-sub">${esc(rootAct.description)}</span>` : ''}
+          ${memoHtml(rootAct.note)}
         </button>
         ${wireHtml('', 'is-fan-in')}
       </div>`;
@@ -3427,6 +3490,7 @@ output_records = rows`
 
     host.innerHTML = html;
     host.style.zoom = String(pState.zoom);
+    renderStepNoteFields();
     // Keep the trunk centred until the user scrolls the canvas themselves (profiles load later and widen it).
     if (pState.centerPending) {
       const scroll = document.getElementById('pipeCanvasScroll');
@@ -6994,6 +7058,7 @@ output_records = rows`
     loadSavedPipelineRun,
     togglePipelineFlowCard,
     renderPipelineFlowDiagram,
+    updatePostActionNote,
     scrollToPipelineStep,
     setPipelineSourceType,
     browsePipelineFolder,
