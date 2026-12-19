@@ -716,4 +716,25 @@ public sealed class PipelineEngineTests : IDisposable
             }
         ]
     };
+
+    [Fact]
+    public async Task ScriptExecutionService_CheckSyntaxAsync_ValidatesPowerShell()
+    {
+        var svc = new ScriptExecutionService();
+
+        var ok = await svc.CheckSyntaxAsync("powershell", """
+            if ($Records.Count -eq 0) { return }
+            $Records | ForEach-Object { Write-Output $_.source }
+            """);
+        Assert.True(ok.Valid);
+        Assert.Empty(ok.Errors);
+
+        var broken = await svc.CheckSyntaxAsync("powershell", """
+            if ($Records.Count -eq 0) {
+                Write-Output "missing closing brace"
+            """);
+        Assert.False(broken.Valid);
+        Assert.NotEmpty(broken.Errors);
+        Assert.All(broken.Errors, e => Assert.True(e.Line >= 1));
+    }
 }

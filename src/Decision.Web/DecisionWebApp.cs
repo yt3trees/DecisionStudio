@@ -905,6 +905,75 @@ namespace Decision.Web
                 }
             });
 
+            api.MapPost("/pipelines/script-check", async (ScriptCheckRequest req, ScriptExecutionService scriptService, CancellationToken ct) =>
+            {
+                var res = await scriptService.CheckSyntaxAsync(req.Engine ?? "powershell", req.Script ?? string.Empty, 15, ct);
+                return Results.Ok(res);
+            });
+
+            api.MapPost("/pipelines/script-test", async (ScriptTestRequest req, ScriptExecutionService scriptService, CancellationToken ct) =>
+            {
+                var engine = string.IsNullOrWhiteSpace(req.Engine) ? "powershell" : req.Engine;
+                var script = req.Script ?? string.Empty;
+                var syntax = await scriptService.CheckSyntaxAsync(engine, script, 15, ct);
+                if (!syntax.Valid)
+                {
+                    return Results.Ok(new
+                    {
+                        success = false,
+                        exitCode = -1,
+                        durationMs = syntax.DurationMs,
+                        syntaxErrors = syntax.Errors,
+                        errorMessage = syntax.ErrorMessage ?? (syntax.Errors.Count > 0 ? $"Line {syntax.Errors[0].Line}: {syntax.Errors[0].Message}" : "Syntax error."),
+                        logs = Array.Empty<string>(),
+                        stdout = string.Empty,
+                        recordsCount = 0,
+                        sampleRecords = Array.Empty<object>()
+                    });
+                }
+
+                var isPre = string.Equals(req.Kind, "preprocess", StringComparison.OrdinalIgnoreCase);
+                var timeout = Math.Clamp(req.TimeoutSec ?? 30, 5, 120);
+                var records = req.Records ?? [];
+                ScriptRunOutput runOut;
+                if (isPre)
+                {
+                    runOut = await scriptService.RunPreprocessAsync(
+                        engine,
+                        script,
+                        inputFolder: req.InputFolder,
+                        inputFiles: req.InputFiles,
+                        inputRecords: records,
+                        timeoutSec: timeout,
+                        cancellationToken: ct);
+                }
+                else
+                {
+                    var payload = string.Equals(req.ExecutionMode, "per-item", StringComparison.OrdinalIgnoreCase)
+                        ? records.Take(1).ToList()
+                        : records;
+                    runOut = await scriptService.RunPostActionAsync(
+                        engine,
+                        script,
+                        payload,
+                        timeoutSec: timeout,
+                        cancellationToken: ct);
+                }
+
+                return Results.Ok(new
+                {
+                    success = runOut.Success,
+                    exitCode = runOut.ExitCode,
+                    durationMs = runOut.DurationMs,
+                    syntaxErrors = Array.Empty<ScriptSyntaxError>(),
+                    errorMessage = runOut.ErrorMessage,
+                    logs = runOut.Logs,
+                    stdout = runOut.Stdout ?? string.Empty,
+                    recordsCount = runOut.Records.Count,
+                    sampleRecords = runOut.Records.Take(3).ToList()
+                });
+            });
+
             api.MapPost("/pipelines/export-xlsx", (PipelineXlsxExportRequest req) =>
             {
                 var bytes = SimpleXlsxExporter.ExportPipelineRun(req.Run, req.VisibleColumns);
@@ -1010,6 +1079,16 @@ namespace Decision.Web
     }
 }
 
+public sealed record ScriptCheckRequest(string? Engine, string? Script);
+public sealed record ScriptTestRequest(
+    string? Kind,
+    string? Engine,
+    string? ExecutionMode,
+    string? Script,
+    List<Dictionary<string, object?>>? Records = null,
+    string? InputFolder = null,
+    List<string>? InputFiles = null,
+    int? TimeoutSec = null);
 public sealed record ProfilesDirUpdateRequest(string? Path);
 public sealed record DecisionProviderSettingsRequest(
     string? Provider,

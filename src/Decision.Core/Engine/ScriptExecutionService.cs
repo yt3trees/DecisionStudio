@@ -4,6 +4,16 @@ using System.Text.Json;
 
 namespace Decision.Core.Engine;
 
+public sealed record ScriptSyntaxError(int Line, int Column, string Message);
+
+public sealed class ScriptSyntaxCheckResult
+{
+    public bool Valid { get; init; }
+    public List<ScriptSyntaxError> Errors { get; init; } = [];
+    public long DurationMs { get; init; }
+    public string? ErrorMessage { get; init; }
+}
+
 public sealed class ScriptRunOutput
 {
     public bool Success { get; init; }
@@ -55,6 +65,205 @@ public sealed class ScriptExecutionService
             expectRecords: false,
             timeoutSec,
             cancellationToken);
+    }
+
+    public async Task<ScriptSyntaxCheckResult> CheckSyntaxAsync(
+        string engine,
+        string script,
+        int timeoutSec = 15,
+        CancellationToken cancellationToken = default)
+    {
+        var sw = Stopwatch.StartNew();
+        var normalizedEngine = (engine ?? "powershell").Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(script))
+        {
+            return new ScriptSyntaxCheckResult
+            {
+                Valid = false,
+                Errors = [new ScriptSyntaxError(1, 1, "Script content is empty.")],
+                DurationMs = 0,
+                ErrorMessage = "Script content is empty."
+            };
+        }
+
+        var workDir = Path.Combine(Path.GetTempPath(), "decision-syntax-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(workDir);
+        try
+        {
+            var outJsonPath = Path.Combine(workDir, "errors.json");
+            string executable;
+            string arguments;
+
+            if (normalizedEngine == "python")
+            {
+                var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+                var targetPath = Path.Combine(workDir, "target.py");
+                var checkerPath = Path.Combine(workDir, "check.py");
+                await File.WriteAllTextAsync(targetPath, script, utf8NoBom, cancellationToken);
+                var pyChecker = $$"""
+import ast, json
+errs = []
+with open(r"{{targetPath.Replace("\\", "\\\\")}}", "r", encoding="utf-8") as _f:
+    _src = _f.read()
+try:
+    ast.parse(_src, filename="script.py")
+except SyntaxError as e:
+    errs.append({"line": int(e.lineno or 1), "column": int(e.offset or 1), "message": str(e.msg or e)})
+with open(r"{{outJsonPath.Replace("\\", "\\\\")}}", "w", encoding="utf-8") as _of:
+    json.dump(errs, _of, ensure_ascii=False)
+""";
+                await File.WriteAllTextAsync(checkerPath, pyChecker, utf8NoBom, cancellationToken);
+                executable = ResolvePythonExecutable();
+                arguments = $"\"{checkerPath}\"";
+            }
+            else
+            {
+                var psUtf8Bom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+                var targetPath = Path.Combine(workDir, "target.ps1");
+                var checkerPath = Path.Combine(workDir, "check.ps1");
+                await File.WriteAllTextAsync(targetPath, script, psUtf8Bom, cancellationToken);
+                var escapedTarget = targetPath.Replace("'", "''");
+                var escapedOut = outJsonPath.Replace("'", "''");
+                var psChecker = $$"""
+$ErrorActionPreference = 'Stop'
+try {
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+} catch {}
+$tokens = $null
+$parseErrors = $null
+[void][System.Management.Automation.Language.Parser]::ParseFile('{{escapedTarget}}', [ref]$tokens, [ref]$parseErrors)
+$list = @()
+if ($parseErrors) {
+    foreach ($e in $parseErrors) {
+        $list += [PSCustomObject]@{
+            line = [int]$e.Extent.StartLineNumber
+            column = [int]$e.Extent.StartColumnNumber
+            message = [string]$e.Message
+        }
+    }
+}
+$json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
+[System.IO.File]::WriteAllText('{{escapedOut}}', $json, [System.Text.UTF8Encoding]::new($false))
+""";
+                await File.WriteAllTextAsync(checkerPath, psChecker, psUtf8Bom, cancellationToken);
+                executable = ResolvePowerShellExecutable(normalizedEngine);
+                arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{checkerPath}\"";
+            }
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = executable,
+                Arguments = arguments,
+                WorkingDirectory = workDir,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
+            };
+            psi.Environment["PYTHONUTF8"] = "1";
+            psi.Environment["PYTHONIOENCODING"] = "utf-8";
+
+            using var process = new Process { StartInfo = psi };
+            var stderrBuilder = new StringBuilder();
+            process.ErrorDataReceived += (_, e) => { if (e.Data is not null) stderrBuilder.AppendLine(e.Data); };
+            if (!process.Start())
+            {
+                sw.Stop();
+                return new ScriptSyntaxCheckResult
+                {
+                    Valid = false,
+                    DurationMs = sw.ElapsedMilliseconds,
+                    ErrorMessage = $"Failed to start {executable}."
+                };
+            }
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSec, 5, 60)));
+            try
+            {
+                await process.WaitForExitAsync(timeoutCts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                sw.Stop();
+                return new ScriptSyntaxCheckResult
+                {
+                    Valid = false,
+                    DurationMs = sw.ElapsedMilliseconds,
+                    ErrorMessage = "Syntax check timed out."
+                };
+            }
+            process.WaitForExit();
+            sw.Stop();
+
+            if (!File.Exists(outJsonPath))
+            {
+                var err = stderrBuilder.ToString().Trim();
+                return new ScriptSyntaxCheckResult
+                {
+                    Valid = false,
+                    DurationMs = sw.ElapsedMilliseconds,
+                    ErrorMessage = string.IsNullOrWhiteSpace(err) ? $"Syntax checker exited with code {process.ExitCode}." : err
+                };
+            }
+
+            var jsonText = (await File.ReadAllTextAsync(outJsonPath, Encoding.UTF8)).Trim();
+            var errors = new List<ScriptSyntaxError>();
+            if (!string.IsNullOrWhiteSpace(jsonText) && jsonText != "null")
+            {
+                using var doc = JsonDocument.Parse(jsonText);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var el in doc.RootElement.EnumerateArray())
+                    {
+                        errors.Add(ParseSyntaxErrorElement(el));
+                    }
+                }
+                else if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    errors.Add(ParseSyntaxErrorElement(doc.RootElement));
+                }
+            }
+
+            return new ScriptSyntaxCheckResult
+            {
+                Valid = errors.Count == 0,
+                Errors = errors,
+                DurationMs = sw.ElapsedMilliseconds
+            };
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            return new ScriptSyntaxCheckResult
+            {
+                Valid = false,
+                DurationMs = sw.ElapsedMilliseconds,
+                ErrorMessage = ex.Message
+            };
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(workDir)) Directory.Delete(workDir, recursive: true);
+            }
+            catch { /* ignore */ }
+        }
+    }
+
+    private static ScriptSyntaxError ParseSyntaxErrorElement(JsonElement el)
+    {
+        var line = el.TryGetProperty("line", out var lEl) && lEl.TryGetInt32(out var l) ? Math.Max(1, l) : 1;
+        var col = el.TryGetProperty("column", out var cEl) && cEl.TryGetInt32(out var c) ? Math.Max(1, c) : 1;
+        var msg = el.TryGetProperty("message", out var mEl) ? (mEl.GetString() ?? "Syntax error") : "Syntax error";
+        return new ScriptSyntaxError(line, col, msg);
     }
 
     private static async Task<ScriptRunOutput> RunScriptAsync(

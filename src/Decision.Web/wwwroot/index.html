@@ -17,7 +17,7 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=tour6" />
+  <link rel="stylesheet" href="/styles.css?v=tour8" />
   <link rel="stylesheet" href="/chat.css?v=uistacks11" />
   <link rel="stylesheet" href="/kit.css?v=uistacks7" />
 </head>
@@ -1574,6 +1574,8 @@
           <button id="pipeCodeEditorLoadBtn" class="btn btn-default btn-sm hidden" type="button" onclick="pickScriptFileFromEditor()" data-i18n="pipe.loadScriptFile">Load file</button>
           <button id="pipeCodeEditorFormatBtn" class="btn btn-default btn-sm hidden" type="button" onclick="formatCodeEditorScript()" title="Format code (Shift+Alt+F)" data-i18n-title="pipe.editorFormatTitle" data-i18n="pipe.editorFormat">Format</button>
           <button id="pipeCodeEditorFindBtn" class="btn btn-default btn-sm" type="button" onclick="openCodeEditorFind()" title="Find (Ctrl+F)" data-i18n-title="pipe.editorFindTitle" data-i18n="pipe.editorFind">Find</button>
+          <button id="pipeCodeEditorCheckBtn" class="btn btn-default btn-sm hidden" type="button" onclick="checkCodeEditorSyntax()" title="Check syntax without executing" data-i18n-title="pipe.editorCheckTitle" data-i18n="pipe.editorCheck">Check syntax</button>
+          <button id="pipeCodeEditorTestBtn" class="btn btn-default btn-sm hidden" type="button" onclick="testRunCodeEditorScript()" title="Run script with current sample record" data-i18n-title="pipe.editorTestTitle" data-i18n="pipe.editorTest">▷ Test run</button>
           <button id="pipeCodeEditorInspectToggle" class="btn btn-default btn-sm pipe-inspect-toggle hidden" type="button" aria-pressed="true" onclick="toggleCodeEditorInspector()" title="Toggle sample data preview" data-i18n-title="pipe.inspectToggleTitle">
             <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M9.5 2.5v11"></path></svg>
             <span data-i18n="pipe.inspectToggle">Data preview</span>
@@ -1598,6 +1600,7 @@
           <aside id="pipeCodeEditorInspector" class="pipe-editor-inspector hidden" aria-label="Sample data preview"></aside>
         </div>
         <div id="pipeCodeEditorSample" class="pipe-tpl-sample pipe-editor-sample hidden"></div>
+        <div id="pipeCodeEditorTestResult" class="pipe-test-result hidden" role="status" aria-live="polite"></div>
         <div class="modal-footer pipe-editor-footer">
           <div class="pipe-editor-meta">
             <span id="pipeCodeEditorStats" class="muted small mono"></span>
@@ -1762,11 +1765,11 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/i18n.js?v=pipe26"></script>
+  <script src="/i18n.js?v=pipe28"></script>
   <script src="/chat-i18n.js?v=pipe22"></script>
   <script>applyI18n();</script>
   <script src="/app.js?v=pipe22"></script>
-  <script src="/pipeline.js?v=uistacks19"></script>
+  <script src="/pipeline.js?v=uistacks21"></script>
   <script src="/kit.js?v=uistacks6"></script>
   <script src="/chat.js?v=uistacks10"></script>
   <script src="/tour.js?v=tour4"></script>

@@ -173,7 +173,8 @@ output_records = rows`
     editorInspectorOpen: localStorage.getItem('ds.pipeEditorInspector') !== '0',
     editorInspectorView: 'tree',
     editorInspectorIndex: 0,
-    editorFind: { open: false, query: '', caseSensitive: false, matches: [], index: -1 }
+    editorFind: { open: false, query: '', caseSensitive: false, matches: [], index: -1 },
+    editorErrorLines: new Set()
   };
 
   function loadExpandedPipelineFolders() {
@@ -4351,7 +4352,7 @@ output_records = rows`
       const tplRe = /\{\{\s*([A-Za-z_][\w.-]*)\s*\}\}/g;
       let tm;
       while ((tm = tplRe.exec(tpl)) !== null) pushInf(tm[1]);
-      return { fields: inferred.slice(0, 14), source: inferred.length ? 'inferred' : 'unknown' };
+      return { fields: inferred, source: inferred.length ? 'inferred' : 'unknown' };
     }
 
     ['source', 'fileName', 'sizeBytes', 'content'].forEach(pushInf);
@@ -5016,6 +5017,8 @@ output_records = rows`
       const low = f.toLowerCase();
       if (low.includes('count') || low.includes('size') || low.includes('total') || low.includes('amount') || low.includes('tax') || low.includes('subtotal') || low === 'row') {
         out[f] = 1000;
+      } else if (low === 'root' || low.includes('folder') || low.includes('dir')) {
+        out[f] = 'C:\\data';
       } else if (low.includes('path')) {
         out[f] = 'C:\\data\\input\\sample.txt';
       } else if (low === 'source' || low === 'filename') {
@@ -5607,9 +5610,12 @@ output_records = rows`
     }
 
     const rows = [];
+    const errLines = pState.editorErrorLines || new Set();
     for (let i = 0; i < lines.length; i++) {
+      const ln = i + 1;
       const hStyle = heights && heights[i] > 0 ? ` style="height:${heights[i].toFixed(2)}px"` : '';
-      rows.push(`<div class="pipe-gutter-ln${i + 1 === activeLine ? ' is-active' : ''}"${hStyle}>${i + 1}</div>`);
+      const cls = `pipe-gutter-ln${ln === activeLine ? ' is-active' : ''}${errLines.has(ln) ? ' is-error' : ''}`;
+      rows.push(`<div class="${cls}"${hStyle}>${ln}</div>`);
     }
     gutter.innerHTML = rows.join('');
     gutter.scrollTop = ta.scrollTop;
@@ -5766,6 +5772,214 @@ output_records = rows`
     f.index = (f.index + delta + f.matches.length) % f.matches.length;
     if (countEl) countEl.textContent = `${f.index + 1} / ${f.matches.length}`;
     revealCodeEditorMatch(f.index, false);
+  }
+
+  /* ---------- script syntax check & test run ---------- */
+
+  function closeCodeEditorTestResult() {
+    const box = document.getElementById('pipeCodeEditorTestResult');
+    if (box) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+    }
+    if (pState.editorErrorLines?.size) {
+      pState.editorErrorLines = new Set();
+      renderCodeEditorGutter();
+    }
+  }
+
+  function jumpCodeEditorToLine(line, col = 1) {
+    const ta = document.getElementById('pipeCodeEditorTextarea');
+    if (!ta) return;
+    const lines = (ta.value || '').split('\n');
+    const targetLine = Math.max(1, Math.min(lines.length, Number(line) || 1));
+    let offset = 0;
+    for (let i = 0; i < targetLine - 1; i++) offset += lines[i].length + 1;
+    const colOffset = Math.max(0, Math.min(lines[targetLine - 1].length, (Number(col) || 1) - 1));
+    const pos = offset + colOffset;
+    ta.focus();
+    ta.setSelectionRange(pos, pos);
+    const cs = window.getComputedStyle(ta);
+    const lh = parseFloat(cs.lineHeight) || 20.8;
+    ta.scrollTop = Math.max(0, (targetLine - 1) * lh - ta.clientHeight * 0.35);
+    renderCodeEditorGutter();
+    updateCodeEditorStats();
+  }
+
+  function renderCodeEditorTestResultPanel(stateObj) {
+    const box = document.getElementById('pipeCodeEditorTestResult');
+    if (!box) return;
+    box.classList.remove('hidden');
+
+    if (stateObj.loading) {
+      box.className = 'pipe-test-result is-loading';
+      box.innerHTML = `
+        <div class="pipe-test-head">
+          <span class="pipe-test-badge is-loading">${esc(stateObj.label || '')}</span>
+          <button type="button" class="icon-btn pipe-test-close" onclick="closeCodeEditorTestResult()">✕</button>
+        </div>
+      `;
+      return;
+    }
+
+    const ok = !!stateObj.ok;
+    const errs = Array.isArray(stateObj.syntaxErrors) ? stateObj.syntaxErrors : [];
+    pState.editorErrorLines = new Set(errs.map(e => Number(e.line) || 1));
+    renderCodeEditorGutter();
+
+    const errListHtml = errs.length ? `
+      <div class="pipe-test-err-list">
+        ${errs.map(e => `
+          <button type="button" class="pipe-test-err-item" onclick="jumpCodeEditorToLine(${Number(e.line) || 1}, ${Number(e.column) || 1})">
+            <span class="pipe-test-err-loc mono">Ln ${Number(e.line) || 1}, Col ${Number(e.column) || 1}</span>
+            <span class="pipe-test-err-msg">${esc(e.message || '')}</span>
+          </button>
+        `).join('')}
+      </div>
+    ` : '';
+
+    const outLines = [];
+    if (stateObj.errorMessage && !errs.length) outLines.push(stateObj.errorMessage);
+    if (stateObj.stdout) {
+      outLines.push(stateObj.stdout);
+    } else if (Array.isArray(stateObj.logs) && stateObj.logs.length) {
+      const nonDupLogs = stateObj.errorMessage
+        ? stateObj.logs.filter(l => !String(l).startsWith('[stderr]'))
+        : stateObj.logs;
+      if (nonDupLogs.length) outLines.push(nonDupLogs.join('\n'));
+    }
+    const outputText = outLines.join('\n').trim();
+
+    const recordsHtml = stateObj.recordsCount > 0 ? `
+      <div class="pipe-test-meta-line">${esc(t('pipe.editorTestRecords', { n: stateObj.recordsCount }))}</div>
+      ${stateObj.sampleRecords?.length ? `<pre class="pipe-test-pre">${esc(JSON.stringify(stateObj.sampleRecords[0], null, 2))}</pre>` : ''}
+    ` : '';
+
+    box.className = `pipe-test-result ${ok ? 'is-ok' : 'is-err'}`;
+    box.innerHTML = `
+      <div class="pipe-test-head">
+        <span class="pipe-test-badge ${ok ? 'is-ok' : 'is-err'}">${esc(stateObj.badge || '')}</span>
+        ${stateObj.meta ? `<span class="muted small mono">${esc(stateObj.meta)}</span>` : ''}
+        <button type="button" class="icon-btn pipe-test-close" onclick="closeCodeEditorTestResult()">✕</button>
+      </div>
+      ${errListHtml}
+      ${outputText ? `<pre class="pipe-test-pre">${esc(outputText)}</pre>` : (!errs.length && !recordsHtml && stateObj.showNoOutput ? `<div class="pipe-test-empty muted small">${esc(t('pipe.editorTestNoOutput'))}</div>` : '')}
+      ${recordsHtml}
+    `;
+  }
+
+  async function checkCodeEditorSyntax() {
+    const m = pState.editorModal;
+    const ta = document.getElementById('pipeCodeEditorTextarea');
+    if (!m || !ta || (m.kind !== 'preprocess' && m.kind !== 'post-script')) return;
+    const engine = (document.getElementById('pipeCodeEditorEngine')?.value || 'powershell').toLowerCase();
+    renderCodeEditorTestResultPanel({ loading: true, label: t('pipe.editorChecking') });
+    try {
+      const res = await api('/api/pipelines/script-check', {
+        method: 'POST',
+        body: JSON.stringify({ engine, script: ta.value || '' })
+      });
+      if (res?.valid) {
+        renderCodeEditorTestResultPanel({
+          ok: true,
+          badge: t('pipe.editorSyntaxOk'),
+          meta: `${engine} · ${res.durationMs ?? 0} ms`,
+          syntaxErrors: [],
+          showNoOutput: false
+        });
+      } else {
+        const errs = Array.isArray(res?.errors) ? res.errors : [];
+        renderCodeEditorTestResultPanel({
+          ok: false,
+          badge: t('pipe.editorSyntaxErr', { n: errs.length || 1 }),
+          meta: `${engine} · ${res?.durationMs ?? 0} ms`,
+          syntaxErrors: errs,
+          errorMessage: res?.errorMessage || ''
+        });
+      }
+    } catch (e) {
+      renderCodeEditorTestResultPanel({
+        ok: false,
+        badge: t('pipe.editorSyntaxErr', { n: 1 }),
+        errorMessage: e?.message || String(e)
+      });
+    }
+  }
+
+  async function testRunCodeEditorScript() {
+    const m = pState.editorModal;
+    const ta = document.getElementById('pipeCodeEditorTextarea');
+    if (!m || !ta || (m.kind !== 'preprocess' && m.kind !== 'post-script')) return;
+    const engine = (document.getElementById('pipeCodeEditorEngine')?.value || 'powershell').toLowerCase();
+    const mode = m.kind === 'post-script'
+      ? ((document.getElementById('pipeCodeEditorMode')?.value || 'batch') === 'per-item' ? 'per-item' : 'batch')
+      : 'batch';
+
+    let records = [];
+    let inputFolder = null;
+    let inputFiles = null;
+    let noteMeta = '';
+
+    if (m.kind === 'post-script') {
+      const act = getActionByPath(m.actionPath);
+      const ctx = getPostScriptSampleContext(act, m.actionPath);
+      if (mode === 'per-item') {
+        const idx = Math.max(0, Math.min(ctx.payloads.length - 1, pState.editorInspectorIndex || 0));
+        if (ctx.payloads[idx]) records = [ctx.payloads[idx]];
+        noteMeta = t('pipe.editorTestUsedSample');
+      } else {
+        records = ctx.payloads.slice();
+        noteMeta = t('pipe.editorTestUsedAll', { n: records.length });
+      }
+    } else {
+      const inp = pState.pipeline?.input || {};
+      inputFolder = inp.folderPath || '';
+      const preCtx = getPreprocessSampleContext(engine);
+      const filesVal = preCtx.payload?.$InputFiles || preCtx.payload?.InputFiles || [];
+      if (Array.isArray(filesVal)) inputFiles = filesVal;
+    }
+
+    renderCodeEditorTestResultPanel({ loading: true, label: t('pipe.editorTesting') });
+    try {
+      const res = await api('/api/pipelines/script-test', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: m.kind,
+          engine,
+          executionMode: mode,
+          script: ta.value || '',
+          records,
+          inputFolder,
+          inputFiles,
+          timeoutSec: 30
+        })
+      });
+      const syntaxErrors = Array.isArray(res?.syntaxErrors) ? res.syntaxErrors : [];
+      const metaParts = [`${engine}`, `${res?.durationMs ?? 0} ms`];
+      if (noteMeta) metaParts.push(noteMeta);
+      renderCodeEditorTestResultPanel({
+        ok: !!res?.success,
+        badge: syntaxErrors.length
+          ? t('pipe.editorSyntaxErr', { n: syntaxErrors.length })
+          : res?.success
+            ? t('pipe.editorTestOk')
+            : t('pipe.editorTestFail', { code: res?.exitCode ?? -1 }),
+        meta: metaParts.join(' · '),
+        syntaxErrors,
+        errorMessage: res?.errorMessage || '',
+        stdout: res?.stdout || '',
+        logs: res?.logs || [],
+        recordsCount: res?.recordsCount || 0,
+        sampleRecords: res?.sampleRecords || [],
+        showNoOutput: true
+      });
+    } catch (e) {
+      renderCodeEditorTestResultPanel({
+        ok: false,
+        badge: t('pipe.editorTestFail', { code: -1 }),
+        errorMessage: e?.message || String(e)
+      });
+    }
   }
 
   /* ---------- code formatter (PowerShell / Python / JSON) ---------- */
@@ -6029,6 +6243,8 @@ output_records = rows`
     const fmtEl = document.getElementById('pipeCodeEditorFormat');
     const loadBtn = document.getElementById('pipeCodeEditorLoadBtn');
     const fmtBtn = document.getElementById('pipeCodeEditorFormatBtn');
+    const checkBtn = document.getElementById('pipeCodeEditorCheckBtn');
+    const testBtn = document.getElementById('pipeCodeEditorTestBtn');
     const sampleEl = document.getElementById('pipeCodeEditorSample');
     if (!modal || !ta) return;
 
@@ -6084,6 +6300,8 @@ output_records = rows`
     fmtWrapEl?.classList.toggle('hidden', kind !== 'template');
     loadBtn?.classList.toggle('hidden', !isScript);
     fmtBtn?.classList.toggle('hidden', !(isScript || kind === 'template'));
+    checkBtn?.classList.toggle('hidden', !isScript);
+    testBtn?.classList.toggle('hidden', !isScript);
     toolbarEl?.classList.toggle('hidden', kind === 'post-template');
 
     ta.dataset.modalEditorKind = kind;
@@ -6095,6 +6313,7 @@ output_records = rows`
     enhanceScriptEditor(ta);
     bindCodeEditorGutterSync(ta);
     closeCodeEditorFind(false);
+    closeCodeEditorTestResult();
     const wrap = ta.closest('.pipe-code-editor');
     const pre = wrap?.querySelector('.pipe-code-hl');
     if (isScript) {
@@ -6136,6 +6355,7 @@ output_records = rows`
     hideTplSuggest();
     hideVarTooltip();
     closeCodeEditorFind(false);
+    closeCodeEditorTestResult();
     document.getElementById('pipeCodeEditorModal')?.classList.add('hidden');
     pState.editorModal = null;
   }
@@ -6178,6 +6398,7 @@ output_records = rows`
         if (el.value !== val) el.value = val;
       });
     }
+    if (pState.editorErrorLines?.size) pState.editorErrorLines = new Set();
     updateCodeEditorStats();
     renderCodeEditorGutter();
     if (pState.editorFind?.open) computeCodeEditorFindMatches(true);
@@ -6672,6 +6893,10 @@ output_records = rows`
     toggleCodeEditorFindCase,
     stepCodeEditorFind,
     formatCodeEditorScript,
+    checkCodeEditorSyntax,
+    testRunCodeEditorScript,
+    closeCodeEditorTestResult,
+    jumpCodeEditorToLine,
     copyGuideSnippet,
     pickScriptFile,
     onScriptFileLoaded,

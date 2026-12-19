@@ -1142,7 +1142,21 @@ const I18N = {
     'pipe.editorFindPrev': 'Previous match (Shift+Enter)',
     'pipe.editorFindNext': 'Next match (Enter)',
     'pipe.editorFindClose': 'Close search (Esc)',
-    'pipe.editorFindNone': 'No matches'
+    'pipe.editorFindNone': 'No matches',
+    'pipe.editorCheck': 'Check syntax',
+    'pipe.editorCheckTitle': 'Check script syntax without executing it',
+    'pipe.editorTest': '▷ Test run',
+    'pipe.editorTestTitle': 'Run script with the currently previewed sample record (runs locally)',
+    'pipe.editorChecking': 'Checking syntax…',
+    'pipe.editorTesting': 'Running script…',
+    'pipe.editorSyntaxOk': 'Syntax OK',
+    'pipe.editorSyntaxErr': 'Syntax error ({n})',
+    'pipe.editorTestOk': 'Test succeeded (Exit 0)',
+    'pipe.editorTestFail': 'Test failed (Exit {code})',
+    'pipe.editorTestNoOutput': '(no output)',
+    'pipe.editorTestRecords': 'Emitted {n} record(s)',
+    'pipe.editorTestUsedSample': 'Tested with 1 preview record',
+    'pipe.editorTestUsedAll': 'Tested with all {n} matched record(s)'
   },
 
   ja: {
@@ -2287,7 +2301,21 @@ const I18N = {
     'pipe.editorFindPrev': '前の一致 (Shift+Enter)',
     'pipe.editorFindNext': '次の一致 (Enter)',
     'pipe.editorFindClose': '検索を閉じる (Esc)',
-    'pipe.editorFindNone': '一致なし'
+    'pipe.editorFindNone': '一致なし',
+    'pipe.editorCheck': '構文チェック',
+    'pipe.editorCheckTitle': '実行せずにスクリプトの構文エラーだけを検査します (副作用なし)',
+    'pipe.editorTest': '▷ テスト実行',
+    'pipe.editorTestTitle': '現在プレビュー中のサンプル1件を渡してスクリプトを試し実行します',
+    'pipe.editorChecking': '構文チェック中…',
+    'pipe.editorTesting': 'テスト実行中…',
+    'pipe.editorSyntaxOk': '構文 OK (エラーなし)',
+    'pipe.editorSyntaxErr': '構文エラー ({n}件)',
+    'pipe.editorTestOk': '実行成功 (Exit 0)',
+    'pipe.editorTestFail': '実行失敗 (Exit {code})',
+    'pipe.editorTestNoOutput': '(標準出力なし)',
+    'pipe.editorTestRecords': '{n}件のレコードを出力しました',
+    'pipe.editorTestUsedSample': 'プレビュー中の1件でテスト実行',
+    'pipe.editorTestUsedAll': '対象 {n}件すべてでテスト実行'
   }
 };
 
