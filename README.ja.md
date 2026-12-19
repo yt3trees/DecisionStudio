@@ -30,7 +30,7 @@ AI の「判断」を、プロンプトではなくテストできる設定フ�
 - 迷ったときの扱いを決められる: モデルの確信度・上位 2 候補の確率差・同点でルートを分けたり、迷った回答だけ上位モデルに回したり (STEP 4) できます。テストタブの「自動化率と正答率」で、確信度がいくつ以上なら自動処理してよいかを確かめられます
 - 決定的なチェックは AI に任せない: JSON 入力の項目 (前処理で計算した検算結果など) をルート条件で直接比べられるので、計算で決まることは確実に分岐できます
 - アプリ内 AI チャット & MCP 連携: GUI 右上の AI ボタン (Ctrl+J) から Claude Code CLI / GitHub Copilot SDK と対話しながら、差分プレビュー付きでプロファイル・パイプライン・試す入力を編集できます。外部エージェントから MCP 経由で作成・保存・テスト実行もできます
-- ノードキャンバス・パイプライン: フォルダ・複数ファイル・PowerShell / Python 前処理・前回結果からレコードを生成してストリーミング一括判定します。ルート別レーンやネスト連鎖、変数チップ・`/` 補完・拡大モーダル付きスクリプトエディタ、テーブル / ボード切替、しきい値ヒストグラム、CSV / Excel (`.xlsx`) / JSON 出力に対応します
+- ノードキャンバス・パイプライン: フォルダ・複数ファイル・PowerShell / Python 前処理・前回結果からレコードを生成してストリーミング一括判定します。前処理直後の機械的条件分岐 (AI を使わずに複数プロファイルまたは AI スキップ直接処理へ振り分け)、ルート別レーンやネスト連鎖、変数チップ・`/` 補完・拡大モーダル付きスクリプトエディタ、テーブル / ボード切替、しきい値ヒストグラム、CSV / Excel (`.xlsx`) / JSON 出力に対応します
 - デスクトップ版 & 柔軟な保存先: Windows では WebView2 のウィンドウアプリ (自己完結型発行対応) として、macOS / Linux では `./dotnet-run.sh` で Web GUI を動かせます。保存先フォルダは GUI の設定画面からも変更・永続化できます
 
 ## クイックスタート
@@ -49,7 +49,7 @@ Windows ならウィンドウアプリとしても起動できます。
 dotnet run --project src/Decision.Desktop # または .\desktop-run.cmd
 ```
 
-`profiles/Sample/` には 6 種類の日本語サンプルとそれぞれの単体テストがあり、ID が `-ja` で終わる 4 種類は同じフォルダに英語版もあります。また `pipelines/Sample/` には 3 件のサンプルパイプラインがあります。
+`profiles/Sample/` には日本語サンプルとそれぞれの単体テストがあり、ID が `-ja` で終わるプロファイルは同じフォルダに英語版もあります。また `pipelines/Sample/` には多段判定・請求書/経費チェック・機械的条件分岐＆AI スキップ (`Sample/multi-branch-triage-sample`) などのサンプルパイプラインがあります。
 
 | サンプル | 日本語版のプロファイルキー |
 |---|---|
@@ -89,6 +89,54 @@ dotnet run --project src/Decision.Desktop # または .\desktop-run.cmd
 
 単体テストは隣の `*.tests.json` に「入力」と「期待するルート」を並べるだけです。
 
+## パイプライン (前処理・機械分岐・AI 判定・後続処理)
+
+判定ルール (`profiles/**/*.decision.json`) と、データの取り込み・前処理・後続処理 (`pipelines/**/*.pipeline.json`) を分離して管理する仕組みです。「1 ファイル = 1 判定」に限らず、フォルダ配下のファイル・CSV や Excel の各行・ログの塊・前回実行結果から複数レコードを生成し、一括判定から結果別のアクションまでをノードキャンバス上で組み立てられます。
+
+```text
+STEP 1 入力 (フォルダ / ファイル / スクリプト / 前回結果)
+  │
+  ▼
+STEP 2 前処理・AI 入力 (PowerShell / Python で検算・抽出 + テンプレート整形)
+  │
+  ├── 単一プロファイル ─────────────────────────────────────────┐
+  │                                                            ▼
+  └── STEP 2.5 条件で分岐 (AI 呼び出し 0 回)               STEP 3 判定 (AI)
+        ├── 機械確定 (重複・欠落・少額規定など) ──> AI スキップ (コスト 0) ──┐
+        └── 種別ごとに振り分け ──> 専用 AI プロファイル A / B / ...         │
+                                    │                                    │
+                                    ▼                                    ▼
+                              STEP 4 後続処理 (ルート別スクリプト / 別プロファイル連鎖 / 全件完了集計)
+```
+
+- STEP 1 入力: 「フォルダ」「ファイル」「スクリプト」「前回結果」から対象を読み込みます。CSV 行・JSON 配列の自動展開や、除外パターン・本文キーワード・更新日時・最大件数の絞り込みに対応します
+- STEP 2 前処理・AI 入力: 明細検算・日付比較・重複検出・マスタ照合など手順で正解が決まるチェックは PowerShell / Python スクリプトで計算し、JSON (`checks` など) として AI に渡します。AI には意味の判断だけを任せます
+- STEP 3 判定 (単一 / 条件で分岐): 1 つのプロファイルで全件を判定するほか、「条件で分岐 (複数)」に切り替えると前処理の結果で AI を使わず複数プロファイルへ振り分けられます。機械的に確定したレコードは「AI なし (直接後続処理へ)」に流すことで API コスト 0 のまま後続処理へ進めます
+- STEP 4 後続処理 & 連鎖判定: ルートごと、または全件完了時に PowerShell / Python スクリプト (まとめて `$Records` / 1 件ずつ `$Record`) や別プロファイルへの連鎖判定を繋げられます。スクリプトは既定で実行前承認 (`pending_approval`) が入り安全に運用できます
+- 実行結果と分析: 実行中はストリーミングで結果が積み上がり、表 / ボード切替・分岐チップでの絞り込み・しきい値ヒストグラム・1 件ごとの足あと (レコードトレイル)・CSV / Excel (`.xlsx`) / JSON 出力に対応します
+
+![基本の 4 ステップパイプライン (請求書リスク一括チェック)](docs/images/pipeline-basic-ja.png)
+
+前処理直後の機械的条件分岐と AI スキップを使った例 (`Sample/multi-branch-triage-sample`) です。キャンバス上では AI 判定ノードが紫 (`✦ 3 · 判定`)、AI スキップが破線 (`3 · AI なし`) で区別されます。
+
+![機械的条件分岐と AI スキップのフロー画面](docs/images/pipeline-branches-ja.png)
+
+実行結果ドロワーでは、ルート別のボード表示・分岐チップでの絞り込み・選択レコードの足あと (どの分岐と後続処理を通ったか) を 1 画面で確認できます。
+
+![パイプライン実行結果のボード表示とレコードトレイル](docs/images/pipeline-branches-results-ja.png)
+
+### サンプルパイプライン (`pipelines/Sample/`)
+
+| パイプラインキー | 概要 |
+|---|---|
+| `Sample/multi-branch-triage-sample` | 前処理で重複・欠落・少額規定を機械計算し、AI スキップ (2 分岐) と専用 AI プロファイル (3 分岐) へ振り分ける総合サンプル (外部ファイル不要で即実行可) |
+| `Sample/invoice-risk-batch` | 請求書の検算・重複・取引先マスタ照合を前処理で行い、`checks` + 本文で一括判定 |
+| `Sample/expense-claim-batch` | 経費申請 CSV (`claims.csv`) の各行を前処理チェックして一括判定・正解表と突き合わせ |
+| `Sample/pr-to-security-chain-sample` | ルート別レーンから別プロファイルへ連鎖判定し、さらにネストした後続スクリプトを実行 |
+| `Sample/log-triage-sample` | 前処理スクリプトでサンプルログをレコード化して一括トリアージ |
+| `Sample/design-review-sample` | 設計書・変更概要の一括レビュー判定 |
+| `Sample/excel/excel-to-excel-*` | Excel 入出力テンプレート 3 種 (`ImportExcel` / Excel COM / Python) |
+
 ## 呼び出し方
 
 ### CLI
@@ -112,6 +160,14 @@ dotnet run --project src/Decision.Cli -- run Sample/security/agent-safety-gate-j
 ```
 
 全プロファイルの単体テストは `dotnet run --project src/Decision.Cli -- test --mode mock` で実行できます。失敗があれば終了コードが 0 以外になるので、CI にそのまま組み込めます。
+
+パイプラインも CLI から前処理プレビューや一括実行・Excel 出力ができます。
+
+```powershell
+dotnet run --project src/Decision.Cli -- pipelines
+dotnet run --project src/Decision.Cli -- pipeline-preprocess Sample/multi-branch-triage-sample
+dotnet run --project src/Decision.Cli -- pipeline-run Sample/multi-branch-triage-sample --mode mock --output .\out\result.xlsx
+```
 
 ### MCP (Claude Code / GitHub Copilot)
 

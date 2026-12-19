@@ -30,7 +30,7 @@ Test cases that pass only barely are reported as `WARN`, so you notice decisions
 - Decide what happens when the model is unsure: route on confidence, the top-2 margin or a tie, and send only unsure answers to a stronger model (STEP 4). The Tests tab's "Automation vs accuracy" card shows which confidence is high enough to automate
 - Keep deterministic checks away from the model: route conditions can compare fields of the JSON input (such as checks computed in preprocessing), so anything a calculation settles routes reliably
 - In-app AI chat & MCP: click AI (Ctrl+J) in the header to co-author profiles, pipelines, and sample inputs with Claude Code CLI or GitHub Copilot SDK via safe diff proposals, or call the stdio MCP server from external agents
-- Node-canvas pipelines: generate records from folders, files, PowerShell / Python preprocessing scripts, or previous runs; stream evaluations; wire route lanes and nested chained post-actions; edit scripts with variable chips, `/` autocomplete, and an expanded modal editor; switch between table and board views with a threshold histogram; and export to CSV, Excel (`.xlsx`), or JSON
+- Node-canvas pipelines: generate records from folders, files, PowerShell / Python preprocessing scripts, or previous runs; branch records deterministically after preprocessing (without calling AI) into multiple decision profiles or AI-skip direct post-actions; stream evaluations; wire route lanes and nested chained post-actions; edit scripts with variable chips, `/` autocomplete, and an expanded modal editor; switch between table and board views with a threshold histogram; and export to CSV, Excel (`.xlsx`), or JSON
 - Desktop app & configurable storage: runs as a Windows WebView2 window app (self-contained publishable) or via `./dotnet-run.sh` on macOS / Linux, with a configurable and persistent profiles storage folder in GUI Settings
 - You can write instructions in any language. The sample profiles include English and Japanese examples.
 
@@ -50,7 +50,7 @@ On Windows you can also run it as a window app:
 dotnet run --project src/Decision.Desktop # or .\desktop-run.cmd
 ```
 
-`profiles/Sample/` includes English and Japanese profiles and tests for command safety, PR risk, bug triage, and inquiry routing (Japanese IDs end with `-ja`), plus Japanese-only samples for nested AND/OR compound conditions (`Sample/customer-ops/inquiry-routing-andor-ja`) and meeting action items (`Sample/daily-ops/meeting-action-check`). `pipelines/Sample/` includes three sample pipelines.
+`profiles/Sample/` includes English and Japanese profiles and tests for command safety, PR risk, bug triage, inquiry routing, finance checks, and more (Japanese IDs end with `-ja`). `pipelines/Sample/` includes ready-to-run sample pipelines covering multi-stage chaining, invoice/expense preprocessing checks, and deterministic branching with AI-skip (`Sample/multi-branch-triage-sample`).
 
 ## A profile
 
@@ -81,6 +81,46 @@ To combine several questions, write `{ "all": [...] }` (AND) or `{ "any": [...] 
 
 Unit tests live next to it in `*.tests.json`: a list of inputs and the route you expect.
 
+## Pipelines (preprocessing, mechanical branching, AI decisions & post-actions)
+
+Pipelines separate reusable decision rules (`profiles/**/*.decision.json`) from data ingestion, preprocessing, and follow-up actions (`pipelines/**/*.pipeline.json`). Instead of judging one file at a time, you can expand folders, CSV/Excel rows, log blocks, or previous run results into records and wire the entire batch workflow on a visual node canvas.
+
+```text
+STEP 1 Input (Folder / Files / Script / Previous result)
+  │
+  ▼
+STEP 2 Preprocess & AI input (PowerShell / Python deterministic checks + template)
+  │
+  ├── Single profile ────────────────────────────────────────────┐
+  │                                                              ▼
+  └── STEP 2.5 Conditional branches (0 AI calls)            STEP 3 Decision (AI)
+        ├── Settled mechanically (dupes, missing, small) ──> Skip AI (0 API cost) ──┐
+        └── Route by category ──> Specialized AI profile A / B / ...                │
+                                    │                                               │
+                                    ▼                                               ▼
+                              STEP 4 Post-actions (per-route scripts / chained profiles / global summary)
+```
+
+- STEP 1 Input: gather records from a folder, selected files, a generator script, or a previous run, with automatic CSV/JSON array expansion and exclude/keyword/size/limit filters
+- STEP 2 Preprocess & AI input: run PowerShell or Python scripts for deterministic checks (totals, tax math, date order, duplicates, master lookups) and pass structured JSON (`checks`) so the AI only handles semantic judgement
+- STEP 3 Decision (Single profile / Conditional branches): judge every record with one profile, or switch to Conditional branches to route records mechanically without AI into multiple specialized profiles. Mark mechanically settled branches as Skip AI (direct post-actions) to bypass the model at zero API cost
+- STEP 4 Post-actions & chaining: attach PowerShell / Python scripts (batch `$Records` or per-item `$Record`, with approval prompts enabled by default) or chain into another decision profile per route, plus global completion actions across all branches
+- Results & analysis: watch records stream live, switch between Table and Board views, filter by branch chips, preview threshold shifts on the histogram, inspect each record's trail, and export to CSV, Excel (`.xlsx`), or JSON
+
+![Conditional branching and AI-skip on the Pipeline canvas](docs/images/pipeline-branches-en.png)
+
+### Sample pipelines (`pipelines/Sample/`)
+
+| Pipeline key | What it demonstrates |
+|---|---|
+| `Sample/multi-branch-triage-sample` | Mechanical preprocessing + 5-way deterministic routing: 2 AI-skip branches and 3 specialized AI profiles with global summary aggregation (self-contained, ready to run) |
+| `Sample/invoice-risk-batch` | Deterministic invoice math, duplicate & vendor master checks in preprocessing, followed by AI semantic check |
+| `Sample/expense-claim-batch` | Row-by-row expense CSV checks with hold/review exports and ground-truth comparison |
+| `Sample/pr-to-security-chain-sample` | Multi-stage chaining from PR risk routes into security and bug-triage profiles with nested post-actions |
+| `Sample/log-triage-sample` | Script-generated log records triaged in batch |
+| `Sample/design-review-sample` | Batch review of design documents and change summaries |
+| `Sample/excel/excel-to-excel-*` | Three Excel read/write templates (`ImportExcel`, Excel COM, Python) |
+
 ## Calling it
 
 ### CLI
@@ -104,6 +144,14 @@ dotnet run --project src/Decision.Cli -- run Sample/security/agent-safety-gate `
 ```
 
 Run every profile's unit tests with `dotnet run --project src/Decision.Cli -- test --mode mock`. It exits non-zero on failure, so it drops straight into CI.
+
+Pipelines can also be previewed and executed from the CLI with Excel export:
+
+```powershell
+dotnet run --project src/Decision.Cli -- pipelines
+dotnet run --project src/Decision.Cli -- pipeline-preprocess Sample/multi-branch-triage-sample
+dotnet run --project src/Decision.Cli -- pipeline-run Sample/multi-branch-triage-sample --mode mock --output .\out\result.xlsx
+```
 
 ### MCP (Claude Code / GitHub Copilot)
 

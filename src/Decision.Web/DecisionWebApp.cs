@@ -1083,6 +1083,45 @@ namespace Decision.Web
                     : Results.NotFound(new { error = "Manual file (docs/manual/index.html or index.en.html) not found." });
             });
 
+            app.MapGet("/images/{fileName}", (string fileName, DecisionProfileStore store) =>
+            {
+                if (string.IsNullOrWhiteSpace(fileName)
+                    || !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal)
+                    || fileName.Contains("..", StringComparison.Ordinal))
+                {
+                    return Results.BadRequest(new { error = "Invalid image file name." });
+                }
+
+                var ext = Path.GetExtension(fileName).ToLowerInvariant();
+                var contentType = ext switch
+                {
+                    ".png" => "image/png",
+                    ".jpg" or ".jpeg" => "image/jpeg",
+                    ".webp" => "image/webp",
+                    ".gif" => "image/gif",
+                    ".svg" => "image/svg+xml",
+                    _ => null
+                };
+                if (contentType is null)
+                {
+                    return Results.NotFound();
+                }
+
+                var directories = new[]
+                {
+                    Path.GetFullPath(Path.Combine(store.RootDirectory, "..", "docs", "images")),
+                    Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "docs", "images")),
+                    Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "docs", "images")),
+                    Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "docs", "images"))
+                };
+                var path = directories
+                    .Select(dir => Path.Combine(dir, fileName))
+                    .FirstOrDefault(File.Exists);
+                return path is not null
+                    ? Results.File(path, contentType)
+                    : Results.NotFound();
+            });
+
             app.MapFallbackToFile("index.html");
         }
     }

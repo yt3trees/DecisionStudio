@@ -482,6 +482,30 @@
       text-align: center;
     }
 
+    /* Embedded UI Screenshots */
+    .shot-figure {
+      margin: 14px 0;
+      padding: 10px;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      background: var(--bg-canvas);
+    }
+
+    .shot-figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 6px;
+      border: 1px solid var(--border-muted);
+    }
+
+    .shot-figure figcaption {
+      margin-top: 8px;
+      font-size: 12.5px;
+      color: var(--fg-muted);
+      text-align: center;
+    }
+
     /* FAQ accordion */
     details.faq {
       background: var(--bg-canvas);
@@ -899,6 +923,11 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <div class="diagram-caption">Figure 2: Layout of the Sidebar, header, decision flow, modes, result, and AI chat</div>
         </div>
 
+        <figure class="shot-figure">
+          <img src="../images/screenshot.png" alt="Decision Studio profile screen (Inquiry Routing)" loading="lazy" />
+          <figcaption>Screen example: running test case TC-03 on the Inquiry Routing profile</figcaption>
+        </figure>
+
         <div class="grid-2">
           <div class="card">
             <h4>[A] Sidebar</h4>
@@ -1172,7 +1201,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
       <section id="samples" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">07</span>
-          <h2>Bundled samples (9 profile use cases + 5 pipelines)</h2>
+          <h2>Bundled samples (9 profile use cases + 9 pipelines)</h2>
         </div>
         <p>All samples live under <code>profiles/Sample/</code> and <code>pipelines/Sample/</code>. Use them as references, or customize them for your own work with the duplicate button in the Sidebar. Rows marked <code>(-ja)</code> have both an English and a Japanese profile in the same folder.</p>
 
@@ -1281,6 +1310,16 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
                 <td><code>Sample/expense-claim-batch</code></td>
                 <td><code>samples/expense-claim/inbox/claims.csv</code>: preprocessing computes the checks; post-actions write hold and review lists and compare results with the answer key</td>
                 <td><code>Sample/finance/expense-claim-check-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/multi-branch-triage-sample</code></td>
+                <td>Preprocessing computes duplicate, missing-field, and small-amount checks, then routes records deterministically across 5 branches (no AI): 2 AI-skip direct branches, 3 specialized AI profile branches (including a JSON template override), and a global summary script (self-contained, ready to run)</td>
+                <td>No AI (2 branches) + <code>expense-claim-check-ja</code> / <code>bug-triage-ja</code> / <code>inquiry-routing-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/excel/excel-to-excel-*</code> (3 templates)</td>
+                <td>Read rows from Excel, batch-evaluate, and write results back to Excel (<code>ImportExcel</code>, Excel COM, and Python variants)</td>
+                <td><code>Sample/engineering/bug-triage-ja</code></td>
               </tr>
             </tbody>
           </table>
@@ -1657,20 +1696,173 @@ dotnet test DecisionStudio.slnx</pre>
           <h2>Pipelines and execution history</h2>
         </div>
 
-        <p>Decision rules (<code>profiles/**/*.decision.json</code>) and pre/post data processing (<code>pipelines/**/*.pipeline.json</code>) are managed separately. Instead of being limited to one decision per file, you can expand Excel sheets/rows, CSV rows, Markdown sections, or previous run results into multiple records and evaluate them together. Pipelines also support nested folders (create, rename, move, delete) in the Sidebar tree.</p>
+        <p>A pipeline is a batch workflow that keeps <strong>reusable decision rules (<code>profiles/**/*.decision.json</code>)</strong> separate from <strong>data ingestion, preprocessing, and follow-up actions (<code>pipelines/**/*.pipeline.json</code>)</strong>. Instead of being limited to one decision per file, you can expand folders, CSV/Excel rows, Markdown sections, or previous run results into records, evaluate them together, and wire route-specific actions. Switch to "Pipelines" at the top of the Sidebar to organize pipelines in nested folders (create, rename, move, delete).</p>
 
-        <h3>Node canvas studio ("Pipelines" at the top of the Sidebar)</h3>
-        <p>Pipelines are authored and executed in a dedicated node canvas studio. Switch via "Profiles | Pipelines" at the top of the Sidebar and pick a pipeline from the tree. The header provides metadata editing, a <strong>schedule pill</strong> (opens the schedule modal), <code>Mock | Live</code> toggle, a <strong>split Run button</strong> (choose run scope: Input only, Decision only, or Post-actions), an <code>⏸ Awaiting approval</code> badge, Save, and the <code>AI</code> chat toggle. The open screen is kept in the URL (<code>#/profile/...</code>, <code>#/pipeline/...</code>), so a reload returns to the same place.</p>
+        <h3>Pipeline overview (the 4-step workflow)</h3>
+        <p>Every pipeline follows four steps. Pushing deterministic checks into Step 2 (preprocessing) and Step 2.5 (mechanical branching) keeps AI calls focused strictly on semantic judgement while reducing API cost and variance.</p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 920 220" role="img" aria-label="4-step pipeline workflow overview">
+            <defs>
+              <marker id="plArrGrayEn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e"/>
+              </marker>
+              <marker id="plArrPurpleEn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#a78bfa"/>
+              </marker>
+              <marker id="plArrBlueEn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+              </marker>
+            </defs>
+
+            <rect x="16" y="24" width="188" height="114" rx="10" fill="#161b22" stroke="#58a6ff" stroke-opacity="0.7" stroke-width="1.5"/>
+            <text x="30" y="48" font-size="11" font-weight="700" fill="#79c0ff">STEP 1 · Input</text>
+            <text x="30" y="70" font-size="12.5" font-weight="700" fill="#e6edf3">Collect &amp; expand</text>
+            <text x="30" y="92" font-size="11" fill="#8b949e">- Folder / Files</text>
+            <text x="30" y="109" font-size="11" fill="#8b949e">- CSV rows / JSON arrays</text>
+            <text x="30" y="126" font-size="11" fill="#8b949e">- Script / Previous run</text>
+
+            <path d="M 204 81 L 236 81" stroke="#8b949e" stroke-width="1.8" marker-end="url(#plArrGrayEn)"/>
+
+            <rect x="242" y="24" width="196" height="114" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+            <text x="256" y="48" font-size="11" font-weight="700" fill="#c9d1d9">STEP 2 · Preprocess</text>
+            <text x="256" y="70" font-size="12.5" font-weight="700" fill="#e6edf3">Deterministic checks</text>
+            <text x="256" y="92" font-size="11" fill="#8b949e">- PowerShell / Python</text>
+            <text x="256" y="109" font-size="11" fill="#8b949e">- Math, dupes, lookups</text>
+            <text x="256" y="126" font-size="11" fill="#8b949e">- JSON / text templates</text>
+
+            <path d="M 438 81 L 470 81" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#plArrPurpleEn)"/>
+
+            <rect x="476" y="24" width="204" height="114" rx="10" fill="rgba(167,139,250,0.08)" stroke="#a78bfa" stroke-width="1.6"/>
+            <text x="490" y="48" font-size="11" font-weight="700" fill="#d2a8ff">✦ STEP 3 · Decision / Router</text>
+            <text x="490" y="70" font-size="12.5" font-weight="700" fill="#e6edf3">Single or Conditional</text>
+            <text x="490" y="92" font-size="11" fill="#c9d1d9">- Parallel streaming runs</text>
+            <text x="490" y="109" font-size="11" fill="#c9d1d9">- Specialized profiles</text>
+            <text x="490" y="126" font-size="11" fill="#c9d1d9">- Skip AI when settled</text>
+
+            <path d="M 680 81 L 712 81" stroke="#58a6ff" stroke-width="1.8" marker-end="url(#plArrBlueEn)"/>
+
+            <rect x="718" y="24" width="186" height="114" rx="10" fill="#161b22" stroke="#3fb950" stroke-opacity="0.7" stroke-width="1.5"/>
+            <text x="732" y="48" font-size="11" font-weight="700" fill="#56d364">STEP 4 · Post-actions</text>
+            <text x="732" y="70" font-size="12.5" font-weight="700" fill="#e6edf3">Per-route actions</text>
+            <text x="732" y="92" font-size="11" fill="#8b949e">- Scripts (with approval)</text>
+            <text x="732" y="109" font-size="11" fill="#8b949e">- Chained AI profiles</text>
+            <text x="732" y="126" font-size="11" fill="#8b949e">- Global summary export</text>
+
+            <path d="M 578 138 L 578 164" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#plArrGrayEn)"/>
+            <path d="M 811 138 L 811 164" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#plArrGrayEn)"/>
+            <rect x="16" y="170" width="888" height="36" rx="8" fill="#1c2128" stroke="#30363d" stroke-width="1.2"/>
+            <text x="460" y="193" text-anchor="middle" font-size="11.5" fill="#c9d1d9">Results drawer &amp; history: Input preview - Table / Board views - Threshold histogram - Record trail - CSV / Excel / JSON export</text>
+          </svg>
+          <div class="diagram-caption">Figure: End-to-end 4-step pipeline architecture and results drawer</div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h4>STEP 1 · Input source</h4>
+            <p>Choose Folder, Files, Script, or Previous result. Automatically expands CSV rows and JSON arrays, with exclude patterns, content keyword, modified time, size, and max-record filters.</p>
+          </div>
+          <div class="card">
+            <h4>STEP 2 · Preprocess &amp; AI input</h4>
+            <p>Run PowerShell, <code>pwsh</code>, or Python to compute deterministic checks (totals, tax, dates, duplicates, master lookups) and format the AI payload via templates. Includes variable chips, <code>/</code> autocomplete, syntax highlighting, and an expanded modal editor.</p>
+          </div>
+          <div class="card">
+            <h4>STEP 3 · Decision (Single / Conditional branches)</h4>
+            <p>Evaluate every record with a single profile in parallel, or switch to Conditional branches to route records deterministically (without AI) to multiple specialized profiles or AI-skip direct actions. Jump to any profile via "Open profile ↗".</p>
+          </div>
+          <div class="card">
+            <h4>STEP 4 · Post-actions &amp; chaining</h4>
+            <p>Attach PowerShell / Python scripts (batch <code>$Records</code> or per-item <code>$Record</code>, with "Confirm before run" enabled by default) or chain into secondary decision profiles per route, plus global completion actions across all branches.</p>
+          </div>
+        </div>
+
+        <h3>Using the node canvas studio</h3>
+        <p>Pipelines are authored and executed in the dedicated node canvas studio. The header provides metadata editing, a <strong>schedule pill</strong> (opens the schedule modal), <code>Mock | Live</code> toggle, a <strong>split Run button</strong> (choose run scope: Input only, Decision only, or Post-actions), an <code>⏸ Awaiting approval</code> badge, Save, and the <code>AI</code> chat toggle. The open screen is kept in the URL (<code>#/profile/...</code>, <code>#/pipeline/...</code>), so a reload returns to the same place.</p>
         <ul>
-          <li><strong>Flow / Outline views &amp; canvas controls</strong>: Visualize "Input → Preprocess → Decision → Route lanes → Post-actions (including chained profiles and nested post-actions)" on the canvas. Includes zoom, fit-to-view, drag-to-pan, in-app full screen, a minimap, <strong>Pre-run check</strong> popover, and breadcrumb navigation.</li>
-          <li><strong>Right inspector (step settings)</strong>: Click any node on the canvas to configure it in the right pane:
-            <ul>
-              <li><strong>Input source</strong>: Choose Folder, Files, Script, or Previous result. CSV rows and JSON arrays can expand automatically into individual records, with exclude patterns, content keyword, modified time, size, and max record filters.</li>
-              <li><strong>Preprocess script &amp; AI input template</strong>: Generate record arrays with PowerShell, PowerShell 7 (<code>pwsh</code>), or Python (with built-in templates for ImportExcel, Excel COM, CSV, Markdown sections, and log blocks). Script and template editors include <strong>variable chips</strong>, <strong><code>/</code> autocomplete</strong>, a <strong>variables help guide modal</strong>, <strong>syntax highlighting</strong>, <strong>undoable insert</strong>, and an <strong>expanded modal editor</strong> for comfortable editing.</li>
-              <li><strong>Decision profile</strong>: Select the target profile and jump to it directly via "Open profile ↗".</li>
-              <li><strong>Post-actions (route lanes &amp; nested chaining)</strong>: Attach chained decision profiles (with cycle and depth guards) or PowerShell / Python scripts (batch <code>$Records</code> or per-item <code>$Record</code>) per route or on completion, and nest further post-actions under chained routes. Scripts default to "Confirm before run" and pause as <code>pending_approval</code> until explicitly approved.</li>
-            </ul>
-          </li>
+          <li><strong>Flow / Outline views &amp; canvas controls</strong>: Inspect the entire workflow visually on the center canvas and click any node to edit it in the right inspector. Includes zoom, fit-to-view, drag-to-pan, in-app full screen, a minimap, <strong>Pre-run check</strong> popover, and breadcrumb navigation.</li>
+          <li><strong>Recommended first-run workflow</strong>: (1) Configure Steps 1-2 and run "Input only" (Input preview) from the split Run button to verify extracted records → (2) Connect a profile or branches in Step 3 and run "Decision only" in <code>Mock</code> mode to check routing on the table/board → (3) Add Step 4 post-actions and verify with approval prompts → (4) Switch to <code>Live</code> mode for real model evaluation.</li>
+        </ul>
+
+        <h3>Deterministic branching &amp; AI-skip after Step 2 (<code>branches</code>)</h3>
+        <p>Switch Step 3's routing mode to "Conditional branches" to evaluate preprocessed records mechanically without calling any AI model, sending each record to the first matching enabled branch. On the flow canvas, AI judgement cards are highlighted with a purple accent (<code>✦ 3 · Decision</code>) while AI-skip nodes appear as neutral dashed cards (<code>3 · No AI</code>).</p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 920 355" role="img" aria-label="Deterministic branching and AI-skip flow after Step 2">
+            <defs>
+              <marker id="mbGrayEn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e"/>
+              </marker>
+              <marker id="mbPurpleEn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#a78bfa"/>
+              </marker>
+              <marker id="mbRedEn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"/>
+              </marker>
+            </defs>
+
+            <rect x="190" y="10" width="220" height="44" rx="9" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+            <text x="300" y="29" text-anchor="middle" font-size="10.5" fill="#8b949e">STEP 1 · Input</text>
+            <text x="300" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">Folder / CSV / Script</text>
+
+            <path d="M 410 32 L 486 32" stroke="#8b949e" stroke-width="1.8" marker-end="url(#mbGrayEn)"/>
+
+            <rect x="492" y="10" width="250" height="44" rx="9" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+            <text x="617" y="29" text-anchor="middle" font-size="10.5" fill="#8b949e">STEP 2 · Preprocess (Deterministic)</text>
+            <text x="617" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">Duplicate / missing / amount checks</text>
+
+            <path d="M 617 54 L 617 70 L 460 70 L 460 82" fill="none" stroke="#8b949e" stroke-width="1.8" marker-end="url(#mbGrayEn)"/>
+
+            <rect x="295" y="88" width="330" height="46" rx="10" fill="#1c2128" stroke="#8b949e" stroke-width="1.6" stroke-dasharray="5 3"/>
+            <text x="460" y="107" text-anchor="middle" font-size="10.5" font-weight="700" fill="#c9d1d9">STEP 2.5 · Mechanical router (0 AI calls)</text>
+            <text x="460" y="124" text-anchor="middle" font-size="11.5" fill="#8b949e">Evaluates input rules, AND / OR, and default top to bottom</text>
+
+            <line x1="460" y1="134" x2="460" y2="150" stroke="#8b949e" stroke-width="1.6"/>
+            <line x1="150" y1="150" x2="770" y2="150" stroke="#8b949e" stroke-width="1.6"/>
+            <path d="M 150 150 L 150 166" stroke="#f87171" stroke-width="1.8" marker-end="url(#mbRedEn)"/>
+            <path d="M 460 150 L 460 166" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#mbPurpleEn)"/>
+            <path d="M 770 150 L 770 166" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#mbPurpleEn)"/>
+
+            <rect x="24" y="172" width="252" height="104" rx="10" fill="#161b22" stroke="#6e7681" stroke-width="1.5" stroke-dasharray="5 3"/>
+            <rect x="38" y="182" width="224" height="22" rx="11" fill="rgba(248,113,113,0.14)" stroke="#f87171" stroke-width="1"/>
+            <text x="150" y="197" text-anchor="middle" font-size="10.5" font-weight="700" fill="#f87171">#1 Auto reject / approve (No AI)</text>
+            <text x="150" y="220" text-anchor="middle" font-size="10.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">duplicate=true OR missing&gt;=1</text>
+            <text x="150" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">3 · Skip AI → direct post-actions</text>
+            <text x="150" y="261" text-anchor="middle" font-size="11" fill="#8b949e">Zero API cost → branch scripts directly</text>
+
+            <rect x="334" y="172" width="252" height="104" rx="10" fill="rgba(167,139,250,0.08)" stroke="#a78bfa" stroke-width="1.6"/>
+            <rect x="348" y="182" width="224" height="22" rx="11" fill="rgba(251,191,36,0.14)" stroke="#fbbf24" stroke-width="1"/>
+            <text x="460" y="197" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fbbf24">#2 Expense Check (AI)</text>
+            <text x="460" y="220" text-anchor="middle" font-size="10.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">ticketType = "expense"</text>
+            <text x="460" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">✦ 3 · Expense profile</text>
+            <text x="460" y="261" text-anchor="middle" font-size="11" fill="#c9d1d9">JSON template override → HOLD / REVIEW</text>
+
+            <rect x="644" y="172" width="252" height="104" rx="10" fill="rgba(167,139,250,0.08)" stroke="#a78bfa" stroke-width="1.6"/>
+            <rect x="658" y="182" width="224" height="22" rx="11" fill="rgba(167,139,250,0.16)" stroke="#a78bfa" stroke-width="1"/>
+            <text x="770" y="197" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d2a8ff">Default · Bugs / Inquiries (AI)</text>
+            <text x="770" y="220" text-anchor="middle" font-size="10.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">ticketType = "bug" / isDefault</text>
+            <text x="770" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">✦ 3 · Specialized profiles</text>
+            <text x="770" y="261" text-anchor="middle" font-size="11" fill="#c9d1d9">Per-route scripts &amp; chained profiles</text>
+
+            <path d="M 150 276 L 150 294 L 770 294 L 770 276" fill="none" stroke="#8b949e" stroke-width="1.4" stroke-dasharray="4 3"/>
+            <line x1="460" y1="276" x2="460" y2="306" stroke="#a78bfa" stroke-width="1.6" marker-end="url(#mbPurpleEn)"/>
+
+            <rect x="240" y="312" width="440" height="34" rx="17" fill="rgba(167,139,250,0.12)" stroke="#a78bfa" stroke-width="1.4"/>
+            <text x="460" y="333" text-anchor="middle" font-size="11.5" font-weight="700" fill="#d2a8ff">On all complete (all branches): aggregate AI &amp; AI-skip results</text>
+          </svg>
+          <div class="diagram-caption">Figure: Mechanically branching preprocessed records into AI-skip paths and specialized AI profiles without calling a model for routing</div>
+        </div>
+
+        <figure class="shot-figure">
+          <img src="../images/pipeline-branches-en.png" alt="Conditional branching and AI-skip on the Pipeline canvas" loading="lazy" />
+          <figcaption>Screen example: Conditional branches mode on <code>Sample/multi-branch-triage-sample</code>. AI-skip branches appear as dashed cards while AI judgement branches use the purple accent (<code>✦ 3 · Decision</code>).</figcaption>
+        </figure>
+        <ul>
+          <li><strong>No-AI condition builder</strong>: Compare record fields (CSV columns, preprocessed <code>checks.*</code>, <code>_source</code> / <code>_recordId</code> / <code>_index</code>, or JSON context paths) with <code>=</code>, <code>≠</code>, <code>contains</code>, <code>not_contains</code>, numeric operators (<code>&gt;=</code>, <code>&gt;</code>, <code>&lt;=</code>, <code>&lt;</code>), nested <code>AND</code> / <code>OR</code> groups, or <code>Default (otherwise)</code>.</li>
+          <li><strong>Per-branch profiles &amp; template overrides</strong>: Route distinct categories (such as expenses, bug reports, and customer inquiries) to dedicated profiles, optionally overriding <code>contextKind</code> (<code>text</code> / <code>json</code>) and <code>contextTemplate</code> per branch.</li>
+          <li><strong>AI-skip (direct post-actions)</strong>: Choose "Skip AI (direct post-actions)" (<code>profileKey: null</code> in JSON) so mechanically settled records (duplicates, missing required fields, small pre-approved items) never call an AI model (zero API calls) and flow straight to the branch's post-actions.</li>
+          <li><strong>Branch-scoped vs. global completion actions</strong>: Post-actions inside a branch run only on records routed to that branch, while top-level "On all complete (all branches)" actions receive every non-error matched record across both AI and AI-skip branches. Post-action scripts receive <code>_branch</code>, <code>_branchLabel</code>, <code>_profileKey</code>, and <code>_skippedAi</code> on each record.</li>
+          <li><strong>Preview, branch filtering &amp; histogram sync</strong>: "Input preview" (<code>dryRun</code>) displays the assigned branch and AI-skip status before calling any model, and Live cost estimates automatically exclude AI-skip records. Clicking a branch chip in the Results tab filters the table, board, question columns, and threshold histogram to that branch's profile.</li>
+          <li><strong>Bundled sample</strong>: Open <code>Sample/multi-branch-triage-sample</code> and run "Input preview" or "Run" to try deterministic branching, AI-skip, multi-profile evaluation, and global summary aggregation right away.</li>
         </ul>
 
         <h3>Results drawer (streaming runs, table / board views, histogram)</h3>

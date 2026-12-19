@@ -482,6 +482,30 @@
       text-align: center;
     }
 
+    /* Embedded UI Screenshots */
+    .shot-figure {
+      margin: 14px 0;
+      padding: 10px;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius);
+      background: var(--bg-canvas);
+    }
+
+    .shot-figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 6px;
+      border: 1px solid var(--border-muted);
+    }
+
+    .shot-figure figcaption {
+      margin-top: 8px;
+      font-size: 12.5px;
+      color: var(--fg-muted);
+      text-align: center;
+    }
+
     /* FAQ accordion */
     details.faq {
       background: var(--bg-canvas);
@@ -899,6 +923,11 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <div class="diagram-caption">図2: サイドバー・ヘッダー・判定フロー・モード・判定結果 (および AI チャット) の配置</div>
         </div>
 
+        <figure class="shot-figure">
+          <img src="../images/screenshot-ja.png" alt="Decision Studio のプロファイル判定画面 (問い合わせ振り分け)" loading="lazy" />
+          <figcaption>画面例: 「問い合わせ振り分け」プロファイルでテストケース TC-03 を判定した状態</figcaption>
+        </figure>
+
         <div class="grid-2">
           <div class="card">
             <h4>[A] サイドバー</h4>
@@ -1172,7 +1201,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
       <section id="samples" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">07</span>
-          <h2>付属サンプル一覧 (プロファイル 9 ユースケース + パイプライン 5 件)</h2>
+          <h2>付属サンプル一覧 (プロファイル 9 ユースケース + パイプライン 9 件)</h2>
         </div>
         <p>サンプルはすべて <code>profiles/Sample/</code> および <code>pipelines/Sample/</code> 配下に配置済みです。そのまま試したり、サイドバーの複製ボタンから自社業務向けにカスタマイズできます。表で <code>(-ja)</code> と書いたものは、同じフォルダに英語版と日本語版があります。</p>
 
@@ -1281,6 +1310,16 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
                 <td><code>Sample/expense-claim-batch</code></td>
                 <td><code>samples/expense-claim/inbox/claims.csv</code> を前処理でチェックし、保留・要確認の一覧と正解表との突き合わせを出力</td>
                 <td><code>Sample/finance/expense-claim-check-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/multi-branch-triage-sample</code></td>
+                <td>前処理で重複・必須欠落・少額規定を機械計算し、AI を使わずに 5 分岐へ振り分け。機械確定の 2 分岐は AI をスキップして直接処理し、残り 3 分岐を専用プロファイルで判定したうえで全件サマリーを出力 (外部ファイル不要で即実行可能)</td>
+                <td>AI なし (2 分岐) + <code>expense-claim-check-ja</code> / <code>bug-triage-ja</code> / <code>inquiry-routing-ja</code></td>
+              </tr>
+              <tr>
+                <td><code>Sample/excel/excel-to-excel-*</code> (3 件)</td>
+                <td>Excel ファイルを読み込んで判定し、結果を Excel へ書き戻すテンプレート (<code>ImportExcel</code> / Excel COM / Python の 3 方式)</td>
+                <td><code>Sample/engineering/bug-triage-ja</code></td>
               </tr>
             </tbody>
           </table>
@@ -1656,20 +1695,194 @@ dotnet test DecisionStudio.slnx</pre>
           <h2>パイプラインと実行履歴</h2>
         </div>
 
-        <p>判定ロジック (<code>profiles/**/*.decision.json</code>) と前後のデータ処理 (<code>pipelines/**/*.pipeline.json</code>) を分離して管理します。「1ファイル＝1判定」に限らず、Excel の複数シート/行・CSV の各行・Markdown 見出し・前回実行結果から複数レコードを生成して一括判定できます。パイプラインもプロファイルと同様にサイドバーで多階層フォルダ管理 (作成・名前変更・移動・削除) ができます。</p>
+        <p>パイプラインは、<strong>判定ルール (<code>profiles/**/*.decision.json</code>)</strong> と <strong>データの取り込み・前処理・後続処理 (<code>pipelines/**/*.pipeline.json</code>)</strong> を分けて管理するためのバッチ実行ワークフローです。「1 ファイル = 1 判定」に限らず、フォルダ配下のファイル・CSV や Excel の各行・Markdown 見出し・前回実行結果から複数レコードを生成し、まとめて判定して結果に応じた処理へ繋げられます。サイドバー上部の「プロファイル | パイプライン」から切り替え、多階層フォルダで管理 (作成・名前変更・移動・削除) できます。</p>
 
-        <h3>ノードキャンバススタジオ (サイドバー上部の「パイプライン」)</h3>
-        <p>パイプラインは専用のノードキャンバススタジオ画面で設計・実行します。サイドバー上部の「プロファイル | パイプライン」で切り替え、ツリーから選んで開きます。ヘッダーではメタ設定ポップオーバー、<strong>スケジュールピル</strong> (クリックで定期実行設定)、<code>Mock | Live</code> 切替、<strong>分割実行ボタン</strong> (実行範囲を「入力のみ」「判定まで」「後続処理まで」から選択)、承認待ちバッジ (<code>⏸ 確認待ち</code>)、保存、<code>AI</code> チャットを操作できます。開いている画面は URL (<code>#/profile/...</code>、<code>#/pipeline/...</code>) に保存されるため、再読み込みしても同じ画面に戻ります。</p>
+        <h3>パイプラインの全体像 (4 ステップ構成)</h3>
+        <p>パイプラインは次の 4 ステップで構成されます。計算や照合で正解が決まるチェックを STEP 2 (前処理) と STEP 2.5 (機械的条件分岐) に任せることで、AI 呼び出しの回数とばらつきを抑えながら大量のデータを安定して処理できます。</p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 920 220" role="img" aria-label="パイプラインの 4 ステップ全体像">
+            <defs>
+              <marker id="plArrGray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e"/>
+              </marker>
+              <marker id="plArrPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#a78bfa"/>
+              </marker>
+              <marker id="plArrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+              </marker>
+            </defs>
+
+            <!-- STEP 1 -->
+            <rect x="16" y="24" width="188" height="114" rx="10" fill="#161b22" stroke="#58a6ff" stroke-opacity="0.7" stroke-width="1.5"/>
+            <text x="30" y="48" font-size="11" font-weight="700" fill="#79c0ff">STEP 1 · 入力</text>
+            <text x="30" y="70" font-size="12.5" font-weight="700" fill="#e6edf3">対象を集めて展開</text>
+            <text x="30" y="92" font-size="11" fill="#8b949e">・フォルダ / 複数ファイル</text>
+            <text x="30" y="109" font-size="11" fill="#8b949e">・CSV 行 / JSON 配列展開</text>
+            <text x="30" y="126" font-size="11" fill="#8b949e">・スクリプト / 前回結果</text>
+
+            <path d="M 204 81 L 236 81" stroke="#8b949e" stroke-width="1.8" marker-end="url(#plArrGray)"/>
+
+            <!-- STEP 2 -->
+            <rect x="242" y="24" width="196" height="114" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+            <text x="256" y="48" font-size="11" font-weight="700" fill="#c9d1d9">STEP 2 · 前処理・AI 入力</text>
+            <text x="256" y="70" font-size="12.5" font-weight="700" fill="#e6edf3">決定的チェック &amp; 整形</text>
+            <text x="256" y="92" font-size="11" fill="#8b949e">・PowerShell / Python 実行</text>
+            <text x="256" y="109" font-size="11" fill="#8b949e">・検算・重複・マスタ照合</text>
+            <text x="256" y="126" font-size="11" fill="#8b949e">・JSON / テキスト整形</text>
+
+            <path d="M 438 81 L 470 81" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#plArrPurple)"/>
+
+            <!-- STEP 3 -->
+            <rect x="476" y="24" width="204" height="114" rx="10" fill="rgba(167,139,250,0.08)" stroke="#a78bfa" stroke-width="1.6"/>
+            <text x="490" y="48" font-size="11" font-weight="700" fill="#d2a8ff">✦ STEP 3 · 判定 / 分岐</text>
+            <text x="490" y="70" font-size="12.5" font-weight="700" fill="#e6edf3">単一 or 条件分岐 (AIなし)</text>
+            <text x="490" y="92" font-size="11" fill="#c9d1d9">・並列ストリーミング判定</text>
+            <text x="490" y="109" font-size="11" fill="#c9d1d9">・種別ごとに専用プロファイル</text>
+            <text x="490" y="126" font-size="11" fill="#c9d1d9">・機械確定は AI スキップ可</text>
+
+            <path d="M 680 81 L 712 81" stroke="#58a6ff" stroke-width="1.8" marker-end="url(#plArrBlue)"/>
+
+            <!-- STEP 4 -->
+            <rect x="718" y="24" width="186" height="114" rx="10" fill="#161b22" stroke="#3fb950" stroke-opacity="0.7" stroke-width="1.5"/>
+            <text x="732" y="48" font-size="11" font-weight="700" fill="#56d364">STEP 4 · 後続処理</text>
+            <text x="732" y="70" font-size="12.5" font-weight="700" fill="#e6edf3">ルート別アクション</text>
+            <text x="732" y="92" font-size="11" fill="#8b949e">・スクリプト (承認付き)</text>
+            <text x="732" y="109" font-size="11" fill="#8b949e">・別プロファイルへ連鎖判定</text>
+            <text x="732" y="126" font-size="11" fill="#8b949e">・全件完了時の集計出力</text>
+
+            <!-- Results bar -->
+            <path d="M 578 138 L 578 164" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#plArrGray)"/>
+            <path d="M 811 138 L 811 164" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#plArrGray)"/>
+            <rect x="16" y="170" width="888" height="36" rx="8" fill="#1c2128" stroke="#30363d" stroke-width="1.2"/>
+            <text x="460" y="193" text-anchor="middle" font-size="11.5" fill="#c9d1d9">結果ドロワー &amp; 履歴保存: 入力プレビュー ・ 表 / ボード切替 ・ しきい値ヒストグラム ・ レコードトレイル ・ CSV / Excel / JSON 出力</text>
+          </svg>
+          <div class="diagram-caption">図: Decision Studio パイプラインの 4 ステップと結果ドロワーの全体構成</div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h4>STEP 1 · 入力ソース</h4>
+            <p>「フォルダ」「ファイル」「スクリプト」「前回結果」から対象レコードを取り込みます。CSV の各行や JSON 配列の自動展開、除外パターン・本文キーワード・更新日時・最大件数のフィルタが使えます。</p>
+          </div>
+          <div class="card">
+            <h4>STEP 2 · 前処理・AI 入力</h4>
+            <p>PowerShell / <code>pwsh</code> / Python で検算・日付比較・重複検出・マスタ照合などを実行し、結果 JSON (<code>checks</code> など) とテンプレートから AI への入力を組み立てます。変数のチップ挿入・<code>/</code> 補完・拡大モーダル編集に対応します。</p>
+          </div>
+          <div class="card">
+            <h4>STEP 3 · 判定 (単一 / 条件で分岐)</h4>
+            <p>全件を 1 つのプロファイルで並列判定する「単一プロファイル」のほか、前処理結果を使って AI なしで複数プロファイルや AI スキップへ振り分ける「条件で分岐 (複数)」を選べます。「プロファイルを開く ↗」で即座に編集画面へ行き来できます。</p>
+          </div>
+          <div class="card">
+            <h4>STEP 4 · 後続処理 &amp; 連鎖判定</h4>
+            <p>判定ルートごと、または全件完了時にスクリプト実行 (まとめて <code>$Records</code> / 1 件ずつ <code>$Record</code>) や別プロファイルへの多段連鎖判定を繋げられます。スクリプトは既定で「実行前に確認する」が有効で安全に運用できます。</p>
+          </div>
+        </div>
+
+        <h3>ノードキャンバススタジオの使い方</h3>
+        <p>パイプラインは専用のノードキャンバススタジオ画面で設計・実行します。ヘッダーでは基本情報・<strong>スケジュールピル</strong> (クリックで定期実行設定)、<code>Mock | Live</code> 切替、<strong>分割実行ボタン</strong> (実行範囲を「入力のみ」「判定まで」「後続処理まで」から選択)、承認待ちバッジ (<code>⏸ 確認待ち</code>)、保存、<code>AI</code> チャットを操作できます。開いている画面は URL (<code>#/profile/...</code>、<code>#/pipeline/...</code>) に保存されるため、再読み込みしても同じ画面に戻ります。</p>
         <ul>
-          <li><strong>フロー / アウトライン切替とキャンバス操作</strong>: 中央キャンバスで「入力 → 前処理 → 判定 → ルート別レーン → 後続処理 (連鎖プロファイル・ネスト後続処理を含む)」を視覚的に確認できます。ズーム・全体表示・ドラッグパン・アプリ内全画面表示・ミニマップ、および実行前の<strong>事前チェック (Pre-run check)</strong> とパンくずナビゲーションを備えています。</li>
-          <li><strong>右インスペクター (ステップ詳細設定)</strong>: キャンバス上のノードをクリックすると右側に該当設定が開きます。
-            <ul>
-              <li><strong>入力ソース</strong>: 「フォルダ」「ファイル」「スクリプト」「前回結果」から選択。CSV 行や JSON 配列の展開、除外パターン・本文キーワード・更新日時・サイズ・最大レコード数の絞り込みに対応します。</li>
-              <li><strong>前処理スクリプト &amp; AI 入力テンプレート</strong>: PowerShell / PowerShell 7 (<code>pwsh</code>) / Python でレコード配列を生成できます (ImportExcel・Excel COM・CSV・Markdown・ログ抽出テンプレート付き)。スクリプト欄やテンプレート欄では、<strong>変数チップ挿入</strong>・<strong><code>/</code> オートコンプリート</strong>・<strong>変数ガイドモーダル</strong>・<strong>シンタックスハイライト</strong>・<strong>Undo 対応挿入</strong> に加え、広い画面で編集できる<strong>拡大モーダルエディタ</strong>が使えます。</li>
-              <li><strong>判定プロファイル</strong>: 対象プロファイルを選び、「プロファイルを開く ↗」で即座に行き来できます。</li>
-              <li><strong>後続処理 (ルート別レーン &amp; ネスト連鎖)</strong>: 判定ルートごと、または全件完了時に「別プロファイルへ連鎖判定 (循環・深さ制限あり)」や「ローカルスクリプト実行 (まとめて / 1件ずつ)」を設定でき、連鎖先ルートにさらにネストした後続処理をぶら下げられます。スクリプトは既定で「実行前に確認する」が有効になっており、自動実行時は <code>pending_approval</code> として承認モーダルを経て実行されます。</li>
-            </ul>
-          </li>
+          <li><strong>フロー / アウトライン切替とキャンバス操作</strong>: 中央キャンバスで「入力 → 前処理 → 判定 → ルート別レーン → 後続処理 (連鎖プロファイル・ネスト後続処理を含む)」を視覚的に確認できます。ノードをクリックすると右インスペクターに該当設定が開きます。ズーム・全体表示・ドラッグパン・アプリ内全画面表示・ミニマップ、実行前の<strong>事前チェック (Pre-run check)</strong>、パンくずナビゲーションを備えています。</li>
+          <li><strong>はじめて作るときの推奨手順</strong>: (1) STEP 1〜2 を設定して分割実行ボタンの「入力のみ (入力プレビュー)」でレコードと抽出結果を確認 → (2) STEP 3 にプロファイル (または条件分岐) を接続して <code>Mock</code> で「判定まで」を実行し、表・ボードで振り分けを確認 → (3) STEP 4 の後続処理を追加して「承認後に実行」で動作検証 → (4) 最後に <code>Live</code> へ切り替えて実モデルで実行します。</li>
+        </ul>
+
+        <figure class="shot-figure">
+          <img src="../images/pipeline-basic-ja.png" alt="基本の 4 ステップパイプライン画面 (請求書リスク一括チェック)" loading="lazy" />
+          <figcaption>画面例: 単一プロファイル構成のパイプライン (<code>Sample/invoice-risk-batch</code>)。中央キャンバスで 4 ステップとルート別レーンを一覧し、右インスペクターで選択ノードを設定します。</figcaption>
+        </figure>
+
+        <h3>STEP 2 直後の機械的条件分岐と AI スキップ (<code>branches</code>)</h3>
+        <p>STEP 3 の振り分け方式を「条件で分岐 (複数)」に切り替えると、STEP 2 (前処理) の出力レコードに対して AI を一切呼ばず機械的に条件評価し、上から最初に一致したブランチへ振り分けられます。キャンバス上では紫アクセントの <code>✦ 3 · 判定</code> (AI 実行) とニュートラル破線の <code>3 · AI なし</code> (直接処理) で視覚的に区別されます。</p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 920 355" role="img" aria-label="STEP 2 後の機械的条件分岐と AI スキップの流れ">
+            <defs>
+              <marker id="mbGray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e"/>
+              </marker>
+              <marker id="mbPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#a78bfa"/>
+              </marker>
+              <marker id="mbRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"/>
+              </marker>
+              <marker id="mbGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+              </marker>
+            </defs>
+
+            <!-- Step 1 & Step 2 -->
+            <rect x="190" y="10" width="220" height="44" rx="9" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+            <text x="300" y="29" text-anchor="middle" font-size="10.5" fill="#8b949e">STEP 1 · 入力</text>
+            <text x="300" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">フォルダ / CSV / スクリプト</text>
+
+            <path d="M 410 32 L 486 32" stroke="#8b949e" stroke-width="1.8" marker-end="url(#mbGray)"/>
+
+            <rect x="492" y="10" width="250" height="44" rx="9" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+            <text x="617" y="29" text-anchor="middle" font-size="10.5" fill="#8b949e">STEP 2 · 前処理 (決定的計算)</text>
+            <text x="617" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">重複・欠落・金額チェック (checks)</text>
+
+            <!-- Down to 2.5 Router -->
+            <path d="M 617 54 L 617 70 L 460 70 L 460 82" fill="none" stroke="#8b949e" stroke-width="1.8" marker-end="url(#mbGray)"/>
+
+            <!-- Step 2.5 Mechanical Router -->
+            <rect x="305" y="88" width="310" height="46" rx="10" fill="#1c2128" stroke="#8b949e" stroke-width="1.6" stroke-dasharray="5 3"/>
+            <text x="460" y="107" text-anchor="middle" font-size="10.5" font-weight="700" fill="#c9d1d9">STEP 2.5 · 機械的分岐 (AI 呼び出し 0 回)</text>
+            <text x="460" y="124" text-anchor="middle" font-size="11.5" fill="#8b949e">上から順に input 条件・AND / OR・既定を評価</text>
+
+            <!-- Fan wires -->
+            <line x1="460" y1="134" x2="460" y2="150" stroke="#8b949e" stroke-width="1.6"/>
+            <line x1="150" y1="150" x2="770" y2="150" stroke="#8b949e" stroke-width="1.6"/>
+            <path d="M 150 150 L 150 166" stroke="#f87171" stroke-width="1.8" marker-end="url(#mbRed)"/>
+            <path d="M 460 150 L 460 166" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#mbPurple)"/>
+            <path d="M 770 150 L 770 166" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#mbPurple)"/>
+
+            <!-- Branch 1: AI Skip -->
+            <rect x="24" y="172" width="252" height="104" rx="10" fill="#161b22" stroke="#6e7681" stroke-width="1.5" stroke-dasharray="5 3"/>
+            <rect x="38" y="182" width="224" height="22" rx="11" fill="rgba(248,113,113,0.14)" stroke="#f87171" stroke-width="1"/>
+            <text x="150" y="197" text-anchor="middle" font-size="10.5" font-weight="700" fill="#f87171">#1 機械差し戻し / 自動承認 (AIなし)</text>
+            <text x="150" y="220" text-anchor="middle" font-size="10.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">duplicate=true OR missing&gt;=1</text>
+            <text x="150" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">3 · AI をスキップして直接処理</text>
+            <text x="150" y="261" text-anchor="middle" font-size="11" fill="#8b949e">API コスト 0 → そのまま後続スクリプトへ</text>
+
+            <!-- Branch 2: AI Profile A -->
+            <rect x="334" y="172" width="252" height="104" rx="10" fill="rgba(167,139,250,0.08)" stroke="#a78bfa" stroke-width="1.6"/>
+            <rect x="348" y="182" width="224" height="22" rx="11" fill="rgba(251,191,36,0.14)" stroke="#fbbf24" stroke-width="1"/>
+            <text x="460" y="197" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fbbf24">#2 経費精算チェック (AI)</text>
+            <text x="460" y="220" text-anchor="middle" font-size="10.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">ticketType = "expense"</text>
+            <text x="460" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">✦ 3 · 経費精算プロファイル</text>
+            <text x="460" y="261" text-anchor="middle" font-size="11" fill="#c9d1d9">JSON テンプレート上書き → HOLD / REVIEW</text>
+
+            <!-- Branch 3: AI Profile B (Default) -->
+            <rect x="644" y="172" width="252" height="104" rx="10" fill="rgba(167,139,250,0.08)" stroke="#a78bfa" stroke-width="1.6"/>
+            <rect x="658" y="182" width="224" height="22" rx="11" fill="rgba(167,139,250,0.16)" stroke="#a78bfa" stroke-width="1"/>
+            <text x="770" y="197" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d2a8ff">既定 · 障害 / 問い合わせ (AI)</text>
+            <text x="770" y="220" text-anchor="middle" font-size="10.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">ticketType = "bug" / isDefault</text>
+            <text x="770" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">✦ 3 · 各専用プロファイル</text>
+            <text x="770" y="261" text-anchor="middle" font-size="11" fill="#c9d1d9">各ルート別スクリプト・連鎖判定へ</text>
+
+            <!-- Merge to Global Complete -->
+            <path d="M 150 276 L 150 294 L 770 294 L 770 276" fill="none" stroke="#8b949e" stroke-width="1.4" stroke-dasharray="4 3"/>
+            <line x1="460" y1="276" x2="460" y2="306" stroke="#a78bfa" stroke-width="1.6" marker-end="url(#mbPurple)"/>
+
+            <rect x="260" y="312" width="400" height="34" rx="17" fill="rgba(167,139,250,0.12)" stroke="#a78bfa" stroke-width="1.4"/>
+            <text x="460" y="333" text-anchor="middle" font-size="11.5" font-weight="700" fill="#d2a8ff">全件完了時 (全ブランチ共通): AI 判定 + AI スキップの全件を集計</text>
+          </svg>
+          <div class="diagram-caption">図: 前処理の機械計算結果を使って AI なしで分岐し、必要なレコードだけを各専用 AI プロファイルへ流す構成</div>
+        </div>
+
+        <figure class="shot-figure">
+          <img src="../images/pipeline-branches-ja.png" alt="機械的条件分岐と AI スキップのフロー画面 (Sample/multi-branch-triage-sample)" loading="lazy" />
+          <figcaption>画面例: 条件分岐モードのパイプライン (<code>Sample/multi-branch-triage-sample</code>)。<code>#1</code>・<code>#2</code> は AI なし直接処理 (破線カード)、<code>#3</code>〜<code>既定</code> は各専用 AI プロファイル (紫アクセント) として可視化されます。</figcaption>
+        </figure>
+        <ul>
+          <li><strong>分岐条件ビルダー (AI なし)</strong>: レコードのフィールド (CSV 列、前処理で計算した <code>checks.*</code>、<code>_source</code> / <code>_recordId</code> / <code>_index</code>、JSON 入力パス) に対し、<code>=</code> / <code>≠</code> / <code>含む (contains)</code> / <code>含まない</code> / 数値比較 (<code>&gt;=</code> / <code>&gt;</code> / <code>&lt;=</code> / <code>&lt;</code>)、複合条件 (<code>AND</code> / <code>OR</code>)、および <code>その他 (デフォルト)</code> を設定できます。</li>
+          <li><strong>ブランチごとの専用プロファイル &amp; テンプレート上書き</strong>: 経費申請・障害報告・問い合わせのように種別ごとに別のプロファイルを割り当てられ、必要に応じてブランチ単位で <code>contextKind</code> (<code>text</code> / <code>json</code>) と <code>contextTemplate</code> を上書きできます。</li>
+          <li><strong>AI スキップ (直接後続処理へ)</strong>: 処理先を「AI なし (直接後続処理へ)」(JSON では <code>profileKey: null</code>) にすると、機械的に確定したレコード (重複・必須項目欠落・少額規定内など) は AI を一度も呼ばず (API コスト 0) 直接そのブランチの後続スクリプトへ流れます。</li>
+          <li><strong>ブランチ別処理と全件完了時の使い分け</strong>: 各ブランチ配下の後続処理はそのブランチに一致したレコードだけを受け取り、最下部の「全件完了時 (全ブランチ共通)」は AI 判定分と AI スキップ分の成功レコード全件を受け取ります。後続スクリプトの <code>$Records</code> では <code>_branch</code>・<code>_branchLabel</code>・<code>_profileKey</code>・<code>_skippedAi</code> が参照できます。</li>
+          <li><strong>入力プレビュー・結果絞り込み・ヒストグラム連動</strong>: 「入力プレビュー」(<code>dryRun</code>) の時点で各レコードの振り分け先と AI スキップ有無を確認でき、Live 実行前のコスト見積もりでも AI スキップ件数は自動で除外されます。結果画面上部の分岐チップで特定の AI ブランチを絞り込むと、そのプロファイル固有の設問列・ボード・しきい値ヒストグラムが連動します。</li>
+          <li><strong>体験サンプル</strong>: <code>Sample/multi-branch-triage-sample</code> を開いて「入力プレビュー」→「実行」を押すと、機械分岐・AI スキップ・複数プロファイル判定・全件集計を一通り確認できます。</li>
         </ul>
 
         <h3>結果ドロワー (ストリーミング実行・テーブル / ボード・ヒストグラム)</h3>
@@ -1680,6 +1893,11 @@ dotnet test DecisionStudio.slnx</pre>
           <li><strong>選択操作 &amp; エクスポート</strong>: 行をチェック選択して「再判定」「別プロファイルで判定」「スクリプト実行」「次の入力にする」を実行できます。「+ テスト」で単体テスト化、「CSV」「Excel (.xlsx)」「JSON」で結果を保存できます。</li>
           <li><strong>AI 作成 &amp; 定期実行</strong>: キャンバス上部の「✨ AI で作成」からプロンプト取得 (またはヘッダーの <code>AI</code> チャットで直接編集提案)、ヘッダーのスケジュールピルからサーバー組み込み間隔スケジュールや Windows タスクスケジューラ登録コマンドを設定できます。</li>
         </ul>
+
+        <figure class="shot-figure">
+          <img src="../images/pipeline-branches-results-ja.png" alt="パイプライン実行結果ドロワーのボード表示とレコードトレイル" loading="lazy" />
+          <figcaption>画面例: 結果ドロワーのボード表示。上部の分岐チップで特定の分岐に絞り込め、下部の「この 1 件の足あと」で選択レコードが通った分岐・後続処理を確認できます。</figcaption>
+        </figure>
 
         <h3>実行履歴 (Ctrl+H / Ctrl+Shift+H / <code>history\pipeline-runs\</code>)</h3>
         <p>プロファイルの「履歴」モード (Ctrl+H) ではそのプロファイルの履歴を、サイドバーの「実行履歴 (全体)」(Ctrl+Shift+H) では全プロファイルの履歴を表示します。単発実行・一括実行・パイプライン・API 呼び出しの履歴 (日時・ルート・確率・判定時間・入力) を一覧・検索・CSV 出力できます。履歴は保存先フォルダと同じ階層の <code>history\execution-history.jsonl</code> に最大 10,000 件保存されます。また、パイプラインの実行スナップショットは <code>history\pipeline-runs\</code> に最大 100 件保存され、結果ドロワーの「実行履歴」セレクタから再表示や「前回結果」入力として再利用できます。</p>
