@@ -6449,7 +6449,7 @@ output_records = rows`
             { token: 'InputFolder', tip: t('pipe.varDescInputFolder') },
             { token: 'InputFiles', tip: t('pipe.varDescInputFiles') },
             { token: 'InputRecords', tip: t('pipe.varDescInputRecords') },
-            { token: 'output_records = []', tip: t('pipe.varDescPyOutput') }
+            { token: 'output_records = []', tip: t('pipe.varDescPyOut') }
           ]
         : [
             { token: '$InputFolder', tip: t('pipe.varDescInputFolder') },
