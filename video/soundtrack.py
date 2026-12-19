@@ -6,6 +6,8 @@ from tools_video import ffmpeg, ROOT
 
 RATE=48000
 TAU=2*np.pi
+# First transient of the final chord in Reveal Mode.mp3, before any edits.
+FINAL_ATTACK_FRAME = round(44.402 * 60)
 
 def extend_overview(music, flow):
     # Repeat two bars, blending the sustain just before the next kick.
@@ -16,7 +18,7 @@ def extend_overview(music, flow):
     bridge = music[end-n:end]*np.cos(a) + music[end-extra-n:end-extra]*np.sin(a)
     return np.concatenate((music[:end-n],bridge,music[end-extra:])).astype(music.dtype)
 
-def build(path,landings,*,refined=False,flow=None,sapphire=False):
+def tracks(flow=None):
     raw=subprocess.check_output([ffmpeg(),'-v','error','-i',str(ROOT/'Reveal Mode.mp3'),
         '-f','f32le','-ac','2','-ar',str(RATE),'-'])
     music=np.frombuffer(raw,dtype='<f4').reshape(-1,2)[:2840*800]
@@ -72,6 +74,10 @@ def build(path,landings,*,refined=False,flow=None,sapphire=False):
         env=np.sin(np.pi*x/.29)**2*(.65+.24*np.cos(172*x)+.11*np.sin(521*x))
         add(at-.145,s*env*.028,pan)
 
+    return music, effects, air, note, click, impact, paper, rnd, length, add
+
+def build(path,landings,*,refined=False,flow=None,sapphire=False):
+    music, effects, air, note, click, impact, paper, rnd, length, add = tracks(flow)
     # Map picture cues only. The music, sound lengths and the exact landing
     # times supplied by the sorter are already on the output timeline.
     def cue(t):

@@ -477,6 +477,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     global WORKFLOW, STORY
     versions = parser.add_mutually_exclusive_group()
+    versions.add_argument('--prism', action='store_true', help='Prism: follow an incident and test a change in notification policy')
+    versions.add_argument('--short', action='store_true', help='Render the short 67 percent notification example')
     versions.add_argument('--blender', action='store_true', help='Composite the Blender Cycles passes with the extended decision flow')
     versions.add_argument('--flow', action='store_true', help='Follow the outage through the decision flow in close-up')
     versions.add_argument('--refined', action='store_true', help='Render the revised film with hinged mail and animated test results')
@@ -496,8 +498,16 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     name = 'Decision-Studio-Story' if STORY else 'Decision-Studio-Workflow' if WORKFLOW else 'Decision-Studio' if args.original else 'Decision-Studio-Sync'
     render_frame = render
-    expanded = args.flow or args.blender
-    if expanded:
+    expanded = args.flow or args.blender or args.prism
+    if args.prism:
+        import prism as film
+        name = 'Decision-Studio-Prism'
+        render_frame = film.Prism(preview=args.frame is not None).render
+    elif args.short:
+        import prism_short as film
+        name = 'Decision-Studio-67'
+        render_frame = film.frame
+    elif expanded:
         import flow as film
         name = 'Decision-Studio-Flow'
         render_frame = film.render
@@ -517,7 +527,8 @@ def main():
         render_frame = film.render
     if args.uhd:
         name += '-4K'
-    fps, frames = 60, 2840 + (film.HOLD_FRAMES if expanded else 0)
+    fps = 60
+    frames = film.N if args.short else 2840 + (film.HOLD_FRAMES if expanded else 0)
     if args.frame is not None:
         if not 0 <= args.frame < frames/fps:
             parser.error(f'Frame must be within the {frames/fps:.2f} second timeline')
@@ -526,12 +537,15 @@ def main():
         print(path)
         return
     output = args.out / (name + '.mp4')
-    if args.film or args.refined or expanded:
+    if args.film or args.refined or args.short or expanded:
         import soundtrack
         with tempfile.TemporaryDirectory(dir=args.out) as tmp:
             mix = Path(tmp) / 'mix.wav'
-            soundtrack.build(mix, film.landing_cues(), refined=args.refined or expanded,
-                             flow=film if expanded else None, sapphire=args.blender)
+            if args.prism or args.short:
+                film.mix_audio(mix)
+            else:
+                soundtrack.build(mix, film.landing_cues(), refined=args.refined or expanded,
+                                 flow=film if expanded else None, sapphire=args.blender)
             encode(output, render_frame, mix, fps, frames)
     else:
         encode(output, render_frame, ROOT / 'Reveal Mode.mp3', fps, frames)

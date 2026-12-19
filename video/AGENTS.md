@@ -4,17 +4,21 @@
 
 ## すぐに試す
 
-この PC には `.venv` を作成済みです。最新版の Sapphire は Blender 4.5 LTS と NVIDIA OptiX を使います。初回は 4 シーンのレンダリング後に動画を合成します。前の判定フロー拡大版は `.\render.cmd --flow` で生成できます。
+この PC には `.venv` を作成済みです。Prism と Sapphire は Blender 4.5 LTS と NVIDIA OptiX を使います。初回は Blender のレンダリング後に動画を合成します。前の判定フロー拡大版は `.\render.cmd --flow` で生成できます。
 
 ```powershell
-.\render.cmd --blender --out output/sapphire
-.\render.cmd --blender --uhd --out output/sapphire
+.\render.cmd --prism --out output/prism-release
+.\render.cmd --prism --uhd --out output/prism-release
+.\render.cmd --short --out output/prism-release
 ```
 
 生成先は `output/` です。同じ名前の生成物は再実行で置き換わります。残しておきたい試作には `--out output/take2` のように別のフォルダを指定します。`video` 直下の完成版 MP4 と元の MP3 は通常の再生成では変わりません。
 
 | コマンド | 内容 | 出力ファイル |
 | --- | --- | --- |
+| `.\render.cmd --prism` | Prism。障害報告の振り分けと通知基準の変更をテストする例 | `Decision-Studio-Prism.mp4` |
+| `.\render.cmd --prism --uhd` | Prism を 3840×2160 で合成 | `Decision-Studio-Prism-4K.mp4` |
+| `.\render.cmd --short` | 短尺版。判定値 67% の依頼で通知基準の変更と再テストを紹介 | `Decision-Studio-67.mp4` |
 | `.\render.cmd --blender` | Sapphire。Cycles の封筒、ロゴ、業務例のアイコンと実画面を合成 | `Decision-Studio-Sapphire.mp4` |
 | `.\render.cmd --blender --uhd` | Sapphire を 3840×2160 で合成 | `Decision-Studio-Sapphire-4K.mp4` |
 | `.\render.cmd --flow` | 判定フロー拡大版。全サービス停止の報告から判定値と通知基準の比較、振り分けまでをカメラで追う | `Decision-Studio-Flow.mp4` |
@@ -27,7 +31,7 @@
 | `.\render.cmd` | キック連動版。しきい値を調整してテストする流れを紹介 | `Decision-Studio-Sync.mp4` |
 | `.\render.cmd --original` | 初版。一定の拍に合わせた背景 | `Decision-Studio.mp4` |
 
-どの版でも `--frame 25.3` のように秒数を付けると、その時刻の PNG だけを生成します。指定範囲は 0 秒以上、動画の終了時刻未満です。`--flow` と `--blender` は約 51.77 秒、ほかの版は約 47.33 秒です。`render.cmd` は同じフォルダの `.venv\Scripts\python.exe` で `render.py` を実行します。
+どの版でも `--frame 12.5` のように秒数を付けると、その時刻の PNG だけを生成します。指定範囲は 0 秒以上、動画の終了時刻未満です。`--prism`、`--flow`、`--blender` は約 51.77 秒、`--short` は約 20.68 秒、ほかの版は約 47.33 秒です。`render.cmd` は同じフォルダの `.venv\Scripts\python.exe` で `render.py` を実行します。
 
 ## 別の PC で準備する
 
@@ -43,6 +47,28 @@ python -m venv .venv
 ```
 
 ## 映像を編集する
+
+### Prism (`--prism`)
+
+Blender とフォントの設定は Sapphire と共通です。`blender/letter.blend` と `blender/logo.blend` を読み、`prism_cycles.py` がメモリ上で赤い封筒、障害報告の動き、ガラスの照明を調整します。元のプロジェクトには保存しません。冒頭の青い封筒は Sapphire の `output/atelier/letter/` の先頭 150 フレームを使います。赤い封筒とロゴは `output/prism-plates/` の透過 PNG（約 7 GB）です。両解像度で共有し、不足したフレームや素材の更新分だけを再生成します。
+
+カットと音は `prism.py` で編集します。拍を秒に換算する式は `0.095 + 拍数 × 0.5535` です。画面の例と単体テストは Mock です。実際の通知や AI への問い合わせは行いません。
+
+| 拍 | 内容 |
+| --- | --- |
+| 0–16 | Sapphire と共通の 3 本の軌道に 99 通を流し、中央の 1 通が青から赤に変わると障害報告を開く |
+| 16–40 | ロゴと判定フロー。TC-04 の 98% と通知基準 75% を比較し、即時通知の経路を示す |
+| 40–50 | 100 件を 42・34・24 件に振り分ける説明用の例 |
+| 50–58 | 管理者権限の変更（TC-03）の判定値 67% を固定し、通知基準を 75% から 65% に下げる |
+| 58–70 | 4 件のテストで 1 件の不合格を検出。基準を 75% に戻して再テストし全件合格 |
+| 70–77 | AI チャットでルールとテストを提案 |
+| 77–終了 | Claude Code から同じルールで判定し、ロゴで締めくくる |
+
+判定フローは `GRAPH` の 28〜30 拍で 98% と 75% を比較し、32 拍目で通知先に着きます。`flow.face()` の封筒はカードと平行な面に光を置き、封筒だけを傾けます。通知基準とその効果音は `gauge()` と `slider_beat()`、テスト結果は `test()` と `assets/tests-65.png`、`assets/tests-75.png` を合わせて調整します。1 枚の確認には `.\render.cmd --prism --frame 18.1 --out output/prism` を使えます。
+
+最後のロゴは原曲の和音が立ち上がる 44.402 秒（`soundtrack.FINAL_ATTACK_FRAME`）に合わせます。Prism では延長分の 266 フレームを加えた 2930 フレーム目（0 始まり、48.833 秒）でロゴの上部だけを光らせます。エンディングでは全画面のフラッシュと背景の拍連動を止めています。タイトルとその下のコピーは `optics.render()` の `overlay` でレンズ処理後に一度だけ描画します。BGM のゲインは効果音の有無にかかわらず一定です。
+
+`GRAPH` や `AGENT` でカメラの速度を変える場合は、効果音を `cue_beat()` で動画の拍に換算します。テスト結果の赤と黄色の封筒は `refined.result_mail()` で傾けた奥側の縁までパネルの手前に置きます。
 
 ### Sapphire (`--blender`)
 
@@ -123,4 +149,4 @@ Blender で対象のシーンを編集して保存すると、次回の `--blend
 
 `studio.py` の `response()` が光の立ち上がりと減衰、背景シェーダーの `wash` が明るさを制御します。曲を差し替える場合は `kicks.py` の参照キック（現曲は 4.520 秒）、`studio.py` の `begin()` の拍間隔、`render.py` のカット位置、フェード、フレーム数、曲名を一緒に見直します。
 
-既定の解像度は 1920×1080 です。`--uhd` を付けると 3840×2160 で描画し、ファイル名に `-4K` が付きます。どちらも 60 fps、H.264 と AAC ステレオです。`--flow` と `--blender` は 3106 フレーム、ほかの版は 2840 フレームです。書き出し後は字幕の見切れ、実画面の拡大位置、音と背景の同期、最後の余韻を確認します。`.venv/`、`output/`、`__pycache__/` はこのフォルダの Git 管理対象から外しています。
+既定の解像度は 1920×1080 です。`--uhd` を付けると 3840×2160 で描画し、ファイル名に `-4K` が付きます。どちらも 60 fps、H.264 と AAC ステレオです。`--prism`、`--flow`、`--blender` は 3106 フレーム、`--short` は 1241 フレーム、ほかの版は 2840 フレームです。書き出し後は字幕の見切れ、実画面の拡大位置、音と背景の同期、最後の余韻を確認します。`.venv/`、`output/`、`__pycache__/` はこのフォルダの Git 管理対象から外しています。

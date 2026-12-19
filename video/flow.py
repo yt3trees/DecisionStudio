@@ -91,9 +91,11 @@ def face(world, i, lift, b, close, envelope=r.mail):
     slab(q @ T(z=-1), w, h, 20, 5, 1.7, col, 2, a=close)
     slab(q, w-2, h-2, 19, 3, 1, '#241323' if i == 3 else '#09152c', 8, a=close)
     if i == 0:
-        env = q @ T(0, -33, 14, ry=-16+5*b/4, rz=-7+3*sin(b), s=.44)
-        glow(env @ T(z=-5), 431, CORAL, .38)
-        envelope(env, r.RED)
+        # Keep the halo parallel to the card. Only the envelope tilts, with
+        # its entire shell between the halo and the UI crossfade at z=37.
+        anchor = q @ T(0, -33, 1)
+        glow(anchor, 182, CORAL, .38)
+        envelope(anchor @ T(z=23, ry=-10+8*r.tween(b,4,12), rz=-7+3*sin(b), s=.44), r.RED)
         label(q, '全サービス停止', 0, 48, 30, MILK, 'black')
     elif i == 1:
         label(q, '引き継ぎの必要性', -192, -10, 25, MILK, 'bold', 'l')
@@ -107,32 +109,35 @@ def face(world, i, lift, b, close, envelope=r.mail):
             label(q, title, dx, -46, 20, color, 'bold')
             label(q, value, dx, 6, 46, color, 'e', track=-2)
         label(q, '≥', 0, 8, 30, SUB, 'bold')
-        u = ease((b-9.64)/.85)
+        u = r.tween(b,9.82,10.96)
         bar(q, 0, 60, 192, 3, '#405571')
         bar(q, -96+94*u, 60, 188*u, 3, CYAN, 2)
         bar(q, 48, 60, 2, 16, MILK, 3)
         glow(q @ T(-96+188*u, 60, 5), 56, CYAN, .8)
     else:
         hot = exp(-5*(b-12.87)**2)
-        env = q @ T(-164, 0, 12, ry=-14, rz=-6+3*sin(b), s=.39+.05*hot)
-        glow(env @ T(z=-7), 482, CORAL, .48)
-        envelope(env, r.RED)
+        anchor = q @ T(-164, 0, 1)
+        glow(anchor, 182+30*hot, CORAL, .32+.24*hot)
+        envelope(anchor @ T(z=21, ry=-8, rz=-6+3*sin(b), s=.36+.035*hot), r.RED)
         label(q, '担当者に即時通知', -92, -4, 38, '#ff9699', 'black', 'l', track=-1)
-        r.ping(q @ T(-164,0,5,s=.36), 116, CORAL, (b-12.52)/1.16)
     # Return each overlay to its own native UI tile as the view widens.
     if close < 1:
         k = 3736/3600
         crop = tuple(round(v*k) for v in (x-w/2,y-h/2,x+w/2,y+h/2))
-        blend = sm((.69-close)/.21)
+        # Fade through the card surface so the two sets of labels never stack.
+        cover = sm((.75-close)/.15)
+        if .45 < close < .75:
+            slab(q @ T(z=36), w+5, h+5, 18, 0, 0, '#241323' if i == 3 else '#09152c', 3, a=cover)
+        blend = sm((.60-close)/.15)
         slab(q @ T(z=37), w+5, h+5, 18, 0, 0, white, 3, shot('outage-flow',crop), blend)
     if lift < 1:
         slab(q @ T(z=38), w+5, h+5, 18, 0, 0, '#040b1b', 3, a=.86*(1-lift)*close)
 
 
-def roadmap(b, steps, close):
+def roadmap(b, steps, close, *, start=4.11):
     # Overlay stays flat while the graph turns beneath it.
     g.depth_func = '1'
-    a = ease((b-4.11)/.77)*sm((close-.55)/.45)
+    a = ease((b-start)/.77)*sm((close-.55)/.45)
     shade(T(0,-612), 4000, 835, .91*a)
     shade(T(0,661), 4000, 837, .95*close*ease((b-4.25)/.8))
     for i, s in enumerate(('入力', 'AIの判定', '基準と比較', '振り分け')):
@@ -145,11 +150,10 @@ def roadmap(b, steps, close):
             bar(I, x+196, -397, 87, 3, SUB, a=.5*a)
             bar(I, x+153+43*steps[i+1], -397, 87*steps[i+1], 3, c, a=a)
         bar(I, x, -338, 92*active, 5, c, a=a)
-    label(I, '判定フローの例（Mock）', 0, 446, 34, SUB, 'medium', alpha=ease((b-4.42)/.98))
+    label(I, '判定フローの例', 0, 446, 34, SUB, 'medium', alpha=ease((b-4.42)/.98))
     k = sm((.5-close)/.45)
-    label(I,'全サービス停止',-408,-397+36*close,74,MILK,'black',alpha=k)
-    label(I,'→',-63,-388+36*close,69,SUB,'bold',alpha=k)
-    label(I,'担当者に即時通知',335,-397+36*close,74,CORAL,'black',alpha=k)
+    label(I,'サービス停止の報告は、',126,-397+36*close,76,MILK,'black','r',k)
+    label(I,'すぐに担当者へ。',126,-397+36*close,76,CORAL,'black','l',k)
     g.depth_func = '<='
 
 
@@ -164,9 +168,9 @@ def overview(world, b):
     glow(world @ T(1523,171,10) @ scale(2.8,1), 200, r.RED, .18+.26*hit)
 
 
-def product(t, b, art=None):
-    r.stage(t, intensity=1.45)
-    pan = r.brand(b, art.title if art else r.icon)
+def product(t, b, art=None, *, kick_time=None, overlay_type=False):
+    r.stage(t, intensity=1.45, kick_time=kick_time)
+    pan = r.brand(b, art.title if art else r.icon, draw_type=not overlay_type)
     if not pan:
         return 0, .4, 0
     moves = [r.tween(b, start, end) for start, end in TRAVEL]
@@ -195,8 +199,10 @@ def product(t, b, art=None):
         overview(world, b)
     else:
         glow(world @ T(1523,171,10) @ scale(2.8,1), 200, r.RED, .18*reveal)
-    roadmap(b, steps, close)
-    return 27*z*close, 85*close, .23*(turn+sin(pi*reveal))
+    # Let the logo clear the top edge before the first step appears.
+    roadmap(b, steps, close, start=4.3 if overlay_type else 4.11)
+    focus = r.tween(pan, .64, 1) if overlay_type else 1
+    return 27*z*close*focus, mix(.4, 85*close, focus), .23*(turn+sin(pi*reveal))
 
 
 def render(t, art=None):

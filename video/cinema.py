@@ -17,11 +17,11 @@ PLATES = ROOT / 'output' / 'atelier'
 SHOTS = {'letter':539, 'logo':870, 'routes':480, 'tools':400}
 
 
-def prepare(frame=None):
+def prepare(frame=None, *, shots=SHOTS):
     """Render missing or edited passes only. Never overwrite the source scenes."""
     local = ROOT/'output'/'blender-tools'/'blender-4.5.18-windows-x64'/'blender.exe'
     blender = os.getenv('BLENDER_EXE') or (str(local) if local.is_file() else shutil.which('blender'))
-    for shot,count in SHOTS.items():
+    for shot,count in shots.items():
         source = ROOT/'blender'/(shot+'.blend')
         dest = PLATES/shot
         stamp = source.stat().st_mtime
@@ -98,6 +98,8 @@ void main(){
 
 
 class Compositor:
+    plates = PLATES
+
     def __init__(self, preview=False):
         self.background=optics.screen(SKY)
         self.preview=preview
@@ -120,7 +122,7 @@ class Compositor:
         if prev != n:
             if self.preview:
                 prepare((name,n))
-            path=PLATES/name/f'{name}-{n:04d}.png'
+            path=self.plates/name/f'{name}-{n:04d}.png'
             if not path.is_file():
                 raise FileNotFoundError(f'{path} is missing. Run the Blender pass for {name}.')
             with Image.open(path) as im:
@@ -132,11 +134,11 @@ class Compositor:
             self.textures[key]=(n,tex)
         return tex
 
-    def put(self,name,n,m,width):
+    def put(self,name,n,m,width,alpha=1):
         # Cycles supplies the perspective, rotation and lighting. Only the
         # camera translation and size are shared with the surrounding scene.
         q=T(*m[:3,3],s=np.linalg.norm(m[:3,0]))
-        slab(q,width,width,0,0,0,white,3,self.plate(name,n))
+        slab(q,width,width,0,0,0,white,3,self.plate(name,n),alpha)
 
     def mark(self,m,n,light):
         q=T(*m[:3,3],s=np.linalg.norm(m[:3,0]))
@@ -179,11 +181,8 @@ class Compositor:
         label(q,str(count),-17,11,324,MILK,'e','l',k,track=-14)
         label(q,'件',167*len(str(count))+22,100,78,ICE,'black','l',k)
 
-    def intro(self,t,b):
-        day=r.tween(b,6.84,8.58)
-        pull=1-ease((b+.15)/4.14)
-        exit=r.tween(b,14.96,16.1)
-        r.stage(t,day,1.31)
+    @staticmethod
+    def mail_streams(b,day,pull):
         if day<1:
             # Three receding streams orbit the full-size mail piece.
             for i in range(3):
@@ -210,6 +209,13 @@ class Compositor:
             g.disable(gl.DEPTH_TEST)
             shade(T(-704,0),2360,2200,.78*(1-day))
             g.enable(gl.DEPTH_TEST)
+
+    def intro(self,t,b):
+        day=r.tween(b,6.84,8.58)
+        pull=1-ease((b+.15)/4.14)
+        exit=r.tween(b,14.96,16.1)
+        r.stage(t,day,1.31)
+        self.mail_streams(b,day,pull)
         # Keep the priority message in front of the far-field rings.
         g.depth_func='1'
         m=T(428+118*pull-1180*exit,-8+17*sin(.69*b)-135*exit,

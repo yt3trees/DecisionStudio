@@ -46,12 +46,12 @@ void main(){
 }""")
 
 
-def stage(t, light=0., intensity=1.):
+def stage(t, light=0., intensity=1., *, kick_time=None, kick_gain=1.):
     target.use()
     target.clear()
     g.disable(gl.DEPTH_TEST | gl.BLEND)
     p['t'] = sky['t'] = t
-    sky['hit'] = response(t)[0]
+    sky['hit'] = kick_gain*response(t if kick_time is None else kick_time)[0]
     sky['intensity'], sky['daylight'] = intensity, light
     sky_pass.render(vertices=3)
     g.enable(gl.DEPTH_TEST | gl.BLEND)
@@ -110,6 +110,14 @@ def mail(m, color, lid=None):
     slab(m, 240, 164, 21, 7, 2, color, 10)
     hinge = m @ T(0, -81, 3-15*tween(lid,75,155)) @ T(rx=lid) @ T(0,81)
     slab(hinge, 240, 164, 21, 2, 1, color, 11)
+
+
+def result_mail(panel, b, focus, color):
+    # The tilted shell reaches 0.75 * (121.5 sin 13° + 23 cos 13°)
+    # behind its origin. Keep even that rear edge above the card at z=3.
+    anchor = panel @ T(-627, 0, 6)
+    glow(anchor, 290*focus, color, .23*focus)
+    mail(anchor @ T(z=42, ry=13, rz=-7+4*sin(b), s=.74*focus), color)
 
 
 def inbox(t, b):
@@ -183,15 +191,22 @@ def inbox(t, b):
     return 40, 15*(1-turn), .43*(pull+exit)
 
 
-def brand(b, mark=icon):
+def brand_type(b):
+    pan = tween(b, 3.55, 4.75)
+    if pan < 1:
+        caption('Decision Studio', -252, -68-1080*pan, 143, b-1.04, track=-6, weight='e')
+        caption('問い合わせを、AIで振り分ける。', -244, 94-1080*pan, 53, b-1.13, ICE, weight='bold')
+
+
+def brand(b, mark=icon, *, draw_type=True):
     settle = ease(b/2.33)
     pan = tween(b, 3.55, 4.75)
     if pan < 1:
         q = T(-550*settle, -20-1080*pan, 558*(1-settle),
               rx=-24*(1-settle), ry=-66*(1-settle)-8+2*b, rz=-24*(1-settle), s=1.08+.95*(1-settle))
         mark(q, 1-settle, exp(-4*(b-1.63)**2))
-        caption('Decision Studio', -252, -68-1080*pan, 143, b-1.04, track=-6, weight='e')
-        caption('問い合わせを、AIで振り分ける。', -244, 94-1080*pan, 53, b-1.13, ICE, weight='bold')
+        if draw_type:
+            brand_type(b)
     return pan
 
 
@@ -232,7 +247,7 @@ def landing_cues():
         yield .095+(24+transit(i)[2])*BEAT, (lane-1)*.87
 
 
-def sorting(t, b, *, frame_beat=None, route_art=None):
+def sorting(t, b, *, frame_beat=None, route_art=None, keep_counts=False):
     stage(t, intensity=.64)
     enter = ease(b/1.34)
     focus = tween(b, 7.45, 8.73)
@@ -286,15 +301,16 @@ def sorting(t, b, *, frame_beat=None, route_art=None):
     label(world, '100件を、まとめて振り分け。', 0, -413+45*(1-enter)-36*(1-title),
           78, MILK, 'black', alpha=enter*title, track=-2)
     a = ease((b-8.05)/.91)
-    label(world, '障害の報告は、すぐ担当者へ。', 0, -407+32*(1-a),
+    heading = 'では、通知基準を下げたら？' if keep_counts else '障害の報告は、すぐ担当者へ。'
+    label(world, heading, 0, -407+32*(1-a),
           75, MILK, 'black', alpha=a, track=-2)
     for lane, (color, example, name) in enumerate(ROUTES):
         x = (lane-1)*566
         a = ease((b-8.48-.25*lane)/.95)
-        n = enter*(1-tween(b, 7.57, 8.13))
+        n = enter if keep_counts else enter*(1-tween(b, 7.57, 8.13))
         bar(world, x, 149+10*focus, 440*enter, 2, color, a=.53*enter)
         label(world, str(count[lane]), x, 236-32*(1-n), 102, MILK, 'e', alpha=n)
-        label(world, name, x, 347-88*focus, 50, color, 'black', alpha=enter)
+        label(world, name, x, 347 if keep_counts else 347-88*focus, 50, color, 'black', alpha=enter)
         label(world, example, x, 56+38*(1-a), 49, MILK, 'bold', alpha=a, track=-1)
     label(world, '振り分け例', 0, 460, 29, SUB, 'medium', alpha=enter)
     return 0, .9, .27*(1-enter+exit)
@@ -464,8 +480,20 @@ def network(q, b, signal, opacity):
             glow(light, 27, white, sin(pi*signal)*opacity)
 
 
-def agent(t, b, mark=icon, envelope=mail):
-    stage(t, intensity=1.28)
+AGENT_QUERY = '全サービス停止の報告を振り分けて'
+
+
+def ending_type(b):
+    a = ease((b-14.24)/1.25)
+    label(I, 'Decision Studio', 0, 105+105*(1-a), 145, white, 'e', alpha=a, track=-6)
+    k = ease((b-15.74)/1.09)
+    label(I, 'AIの判断を、テストできるルールに。', 0, 265+48*(1-k), 59, ICE, 'bold', alpha=k)
+
+
+def agent(t, b, mark=icon, envelope=mail, *, glint_phase=None, draw_type=True):
+    # Ease the background out of beat response as the terminal leaves.
+    quiet = tween(b,11.86,12.85) if glint_phase is not None else 0
+    stage(t, intensity=1.28, kick_gain=1-quiet)
     enter = ease(b/1.87)
     end = tween(b, 10.55, 12.08)
     send = tween(b, 5.41, 7.17)
@@ -481,6 +509,9 @@ def agent(t, b, mark=icon, envelope=mail):
     for i, r in enumerate([295, 351, 412]):
         q = hub @ T(0,0,-112,rx=31+7*i+8*end, ry=-29+4*b, rz=38*i+16*b, s=1+.64*end)
         a = 1-tween(b,12.7+.25*i,14.79+.21*i)
+        if not draw_type:
+            # Clear the orbit before the foreground title starts fading in.
+            a *= 1-tween(b,13.55,14.24)
         arc(q, r, 1.57, ICE, a=(.28+.42*flash)*a)
         dot = q @ T(0,-r,1)
         glow(dot, 107, ICE, .76*a)
@@ -499,7 +530,7 @@ def agent(t, b, mark=icon, envelope=mail):
             disc(terminal @ T(-438+32*i,-130,6), 8, color)
         label(terminal, 'Claude Code', 0, -132, 29, SUB, 'm')
         bar(terminal, 0, -87, 969, 2, '#374863')
-        query = '全サービス停止の報告を振り分けて'
+        query = AGENT_QUERY
         n = int(cl((b-1.67)/3.46)*len(query))
         label(terminal, '>', -431, -22, 45, ICE, 'm')
         if n:
@@ -517,12 +548,17 @@ def agent(t, b, mark=icon, envelope=mail):
             glow(env @ T(z=-20), 527, RED, .41)
             envelope(env, RED)
     else:
-        shine(q @ T(-170+370*tween(b,14.66,17.08),-117,79), ICE, exp(-4*(b-16)**2))
-        a = ease((b-14.24)/1.25)
-        label(I, 'Decision Studio', 0, 105+105*(1-a), 145, white, 'e', alpha=a, track=-6)
-        k = ease((b-15.74)/1.09)
-        label(I, 'AIの判断を、テストできるルールに。', 0, 265+48*(1-k), 59, ICE, 'bold', alpha=k)
-    return 0, 1.41, .29*open_up
+        if glint_phase is None:
+            shine(q @ T(-170+370*tween(b,14.66,17.08),-117,79), ICE, exp(-4*(b-16)**2))
+        else:
+            # Cross the upper node and reach maximum intensity on the same frame.
+            x = 330*(tween(glint_phase,-.61,.61)-.5)
+            # Strike on the first frame of the chord, then let the light travel.
+            strength = 0 if glint_phase < 0 else exp(-14*glint_phase**2)
+            shine(q @ T(x,-106,79), ICE, strength)
+        if draw_type:
+            ending_type(b)
+    return 0, 1.41, .29*open_up*(1-quiet)
 
 
 CUTS = ((0,inbox), (16,product), (24,sorting), (38,chat), (48,tests), (56,other_uses), (64,agent))
