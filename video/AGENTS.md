@@ -7,15 +7,17 @@
 この PC には `.venv` を作成済みです。まず 15.5 秒の振り分け場面を PNG で確認し、次のコマンドで最新版の全編を生成できます。
 
 ```powershell
-.\render.cmd --film --frame 15.5
-.\render.cmd --film
+.\render.cmd --refined --frame 15.5
+.\render.cmd --refined
 ```
 
 生成先は `output/` です。同じ名前の生成物は再実行で置き換わります。残しておきたい試作には `--out output/take2` のように別のフォルダを指定します。`video` 直下の完成版 MP4 と元の MP3 は通常の再生成では変わりません。
 
 | コマンド | 内容 | 出力ファイル |
 | --- | --- | --- |
-| `.\render.cmd --film` | 最新版。100 件の問い合わせの一括振り分け、AI と作るルール、テスト、他の業務での活用と外部連携 | `Decision-Studio-Film.mp4` |
+| `.\render.cmd --refined` | 改訂版。全サービス停止の報告がどこに振り分けられるかを、判定フロー、テスト、Claude Code で追う | `Decision-Studio-Refined.mp4` |
+| `.\render.cmd --refined --uhd` | 改訂版を 3840×2160 で直接描画 | `Decision-Studio-Refined-4K.mp4` |
+| `.\render.cmd --film` | 改訂前の紹介動画。100 件の問い合わせの一括振り分け、AI と作るルール、テスト、他の業務での活用と外部連携 | `Decision-Studio-Film.mp4` |
 | `.\render.cmd --story` | 旧ストーリー版。100 件を振り分ける例 | `Decision-Studio-Story.mp4` |
 | `.\render.cmd --workflow` | 業務活用版。問い合わせの一括判定、ほかの業務例、画面と Claude Code からの実行を紹介 | `Decision-Studio-Workflow.mp4` |
 | `.\render.cmd` | キック連動版。しきい値を調整してテストする流れを紹介 | `Decision-Studio-Sync.mp4` |
@@ -37,6 +39,18 @@ python -m venv .venv
 ```
 
 ## 映像を編集する
+
+### 改訂版 (`--refined`)
+
+`refined.py` の `CUTS` がシーンの開始拍を決めます。各シーンの `b` は開始からの拍数です。時刻は `0.095 + (開始拍 + b) × 0.5535` 秒で求められます。
+
+- 0〜8.95 秒は `inbox()` で封筒を開き、営業時間の質問と障害報告を順に表示します。
+- 8.95〜13.38 秒は `product()` でロゴと判定フローを表示します。`assets/outage-flow.png` は問い合わせ振り分けの日本語サンプルで TC-04 を選んだときのフローです。実画面の描画処理に Mock 結果を渡し、4 倍の解像度で撮影しました。画像を差し替える場合は光の通り道も確認してください。
+- 13.38〜21.13 秒は `sorting()` で 100 通を 42・34・24 通に振り分けます。`transit()` の着地時刻を件数表示と効果音で共有しています。100 通は説明用のデータで、4 件のテストとは別です。
+- 21.13〜31.10 秒は `chat()` と `tests()` です。チャットの提案例に続いて、4 件の Mock テストのうち TC-04 の結果を拡大表示します。
+- 31.10 秒以降は `other_uses()` と `agent()` です。議事録とコードレビューの例から、Claude Code の呼び出し例とロゴにつなぎます。実際の通知や外部 AI への問い合わせは発生しません。
+
+### 改訂前の紹介動画 (`--film`)
 
 `--film` のシーンは `film.py` の `camera()` で切り替えます。照明やピント、モーションブラーは `optics.py` で調整します。別の PC では Windows の Fonts フォルダに NotoSansJP-Black.otf、NotoSansJP-Bold.otf、NotoSansJP-Medium.otf が必要です。
 
@@ -69,7 +83,7 @@ python -m venv .venv
 
 ## BGM と書き出し
 
-最新版は `soundtrack.py` がステレオ効果音を合成し、`Reveal Mode.mp3` とミックスします。旧版は同曲のみです。`assets/kick-track.json` にはキックの時刻と強さが 74 組あります。通常はそのまま使います。再検出する場合は次を実行します。既存の JSON が更新されます。
+改訂版と `--film` では `soundtrack.py` がステレオ効果音を合成し、`Reveal Mode.mp3` とミックスします。ほかの版は同曲のみです。`assets/kick-track.json` にはキックの時刻と強さが 74 組あります。通常はそのまま使います。再検出する場合は次を実行します。既存の JSON が更新されます。
 
 ```powershell
 .\.venv\Scripts\python.exe kicks.py
@@ -77,4 +91,4 @@ python -m venv .venv
 
 `studio.py` の `response()` が光の立ち上がりと減衰、背景シェーダーの `wash` が明るさを制御します。曲を差し替える場合は `kicks.py` の参照キック（現曲は 4.520 秒）、`studio.py` の `begin()` の拍間隔、`render.py` のカット位置、フェード、フレーム数、曲名を一緒に見直します。
 
-完成設定は 1920×1080、60 fps、2840 フレーム、H.264 と AAC ステレオです。書き出し後は字幕の見切れ、実画面の拡大位置、音と背景の同期、最後の余韻を確認します。`.venv/`、`output/`、`__pycache__/` はこのフォルダの Git 管理対象から外しています。
+既定の解像度は 1920×1080 です。`--uhd` を付けると 3840×2160 で描画し、ファイル名に `-4K` が付きます。どちらも 60 fps、2840 フレーム、H.264 と AAC ステレオです。書き出し後は字幕の見切れ、実画面の拡大位置、音と背景の同期、最後の余韻を確認します。`.venv/`、`output/`、`__pycache__/` はこのフォルダの Git 管理対象から外しています。

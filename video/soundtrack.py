@@ -7,7 +7,7 @@ from tools_video import ffmpeg, ROOT
 RATE=48000
 TAU=2*np.pi
 
-def build(path,landings):
+def build(path,landings,*,refined=False):
     raw=subprocess.check_output([ffmpeg(),'-v','error','-i',str(ROOT/'Reveal Mode.mp3'),
         '-f','f32le','-ac','2','-ar',str(RATE),'-'])
     music=np.frombuffer(raw,dtype='<f4').reshape(-1,2)[:2840*800]
@@ -53,6 +53,14 @@ def build(path,landings):
         s=np.sin(TAU*(53*x+4.2*(1-np.exp(-x*26))))
         add(at,gain*s*np.exp(-x*9))
 
+    def paper(at,pan):
+        # Short, uneven bands of fibre noise as a sheet slides over the flap.
+        x=length(.29)
+        noise=rnd.normal(size=len(x))
+        s=np.convolve(noise,[.2,.45,.35,-.25,-.45,-.3],'same')
+        env=np.sin(np.pi*x/.29)**2*(.65+.24*np.cos(172*x)+.11*np.sin(521*x))
+        add(at-.145,s*env*.028,pan)
+
     for at,span,level,pan in [
         (.55,.98,.014,-1),(4.43,.86,.039,1),(4.83,.43,.018,-1),(6.55,.46,.026,1),
         (8.89,.83,.034,-1),(11.14,.59,.03,1),(13.29,.8,.033,-1),
@@ -65,11 +73,11 @@ def build(path,landings):
     for at in (4.52,8.95,13.38,17.81,21.13,26.67,31.10,35.53,42.16,44.37):
         impact(at,.121)
     for i in range(12):
-        click(.65+i*.22, .44-i*.058,.027)
+        click(.65+i*(.20 if refined else .22), .44-i*.058,.027)
     for at,pan in landings:
         click(at,pan,rnd.uniform(.014,.045))
     for i in range(4):
-        click(27.65+i*.35,.52,.054)
+        click(27.43+i*.338 if refined else 27.65+i*.35,.52,.054)
     for i in range(16):
         click(36.6+.125*i,-.49+i*.028,.067)
     for at,pan in [(6.65,.4),(21.65,.46),(22.67,.35),(23.72,.5),(25.59,.5),(31.66,-.33),(32.22,.45)]:
@@ -84,20 +92,26 @@ def build(path,landings):
         (44.37,293.66,.1,2.25,-.15),(44.4,440,.08,2.26,.19),
         (44.52,880,.041,1.78,.36)]:
         note(at,f,gain,dur,pan)
-    # Make space for the mail arrivals and the agent response.
-    mix=music*.86
-    for at,span,depth in [(16.7,1.69,.65),(39.45,.66,.46)]:
-        end=int(at*RATE)
-        n=int(span*RATE)
-        segment=mix[end-n:end]
-        kernel=np.hanning(91)
-        u=np.linspace(0,1,n)
-        fade=np.minimum(np.sin(u*np.pi*.5)**2,(1-u)*21)*depth
-        for ch in range(2):
-            dry=segment[:,ch]
-            soft=np.convolve(dry,kernel/kernel.sum(),'same')
-            dry+=fade*(soft*.59-dry)
-    mix+=effects*1.24
+    if refined:
+        for at,pan in [(4.64,.47),(6.57,.52),(31.66,-.41)]:
+            paper(at,pan)
+        for at,span,level,pan in [(2.98,.43,.012,.5),(12.63,1.09,.019,1),
+                                  (18.26,.67,.019,.28),(28.59,.55,.023,-.66),
+                                  (32.93,.62,.014,.51),(42.82,.96,.021,.6)]:
+            air(at,span,level,pan,2450)
+        for at,pan in [(4.33,.48),(9.72,-.51),(12.73,.48),(28.79,.61),
+                       (32.43,-.45),(33.53,.44),(43.24,-.22),(43.36,.22)]:
+            click(at,pan,.082)
+        for i,f in enumerate((440.,587.33,698.46,880.)):
+            note(27.43+i*.338,f,.038,.48,.48)
+        # Repeat the same two-note cue as the urgent letter returns.
+        for at,pan in [(6.77,.48),(18.4,.63)]:
+            note(at,880,.051,.62,pan)
+            note(at+.135,1174.66,.043,.76,pan)
+        impact(28.81,.086)
+        impact(43.38,.105)
+    # Keep the music at a fixed gain throughout, including under sound effects.
+    mix=music*.86+effects*1.24
     if not np.isfinite(mix).all() or len(mix)!=2840*800:
         raise ValueError('Invalid sample or unexpected duration in soundtrack')
     mix*=min(1.,.888/abs(mix).max())

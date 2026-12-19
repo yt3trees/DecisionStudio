@@ -87,7 +87,7 @@ def start(t, warmth=0., silk=1., paper=0.):
     g.enable(gl.DEPTH_TEST | gl.BLEND)
     g.depth_func = '<='
 
-def render(t, camera, takes):
+def render(t, camera, takes, flash=None):
     acc.clear()
     for i in range(takes):
         time=t+((i+.5)/takes-.5)*.012
@@ -110,6 +110,8 @@ def render(t, camera, takes):
     acc.color_attachments[0].use(0)
     finish['t'] = t
     finish['fade'] = sm((t+.03)/.23)*sm((47.33-t)/.8)
-    finish['flash'] = sum(max(0,1-abs(t-cut)/.14)**3 for cut in (4.52,8.95,13.38,26.67,42.16,44.37))*.34
+    if flash is None:
+        flash = sum(max(0,1-abs(t-cut)/.14)**3 for cut in (4.52,8.95,13.38,26.67,42.16,44.37))*.34
+    finish['flash'] = flash
     finish_pass.render(vertices=3)
     return final.read(components=3,alignment=1)

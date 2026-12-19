@@ -8,14 +8,20 @@ import moderngl as gl, numpy as np
 from math import sin, cos, pi, sqrt, exp
 from functools import lru_cache as cache
 from PIL import Image, ImageFont, ImageDraw, ImageColor
-(W, H) = (1920, 1080)
 g = gl.create_standalone_context(require=330)
 
 def framebuf(samples=0):
     return g.framebuffer(g.renderbuffer((W, H), 4, samples=samples) if samples else g.texture((W, H), 4), g.depth_renderbuffer((W, H), samples=samples))
-target = framebuf(4)
-resolved = framebuf()
-final = g.simple_framebuffer((W, H))
+
+def set_resolution(width, height):
+    """Allocate at the export size before importing the film's optical passes."""
+    global W, H, target, resolved, final
+    W, H = width, height
+    target = framebuf(4)
+    resolved = framebuf()
+    final = g.simple_framebuffer((W, H))
+
+set_resolution(1920, 1080)
 quad = '''#version 330
 out vec2 uv;
 void main(){
@@ -121,6 +127,37 @@ void main(){
    c+=col*.37*strip(border-.085,11000.);
   }
   if(mode==8)c=col*(.54+.34*l)+lights*.085+.028*b+.26*fr*cool+.012*grain;
+  // Modes 9-11 share the same fold. For the close-up the lid is a separate
+  // hinged surface and the note can pass between the back and the pocket.
+  if(mode>=9 && mode<=11){
+   vec2 h=vec2(abs(uv.x-.5),uv.y);
+   float d=h.y-.63+1.04*sqrt(h.x*h.x+.0017);
+   float crease=h.y-.40-sqrt(h.x*h.x+.0018)*1.11;
+   float aa=max(fwidth(d),.001);
+   float face=1.-smoothstep(-aa,aa,d);
+   if(mode==10){if(d<-.094)discard; face=0.;}
+   if(mode==11){if(d>0.)discard; face=1.;}
+   float shine=strip(u+.33-.22*face,13.)+.54*strip(u-.44,34.);
+   float rim=length(max(abs(uv-.5)-vec2(.412,.372),0.)*vec2(1.455,1.));
+   float base=.60+.21*face+.22*(1.-h.y)+.13*smoothstep(-aa,aa,crease)*(1.-face);
+   c=col*(base+.15*shine+.055*edge+.28*fr+.015*grain);
+   c+=cool*(.047*shine+.04*panel+.23*fr)+vec3(.05)*edge*face;
+   c*=1.-.4*exp(-abs(crease)*95.)*(1.-face);
+   c+=.26*col*strip(crease-.011,14000.)*(1.-face);
+   if(mode==9)c*=1.-.65*exp(-abs(d)*23.)*(1.-face);
+   if(mode==10)c*=1.-.38*exp(-abs(d+.094)*55.);
+   float seam=mode==10?d+.094:d;
+   c+=mix(col,vec3(1.),.68)*(.54*strip(seam+.009,20500.)+.34*strip(rim-.119,22000.));
+   c+=cool*.17*strip(u+.51,92.)*face;
+  }
+  if(mode==12){
+   // Polished blue glass with a bevel and a dark recessed centre.
+   vec2 d=abs(uv-.5)-.266;
+   float rim=length(max(d,0.));
+   c=col*(.56+.62*l)+cool*(.12*panel+.16*b+.06*edge+.005*grain);
+   c+=cool*(.43*fr+strip(rim-.234,6400.)*(.10+.28*b)+.13*strip(rim-.214,100000.));
+   c+=vec3(.09,.24,.59)*strip(uv.x+uv.y-1.76,9.);
+  }
  }
  if(mapped==1){
   vec4 m=texture(art,uv);

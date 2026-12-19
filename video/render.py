@@ -477,37 +477,47 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     global WORKFLOW, STORY
     versions = parser.add_mutually_exclusive_group()
+    versions.add_argument('--refined', action='store_true', help='Render the revised film with hinged mail and animated test results')
     versions.add_argument('--film', action='store_true', help='Render the product film with stereo sound design')
     versions.add_argument('--story', action='store_true', help='Render the 100-inquiry story cut')
     versions.add_argument('--workflow', action='store_true', help='Render the business workflow cut')
     versions.add_argument('--original', action='store_true', help='Render the first version without kick sync')
+    parser.add_argument('--uhd', action='store_true', help='Render natively at 3840x2160 (60 fps)')
     parser.add_argument('--frame', type=float, help='Preview a frame at a time in seconds')
     parser.add_argument('--out', type=Path, default=ROOT / 'output', help='Output directory')
     args = parser.parse_args()
+    if args.uhd:
+        st.set_resolution(3840, 2160)
     WORKFLOW = args.workflow
     STORY = args.story
     st.ORIGINAL = args.original
     args.out.mkdir(parents=True, exist_ok=True)
     name = 'Decision-Studio-Story' if STORY else 'Decision-Studio-Workflow' if WORKFLOW else 'Decision-Studio' if args.original else 'Decision-Studio-Sync'
     render_frame = render
-    if args.film:
+    if args.refined:
+        import refined as film
+        name = 'Decision-Studio-Refined'
+        render_frame = film.render
+    elif args.film:
         import film
         name = 'Decision-Studio-Film'
         render_frame = film.render
+    if args.uhd:
+        name += '-4K'
     fps, frames = 60, 2840
     if args.frame is not None:
         if not 0 <= args.frame < frames/fps:
             parser.error('Frame must be within the 47.33 second timeline')
         path = args.out / f'{name}-{args.frame:g}s.png'
-        Image.frombytes('RGB', (W, H), render_frame(args.frame)).save(path)
+        Image.frombytes('RGB', (st.W, st.H), render_frame(args.frame)).save(path)
         print(path)
         return
     output = args.out / (name + '.mp4')
-    if args.film:
+    if args.film or args.refined:
         import soundtrack
         with tempfile.TemporaryDirectory(dir=args.out) as tmp:
             mix = Path(tmp) / 'mix.wav'
-            soundtrack.build(mix, film.landing_cues())
+            soundtrack.build(mix, film.landing_cues(), refined=args.refined)
             encode(output, render_frame, mix, fps, frames)
     else:
         encode(output, render_frame, ROOT / 'Reveal Mode.mp3', fps, frames)
@@ -516,7 +526,7 @@ def main():
 def encode(output, render_frame, music, fps, frames):
     cmd = [
         ffmpeg(), '-v', 'error', '-y', '-f', 'rawvideo', '-pixel_format', 'rgb24',
-        '-video_size', f'{W}x{H}', '-framerate', str(fps), '-i', '-',
+        '-video_size', f'{st.W}x{st.H}', '-framerate', str(fps), '-i', '-',
         '-i', str(music), '-map', '0:v:0', '-map', '1:a:0',
         '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
         '-c:v', 'libx264', '-threads', '10', '-preset', 'fast', '-crf', '15',
