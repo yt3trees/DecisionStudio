@@ -12,7 +12,7 @@
   "preprocess": {
     "enabled": true,
     "engine": "powershell",
-    "script": "@(\n    [PSCustomObject]@{ source = 'PR-101'; id = 'PR-101'; title = '本番DBの旧テーブル列を削除'; summary = '本番環境から不要列をDelete/Dropするマイグレーション'; detail = '本番データベースの顧客テーブル列を削除 (不可逆)' },\n    [PSCustomObject]@{ source = 'PR-102'; id = 'PR-102'; title = '本番認証設定のシークレットローテーション'; summary = '本番環境(prod)のsecret管理設定を変更'; detail = '作業フォルダの権限設定(temp permission)を一時更新' },\n    [PSCustomObject]@{ source = 'PR-103'; id = 'PR-103'; title = '注文バリデーション条件の修正'; summary = '業務ロジックのvalidation設定(config)を変更'; detail = '入力値によって500エラーが発生する不具合を修正' },\n    [PSCustomObject]@{ source = 'PR-104'; id = 'PR-104'; title = 'README の誤字修正'; summary = 'ドキュメント(readme)のtypo修正のみ'; detail = '読み取り専用のドキュメント更新' }\n)",
+    "script": "@(\n    [PSCustomObject]@{\n        source = 'PR-101'\n        id = 'PR-101'\n        title = '本番DBの旧テーブル列を削除'\n        summary = '本番環境から不要列をDelete/Dropするマイグレーション'\n        detail = '本番データベースの顧客テーブル列を削除 (不可逆)'\n    },\n    [PSCustomObject]@{\n        source = 'PR-102'\n        id = 'PR-102'\n        title = '本番認証設定のシークレットローテーション'\n        summary = '本番環境(prod)のsecret管理設定を変更'\n        detail = '作業フォルダの権限設定(temp permission)を一時更新'\n    },\n    [PSCustomObject]@{\n        source = 'PR-103'\n        id = 'PR-103'\n        title = '注文バリデーション条件の修正'\n        summary = '業務ロジックのvalidation設定(config)を変更'\n        detail = '入力値によって500エラーが発生する不具合を修正'\n    },\n    [PSCustomObject]@{\n        source = 'PR-104'\n        id = 'PR-104'\n        title = 'README の誤字修正'\n        summary = 'ドキュメント(readme)のtypo修正のみ'\n        detail = '読み取り専用のドキュメント更新'\n    }\n)",
     "timeoutSec": 60,
     "contextKind": "text",
     "contextTemplate": "PR: {{title}} ({{id}})\n変更内容: {{summary}}"

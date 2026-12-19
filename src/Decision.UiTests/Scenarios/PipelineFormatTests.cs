@@ -67,6 +67,34 @@ public sealed class PipelineFormatTests(BrowserFixture fixture)
             print("empty", end='')
         """;
 
+    // The same pipeline, broken across lines in two different ways by hand.
+    private const string PipelineOnOneLine = """
+        $Records | Sort-Object source | ForEach-Object { [PSCustomObject]@{ 申請ID = $_.source; 申請者 = $_.employee; 区分 = $_.category; 金額 = $_.amountYen } } | Export-Csv -Path $path -NoTypeInformation -Encoding UTF8
+        if ($Records.Count -eq 0) { return }
+        """;
+
+    private const string PipelineBrokenByHand = """
+        $Records |
+          Sort-Object source | ForEach-Object { [PSCustomObject]@{ 申請ID = $_.source;
+        申請者 = $_.employee; 区分 = $_.category
+              金額 = $_.amountYen }
+        } | Export-Csv -Path $path `
+          -NoTypeInformation -Encoding UTF8
+        if ($Records.Count -eq 0)
+        {
+        return }
+        """;
+
+    // One canonical layout, whatever the original line breaks were (like Prettier or black).
+    private const string PipelineCanonical = """
+        $Records | Sort-Object source | ForEach-Object {
+            [PSCustomObject]@{ 申請ID = $_.source; 申請者 = $_.employee; 区分 = $_.category; 金額 = $_.amountYen }
+        } | Export-Csv -Path $path -NoTypeInformation -Encoding UTF8
+        if ($Records.Count -eq 0) {
+            return
+        }
+        """;
+
     private static async Task<AppSession> OpenPreprocessEditorAsync(BrowserFixture fixture)
     {
         var s = await AppSession.StartAsync(fixture);
@@ -105,6 +133,19 @@ public sealed class PipelineFormatTests(BrowserFixture fixture)
         await Editor(s).FocusAsync();
         await s.Page.Keyboard.PressAsync("Control+z");
         Assert.Equal(Lf(MessyPowerShell), await Editor(s).InputValueAsync());
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task FormatPowerShell_GivesOneLayout_WhateverTheOriginalLineBreaks()
+    {
+        await using var s = await OpenPreprocessEditorAsync(fixture);
+        foreach (var source in new[] { PipelineOnOneLine, PipelineBrokenByHand })
+        {
+            await Editor(s).FillAsync(Lf(source));
+            await s.Page.Locator("#pipeCodeEditorFormatBtn").ClickAsync();
+            Assert.Equal(Lf(PipelineCanonical), await Editor(s).InputValueAsync());
+        }
         await s.AssertNoProblemsAsync();
     }
 
