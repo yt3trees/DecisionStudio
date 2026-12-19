@@ -2602,6 +2602,10 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
 .pipe-canvas-pane { padding: 0; overflow: hidden; position: relative; display: flex; flex-direction: column; }
 .pipe-canvas-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border-muted); flex-wrap: wrap; }
 .pipe-canvas-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.pipe-history { display: inline-flex; align-items: center; gap: 2px; }
+.pipe-history-btn { width: 28px; height: 28px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--fg-muted); cursor: pointer; }
+.pipe-history-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg-default); }
+.pipe-history-btn:disabled { opacity: .35; cursor: default; }
 .pipe-view-switch { grid-template-columns: auto auto; border-radius: 10px; }
 .pipe-view-switch .mode-btn { white-space: nowrap; padding: 4px 10px; font-size: 12.5px; border-radius: 8px; }
 .pipe-crumbs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; font-size: 13px; min-width: 0; }

@@ -764,6 +764,7 @@ output_records = rows`
     renderPipelineLogs();
     applyPipelineSelection();
     markPipelineClean();
+    resetPipelineHistory();
     ensurePipelineProfilesLoaded();
     document.getElementById('pipelineMetaMenu')?.setAttribute('open', '');
     window.renderChatContext?.();
@@ -799,6 +800,7 @@ output_records = rows`
     renderPipelineLogs();
     applyPipelineSelection();
     markPipelineClean();
+    resetPipelineHistory();
     ensurePipelineProfilesLoaded();
     window.renderChatContext?.();
   }
@@ -859,11 +861,98 @@ output_records = rows`
     if (saveBtn) {
       saveBtn.classList.toggle('is-dirty', dirty);
     }
+    recordPipelineHistory();
   }
   function markPipelineClean() {
     pState.savedSnapshot = pipelineSnapshot();
     updatePipelineDirtyUi();
   }
+
+  /* Undo / redo: every edit ends in updatePipelineDirtyUi(), so that is where the history records a snapshot.
+     Edits that arrive close together (typing in one field) fold into a single step. Saving keeps the history;
+     loading another pipeline or starting a new draft clears it. */
+  const HISTORY_LIMIT = 100;
+  const HISTORY_MERGE_MS = 800;
+  const pHistory = { undo: [], redo: [], current: null, lastAt: 0, restoring: false };
+
+  function historySnapshot() {
+    return JSON.stringify({ key: document.getElementById('pipelineKeyInput')?.value.trim() || '', pipeline: pState.pipeline });
+  }
+  function resetPipelineHistory() {
+    pHistory.undo = [];
+    pHistory.redo = [];
+    pHistory.current = historySnapshot();
+    pHistory.lastAt = 0;
+    updateHistoryButtons();
+  }
+  function recordPipelineHistory() {
+    if (pHistory.restoring || pHistory.current == null) return;
+    const snap = historySnapshot();
+    if (snap === pHistory.current) return;
+    const now = Date.now();
+    if (!pHistory.undo.length || now - pHistory.lastAt > HISTORY_MERGE_MS) {
+      pHistory.undo.push(pHistory.current);
+      if (pHistory.undo.length > HISTORY_LIMIT) pHistory.undo.shift();
+    }
+    pHistory.current = snap;
+    pHistory.lastAt = now;
+    pHistory.redo = [];
+    updateHistoryButtons();
+  }
+  function restorePipelineSnapshot(snap) {
+    const data = JSON.parse(snap);
+    pHistory.restoring = true;
+    try {
+      pState.pipeline = data.pipeline;
+      pState.hiddenColumns = new Set(data.pipeline.tableConfig?.hiddenColumns || []);
+      withFormSyncSuspended(() => {
+        renderPipelineForm();
+        setVal('pipelineKeyInput', data.key);
+      });
+      const titleEl = document.getElementById('pipelineTitle');
+      if (titleEl) titleEl.textContent = pState.pipeline.name || t('pipe.draftOption');
+      applyPipelineSelection();
+      renderPipelineFlowDiagram();
+      updatePipelineDirtyUi();
+      window.renderChatContext?.();
+    } finally {
+      pHistory.restoring = false;
+    }
+    pHistory.current = snap;
+    pHistory.lastAt = 0;
+    updateHistoryButtons();
+  }
+  function undoPipelineEdit() {
+    recordPipelineHistory();
+    if (!pHistory.undo.length) return;
+    pHistory.redo.push(pHistory.current);
+    restorePipelineSnapshot(pHistory.undo.pop());
+  }
+  function redoPipelineEdit() {
+    if (!pHistory.redo.length) return;
+    pHistory.undo.push(pHistory.current);
+    restorePipelineSnapshot(pHistory.redo.pop());
+  }
+  function updateHistoryButtons() {
+    const u = document.getElementById('pipeUndoBtn');
+    const r = document.getElementById('pipeRedoBtn');
+    if (u) u.disabled = !pHistory.undo.length;
+    if (r) r.disabled = !pHistory.redo.length;
+  }
+  document.addEventListener('keydown', ev => {
+    if (ev.isComposing || ev.altKey || !(ev.ctrlKey || ev.metaKey)) return;
+    const key = ev.key.toLowerCase();
+    const isUndo = key === 'z' && !ev.shiftKey;
+    const isRedo = key === 'y' || (key === 'z' && ev.shiftKey);
+    if (!isUndo && !isRedo) return;
+    const studio = document.getElementById('pipeStudio');
+    if (!studio || !studio.offsetParent) return;
+    if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
+    // Text fields keep their own native undo while they have focus.
+    if (ev.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    ev.preventDefault();
+    if (isUndo) undoPipelineEdit(); else redoPipelineEdit();
+  });
   function isPipelineDirty() {
     return pState.savedSnapshot != null && pipelineSnapshot() !== pState.savedSnapshot;
   }
@@ -6855,6 +6944,8 @@ output_records = rows`
 
   // Expose hooks globally for inline HTML handlers & app.js
   Object.assign(window, {
+    undoPipelineEdit,
+    redoPipelineEdit,
     zoomPipelineCanvas,
     resetPipelineZoom,
     fitPipelineCanvas,

@@ -629,6 +629,10 @@
               <div class="pipe-canvas-toolbar">
                 <nav id="pipeCanvasCrumbs" class="pipe-crumbs" aria-label="Breadcrumb"></nav>
                 <div class="pipe-canvas-tools">
+                  <div class="pipe-history" role="group">
+                    <button id="pipeUndoBtn" class="pipe-history-btn" type="button" onclick="undoPipelineEdit()" disabled data-i18n-title="pipe.undo" title="Undo (Ctrl+Z)" data-i18n-aria-label="pipe.undo" aria-label="Undo (Ctrl+Z)"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.5 6.5h7a4 4 0 0 1 0 8H7"/></svg></button>
+                    <button id="pipeRedoBtn" class="pipe-history-btn" type="button" onclick="redoPipelineEdit()" disabled data-i18n-title="pipe.redo" title="Redo (Ctrl+Y)" data-i18n-aria-label="pipe.redo" aria-label="Redo (Ctrl+Y)"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.5 3.5 3 3-3 3"/><path d="M13.5 6.5h-7a4 4 0 0 0 0 8H9"/></svg></button>
+                  </div>
                   <button id="pipelineAiBtn" class="btn btn-ghost btn-sm" type="button" onclick="openPipelineAiModal()" data-i18n="pipe.aiBtn">✨ Build with AI</button>
                   <div class="pipe-precheck-wrap">
                     <button id="pipePrecheckBtn" class="pipe-precheck" type="button" onclick="togglePrecheckPopover()"></button>
