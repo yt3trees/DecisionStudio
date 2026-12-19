@@ -124,6 +124,8 @@ output_records = rows`
   };
 
   const pState = {
+    // > 0 while pState.pipeline has been replaced but the form still shows the previous pipeline.
+    formSyncSuspended: 0,
     pipelines: [],
     currentKey: '',
     pipeline: createBlankPipeline(),
@@ -731,6 +733,24 @@ output_records = rows`
   }
 
   function createNewPipelineDraft() {
+    withFormSyncSuspended(fillNewPipelineDraftState);
+    if (pState.newDraftFolder) {
+      setVal('pipelineKeyInput', `${pState.newDraftFolder}/${pState.pipeline.id}`);
+      expandPipelineFolderPath(pState.newDraftFolder);
+      pState.newDraftFolder = '';
+    }
+    renderPreviewTable();
+    renderPipelineResultsTable();
+    renderPostResults();
+    renderPipelineLogs();
+    applyPipelineSelection();
+    markPipelineClean();
+    ensurePipelineProfilesLoaded();
+    document.getElementById('pipelineMetaMenu')?.setAttribute('open', '');
+    window.renderChatContext?.();
+  }
+
+  function fillNewPipelineDraftState() {
     pState.currentKey = '';
     pState.pipeline = createBlankPipeline();
     pState.previewResult = null;
@@ -750,11 +770,10 @@ output_records = rows`
     switchPipelineSubTab('setup');
     renderPipelineSelect();
     renderPipelineForm();
-    if (pState.newDraftFolder) {
-      setVal('pipelineKeyInput', `${pState.newDraftFolder}/${pState.pipeline.id}`);
-      expandPipelineFolderPath(pState.newDraftFolder);
-      pState.newDraftFolder = '';
-    }
+  }
+
+  function loadPipelineIntoForm(doc) {
+    withFormSyncSuspended(() => fillPipelineState(doc));
     renderPreviewTable();
     renderPipelineResultsTable();
     renderPostResults();
@@ -762,10 +781,22 @@ output_records = rows`
     applyPipelineSelection();
     markPipelineClean();
     ensurePipelineProfilesLoaded();
-    document.getElementById('pipelineMetaMenu')?.setAttribute('open', '');
+    window.renderChatContext?.();
   }
 
-  function loadPipelineIntoForm(doc) {
+  /* Swapping in another pipeline: until renderPipelineForm() has filled the form, its inputs still hold the
+     previous pipeline. A sync in that window (for example the chat context refresh fired by renderPipelineSelect)
+     would copy those stale values over the pipeline just loaded, so form-to-state sync is paused until then. */
+  function withFormSyncSuspended(fn) {
+    pState.formSyncSuspended++;
+    try {
+      fn();
+    } finally {
+      pState.formSyncSuspended--;
+    }
+  }
+
+  function fillPipelineState(doc) {
     pState.currentKey = doc.pipelineKey;
     if (pState.expandedFolders && doc.folderPath) expandPipelineFolderPath(doc.folderPath);
     pState.pipeline = cloneJson(doc.pipeline);
@@ -792,13 +823,6 @@ output_records = rows`
     document.getElementById('pipelineMetaMenu')?.removeAttribute('open');
     renderPipelineSelect();
     renderPipelineForm();
-    renderPreviewTable();
-    renderPipelineResultsTable();
-    renderPostResults();
-    renderPipelineLogs();
-    applyPipelineSelection();
-    markPipelineClean();
-    ensurePipelineProfilesLoaded();
   }
 
   /* Unsaved-change guard: compare the form against the snapshot taken when it was loaded or saved. */
@@ -904,6 +928,7 @@ output_records = rows`
   }
 
   function syncPipelineFromForm() {
+    if (pState.formSyncSuspended > 0) return;
     const p = pState.pipeline;
     p.name = document.getElementById('pipelineNameInput')?.value.trim() || p.name;
     const rawKey = document.getElementById('pipelineKeyInput')?.value.trim() || '';
@@ -5158,14 +5183,16 @@ output_records = rows`
       next.tableConfig = Object.assign({}, blank.tableConfig, next.tableConfig || {});
       next.schedule = Object.assign({}, blank.schedule, next.schedule || {});
 
-      pState.currentKey = cleanKey;
-      pState.pipeline = next;
-      pState.hiddenColumns = new Set(next.tableConfig.hiddenColumns || []);
-      if (isNew) {
-        pState.savedSnapshot = '';
-      }
-      renderPipelineSelect();
-      renderPipelineForm();
+      withFormSyncSuspended(() => {
+        pState.currentKey = cleanKey;
+        pState.pipeline = next;
+        pState.hiddenColumns = new Set(next.tableConfig.hiddenColumns || []);
+        if (isNew) {
+          pState.savedSnapshot = '';
+        }
+        renderPipelineSelect();
+        renderPipelineForm();
+      });
       applyPipelineSelection();
       updatePipelineDirtyUi();
       ensurePipelineProfilesLoaded();
