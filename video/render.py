@@ -477,6 +477,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     global WORKFLOW, STORY
     versions = parser.add_mutually_exclusive_group()
+    versions.add_argument('--flow', action='store_true', help='Follow the outage through the decision flow in close-up')
     versions.add_argument('--refined', action='store_true', help='Render the revised film with hinged mail and animated test results')
     versions.add_argument('--film', action='store_true', help='Render the product film with stereo sound design')
     versions.add_argument('--story', action='store_true', help='Render the 100-inquiry story cut')
@@ -494,7 +495,11 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     name = 'Decision-Studio-Story' if STORY else 'Decision-Studio-Workflow' if WORKFLOW else 'Decision-Studio' if args.original else 'Decision-Studio-Sync'
     render_frame = render
-    if args.refined:
+    if args.flow:
+        import flow as film
+        name = 'Decision-Studio-Flow'
+        render_frame = film.render
+    elif args.refined:
         import refined as film
         name = 'Decision-Studio-Refined'
         render_frame = film.render
@@ -504,20 +509,21 @@ def main():
         render_frame = film.render
     if args.uhd:
         name += '-4K'
-    fps, frames = 60, 2840
+    fps, frames = 60, 2840 + (film.HOLD_FRAMES if args.flow else 0)
     if args.frame is not None:
         if not 0 <= args.frame < frames/fps:
-            parser.error('Frame must be within the 47.33 second timeline')
+            parser.error(f'Frame must be within the {frames/fps:.2f} second timeline')
         path = args.out / f'{name}-{args.frame:g}s.png'
         Image.frombytes('RGB', (st.W, st.H), render_frame(args.frame)).save(path)
         print(path)
         return
     output = args.out / (name + '.mp4')
-    if args.film or args.refined:
+    if args.film or args.refined or args.flow:
         import soundtrack
         with tempfile.TemporaryDirectory(dir=args.out) as tmp:
             mix = Path(tmp) / 'mix.wav'
-            soundtrack.build(mix, film.landing_cues(), refined=args.refined)
+            soundtrack.build(mix, film.landing_cues(), refined=args.refined or args.flow,
+                             flow=film if args.flow else None)
             encode(output, render_frame, mix, fps, frames)
     else:
         encode(output, render_frame, ROOT / 'Reveal Mode.mp3', fps, frames)

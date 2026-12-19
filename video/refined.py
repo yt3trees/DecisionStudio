@@ -183,8 +183,7 @@ def inbox(t, b):
     return 40, 15*(1-turn), .43*(pull+exit)
 
 
-def product(t, b):
-    stage(t, intensity=1.45)
+def brand(b):
     settle = ease(b/2.33)
     pan = tween(b, 3.55, 4.75)
     if pan < 1:
@@ -193,6 +192,12 @@ def product(t, b):
         icon(q, 1-settle, exp(-4*(b-1.63)**2))
         caption('Decision Studio', -252, -68-1080*pan, 143, b-1.04, track=-6, weight='e')
         caption('問い合わせを、AIで振り分ける。', -244, 94-1080*pan, 53, b-1.13, ICE, weight='bold')
+    return pan
+
+
+def product(t, b):
+    stage(t, intensity=1.45)
+    pan = brand(b)
     if pan:
         # The actual app's three decision nodes remain visible until the cut.
         push = ease((b-4.12)/1.72)
@@ -227,14 +232,15 @@ def landing_cues():
         yield .095+(24+transit(i)[2])*BEAT, (lane-1)*.87
 
 
-def sorting(t, b):
+def sorting(t, b, *, frame_beat=None):
     stage(t, intensity=.64)
     enter = ease(b/1.34)
     focus = tween(b, 7.45, 8.73)
     exit = tween(b, 13.16, 14.08)
     world = T(0, -910*exit, -125*(1-enter), rx=16*(1-enter), rz=-5*(1-enter))
     count = [0,0,0]
-    frame_beat = (round(t*60)/60-.095)/BEAT-24
+    if frame_beat is None:
+        frame_beat = (round(t*60)/60-.095)/BEAT-24
     # Only one letter per route moves toward the lens for the examples.
     for i, (lane, x, y) in enumerate(BEFORE):
         col, row = x-(lane-1)*566, y+56
