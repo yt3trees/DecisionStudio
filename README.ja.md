@@ -31,11 +31,16 @@ AI の「判断」を、プロンプトではなくテストできる設定フ�
 - 決定的なチェックは AI に任せない: JSON 入力の項目 (前処理で計算した検算結果など) をルート条件で直接比べられるので、計算で決まることは確実に分岐できます
 - アプリ内 AI チャット & MCP 連携: GUI 右上の AI ボタン (Ctrl+J) から Claude Code CLI / GitHub Copilot SDK と対話しながら、差分プレビュー付きでプロファイル・パイプライン・試す入力を編集できます。外部エージェントから MCP 経由で作成・保存・テスト実行もできます
 - ノードキャンバス・パイプライン: フォルダ・複数ファイル・PowerShell / Python 前処理・前回結果からレコードを生成してストリーミング一括判定します。前処理直後の機械的条件分岐 (AI を使わずに複数プロファイルまたは AI スキップ直接処理へ振り分け)、ルート別レーンやネスト連鎖、変数チップ・`/` 補完・拡大モーダル付きスクリプトエディタ、テーブル / ボード切替、しきい値ヒストグラム、CSV / Excel (`.xlsx`) / JSON 出力に対応します
+- 判定の前後で LLM・エージェントを使える: 前処理で非構造化テキストから軽量 LLM で JSON 項目を抜き出し (`preprocess.llm`)、判定後は Claude Code / GitHub Copilot でコメント・報告書・ファイルを作れます (`actionType: "llm"` / `"agent"`)。エージェントは承認後にだけ動き、許可するのは作業フォルダ内のファイル操作だけです
+- エージェントから呼びやすい: ルートごとに `agentAction` (`proceed` / `ask_human` / `stop`) を返せます。JSON 入力のプロファイルは `inputSchema` で入力の形を宣言できるので、MCP 経由で呼ぶエージェントは入力を推測せずに組み立て、次の動作も判断できます
+- 定期実行とポータブル版: アプリ起動中に指定間隔でパイプラインを実行するほか、パイプライン画面から Windows タスクを確認付きで登録・更新・解除できます。1 つのパイプラインを必要なものだけ書き出せば、アプリのない人も `run.cmd` で実行できます
 - デスクトップ版 & 柔軟な保存先: Windows では WebView2 のウィンドウアプリ (自己完結型発行対応) として、macOS / Linux では `./dotnet-run.sh` で Web GUI を動かせます。保存先フォルダは GUI の設定画面からも変更・永続化できます
 
 ## クイックスタート
 
-必要なもの: .NET 10 SDK。Live モードを使う場合は GitHub Copilot のアカウント。
+Windows (win-x64) 向けのビルド済み zip は GitHub Releases にあります。`Latest Build` は `main` への push ごとに更新され、`v*` タグには個別のリリースが作られます。展開して `DecisionStudio.exe` を起動してください。
+
+ソースから動かすには .NET 10 SDK が必要です。Live モードを使う場合は GitHub Copilot のアカウント (または後述の Jev / OpenAI / Foundry のキー) も必要です。
 
 ```powershell
 git clone <this-repo>
@@ -49,7 +54,7 @@ Windows ならウィンドウアプリとしても起動できます。
 dotnet run --project src/Decision.Desktop # または .\desktop-run.cmd
 ```
 
-`profiles/Sample/` には日本語サンプルとそれぞれの単体テストがあり、ID が `-ja` で終わるプロファイルは同じフォルダに英語版もあります。また `pipelines/Sample/` には多段判定・請求書/経費チェック・機械的条件分岐＆AI スキップ (`Sample/multi-branch-triage-sample`) などのサンプルパイプラインがあります。
+`profiles/Sample/` には日本語サンプルとそれぞれの単体テストがあり、ID が `-ja` で終わるプロファイルは同じフォルダに英語版もあります。また `pipelines/Sample/` には多段判定・請求書/経費チェック・機械的条件分岐＆AI スキップ (`Sample/multi-branch-triage-sample`)、LLM / エージェントの後続処理 (`Sample/ai/`)、Excel を使う ERP 設計レビュー (`Sample/erp/`) などのサンプルパイプラインがあります。
 
 | サンプル | 日本語版のプロファイルキー |
 |---|---|
@@ -58,6 +63,10 @@ dotnet run --project src/Decision.Desktop # または .\desktop-run.cmd
 | 障害トリアージ | `Sample/engineering/bug-triage-ja` |
 | 問い合わせ振り分け | `Sample/customer-ops/inquiry-routing-ja` |
 | 問い合わせ振り分け (AND/OR 複合条件) | `Sample/customer-ops/inquiry-routing-andor-ja` |
+| 問い合わせ振り分け (確信度で分岐) | `Sample/customer-ops/inquiry-triage-confidence-ja` |
+| 請求書リスクチェック | `Sample/finance/invoice-risk-check-ja` |
+| 経費申請チェック | `Sample/finance/expense-claim-check-ja` |
+| ERP 設計レビュー (Fit&Gap・項目マッピング・外部 IF・バッチ) | `Sample/erp/*-ja` |
 | 議事録のタスク抽出 | `Sample/daily-ops/meeting-action-check` |
 
 ## プロファイルの例
@@ -87,6 +96,12 @@ dotnet run --project src/Decision.Desktop # または .\desktop-run.cmd
 
 複数の設問を組み合わせるときは、`condition` に `{ "all": [...] }` (AND) や `{ "any": [...] }` (OR) を書きます。入れ子にもできます。モデルの迷い具合で分けるときは `"field": "confidence"` (または `margin` / `tied`)、JSON 入力の値で分けるときは `{ "input": "checks.totalMatches", ... }` を書きます。迷った回答を上位モデルに回すときはプロファイルに `escalation` を書きます。書き方は [AGENTS.md](AGENTS.md) を参照してください。
 
+エージェントから呼ぶプロファイルには、次の項目も書けます。
+
+- 各ルートの `agentAction` (`proceed` / `ask_human` / `stop`) と、判定失敗時の `onErrorAction`。判定結果にそのまま返り、エージェントは次の動作をこれで決めます
+- `contextKind: "json"` と `inputSchema` (JSON Schema のサブセット)。スキーマに合わない入力も判定は止めず、`inputWarnings` で知らせます
+- 設問・ルートの `note`。編集する人向けのメモで、判定モデルにも結果にも渡りません
+
 単体テストは隣の `*.tests.json` に「入力」と「期待するルート」を並べるだけです。
 
 ## パイプライン (前処理・機械分岐・AI 判定・後続処理)
@@ -97,7 +112,7 @@ dotnet run --project src/Decision.Desktop # または .\desktop-run.cmd
 STEP 1 入力 (フォルダ / ファイル / スクリプト / 前回結果)
   │
   ▼
-STEP 2 前処理・AI 入力 (PowerShell / Python で検算・抽出 + テンプレート整形)
+STEP 2 前処理・AI 入力 (PowerShell / Python で検算・抽出、任意で LLM 構造化抽出 + テンプレート整形)
   │
   ├── 単一プロファイル ─────────────────────────────────────────┐
   │                                                            ▼
@@ -106,13 +121,14 @@ STEP 2 前処理・AI 入力 (PowerShell / Python で検算・抽出 + テンプ
         └── 種別ごとに振り分け ──> 専用 AI プロファイル A / B / ...         │
                                     │                                    │
                                     ▼                                    ▼
-                              STEP 4 後続処理 (ルート別スクリプト / 別プロファイル連鎖 / 全件完了集計)
+                              STEP 4 後続処理 (ルート別スクリプト / LLM / エージェント / 別プロファイル連鎖 / 全件完了集計)
 ```
 
 - STEP 1 入力: 「フォルダ」「ファイル」「スクリプト」「前回結果」から対象を読み込みます。CSV 行・JSON 配列の自動展開や、除外パターン・本文キーワード・更新日時・最大件数の絞り込みに対応します
-- STEP 2 前処理・AI 入力: 明細検算・日付比較・重複検出・マスタ照合など手順で正解が決まるチェックは PowerShell / Python スクリプトで計算し、JSON (`checks` など) として AI に渡します。AI には意味の判断だけを任せます
+- STEP 2 前処理・AI 入力: 明細検算・日付比較・重複検出・マスタ照合など手順で正解が決まるチェックは PowerShell / Python スクリプトで計算し、JSON (`checks` など) として AI に渡します。AI には意味の判断だけを任せます。メール本文のような書式の決まっていないテキストは、「LLM 構造化抽出」(`preprocess.llm` と `outputSchema`) で判定前に項目を抜き出せます
 - STEP 3 判定 (単一 / 条件で分岐): 1 つのプロファイルで全件を判定するほか、「条件で分岐 (複数)」に切り替えると前処理の結果で AI を使わず複数プロファイルへ振り分けられます。機械的に確定したレコードは「AI なし (直接後続処理へ)」に流すことで API コスト 0 のまま後続処理へ進めます
-- STEP 4 後続処理 & 連鎖判定: ルートごと、または全件完了時に PowerShell / Python スクリプト (まとめて `$Records` / 1 件ずつ `$Record`) や別プロファイルへの連鎖判定を繋げられます。スクリプトは既定で実行前承認 (`pending_approval`) が入り安全に運用できます
+- STEP 4 後続処理 & 連鎖判定: ルートごと、または全件完了時に PowerShell / Python スクリプト (まとめて `$Records` / 1 件ずつ `$Record`) や別プロファイルへの連鎖判定を繋げられます。スクリプトは既定で実行前承認 (`pending_approval`) が入り安全に運用できます。`llm` はレコードごと、または対象全体で 1 回文章を作り、`agent` は Claude Code / GitHub Copilot が作業フォルダのファイルを読み書きします (承認が必要)。`outputSchema` を書けば回答がレコードの項目になり、後続処理から読めます。Mock モードではエンジンを呼びません
+- 定期実行: 「Decision Studio 起動中に定期実行する」(`schedule.enabled`) を保存すると `intervalMinutes` ごとに実行します。パイプライン画面から Windows タスクを確認付きで登録・更新・解除したり、登録用 PowerShell のコピーやタスク XML の保存もできます。両方を有効にすると二重に実行されるので注意してください
 - 実行結果と分析: 実行中はストリーミングで結果が積み上がり、表 / ボード切替・分岐チップでの絞り込み・しきい値ヒストグラム・1 件ごとの足あと (レコードトレイル)・CSV / Excel (`.xlsx`) / JSON 出力に対応します
 
 ![基本の 4 ステップパイプライン (請求書リスク一括チェック)](docs/images/pipeline-basic-ja.png)
@@ -136,6 +152,11 @@ STEP 2 前処理・AI 入力 (PowerShell / Python で検算・抽出 + テンプ
 | `Sample/log-triage-sample` | 前処理スクリプトでサンプルログをレコード化して一括トリアージ |
 | `Sample/design-review-sample` | 設計書・変更概要の一括レビュー判定 |
 | `Sample/excel/excel-to-excel-*` | Excel 入出力テンプレート 3 種 (`ImportExcel` / Excel COM / Python) |
+| `Sample/ai/llm-preprocess-extract-sample` | 書式がバラバラな問い合わせメールから STEP 2 の LLM 構造化抽出で項目を抜き出し、振り分けプロファイルへ渡す |
+| `Sample/ai/llm-review-comment-sample` | 要確認には担当者向けコメント、ブロックには安全な代替手順を LLM で書き、最後に全体を要約 |
+| `Sample/ai/agent-blocked-report-sample` | ブロックした操作について、エージェントが作業フォルダの運用ポリシーを読んで報告書 (Markdown) を書く |
+| `Sample/ai/triage-agent-redecide-sample` | Triage -> Enrich -> Re-decide。要確認の件だけエージェントが調査して根拠を追記し、2 次判定する |
+| `Sample/erp/erp-*` | ERP の要件定義・基本設計・詳細設計 Excel (Fit&Gap、項目マッピング、外部 IF・バッチ一覧) をレビューし、元ブックのコピーに判定列と色を書き戻す |
 
 ### ポータブル版として配布する
 
@@ -145,7 +166,7 @@ STEP 2 前処理・AI 入力 (PowerShell / Python で検算・抽出 + テンプ
 Decision.Cli.exe export-pipeline Sample/invoice-risk-batch [--out <dir>] [--definitions-only] [--no-tests] [--include-input-samples] [--no-zip]
 ```
 
-GUI ではパイプライン画面の「ポータブル版を書き出す」から、同じ書き出しができます。「実行ファイルも同梱」(約 430 MB、何もインストール不要) と「定義だけ」(数 KB) を選べます。LLM / エージェントの後続処理があるパイプラインは、実行時に Claude Code か GitHub Copilot を選べます。詳細はマニュアルの「パイプラインをポータブル版で配布する」を参照してください。
+GUI ではパイプライン画面の「ポータブル版を書き出す」から、エージェントからは MCP ツール `preview_pipeline_export` (同梱物と直すべき警告を読み取り専用で確認) と `export_pipeline_portable` から、同じ書き出しができます。「実行ファイルも同梱」(約 430 MB、何もインストール不要) と「定義だけ」(数 KB) を選べます。LLM / エージェントの後続処理があるパイプラインは、実行時に Claude Code か GitHub Copilot を選べます。詳細はマニュアルの「パイプラインをポータブル版で配布する」を参照してください。
 
 ## 呼び出し方
 
@@ -179,6 +200,12 @@ dotnet run --project src/Decision.Cli -- pipeline-preprocess Sample/multi-branch
 dotnet run --project src/Decision.Cli -- pipeline-run Sample/multi-branch-triage-sample --mode mock --output .\out\result.xlsx
 ```
 
+パイプライン関連のその他のオプションとコマンドです。
+
+- `pipeline-run`: `--input <dir>` で別フォルダを読む、`--ai-engine claude|copilot` で LLM / エージェントの後続処理をすべて片方のエンジンで動かす、`--approve <id,...>` / `--approve-all` で承認が必要なステップを承認する、`--allow-scripts` でスクリプトを無人実行する
+- `pipeline-schedule <key> [--interval-minutes 1..10080]`: 繰り返し実行する Windows タスクの登録用 PowerShell を表示する (間隔を省略すると毎日 9 時)
+- `export-pipeline` / `portable-run`: ポータブル版の書き出しと実行 (`portable-run` はバンドルの `run.cmd` が内部で呼ぶ)
+
 ### MCP (Claude Code / GitHub Copilot)
 
 ```json
@@ -203,6 +230,8 @@ dotnet run --project src/Decision.Cli -- pipeline-run Sample/multi-branch-triage
 | `get_authoring_guide` / `get_decision_profile` / `save_decision_profile` | プロファイルを読み書きする |
 | `list_decision_profiles` / `ask_decision_adhoc` | 一覧取得、未登録の設問を直接実行 |
 | `list_decision_pipelines` / `get_decision_pipeline` / `save_decision_pipeline` / `run_decision_pipeline` / `list_pipeline_runs` | パイプライン定義の読み書き・実行・履歴参照 |
+| `check_script_dependencies` | パイプラインのスクリプトが使う PowerShell モジュール / Python パッケージと、インストール済みかを確認する (インストールはしない) |
+| `preview_pipeline_export` / `export_pipeline_portable` | ポータブル版の事前確認と書き出し |
 
 エージェントへの指示例です。
 
@@ -240,11 +269,14 @@ src/
   Decision.Web/       Web GUI (ASP.NET Core minimal API + 素の HTML/CSS/JS、ビルド工程なし)
   Decision.Desktop/   WinForms + WebView2 のデスクトップシェル
   Decision.Mcp/       stdio MCP サーバー
-  Decision.Cli/       list / models / run / test / pipelines / pipeline-preprocess / pipeline-run / pipeline-schedule
+  Decision.Cli/       list / models / run / test / pipelines / pipeline-preprocess / pipeline-run / pipeline-schedule / export-pipeline / portable-run
   Decision.Tests/     xUnit テスト
+  Decision.UiTests/   ブラウザ UI テスト (Playwright)
 profiles/Sample/      サンプルプロファイルとテスト
 pipelines/Sample/     サンプルパイプライン (*.pipeline.json)
 docs/manual/          使い方マニュアル (GUI の F1 からも開けます)
+scripts/              Invoke-Decision.ps1、Publish-Desktop.ps1、日次ワークフローのサンプル
+.github/workflows/    publish.yml (テスト実行と win-x64 zip の GitHub Releases への発行)
 dotnet-run.cmd / .sh  Web GUI 起動スクリプト (Windows / macOS・Linux)
 publish.cmd           自己完結型 (.exe) ビルド用コマンド
 ```
@@ -256,6 +288,8 @@ dotnet test DecisionStudio.slnx
 .\publish.cmd -Zip                   # 自己完結型 .exe 一式を dist/ に発行 (publish.cmd 単体でフォルダ出力)
 .\scripts\Publish-Desktop.ps1 -Zip   # PowerShell から直接発行する場合
 ```
+
+`Decision.UiTests` は既定でインストール済みの Microsoft Edge を操作して GUI をテストします (`DECISION_UI_CHANNEL` で別のブラウザ、`DECISION_UI_HEADED=1` で画面表示)。スキップするときは `DECISION_SKIP_UI_TESTS=1` を設定してください。
 
 発行先には単一ファイルの実行ファイルが 3 つ (`DecisionStudio.exe`、`Decision.Mcp.exe`、`Decision.Cli.exe`) 並び、それぞれが .NET ランタイムとネイティブ DLL を内包します。GitHub Copilot のランタイム (`runtimes\<rid>\native`)、`wwwroot`、`docs`、`profiles`、`pipelines` はフォルダのまま隣に置きます。Copilot SDK はディスク上の `copilot.exe` を起動し、Web 画面のファイルやプロファイルは編集できるファイルとして扱うためです。コピーするときはフォルダごと移してください。
 

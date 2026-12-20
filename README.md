@@ -31,12 +31,17 @@ Test cases that pass only barely are reported as `WARN`, so you notice decisions
 - Keep deterministic checks away from the model: route conditions can compare fields of the JSON input (such as checks computed in preprocessing), so anything a calculation settles routes reliably
 - In-app AI chat & MCP: click AI (Ctrl+J) in the header to co-author profiles, pipelines, and sample inputs with Claude Code CLI or GitHub Copilot SDK via safe diff proposals, or call the stdio MCP server from external agents
 - Node-canvas pipelines: generate records from folders, files, PowerShell / Python preprocessing scripts, or previous runs; branch records deterministically after preprocessing (without calling AI) into multiple decision profiles or AI-skip direct post-actions; stream evaluations; wire route lanes and nested chained post-actions; edit scripts with variable chips, `/` autocomplete, and an expanded modal editor; switch between table and board views with a threshold histogram; and export to CSV, Excel (`.xlsx`), or JSON
+- LLMs and agents around the decision: extract JSON fields from unstructured text with a light LLM in preprocessing (`preprocess.llm`), and after the decision write comments, reports or files with Claude Code / GitHub Copilot (`actionType: "llm"` / `"agent"`). Agents run only after approval, and only file tools inside their work folder are allowed
+- Built for agents: each route can return `agentAction` (`proceed` / `ask_human` / `stop`), and JSON profiles declare their input shape with `inputSchema`, so an agent calling over MCP builds the input without guessing and knows what to do next
+- Scheduled runs & portable bundles: run a pipeline at an interval while the app is open, or register / update / remove a Windows scheduled task from the pipeline editor. Export one pipeline with only what it needs so people without the app can run it with `run.cmd`
 - Desktop app & configurable storage: runs as a Windows WebView2 window app (self-contained publishable) or via `./dotnet-run.sh` on macOS / Linux, with a configurable and persistent profiles storage folder in GUI Settings
 - You can write instructions in any language. The sample profiles include English and Japanese examples.
 
 ## Quick start
 
-Requirements: .NET 10 SDK. A GitHub Copilot account for Live mode.
+Prebuilt Windows (win-x64) zips are on GitHub Releases: `Latest Build` is rebuilt from every push to `main`, and `v*` tags get their own release. Unzip and start `DecisionStudio.exe`.
+
+To run from source you need the .NET 10 SDK. Live mode needs a GitHub Copilot account (or a Jev / OpenAI / Foundry key, see below).
 
 ```powershell
 git clone <this-repo>
@@ -50,7 +55,7 @@ On Windows you can also run it as a window app:
 dotnet run --project src/Decision.Desktop # or .\desktop-run.cmd
 ```
 
-`profiles/Sample/` includes English and Japanese profiles and tests for command safety, PR risk, bug triage, inquiry routing, finance checks, and more (Japanese IDs end with `-ja`). `pipelines/Sample/` includes ready-to-run sample pipelines covering multi-stage chaining, invoice/expense preprocessing checks, and deterministic branching with AI-skip (`Sample/multi-branch-triage-sample`).
+`profiles/Sample/` includes English and Japanese profiles and tests for command safety, PR risk, bug triage, inquiry routing, finance checks, and more (Japanese IDs end with `-ja`). `pipelines/Sample/` includes ready-to-run sample pipelines covering multi-stage chaining, invoice/expense preprocessing checks, deterministic branching with AI-skip (`Sample/multi-branch-triage-sample`), LLM / agent steps (`Sample/ai/`), and Japanese ERP design-review workflows over Excel (`Sample/erp/`).
 
 ## A profile
 
@@ -79,6 +84,12 @@ dotnet run --project src/Decision.Desktop # or .\desktop-run.cmd
 
 To combine several questions, write `{ "all": [...] }` (AND) or `{ "any": [...] }` (OR) as the `condition`; groups can nest. Add `"field": "confidence"` (or `margin` / `tied`) to route on how unsure the model was, use `{ "input": "checks.totalMatches", ... }` to route on a value of the JSON input, and add `escalation` to the profile to send unsure answers to a stronger model. See [AGENTS.md](AGENTS.md) for the syntax.
 
+Profiles that agents call can also carry:
+
+- `agentAction` on every route (`proceed` / `ask_human` / `stop`) and `onErrorAction` on the profile, returned in the result so the agent knows its next step
+- `contextKind: "json"` with an `inputSchema` (a JSON Schema subset). Inputs that do not match are still judged and reported in `inputWarnings`
+- `note` on questions and routes: memos for editors that never reach the model or the result
+
 Unit tests live next to it in `*.tests.json`: a list of inputs and the route you expect.
 
 ## Pipelines (preprocessing, mechanical branching, AI decisions & post-actions)
@@ -89,7 +100,7 @@ Pipelines separate reusable decision rules (`profiles/**/*.decision.json`) from 
 STEP 1 Input (Folder / Files / Script / Previous result)
   │
   ▼
-STEP 2 Preprocess & AI input (PowerShell / Python deterministic checks + template)
+STEP 2 Preprocess & AI input (PowerShell / Python deterministic checks, optional LLM extraction + template)
   │
   ├── Single profile ────────────────────────────────────────────┐
   │                                                              ▼
@@ -98,13 +109,14 @@ STEP 2 Preprocess & AI input (PowerShell / Python deterministic checks + templat
         └── Route by category ──> Specialized AI profile A / B / ...                │
                                     │                                               │
                                     ▼                                               ▼
-                              STEP 4 Post-actions (per-route scripts / chained profiles / global summary)
+                              STEP 4 Post-actions (per-route scripts / LLM / agents / chained profiles / global summary)
 ```
 
 - STEP 1 Input: gather records from a folder, selected files, a generator script, or a previous run, with automatic CSV/JSON array expansion and exclude/keyword/size/limit filters
-- STEP 2 Preprocess & AI input: run PowerShell or Python scripts for deterministic checks (totals, tax math, date order, duplicates, master lookups) and pass structured JSON (`checks`) so the AI only handles semantic judgement
+- STEP 2 Preprocess & AI input: run PowerShell or Python scripts for deterministic checks (totals, tax math, date order, duplicates, master lookups) and pass structured JSON (`checks`) so the AI only handles semantic judgement. For free-form text such as emails, turn on LLM structured extraction (`preprocess.llm` with an `outputSchema`) to pull fields out with a light model before the decision
 - STEP 3 Decision (Single profile / Conditional branches): judge every record with one profile, or switch to Conditional branches to route records mechanically without AI into multiple specialized profiles. Mark mechanically settled branches as Skip AI (direct post-actions) to bypass the model at zero API cost
-- STEP 4 Post-actions & chaining: attach PowerShell / Python scripts (batch `$Records` or per-item `$Record`, with approval prompts enabled by default) or chain into another decision profile per route, plus global completion actions across all branches
+- STEP 4 Post-actions & chaining: attach PowerShell / Python scripts (batch `$Records` or per-item `$Record`, with approval prompts enabled by default) or chain into another decision profile per route, plus global completion actions across all branches. `llm` steps write text per record or once per batch, and `agent` steps let Claude Code / GitHub Copilot read and write files in a work folder (approval required). With `outputSchema`, their answers become record fields that later steps can read. Mock mode never calls the engines
+- Scheduling: "Run on a schedule while Decision Studio is open" (`schedule.enabled`) runs the pipeline every `intervalMinutes`. From the editor you can also register, update, or remove a Windows scheduled task after confirming it, or copy the registration PowerShell / save the task XML. Do not enable both at once
 - Results & analysis: watch records stream live, switch between Table and Board views, filter by branch chips, preview threshold shifts on the histogram, inspect each record's trail, and export to CSV, Excel (`.xlsx`), or JSON
 
 ![Conditional branching and AI-skip on the Pipeline canvas](docs/images/pipeline-branches-en.png)
@@ -120,6 +132,11 @@ STEP 2 Preprocess & AI input (PowerShell / Python deterministic checks + templat
 | `Sample/log-triage-sample` | Script-generated log records triaged in batch |
 | `Sample/design-review-sample` | Batch review of design documents and change summaries |
 | `Sample/excel/excel-to-excel-*` | Three Excel read/write templates (`ImportExcel`, Excel COM, Python) |
+| `Sample/ai/llm-preprocess-extract-sample` | STEP 2 LLM structured extraction from free-form inquiry emails, then routing |
+| `Sample/ai/llm-review-comment-sample` | LLM post-actions: review comments, safer alternatives for blocked commands, and an overall summary |
+| `Sample/ai/agent-blocked-report-sample` | An agent reads the operations policy in its work folder and writes a Markdown report on blocked commands |
+| `Sample/ai/triage-agent-redecide-sample` | Triage -> Enrich -> Re-decide: only `review` records get an agent investigation, followed by a second decision |
+| `Sample/erp/erp-*` | Japanese ERP design reviews over Excel (Fit & Gap add-on gate, field mapping check, interface / batch resilience) that write verdict columns and colors back to a copy of the workbook |
 
 ### Distributing a pipeline as a portable bundle
 
@@ -129,7 +146,7 @@ For people who do not want to install the app, export one pipeline with only the
 Decision.Cli.exe export-pipeline Sample/invoice-risk-batch [--out <dir>] [--definitions-only] [--no-tests] [--include-input-samples] [--no-zip]
 ```
 
-The same export is available in the GUI via the pipeline screen's "Export portable bundle" button. Choose between bundling the executable (about 430 MB, nothing to install) or definitions only (a few KB). For pipelines with LLM / agent post-actions, the recipient picks Claude Code or GitHub Copilot at run time. See "Distributing a pipeline as a portable bundle" in the manual for details.
+The same export is available in the GUI via the pipeline screen's "Export portable bundle" button, and to agents through the MCP tools `preview_pipeline_export` (read-only check of what is included and what to fix first) and `export_pipeline_portable`. Choose between bundling the executable (about 430 MB, nothing to install) or definitions only (a few KB). For pipelines with LLM / agent post-actions, the recipient picks Claude Code or GitHub Copilot at run time. See "Distributing a pipeline as a portable bundle" in the manual for details.
 
 ## Calling it
 
@@ -163,6 +180,12 @@ dotnet run --project src/Decision.Cli -- pipeline-preprocess Sample/multi-branch
 dotnet run --project src/Decision.Cli -- pipeline-run Sample/multi-branch-triage-sample --mode mock --output .\out\result.xlsx
 ```
 
+Other pipeline options and commands:
+
+- `pipeline-run`: `--input <dir>` reads another folder, `--ai-engine claude|copilot` runs every LLM / agent step on one engine, `--approve <id,...>` / `--approve-all` approve steps that need confirmation, `--allow-scripts` runs scripts unattended
+- `pipeline-schedule <key> [--interval-minutes 1..10080]`: prints PowerShell that registers a repeating Windows task (daily at 09:00 when the interval is omitted)
+- `export-pipeline` / `portable-run`: export a portable bundle, and run one (used by the bundle's `run.cmd`)
+
 ### MCP (Claude Code / GitHub Copilot)
 
 ```json
@@ -185,6 +208,8 @@ dotnet run --project src/Decision.Cli -- pipeline-run Sample/multi-branch-triage
 | `get_authoring_guide` / `get_decision_profile` / `save_decision_profile` | Read and write profiles |
 | `list_decision_profiles` / `ask_decision_adhoc` | List profiles, ask unregistered questions directly |
 | `list_decision_pipelines` / `get_decision_pipeline` / `save_decision_pipeline` / `run_decision_pipeline` / `list_pipeline_runs` | Read, write, run, and inspect saved pipelines and runs |
+| `check_script_dependencies` | Check which PowerShell modules / Python packages a pipeline script needs and whether they are installed (never installs) |
+| `preview_pipeline_export` / `export_pipeline_portable` | Preview and write a portable bundle of a pipeline |
 
 An example instruction for your agent:
 
@@ -222,11 +247,14 @@ src/
   Decision.Web/       web GUI (ASP.NET Core minimal API + plain HTML/CSS/JS, no build step)
   Decision.Desktop/   WinForms + WebView2 desktop shell
   Decision.Mcp/       stdio MCP server
-  Decision.Cli/       list / models / run / test / pipelines / pipeline-preprocess / pipeline-run / pipeline-schedule
+  Decision.Cli/       list / models / run / test / pipelines / pipeline-preprocess / pipeline-run / pipeline-schedule / export-pipeline / portable-run
   Decision.Tests/     xUnit tests
+  Decision.UiTests/   browser UI tests (Playwright)
 profiles/Sample/      sample profiles and tests
 pipelines/Sample/     sample pipelines (*.pipeline.json)
 docs/manual/          user manual (also opens with F1 in the app)
+scripts/              Invoke-Decision.ps1, Publish-Desktop.ps1, sample daily workflow
+.github/workflows/    publish.yml (tests + win-x64 zip to GitHub Releases)
 dotnet-run.cmd / .sh  Web GUI launch scripts (Windows / macOS & Linux)
 publish.cmd           one-click self-contained (.exe) publish wrapper
 ```
@@ -238,6 +266,8 @@ dotnet test DecisionStudio.slnx
 .\publish.cmd -Zip                   # publish self-contained .exe bundle to dist/ (or .\publish.cmd)
 .\scripts\Publish-Desktop.ps1 -Zip   # invoke the PowerShell publish script directly
 ```
+
+`Decision.UiTests` drives the GUI in an installed Microsoft Edge by default (`DECISION_UI_CHANNEL` picks another browser, `DECISION_UI_HEADED=1` shows it). Set `DECISION_SKIP_UI_TESTS=1` to skip them.
 
 The publish output has three single-file executables (`DecisionStudio.exe`, `Decision.Mcp.exe`, `Decision.Cli.exe`), each bundling the .NET runtime and its native libraries. The GitHub Copilot runtime (`runtimes\<rid>\native`), `wwwroot`, `docs`, `profiles` and `pipelines` stay as folders next to them: the Copilot SDK starts `copilot.exe` from disk, and the web assets and profiles are files you can edit. Keep the whole folder together when you copy it.
 
