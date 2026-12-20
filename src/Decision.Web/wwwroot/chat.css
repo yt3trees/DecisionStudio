@@ -407,7 +407,15 @@ html.chat-resizing, html.chat-resizing * { cursor: col-resize !important; user-s
 .chat-change-body dl { margin:0; }
 .chat-change-body dt { color:var(--fg-muted); font-weight:600; }
 .chat-change-body dd { margin:2px 0 8px 10px; }
-.chat-direct.hidden { display:none; }
+#settingsMenu .settings-pop { max-height:calc(100dvh - 80px); overflow-y:auto; }
+#chatDirectOptions small { display:block; margin:5px 0 0 20px; font-size:11px; color:var(--fg-subtle); line-height:1.45; }
+.chat-change-nav .btn { flex:none; }
+#chatReview .chat-change-nav { gap:4px; }
+#chatReview .chat-change-nav select { margin-right:4px; }
+#chatReview [data-apply][hidden] { display:none; }
+#chatReview [data-full] { align-self:flex-start; }
+#chatReview footer > button { flex:1; white-space:normal; height:auto; min-height:34px; padding:5px 6px; font-size:12px; }
+#chatReview .chat-change-body { min-height:0; }
 .workspace:has(#chatNewPreview) > :not(#chatNewPreview) { display:none !important; }
 #chatNewPreview { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; padding:16px 6px; overflow-wrap:anywhere; }
 #chatNewPreview h2 { font-size:16px; margin:0; }

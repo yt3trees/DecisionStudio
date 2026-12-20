@@ -57,8 +57,6 @@ function toggleChat(force) {
 
 /* ---------- Backends, models, effort ---------- */
 async function loadChatBackends() {
-  chatEl('chatAllowLive').checked = false;
-  chatEl('chatDirect').checked = localStorage.getItem('decision.chat.direct') === 'true';
   const select = chatEl('chatBackend');
   chatEl('chatStatus').textContent = t('chat.checking');
   try {
@@ -157,10 +155,6 @@ function renderChatStatus() {
   const el = chatEl('chatStatus');
   if (!b) { el.textContent = ''; return; }
   const parts = [];
-  const direct = chatEl('chatDirect').checked;
-  chatEl('chatAllowLive').parentElement.classList.toggle('hidden', !direct);
-  if (!direct) chatEl('chatAllowLive').checked = false;
-  if (direct) parts.push(t('chat.directHint'));
   if (!b.available) parts.push(t('chat.unavailable', { detail: b.detail || '' }));
   if (chat.lastModel) parts.push(t('chat.usedModel', { model: chat.lastModel }));
   if (chat.totalCost > 0) {
@@ -765,7 +759,6 @@ function newChat() {
   if (chat.running) { showToast(t('chat.busy'), true); return; }
   chat.chatId = null;
   chatEl('chatAllowLive').checked = false;
-  chatEl('chatDirect').checked = localStorage.getItem('decision.chat.direct') === 'true';
   chat.messages = [];
   chat.proposals.clear();
   chat.lastModel = null;
@@ -897,9 +890,9 @@ async function reviewPipelineProposal(p) {
       () => applyPipelineProposal(p, isNew), fullDiff);
 }
 
-function applyPipelineProposal(p, isNew) {
+function applyPipelineProposal(p, isNew, partial = false) {
   window.chatPipelineBridge?.applyProposal?.(p.pipelineKey, p.pipeline, isNew);
-  chat.appliedProposals.add(p.toolId);
+  if (!partial) chat.appliedProposals.add(p.toolId);
   renderChatMessages();
   renderChatContext();
   showToast(t('chat.proposalApplied'));
@@ -933,19 +926,19 @@ async function reviewTryInputProposal(p) {
       () => applyTryInputProposal(p, nextKind, nextText), fullDiff);
 }
 
-function applyTryInputProposal(p, nextKind, nextText) {
+function applyTryInputProposal(p, nextKind, nextText, partial = false) {
   const kindEl = document.getElementById('playContextKind');
   const textEl = document.getElementById('playContextText');
   if (kindEl) kindEl.value = nextKind;
   if (textEl) textEl.value = nextText;
   if (typeof playInputChanged === 'function') playInputChanged();
-  chat.appliedProposals.add(p.toolId);
+  if (!partial) chat.appliedProposals.add(p.toolId);
   renderChatMessages();
   renderChatContext();
   showToast(t('chat.proposalAppliedTry'));
 }
 
-function applyChatProposal(p, suite, isNewDoc) {
+function applyChatProposal(p, suite, isNewDoc, partial = false) {
   const profile = cloneJson(p.profile);
   if (isNewDoc) {
     const parts = p.profileKey.split('/');
@@ -963,6 +956,7 @@ function applyChatProposal(p, suite, isNewDoc) {
     state.doc.profile = profile;
     state.doc.testSuite = suite;
   }
+  if (partial) state.lastSuiteResult = null;
   state.flowSelection = null;
   state.previewSeq++;
   markDirty(true);
@@ -975,8 +969,8 @@ function applyChatProposal(p, suite, isNewDoc) {
   renderFlowDiagram();
   renderExecutionSummary();
   window.onPipelineProfileContextChanged?.();
-  runCurrentTests(true);
-  chat.appliedProposals.add(p.toolId);
+  if (!partial) runCurrentTests(true);
+  if (!partial) chat.appliedProposals.add(p.toolId);
   renderChatMessages();
   renderChatContext();
   showToast(t('chat.proposalApplied'));
@@ -1152,7 +1146,6 @@ async function openChatSession(chatId) {
     chat.lastModel = null;
     chat.turnCost = null;
     chatEl('chatAllowLive').checked = false;
-    chatEl('chatDirect').checked = !!res.summary.direct;
     chat.totalCost = res.summary.costUsd || 0;
     let assistant = null;
     const tools = new Map();
@@ -1487,6 +1480,18 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('DOMContentLoaded', () => {
+  const direct = chatEl('chatDirect');
+  function updateDirectOptions() {
+    chatEl('chatDirectOptions').hidden = !direct.checked;
+    chatEl('chatAllowLive').checked = false;
+  }
+  direct.checked = localStorage.getItem('decision.chat.direct') !== 'false';
+  updateDirectOptions();
+  direct.addEventListener('change', () => {
+    localStorage.setItem('decision.chat.direct', String(direct.checked));
+    updateDirectOptions();
+  });
+
   const input = chatEl('chatInput');
   if (!input) return;
   input.addEventListener('input', () => {

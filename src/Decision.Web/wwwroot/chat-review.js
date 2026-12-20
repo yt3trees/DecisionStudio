@@ -18,10 +18,13 @@ function chatChanges(before, after, isNew = false) {
         const next = new Map(b.map(x => [x[id], x]));
         const common = a.map(x => x[id]).filter(k => next.has(k));
         const order = b.map(x => x[id]).filter(k => old.has(k));
-        if (common.some((k, i) => order[i] !== k)) changes.push({ path, title: title + " › " + t("chat.reorder"), a: common, b: order });
+        if (common.some((k, i) => order[i] !== k)) changes.push({ path, title: title + " › " + t("chat.reorder"), a: common, b: order, orderBy: id });
         for (const [k, i] of old) visit(a[i], next.get(k), [...path, i], title + ' › ' + k);
         b.forEach((x, i) => {
-          if (!old.has(x[id])) visit(undefined, x, isNew ? [...path, i] : path, title + ' › ' + x[id]);
+          if (old.has(x[id])) return;
+          const following = b.slice(i + 1).find(item => old.has(item[id]));
+          changes.push({ path: isNew ? [...path, i] : path, title: title + ' › ' + x[id],
+            b: x, insert: { path, index: following ? old.get(following[id]) : a.length } });
         });
       } else {
         for (let i = 0; i < Math.max(a.length, b.length); i++)
@@ -36,6 +39,37 @@ function chatChanges(before, after, isNew = false) {
   }
   visit(before, after, [], '');
   return changes;
+}
+
+// Apply one change against the exact snapshot used by the review. Recompute paths after each adoption.
+function chatDraftWithChange(before, change) {
+  const draft = cloneJson(before);
+  const at = path => path.reduce((value, key) => {
+    if (!Object.hasOwn(value, key)) throw new Error(t('chat.reviewStale'));
+    return value[key];
+  }, draft);
+  const { path, b, insert, orderBy } = change;
+  if (insert) {
+    at(insert.path).splice(insert.index, 0, cloneJson(b));
+  } else if (orderBy) {
+    // Move only shared items. Preserve current values and items whose removal has not been accepted.
+    const list = at(path);
+    const byId = new Map(list.map(item => [item[orderBy], item]));
+    const shared = new Set(b);
+    let next = 0;
+    list.forEach((item, i) => {
+      if (shared.has(item[orderBy])) list[i] = byId.get(b[next++]);
+    });
+  } else {
+    const parent = at(path.slice(0, -1));
+    const key = path.at(-1);
+    if (Array.isArray(parent)) {
+      if (b === undefined) parent.splice(key, 1);
+      else parent[Math.min(key, parent.length)] = cloneJson(b);
+    } else if (b === undefined) delete parent[key];
+    else Object.defineProperty(parent, key, { value: cloneJson(b), enumerable: true, configurable: true, writable: true });
+  }
+  return draft;
 }
 
 function chatChangeTarget(kind, path, preview) {
@@ -180,6 +214,9 @@ function closeChatReview() {
   chatEl('chatNewPreview')?.remove();
 }
 
+// The pipeline form fills in defaults. Compare only the adopted draft while the editor still matches it.
+const partialPipelineReviews = new WeakMap();
+
 function showChatReview(p, before, after, isCurrent, apply, fullDiff) {
   closeChatReview();
   const kind = proposalKindOf(p);
@@ -191,31 +228,66 @@ function showChatReview(p, before, after, isCurrent, apply, fullDiff) {
       for (const k of ['branches', 'postActions']) if (!after[k]) delete before[k];
     }
   }
-  const items = chatChanges(before, after, isNew);
+  const partial = partialPipelineReviews.get(p);
+  const resume = partial && !isNew && partial.snapshot === JSON.stringify(before);
+  if (resume) before = partial.draft;
+  const previewNew = isNew || (resume && partial.previewNew)
+    || (kind === 'profile' && !findProfileInTree(state.tree, p.profileKey));
+  const items = chatChanges(before, after, previewNew);
   if (!items.length) { showToast(t('chat.proposalNoChange')); return; }
   const panel = document.createElement('section');
   panel.id = 'chatReview';
   panel.innerHTML = '<header><button type="button" class="btn btn-default btn-sm" data-close></button><b></b></header>'
-    + '<div class="chat-change-nav"><button type="button" class="btn btn-default" data-prev>↑</button><select class="input"></select><button type="button" class="btn btn-default" data-next>↓</button></div>'
+    + '<div class="chat-change-nav"><select class="input"></select><button type="button" class="btn btn-default" data-prev>↑</button><button type="button" class="btn btn-default" data-next>↓</button></div>'
     + '<div class="chat-change-body" aria-live="polite"></div><small></small>'
-    + '<footer><button type="button" class="btn btn-default" data-full></button><button type="button" class="chat-proposal-accept" data-apply></button></footer>';
+    + '<button type="button" class="btn btn-default btn-sm" data-full></button>'
+    + '<footer><button type="button" class="chat-proposal-accept" data-one></button><button type="button" class="btn btn-default" data-apply></button></footer>';
   chatEl('chatMain').prepend(panel);
   const get = sel => panel.querySelector(sel);
   const select = get('select');
   const label = c => (c.a === undefined ? t('chat.addChange') + ' · ' : c.b === undefined ? t('chat.removeChange') + ' · ' : '') + c.title;
   items.forEach((c, i) => select.add(new Option((i + 1) + '. ' + label(c), i)));
   select.setAttribute('aria-label', t('chat.changeList'));
-  get('small').textContent = t(kind === 'pipeline' ? 'chat.proposalPipelineIntro' : kind === 'tryInput' ? 'chat.proposalTryIntro' : 'chat.proposalIntro');
+  get('small').textContent = t(kind === 'tryInput' ? 'chat.proposalTryIntro' : 'chat.partial');
   get('[data-close]').textContent = t('chat.backToChat');
   get('[data-close]').onclick = closeChatReview;
   get('[data-full]').textContent = t('chat.fullDiff');
+  get('[data-one]').textContent = t('chat.applyOne');
+  get('[data-one]').title = t('chat.partial');
   get('[data-apply]').textContent = t('chat.applyAll', { n: items.length });
+  get('[data-apply]').hidden = items.length === 1;
   function check() {
     if (isCurrent()) return true;
     closeChatReview();
     showToast(t('chat.reviewStale'), true);
     return false;
   }
+  get('[data-one]').onclick = async () => {
+    if (!check()) return;
+    if (items.length === 1) { closeChatReview(); apply(); return; }
+    const index = select.selectedIndex;
+    const draft = chatDraftWithChange(before, items[index]);
+    closeChatReview();
+    if (kind === 'profile') {
+      if (isNew) {
+        draft.profile.id ||= p.profileKey.split('/').pop();
+        draft.testSuite.profileId ||= draft.profile.id;
+      }
+      applyChatProposal({ ...p, profile: draft.profile }, draft.testSuite, isNew, true);
+    } else if (kind === 'pipeline') {
+      if (isNew) draft.id ||= p.pipelineKey.split('/').pop();
+      applyPipelineProposal({ ...p, pipeline: draft }, isNew, true);
+      partialPipelineReviews.set(p, { draft, previewNew, snapshot: JSON.stringify(window.chatPipelineBridge.getContext().pipeline) });
+    } else {
+      applyTryInputProposal(p, draft.contextKind, draft.contextText, true);
+    }
+    await reviewChatProposal(p.toolId);
+    const remaining = chatEl('chatReview')?.querySelector('select');
+    if (remaining && index > 0) {
+      remaining.selectedIndex = Math.min(index, remaining.options.length - 1);
+      remaining.onchange();
+    }
+  };
   get('[data-full]').onclick = () => { if (check()) fullDiff(); };
   get('[data-apply]').onclick = () => { if (check()) { closeChatReview(); apply(); } };
   // Only offer the companion from the same answer. Each proposal still has its own review.
@@ -239,7 +311,7 @@ function showChatReview(p, before, after, isCurrent, apply, fullDiff) {
     panel.append(next);
   }
   let preview = null;
-  if (isNew) {
+  if (previewNew) {
     try { preview = newChatPreview(p, after); }
     catch (err) { closeChatReview(); showToast(err.message, true); return fullDiff(); }
   }
@@ -265,7 +337,7 @@ function showChatReview(p, before, after, isCurrent, apply, fullDiff) {
     body.scrollTop = 0;
     document.querySelectorAll('.chat-change-target').forEach(el => el.classList.remove('chat-change-target'));
     closeReviewDetails();
-    if (!isNew && kind === 'profile') switchMode(c.path[0] === 'testSuite' ? 'tests' : 'editor');
+    if (!preview && kind === 'profile') switchMode(c.path[0] === 'testSuite' ? 'tests' : 'editor');
     if (kind === 'tryInput') switchMode('try');
     if (preview && kind === 'profile') {
       const mode = c.path[0] === 'testSuite' ? 'tab-tests' : 'tab-editor';
