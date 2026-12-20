@@ -177,7 +177,11 @@ public static class ChatEndpoints
 
         chat.MapGet("/log-folder", (ChatLogStore logs) => Results.Ok(new { path = logs.Directory }));
 
-        chat.MapGet("/tools", () => Results.Ok(ChatToolNames.Catalog));
+        chat.MapGet("/tools", () => Results.Ok(ChatToolNames.Catalog.Select(tool => new
+        {
+            name = tool.Name, category = tool.Category, access = tool.Access,
+            direct = ChatAuthoring.DirectRequests.Contains(tool.Name) || ChatToolNames.ProposalTools.Contains(tool.Name)
+        })));
 
         // ---- Local files: attachments, diff preview, approved writes ----
         chat.MapPost("/attachments", async (HttpContext http, string? name, ChatService service) =>

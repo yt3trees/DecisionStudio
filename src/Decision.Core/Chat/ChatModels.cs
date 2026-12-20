@@ -42,7 +42,7 @@ public sealed class ChatEvent
 /// <summary>How the backend starts the decision-studio MCP server (stdio).</summary>
 public sealed record McpLaunchSpec(string Command, IReadOnlyList<string> Args);
 
-public sealed class ChatTurnRequest
+public sealed record ChatTurnRequest
 {
     public required string Prompt { get; init; }
     public required string SystemPrompt { get; init; }

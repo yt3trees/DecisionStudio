@@ -50,6 +50,7 @@ public sealed class ChatSendRequest
 {
     [JsonPropertyName("chatId")] public string? ChatId { get; set; }
     [JsonPropertyName("direct")] public bool Direct { get; set; }
+    [JsonPropertyName("allowLiveTests")] public bool AllowLiveTests { get; set; }
     [JsonPropertyName("backend")] public string Backend { get; set; } = ClaudeCliChatBackend.BackendId;
     [JsonPropertyName("model")] public string? Model { get; set; }
     [JsonPropertyName("effort")] public string? Effort { get; set; }
@@ -204,10 +205,9 @@ public sealed class ChatService
 
             var mcpProblem = direct ? null : McpLaunchProblem(turn.Mcp);
             if (mcpProblem is not null) _logs.AppendRaw(chatId, "diag", "mcp unavailable: " + mcpProblem);
-            var source = mcpProblem is null
-                ? backend.RunTurnAsync(turn, cancellationToken)
-                : FailedTurn(mcpProblem);
-            if (direct) source = DirectChat.ReadAsync(source, _authoring!, files!, cancellationToken);
+            var source = direct
+                ? DirectChat.RunAsync(backend, turn, request, _authoring!, files!, cancellationToken)
+                : mcpProblem is null ? backend.RunTurnAsync(turn, cancellationToken) : FailedTurn(mcpProblem);
             await using var e = source.GetAsyncEnumerator(CancellationToken.None);
             while (true)
             {
@@ -290,6 +290,7 @@ public sealed class ChatService
             {
                 kind = "turn",
                 direct,
+                allowLiveTests = direct && request.AllowLiveTests,
                 backend = backend.Id,
                 model = turn.Model,
                 actualModel,
@@ -526,6 +527,14 @@ public sealed class ChatService
                 sb.AppendLine($"Background selected pipeline: {bgPipe}");
             }
         }
+
+        if (view == "pipeline" && editor?.Dirty == true && editor.Profile != null)
+            sb.AppendLine("Background UNSAVED profile (use as edit base): " +
+                JsonSerializer.Serialize(new { profileKey = editor.SelectedKey, profile = editor.Profile, testSuite = editor.TestSuite }));
+        if (view != "pipeline" && editor?.PipelineDirty == true && editor.Pipeline != null)
+            sb.AppendLine("Background UNSAVED pipeline (use as edit base): " +
+                JsonSerializer.Serialize(new { pipelineKey = editor.PipelineKey, pipeline = editor.Pipeline }));
+        sb.AppendLine("You can work across screens in one turn. Propose each requested profile and pipeline separately, using exactly the same profileKey for references. Never claim proposals are already saved.");
 
         if (!string.IsNullOrWhiteSpace(editor?.DecisionProvider))
         {

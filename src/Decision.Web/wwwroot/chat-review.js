@@ -1,5 +1,5 @@
 // Keep the live editor untouched while reviewing a proposal. Paths always point into the current draft.
-function chatChanges(before, after) {
+function chatChanges(before, after, isNew = false) {
   const changes = [];
   const labels = new Map(Object.entries({
     profile: 'chat.toolsCat.profile', questions: 'chat.questions', routes: 'chat.routes', testSuite: 'tabs.tests',
@@ -20,7 +20,9 @@ function chatChanges(before, after) {
         const order = b.map(x => x[id]).filter(k => old.has(k));
         if (common.some((k, i) => order[i] !== k)) changes.push({ path, title: title + " › " + t("chat.reorder"), a: common, b: order });
         for (const [k, i] of old) visit(a[i], next.get(k), [...path, i], title + ' › ' + k);
-        for (const [k, x] of next) if (!old.has(k)) visit(undefined, x, path, title + ' › ' + k);
+        b.forEach((x, i) => {
+          if (!old.has(x[id])) visit(undefined, x, isNew ? [...path, i] : path, title + ' › ' + x[id]);
+        });
       } else {
         for (let i = 0; i < Math.max(a.length, b.length); i++)
           visit(a[i], b[i], [...path, i], title + ' [' + (i + 1) + ']');
@@ -36,21 +38,28 @@ function chatChanges(before, after) {
   return changes;
 }
 
-function chatChangeTarget(kind, path) {
+function chatChangeTarget(kind, path, preview) {
+  const find = id => preview ? preview.querySelector('[data-preview-id="' + CSS.escape(id) + '"]') : chatEl(id);
+
   const [root, key, index, field] = path;
-  if (kind === 'tryInput') return chatEl(root === 'contextText' ? 'playContextText' : 'playContextKind');
+  if (kind === 'tryInput') return find(root === 'contextText' ? 'playContextText' : 'playContextKind');
   if (kind === 'pipeline') {
-    const modal = getTopOpenModal();
+    const modal = preview ? null : getTopOpenModal();
     if (modal?.hasAttribute('data-chat-modal')) {
       const focus = window.chatPipelineBridge?.getContext()?.selection;
       const prop = path.map(k => typeof k === 'number' ? '[' + k + ']' : '.' + k).join('').slice(1);
-      if (focus === 'editor: ' + prop) return chatEl('pipeCodeEditorTextarea');
+      if (focus === 'editor: ' + prop) return find('pipeCodeEditorTextarea');
       return root === 'schedule' && modal.id === 'pipelineScheduleModal' ? modal.querySelector('.modal-dialog') : null;
     }
-    if (root === 'name') return chatEl('pipelineNameInput');
-    if (root === 'description') return chatEl('pipelineDescInput');
-    if (root === 'schedule') return chatEl('pipelineScheduleBtn');
-    const node = k => document.querySelector('#pipeCanvas [data-node="' + CSS.escape(k) + '"]');
+    if (!preview && ['id', 'name', 'description'].includes(root)) {
+      const details = chatEl('pipelineMetaMenu');
+      if (!details.open) { details.open = true; details.dataset.chatOpened = 'true'; }
+    }
+    if (root === 'id') return find('pipelineKeyInput');
+    if (root === 'name') return find('pipelineNameInput');
+    if (root === 'description') return find('pipelineDescInput');
+    if (root === 'schedule') return find('pipelineScheduleBtn');
+    const node = k => find('pipeCanvas')?.querySelector('[data-node="' + CSS.escape(k) + '"]');
     const ids = [];
     if (root === 'branches' && Number.isInteger(key)) ids.push('b' + key);
     path.forEach((v, i) => { if (v === 'postActions' && Number.isInteger(path[i+1])) ids.push(path[i+1]); });
@@ -59,48 +68,85 @@ function chatChangeTarget(kind, path) {
       if (item) return item;
       ids.pop();
     }
-    if (root === 'postActions' || (root === 'stepNotes' && key === 'post')) return chatEl('pipeCanvasScroll');
+    if (root === 'postActions' || (root === 'stepNotes' && key === 'post')) return find('pipeCanvasScroll');
     const step = root === 'stepNotes' ? key : root;
-    return node('step:' + (['input','preprocess'].includes(step) ? step : 'decision')) || chatEl('pipeCanvasScroll');
+    return node('step:' + (['input','preprocess'].includes(step) ? step : 'decision')) || find('pipeCanvasScroll');
   }
   if (root === 'testSuite') {
-    return document.querySelector('#testCasesTbody [data-chat-case="' + (Number.isInteger(index) ? index : -1) + '"]')
-      || chatEl('testCasesTbody').closest('table');
+    return find('testCasesTbody').querySelector('[data-chat-case="' + (Number.isInteger(index) ? index : -1) + '"]')
+      || find('testCasesTbody').closest('table');
   }
   if (key === 'questions' || key === 'routes') {
-    const card = chatEl((key === 'questions' ? 'q' : 'r') + '-card-' + index);
-    if (!card) return chatEl(key + 'EditorList').closest('.panel-card');
+    const card = find((key === 'questions' ? 'q' : 'r') + '-card-' + index);
+    if (!card) return find(key + 'EditorList').closest('.panel-card');
     return [...card.querySelectorAll('[oninput],[onchange]')].find(el =>
       [el.getAttribute('oninput'), el.getAttribute('onchange')].some(s => s?.includes("'" + field + "'"))) || card;
   }
-  if (key === 'escalation') return chatEl('escalationCard');
-  if (['inputSchema','contextKind','onErrorAction'].includes(key)) return chatEl('inputContractCard');
-  return key && chatEl('edit' + key[0]?.toUpperCase() + key.slice(1));
+  if (key === 'escalation') return find('escalationCard');
+  if (['inputSchema','contextKind','onErrorAction'].includes(key)) {
+    const card = find('inputContractCard');
+    const field = { inputSchema: 'textarea', contextKind: 'select[onchange*="setProfileContextKind"]',
+      onErrorAction: 'select[onchange*="setProfileOnErrorAction"]' }[key];
+    return card.querySelector(field) || card;
+  }
+  return key && find('edit' + key[0]?.toUpperCase() + key.slice(1));
 }
 
-// New definitions have no live controls yet. Render a read-only outline without replacing the open draft.
-function newChatOutline(p, items, selectItem) {
+// Render the actual editor templates synchronously against a copy. Restore the live elements
+// (including listeners, unparsed text and selection) before returning to the browser event loop.
+function newChatPreview(p, after) {
   const preview = document.createElement('section');
-  preview.id = 'chatNewOutline';
+  preview.id = 'chatNewPreview';
   const title = document.createElement('h2');
   title.textContent = (p.pipeline ? t('chat.proposalNewPipeline') : t('chat.proposalNew')) + ' · ' + (p.pipelineKey || p.profileKey);
   preview.append(title);
-  const targets = items.map((item, i) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    const name = document.createElement('strong');
-    name.textContent = item.title;
-    const summary = document.createElement('span');
-    const value = item.b;
-    summary.textContent = value?.instructions || value?.label || value?.name || value?.contextText ||
-      (typeof value === 'object' && value ? Object.keys(value).join(' · ') : String(value ?? '—'));
-    btn.append(name, summary);
-    btn.onclick = () => selectItem(i);
-    preview.append(btn);
-    return btn;
-  });
+  if (p.pipeline) {
+    const meta = document.createElement('div');
+    meta.className = 'panel-card form-grid-2';
+    for (const [id, value] of [['pipelineNameInput', after.name], ['pipelineKeyInput', p.pipelineKey], ['pipelineDescInput', after.description]]) {
+      const label = chatEl(id).closest('label').cloneNode(true);
+      label.querySelector('input').value = value || '';
+      meta.append(label);
+    }
+    const schedule = chatEl('pipelineScheduleBtn').cloneNode(true);
+    schedule.textContent = t('pipe.scheduleModalTitle') + ' · ' + (after.schedule?.enabled ? after.schedule.intervalMinutes + ' min' : 'OFF');
+    meta.append(schedule);
+    const scroll = document.createElement('div');
+    scroll.id = 'pipeCanvasScroll';
+    scroll.className = 'pipe-canvas-scroll';
+    const canvas = document.createElement('div');
+    canvas.id = 'pipeCanvas';
+    canvas.className = 'pipe-canvas';
+    scroll.append(canvas);
+    preview.append(meta, scroll);
+    window.chatPipelineBridge.previewCanvas(canvas, after);
+  } else {
+    const saved = { doc: state.doc, inputSchemaDraft: state.inputSchemaDraft, testFilter: state.testFilter,
+      lastSuiteResult: state.lastSuiteResult, expandedTestRows: state.expandedTestRows };
+    const tabs = ['tab-editor', 'tab-tests'].map(id => chatEl(id));
+    const copies = tabs.map(tab => tab.cloneNode(true));
+    try {
+      Object.assign(state, { doc: { profileKey: p.profileKey, ...cloneJson(after) }, inputSchemaDraft: null,
+        testFilter: 'all', lastSuiteResult: null, expandedTestRows: new Set() });
+      tabs.forEach((tab, i) => tab.replaceWith(copies[i]));
+      populateEditorForm();
+      if (!after.profile.routes?.length) { renderEscalationEditor(); renderInputContractEditor(); }
+      renderTestCasesTable();
+      chatEl('testsProfileKey').textContent = p.profileKey + '.tests.json';
+      chatEl('editorUnsavedBanner').classList.add('hidden');
+    } finally {
+      Object.assign(state, saved);
+      copies.forEach((copy, i) => copy.replaceWith(tabs[i]));
+    }
+    preview.append(...copies);
+  }
+  for (const el of preview.querySelectorAll('[id]')) {
+    el.dataset.previewId = el.id;
+    el.removeAttribute('id');
+  }
+  for (const el of preview.children) el.inert = true;
   document.querySelector('main.workspace').prepend(preview);
-  return targets;
+  return preview;
 }
 
 function chatReviewValue(value, target) {
@@ -122,10 +168,16 @@ function chatReviewValue(value, target) {
   target.append(list);
 }
 
+function closeReviewDetails() {
+  const details = chatEl('pipelineMetaMenu');
+  if (details?.dataset.chatOpened) { details.open = false; delete details.dataset.chatOpened; }
+}
+
 function closeChatReview() {
+  closeReviewDetails();
   document.querySelectorAll('.chat-change-target').forEach(el => el.classList.remove('chat-change-target'));
   chatEl('chatReview')?.remove();
-  chatEl('chatNewOutline')?.remove();
+  chatEl('chatNewPreview')?.remove();
 }
 
 function showChatReview(p, before, after, isCurrent, apply, fullDiff) {
@@ -139,7 +191,7 @@ function showChatReview(p, before, after, isCurrent, apply, fullDiff) {
       for (const k of ['branches', 'postActions']) if (!after[k]) delete before[k];
     }
   }
-  const items = chatChanges(before, after);
+  const items = chatChanges(before, after, isNew);
   if (!items.length) { showToast(t('chat.proposalNoChange')); return; }
   const panel = document.createElement('section');
   panel.id = 'chatReview';
@@ -166,7 +218,31 @@ function showChatReview(p, before, after, isCurrent, apply, fullDiff) {
   }
   get('[data-full]').onclick = () => { if (check()) fullDiff(); };
   get('[data-apply]').onclick = () => { if (check()) { closeChatReview(); apply(); } };
-  const targets = isNew ? newChatOutline(p, items, show) : null;
+  // Only offer the companion from the same answer. Each proposal still has its own review.
+  const reply = chat.messages.find(m => m.segments?.some(s => s.proposal === p));
+  const other = kind === 'profile' ? 'pipeline' : kind === 'pipeline' ? 'profile' : null;
+  const companion = reply?.segments.find(s => s.proposal && proposalKindOf(s.proposal) === other &&
+    !chat.appliedProposals.has(s.proposal.toolId))?.proposal;
+  if (companion) {
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'btn btn-default';
+    next.dataset.reviewCompanion = '';
+    next.textContent = t(other === 'pipeline' ? 'chat.nextPipeline' : 'chat.nextProfile');
+    next.title = companion.pipelineKey || companion.profileKey;
+    next.onclick = async () => {
+      if (!check()) return;
+      closeChatReview();
+      apply();
+      await reviewChatProposal(companion.toolId);
+    };
+    panel.append(next);
+  }
+  let preview = null;
+  if (isNew) {
+    try { preview = newChatPreview(p, after); }
+    catch (err) { closeChatReview(); showToast(err.message, true); return fullDiff(); }
+  }
   function show(i) {
     if (!check()) return;
     select.selectedIndex = (i + items.length) % items.length;
@@ -188,9 +264,14 @@ function showChatReview(p, before, after, isCurrent, apply, fullDiff) {
     }
     body.scrollTop = 0;
     document.querySelectorAll('.chat-change-target').forEach(el => el.classList.remove('chat-change-target'));
+    closeReviewDetails();
     if (!isNew && kind === 'profile') switchMode(c.path[0] === 'testSuite' ? 'tests' : 'editor');
     if (kind === 'tryInput') switchMode('try');
-    const target = targets?.[select.selectedIndex] || chatChangeTarget(kind, c.path);
+    if (preview && kind === 'profile') {
+      const mode = c.path[0] === 'testSuite' ? 'tab-tests' : 'tab-editor';
+      preview.querySelectorAll('.tab-panel').forEach(tab => tab.classList.toggle('active', tab.dataset.previewId === mode));
+    }
+    const target = chatChangeTarget(kind, c.path, preview);
     if (target?.getClientRects().length) {
       target.classList.add('chat-change-target');
       target.scrollIntoView({ block: 'center', inline: 'center' });

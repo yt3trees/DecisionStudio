@@ -28,6 +28,97 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         pipelines = _pipelineStore.ListAllPipelines().Take(200).Select(d => d.PipelineKey)
     });
 
+    public static readonly IReadOnlySet<string> DirectRequests = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "list_decision_profiles", "list_decision_pipelines", "get_decision_profile", "get_decision_pipeline",
+        "read_local_file", "run_decision_profile", "run_decision_tests", "test_draft_profile"
+    };
+
+    internal async Task<string> QueryAsync(string name, JsonObject args, ChatSendRequest request,
+        ChatFileService files, CancellationToken ct)
+    {
+        static string Required(JsonObject obj, string field) => obj[field]?.GetValue<string>()?.Trim() is { Length: > 0 } value
+            ? value : throw new ArgumentException(field + " is required.");
+        var editor = request.Editor;
+        var skip = Math.Max(0, args["offset"]?.GetValue<int>() ?? 0);
+        var folder = args["folder"]?.GetValue<string>()?.Trim('/') ?? "";
+        bool InFolder(string key) => folder.Length == 0 || key.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+        if (name == "list_decision_profiles")
+            return JsonSerializer.Serialize(_store.ListAllProfiles().Where(d => InFolder(d.ProfileKey)).Skip(skip).Take(100)
+                .Select(d => new { profileKey = d.ProfileKey, name = d.Profile.Name }));
+        if (name == "list_decision_pipelines")
+            return JsonSerializer.Serialize(_pipelineStore.ListAllPipelines().Where(d => InFolder(d.PipelineKey)).Skip(skip).Take(100)
+                .Select(d => new { pipelineKey = d.PipelineKey, name = d.Pipeline.Name, profileKey = d.Pipeline.ProfileKey }));
+        if (name == "read_local_file")
+        {
+            var path = Required(args, "path");
+            var full = files.Scope.Resolve(path);
+            var scope = files.Scope;
+            if (scope.CheckRead(full) is { } denied) throw new UnauthorizedAccessException(denied);
+            if (full.Equals(scope.BaseDirectory, StringComparison.OrdinalIgnoreCase))
+                return JsonSerializer.Serialize(new { folders = scope.WorkspaceRoots.Select(scope.Display) });
+            if (!scope.IsInWorkspace(full) && !scope.IsMentioned(full) &&
+                !(scope.AttachmentsDirectory is { } attachments && ChatFileScope.IsUnder(full, attachments)))
+                throw new UnauthorizedAccessException("Use profiles, pipelines, samples or a path provided by the user.");
+            // A junction under an allowed directory must not widen the chat's read scope.
+            for (var part = new DirectoryInfo(full); part != null; part = part.Parent)
+                if ((File.Exists(part.FullName) || Directory.Exists(part.FullName)) &&
+                    File.GetAttributes(part.FullName).HasFlag(FileAttributes.ReparsePoint))
+                    throw new UnauthorizedAccessException("Cannot follow links in chat.");
+            return JsonSerializer.Serialize(files.Read(full, Math.Clamp(args["maxChars"]?.GetValue<int>() ?? 12000, 1, 30000),
+                Math.Max(1, args["offsetLine"]?.GetValue<int>() ?? 1), 50));
+        }
+        if (name == "get_decision_pipeline")
+        {
+            var key = Required(args, "pipelineKey");
+            if (editor?.Pipeline != null && string.Equals(editor.PipelineKey, key, StringComparison.OrdinalIgnoreCase))
+                return JsonSerializer.Serialize(new { pipelineKey = key, pipeline = editor.Pipeline, unsaved = editor.PipelineDirty });
+            var doc = _pipelineStore.GetPipeline(key) ?? throw new FileNotFoundException("Unknown pipeline: " + key);
+            return JsonSerializer.Serialize(new { pipelineKey = doc.PipelineKey, pipeline = doc.Pipeline }, JsonOptions);
+        }
+
+        var profileKey = name == "test_draft_profile" ? args["profileKey"]?.GetValue<string>() ?? "draft" : Required(args, "profileKey");
+        var useEditor = editor?.Profile != null && string.Equals(editor.SelectedKey, profileKey, StringComparison.OrdinalIgnoreCase);
+        DecisionProfile profile;
+        DecisionTestSuite suite;
+        if (name == "test_draft_profile" || useEditor)
+        {
+            var draft = name == "test_draft_profile" ? args : JsonSerializer.SerializeToNode(new
+                { profile = editor!.Profile, testSuite = editor.TestSuite })!.AsObject();
+            var parsed = ReadDraft(draft);
+            profile = parsed.Profile ?? throw new ArgumentException(parsed.Error);
+            suite = parsed.Suite;
+        }
+        else
+        {
+            var doc = _store.GetProfile(profileKey) ?? throw new FileNotFoundException("Unknown profile: " + profileKey);
+            profileKey = doc.ProfileKey;
+            profile = doc.Profile;
+            suite = doc.TestSuite;
+        }
+        if (name == "get_decision_profile")
+            return JsonSerializer.Serialize(new { profileKey, profile, testSuite = suite, unsaved = useEditor && editor!.Dirty }, JsonOptions);
+
+        var mode = args["mode"]?.GetValue<string>() ?? "mock";
+        if (mode != "mock" && !(mode == "live" && request.AllowLiveTests))
+            throw new ArgumentException("Only mock is enabled. Live tests require the user's explicit chat opt-in.");
+        var threshold = args["thresholdOverride"]?.GetValue<double>();
+        if (name == "run_decision_profile")
+        {
+            var json = args["json"]?.ToString();
+            var result = await _executionService.ExecuteLoadedProfileAsync(profileKey, profile, new DecisionExecutionRequest
+            {
+                Mode = mode, ContextKind = json != null ? "json" : "",
+                ContextText = json ?? args["text"]?.GetValue<string>() ?? "",
+                MockAnswers = args["mockAnswers"]?.Deserialize<List<DecisionAnswerDto>>(JsonOptions),
+                ThresholdOverride = threshold
+            }, ct);
+            return JsonSerializer.Serialize(result, JsonOptions);
+        }
+        var tests = await _executionService.RunTestSuiteForDraftAsync(profileKey, profile, suite, mode, threshold, ct);
+        return JsonSerializer.Serialize(new { warnings = ValidateProfile(profile, suite), result = tests }, JsonOptions);
+    }
+
     public async Task<ProposalCheck> CheckAsync(string name, JsonObject args, ChatFileService files, CancellationToken cancellationToken) =>
         name switch
         {

@@ -827,6 +827,9 @@ output_records = rows`
       }
     };
     walk(state?.tree || []);
+    // A paired chat proposal may reference a profile which has not been saved yet.
+    if (state?.dirty && state.doc?.profileKey && !list.some(item => item.key === state.doc.profileKey))
+      list.push({ key: state.doc.profileKey, name: state.doc.profile.name || state.doc.profileKey });
     return list;
   }
 
@@ -836,6 +839,7 @@ output_records = rows`
     if (pipeSel) {
       const cur = pState.pipeline.profileKey || state?.selectedKey || profiles[0]?.key || '';
       pipeSel.innerHTML = profiles.map(p => `<option value="${esc(p.key)}">${esc(p.name)} (${esc(p.key)})</option>`).join('');
+      if (cur && !profiles.some(item => item.key === cur)) pipeSel.add(new Option(cur, cur));
       if (cur) pipeSel.value = cur;
       if (!isBranchedPipeline() && !pState.pipeline.profileKey && pipeSel.value) pState.pipeline.profileKey = pipeSel.value;
     }
@@ -5805,8 +5809,8 @@ output_records = rows`
     return `<div class="pc-fan-wrap"><div class="pc-fan pc-branch-fan ${cols.length === 1 ? 'is-single' : ''}">${cols.join('')}</div>${globalHtml}</div>`;
   }
 
-  function renderPipelineCanvas() {
-    const host = document.getElementById('pipeCanvas');
+  function renderPipelineCanvas(previewHost = null) {
+    const host = previewHost || document.getElementById('pipeCanvas');
     if (!host) return;
     const p = pState.pipeline;
     let rootAct = pState.canvasRoot ? getActionByPath(pState.canvasRoot) : null;
@@ -5891,6 +5895,7 @@ output_records = rows`
     }
 
     host.innerHTML = html;
+    if (previewHost) return;
     host.style.zoom = String(pState.zoom);
     renderStepNoteFields();
     // Keep the trunk centred until the user scrolls the canvas themselves (profiles load later and widen it).
@@ -9837,6 +9842,40 @@ output_records = rows`
     return prefix + indexes.map(i => 'postActions[' + i + ']').join('.') + '.' + field;
   }
 
+  function pipelineFromProposal(pipelineKey, proposedPipeline) {
+    const blank = createBlankPipeline();
+    const next = cloneJson(proposedPipeline || {});
+    const cleanKey = String(pipelineKey || next.id || 'new-pipeline').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    next.id = next.id || cleanKey.split('/').pop();
+    next.name = next.name ?? '';
+    next.description = next.description ?? '';
+    next.profileKey = next.profileKey ?? blank.profileKey;
+    if (Array.isArray(next.branches) && next.branches.length) {
+      next.branches = next.branches.map(b => ({
+        id: b.id || '',
+        label: b.label || '',
+        color: b.color || 'info',
+        enabled: b.enabled !== false,
+        condition: b.condition || { isDefault: true },
+        profileKey: b.profileKey || null,
+        ...(b.description ? { description: b.description } : {}),
+        ...(b.note ? { note: b.note } : {}),
+        ...(b.contextKind ? { contextKind: b.contextKind } : {}),
+        ...(b.contextTemplate ? { contextTemplate: b.contextTemplate } : {}),
+        postActions: Array.isArray(b.postActions) ? b.postActions : []
+      }));
+    } else {
+      delete next.branches;
+    }
+    next.input = Object.assign({}, blank.input, next.input || {});
+    next.preprocess = Object.assign({}, blank.preprocess, next.preprocess || {});
+    next.postActions = Array.isArray(next.postActions) ? next.postActions : [];
+    next.tableConfig = Object.assign({}, blank.tableConfig, next.tableConfig || {});
+    next.schedule = Object.assign({}, blank.schedule, next.schedule || {});
+
+    return { next, cleanKey };
+  }
+
   window.chatPipelineBridge = {
     getContext() {
       if (!pState.initialized) {
@@ -9863,37 +9902,19 @@ output_records = rows`
       syncPipelineFromForm();
       return cloneJson(pState.pipeline);
     },
+    previewCanvas(host, proposed) {
+      const previous = { pipeline: pState.pipeline, canvasRoot: pState.canvasRoot, sel: pState.sel,
+        runResult: pState.runResult, previewResult: pState.previewResult, inlineFiles: pState.inlineFiles,
+        canvasOpen: pState.canvasOpen, canvasClosed: pState.canvasClosed };
+      try {
+        Object.assign(pState, { pipeline: pipelineFromProposal(proposed.id, proposed).next,
+          canvasRoot: '', sel: { kind: 'step', step: 'decision' }, runResult: null, previewResult: null,
+          inlineFiles: [], canvasOpen: new Set(), canvasClosed: new Set() });
+        renderPipelineCanvas(host);
+      } finally { Object.assign(pState, previous); }
+    },
     applyProposal(pipelineKey, proposedPipeline, isNew) {
-      const blank = createBlankPipeline();
-      const next = cloneJson(proposedPipeline || {});
-      const cleanKey = String(pipelineKey || next.id || 'new-pipeline').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-      next.id = next.id || cleanKey.split('/').pop();
-      next.name = next.name ?? '';
-      next.description = next.description ?? '';
-      next.profileKey = next.profileKey ?? blank.profileKey;
-      if (Array.isArray(next.branches) && next.branches.length) {
-        next.branches = next.branches.map(b => ({
-          id: b.id || '',
-          label: b.label || '',
-          color: b.color || 'info',
-          enabled: b.enabled !== false,
-          condition: b.condition || { isDefault: true },
-          profileKey: b.profileKey || null,
-          ...(b.description ? { description: b.description } : {}),
-          ...(b.note ? { note: b.note } : {}),
-          ...(b.contextKind ? { contextKind: b.contextKind } : {}),
-          ...(b.contextTemplate ? { contextTemplate: b.contextTemplate } : {}),
-          postActions: Array.isArray(b.postActions) ? b.postActions : []
-        }));
-      } else {
-        delete next.branches;
-      }
-      next.input = Object.assign({}, blank.input, next.input || {});
-      next.preprocess = Object.assign({}, blank.preprocess, next.preprocess || {});
-      next.postActions = Array.isArray(next.postActions) ? next.postActions : [];
-      next.tableConfig = Object.assign({}, blank.tableConfig, next.tableConfig || {});
-      next.schedule = Object.assign({}, blank.schedule, next.schedule || {});
-
+      const { next, cleanKey } = pipelineFromProposal(pipelineKey, proposedPipeline);
       const editor = isCodeEditorModalOpen() ? pState.editorModal : null;
       const previous = editor?.actionPath ? getActionByPath(editor.actionPath) : null;
       withFormSyncSuspended(() => {

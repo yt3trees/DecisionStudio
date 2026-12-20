@@ -985,7 +985,7 @@ public sealed class ChatTests : IDisposable
         Assert.Contains("propose_file_edit", system);
     }
 
-    private sealed class CapturingBackend(string? output = null, bool ok = true) : IChatAgentBackend
+    private sealed class CapturingBackend(string? output = null, bool ok = true, string? followUp = null) : IChatAgentBackend
     {
         public ChatTurnRequest? Last { get; private set; }
         public string Id => "fake";
@@ -995,10 +995,11 @@ public sealed class ChatTests : IDisposable
             Task.FromResult<IReadOnlyList<ChatModelInfo>>([]);
         public async IAsyncEnumerable<ChatEvent> RunTurnAsync(ChatTurnRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
+            var reply = Last == null ? output : followUp;
             Last = request;
             await Task.Yield();
-            foreach (var ch in output ?? "") yield return ChatEvent.TextDelta(ch.ToString());
-            yield return new ChatEvent { Type = "done", Ok = ok };
+            foreach (var ch in reply ?? "") yield return ChatEvent.TextDelta(ch.ToString());
+            yield return new ChatEvent { Type = "done", Ok = ok, SessionId = "captured", CostUsd = 0.01, DurationMs = 20 };
         }
     }
 
@@ -1032,6 +1033,63 @@ public sealed class ChatTests : IDisposable
         Assert.Equal("Review\r\n", string.Concat(events.Where(e => e.Type == "text").Select(e => e.Text)));
         Assert.Equal(ok ? 1 : 0, events.Count(e => e.Type == "proposal"));
         Assert.Equal(ok, events.Last().Ok);
+    }
+
+    [Fact]
+    public async Task DirectChat_ReadsAcrossScreensTestsAndProposesBothWithoutSaving()
+    {
+        var profiles = new DecisionProfileStore(ProfilesDir);
+        var mock = new MockDecisionBackend();
+        var execution = new DecisionExecutionService(profiles, mock, mock);
+        var pipelines = new PipelineStore(Path.Combine(_tempDirectory, "pipelines"));
+        var authoring = new ChatAuthoring(profiles, execution, pipelines, new PipelineExecutionService(
+            profiles, execution, pipelines, new PipelineRunStore(Path.Combine(_tempDirectory, "runs")), new ScriptExecutionService()));
+        var profile = JsonSerializer.SerializeToElement(DraftProfile()).Deserialize<DecisionProfile>()!;
+        var suite = JsonSerializer.SerializeToElement(DraftSuite()).Deserialize<DecisionTestSuite>()!;
+        profiles.SaveProfile("items/chat-draft", profile, suite);
+        pipelines.SavePipeline("items/flow", new PipelineDefinition { Id = "flow", Name = "saved-flow", ProfileKey = "items/chat-draft" });
+        Directory.CreateDirectory(Path.Combine(_tempDirectory, "samples"));
+        File.WriteAllText(Path.Combine(_tempDirectory, "samples", "info.txt"), "sample-content");
+        static string Block(string tool, object input) => "```decision-" + (tool.StartsWith("propose_") ? "proposal" : "request") +
+            "\n" + JsonSerializer.Serialize(new { tool, input }) + "\n```\n";
+        var key = new { profileKey = "items/chat-draft" };
+        var requests = Block("get_decision_profile", key)
+            + Block("get_decision_pipeline", new { pipelineKey = "items/flow" })
+            + Block("read_local_file", new { path = "samples" })
+            + Block("read_local_file", new { path = "samples/info.txt" })
+            + Block("run_decision_tests", key)
+            + Block("test_draft_profile", new { profile, testSuite = suite })
+            + Block("run_decision_profile", new { key.profileKey, text = "example" })
+            + Block("run_decision_tests", new { key.profileKey, mode = "live" });
+        var proposals = Block("propose_decision_profile", new { profileKey = "new/chat-draft", profile, testSuite = suite })
+            + Block("propose_decision_pipeline", new { pipelineKey = "new/batch", pipeline = new { id = "batch", profileKey = "new/chat-draft" } });
+        var backend = new CapturingBackend(requests, followUp: proposals);
+        var service = new ChatService([backend], new ChatLogStore(ChatDir),
+            () => throw new InvalidOperationException("No MCP"), ChatDir, authoring);
+        var request = new ChatSendRequest { Backend = backend.Id, Direct = true, Message = "Create both",
+            Editor = new ChatEditorContext { View = "profile", PipelineKey = "items/flow", PipelineDirty = true,
+                Pipeline = JsonSerializer.SerializeToElement(new { id = "flow", name = "edited-flow" }) } };
+        Assert.Contains("edited-flow", ChatService.BuildPrompt(request));
+        var events = new List<ChatEvent>();
+        await foreach (var ev in service.SendAsync(request)) events.Add(ev);
+        Assert.Equal("captured", backend.Last!.BackendSessionId);
+        Assert.Contains("edited-flow", backend.Last.Prompt);
+        Assert.DoesNotContain("saved-flow", backend.Last.Prompt);
+        Assert.Contains("sample-content", backend.Last.Prompt);
+        Assert.Contains("info.txt", backend.Last.Prompt);
+        Assert.Contains("isRisky", backend.Last.Prompt);
+        var results = events.Where(x => x.Type == "toolResult").ToList();
+        Assert.Equal(10, results.Count);
+        Assert.Single(results, x => x.Ok == false);
+        Assert.Contains("opt-in", results[7].Text);
+        Assert.Equal(2, JsonDocument.Parse(results[4].Text!).RootElement.GetProperty("result").GetProperty("passed").GetInt32());
+        var cards = events.Where(x => x.Type == "proposal").ToList();
+        Assert.Equal(2, cards.Count);
+        Assert.Equal(cards[0].ProfileKey, cards[1].Pipeline!.Value.GetProperty("profileKey").GetString());
+        Assert.Equal(0.02, events[^1].CostUsd);
+        Assert.Equal(40, events[^1].DurationMs);
+        Assert.False(Directory.Exists(Path.Combine(ProfilesDir, "new")));
+        Assert.False(Directory.Exists(Path.Combine(pipelines.RootDirectory, "new")));
     }
 
     [Fact]

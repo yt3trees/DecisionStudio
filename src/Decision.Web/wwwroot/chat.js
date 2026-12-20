@@ -57,6 +57,7 @@ function toggleChat(force) {
 
 /* ---------- Backends, models, effort ---------- */
 async function loadChatBackends() {
+  chatEl('chatAllowLive').checked = false;
   chatEl('chatDirect').checked = localStorage.getItem('decision.chat.direct') === 'true';
   const select = chatEl('chatBackend');
   chatEl('chatStatus').textContent = t('chat.checking');
@@ -156,7 +157,10 @@ function renderChatStatus() {
   const el = chatEl('chatStatus');
   if (!b) { el.textContent = ''; return; }
   const parts = [];
-  if (chatEl('chatDirect').checked) parts.push(t('chat.directHint'));
+  const direct = chatEl('chatDirect').checked;
+  chatEl('chatAllowLive').parentElement.classList.toggle('hidden', !direct);
+  if (!direct) chatEl('chatAllowLive').checked = false;
+  if (direct) parts.push(t('chat.directHint'));
   if (!b.available) parts.push(t('chat.unavailable', { detail: b.detail || '' }));
   if (chat.lastModel) parts.push(t('chat.usedModel', { model: chat.lastModel }));
   if (chat.totalCost > 0) {
@@ -342,10 +346,10 @@ function updateChatToolResult(seg, event) {
   if (!seg) return;
   seg.ok = !!event.ok;
   if (!seg.ok) { seg.error = event.text || ''; return; }
-  if (!['test_draft_profile', 'propose_decision_profile'].includes(seg.name)) return;
+  if (!['test_draft_profile', 'run_decision_tests', 'propose_decision_profile'].includes(seg.name)) return;
   try {
     const data = JSON.parse(event.text);
-    const result = seg.name === 'test_draft_profile' ? data.result : data.mockTests;
+    const result = seg.name === 'propose_decision_profile' ? data.mockTests : (data.result || data);
     if (!result) return;
     const { passed, warned, failed, errors } = result;
     if (![passed, warned, failed, errors].every(Number.isInteger)) return;
@@ -626,6 +630,7 @@ async function sendChatMessage(textOverride) {
     chatId: chat.chatId,
     backend: b.id,
     direct: chatEl('chatDirect').checked,
+    allowLiveTests: chatEl('chatDirect').checked && chatEl('chatAllowLive').checked,
     model: selectedModel() || null,
     effort: chatEl('chatEffort').value || null,
     message: text,
@@ -633,6 +638,7 @@ async function sendChatMessage(textOverride) {
     editor: editorContext(),
     attachments: attachments.map(a => ({ name: a.name, path: a.path, size: a.size }))
   };
+  chatEl('chatAllowLive').checked = false;
 
   let finished = false;
   try {
@@ -749,6 +755,7 @@ function setChatRunning(running) {
   chatEl('chatSendBtn').classList.toggle('hidden', running);
   chatEl('chatStopBtn').classList.toggle('hidden', !running);
   chatEl('chatDirect').disabled = running;
+  chatEl('chatAllowLive').disabled = running;
   chatEl('chatBackend').disabled = running;
   chatEl('chatModel').disabled = running;
   chatEl('chatEffort').disabled = running;
@@ -757,6 +764,7 @@ function setChatRunning(running) {
 function newChat() {
   if (chat.running) { showToast(t('chat.busy'), true); return; }
   chat.chatId = null;
+  chatEl('chatAllowLive').checked = false;
   chatEl('chatDirect').checked = localStorage.getItem('decision.chat.direct') === 'true';
   chat.messages = [];
   chat.proposals.clear();
@@ -808,8 +816,9 @@ async function reviewChatProposal(toolId) {
 
   // Switch to profile view and bring the target into the editor first (asks about unsaved edits when switching).
   if (state.view !== 'profile') {
-    const ok = await navigateTo('profile', exists ? key : '');
-    if (ok === false) return;
+    // The two editors are independent. Keep the pipeline draft mounted while reviewing the profile.
+    showView('profile');
+    syncHash();
   }
   if (state.selectedKey !== key) {
     if (exists) {
@@ -853,14 +862,13 @@ async function reviewPipelineProposal(p) {
   if (state.view !== 'pipeline') {
     const ok = await navigateTo('pipeline', exists ? key : '');
     if (ok === false) return;
-  } else {
-    const curKey = window.chatPipelineBridge?.getContext?.()?.pipelineKey || '';
-    if (exists && curKey !== key) {
-      const ok = await window.openPipelineView?.(key);
-      if (ok === false) return;
-    } else if (!exists && curKey && curKey !== key) {
-      if (!(await window.confirmLeavePipeline?.())) return;
-    }
+  }
+  const curKey = window.chatPipelineBridge?.getContext?.()?.pipelineKey || '';
+  if (exists && curKey !== key) {
+    const ok = await window.openPipelineView?.(key);
+    if (ok === false || window.chatPipelineBridge?.getContext?.()?.pipelineKey !== key) return;
+  } else if (!exists && curKey && curKey !== key) {
+    if (!(await window.confirmLeavePipeline?.())) return;
   }
 
   const curCtx = window.chatPipelineBridge?.getContext?.();
@@ -1143,6 +1151,7 @@ async function openChatSession(chatId) {
     chat.proposals.clear();
     chat.lastModel = null;
     chat.turnCost = null;
+    chatEl('chatAllowLive').checked = false;
     chatEl('chatDirect').checked = !!res.summary.direct;
     chat.totalCost = res.summary.costUsd || 0;
     let assistant = null;
@@ -1298,7 +1307,7 @@ function renderChatToolsModal() {
   const q = (chatEl('chatToolsFilter')?.value || '').trim().toLowerCase();
 
   const direct = chatEl('chatDirect').checked;
-  const catalog = direct ? chat.toolsCatalog.filter(tool => tool.access === 'propose') : chat.toolsCatalog;
+  const catalog = direct ? chat.toolsCatalog.filter(tool => tool.direct) : chat.toolsCatalog;
   chatEl('chatToolsModal').querySelector('.chat-tools-intro').textContent = t(direct ? 'chat.directTools' : 'chat.toolsSubtitle');
   const filtered = catalog.filter(tool => {
     if (!q) return true;

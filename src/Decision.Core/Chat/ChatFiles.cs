@@ -69,7 +69,7 @@ public sealed class ChatFileScope
             ? Path.GetRelativePath(BaseDirectory, fullPath).Replace('\\', '/')
             : fullPath;
 
-    private bool IsMentioned(string fullPath) =>
+    internal bool IsMentioned(string fullPath) =>
         MentionedPaths.Any(m => fullPath.Equals(m, PathComparison) || (Directory.Exists(m) && IsUnder(fullPath, m)));
 
     private bool HasHiddenSegment(string fullPath, string root)
