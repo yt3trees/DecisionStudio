@@ -406,6 +406,9 @@ public sealed class PipelineAgentConfig
 
     /// <summary>What "*" or "all" in allowedTools stands for: every file tool, inside the work folder only.</summary>
     public static readonly string[] AllFileTools = ["Read", "Glob", "Grep", "Write", "Edit"];
+
+    /// <summary>The only tool names an agent step accepts (Claude Code names and their Copilot equivalents). Anything else is refused.</summary>
+    public static readonly string[] FileToolNames = ["Read", "Glob", "Grep", "Write", "Edit", "MultiEdit", "LS", "view", "glob", "grep", "create", "edit", "apply_patch", "str_replace_editor"];
 }
 
 public sealed class PipelineBranchDef

@@ -371,7 +371,7 @@ public sealed class ChatFileService
                     var oldText = MatchNewLines(e.OldText, next);
                     var first = next.IndexOf(oldText, StringComparison.Ordinal);
                     if (first < 0) { plan.Error = $"edits[{i}].oldText was not found in the file (read it again with read_local_file)."; return plan; }
-                    if (next.IndexOf(oldText, first + oldText.Length, StringComparison.Ordinal) >= 0) { plan.Error = $"edits[{i}].oldText occurs more than once; include more surrounding text."; return plan; }
+                    if (next.IndexOf(oldText, first + 1, StringComparison.Ordinal) >= 0) { plan.Error = $"edits[{i}].oldText occurs more than once; include more surrounding text."; return plan; }
                     next = string.Concat(next.AsSpan(0, first), MatchNewLines(e.NewText ?? string.Empty, next), next.AsSpan(first + oldText.Length));
                 }
             }

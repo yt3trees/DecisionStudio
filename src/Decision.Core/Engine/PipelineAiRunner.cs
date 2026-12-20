@@ -221,7 +221,7 @@ public sealed class ClaudeCliPipelineAiRunner
             var isError = root.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True;
             var subtype = root.TryGetProperty("subtype", out var st) && st.ValueKind == JsonValueKind.String ? st.GetString() : null;
             double? cost = root.TryGetProperty("total_cost_usd", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetDouble() : null;
-            int? turns = root.TryGetProperty("num_turns", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetInt32() : null;
+            int? turns = root.TryGetProperty("num_turns", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetDouble(out var nd) && nd >= 0 && nd <= int.MaxValue ? (int)nd : null;
             var session = root.TryGetProperty("session_id", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
             var denials = new List<string>();
             if (root.TryGetProperty("permission_denials", out var d) && d.ValueKind == JsonValueKind.Array)

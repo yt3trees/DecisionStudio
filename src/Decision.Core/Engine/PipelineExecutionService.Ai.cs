@@ -464,6 +464,8 @@ public sealed partial class PipelineExecutionService
     }
 
     /// <summary>Splits rules like "Write(out/**)" into the tool names to enable and the rules to allow, dropping code-running tools.</summary>
+    private static readonly System.Text.RegularExpressions.Regex AgentToolRule = new(@"^([A-Za-z_]+)(\([^(),]*\))?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     public static (List<string> Tools, List<string> Allowed, List<string> Blocked) SplitAgentTools(IEnumerable<string>? rules)
     {
         var tools = new List<string>();
@@ -483,9 +485,10 @@ public sealed partial class PipelineExecutionService
                 }
                 continue;
             }
-            var paren = rule.IndexOf('(');
-            var name = (paren > 0 ? rule[..paren] : rule).Trim();
-            if (PipelineAgentConfig.BlockedTools.Contains(name, StringComparer.OrdinalIgnoreCase) || name.StartsWith("mcp__", StringComparison.OrdinalIgnoreCase))
+            // Only file tools pass, as one rule each: "Read,Bash" or "Read Bash" would otherwise reach the CLI as two tools.
+            var match = AgentToolRule.Match(rule);
+            var name = match.Success ? match.Groups[1].Value : rule;
+            if (!match.Success || !PipelineAgentConfig.FileToolNames.Contains(name, StringComparer.OrdinalIgnoreCase))
             {
                 blocked.Add(rule);
                 continue;
