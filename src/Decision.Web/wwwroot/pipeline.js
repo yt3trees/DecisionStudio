@@ -2163,12 +2163,32 @@ output_records = rows`
       return crit ? itemHtml.replace(/<\/div>\s*$/, `<div class="rec-detail-criteria">${crit}</div></div>`) : itemHtml;
     }).join('');
 
+    const formatPrettyJson = raw => {
+      if (raw == null) return { text: '', isJson: false };
+      if (typeof raw === 'object') {
+        try { return { text: JSON.stringify(raw, null, 2), isJson: true }; } catch { return { text: String(raw), isJson: false }; }
+      }
+      const s = String(raw);
+      const t0 = s.trim();
+      if ((t0.startsWith('{') && t0.endsWith('}')) || (t0.startsWith('[') && t0.endsWith(']'))) {
+        try {
+          const parsed = JSON.parse(t0);
+          if (parsed && typeof parsed === 'object') return { text: JSON.stringify(parsed, null, 2), isJson: true };
+        } catch {
+          // Not valid JSON; keep raw text
+        }
+      }
+      return { text: s, isJson: false };
+    };
+
     const fieldEntries = Object.entries(rec.fields || {}).filter(([k]) => !/^(content|text|body|contextText)$/i.test(k));
-    const fmt = v => v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
     const fields = fieldEntries.length ? `
       <div class="rec-detail-section">
         <div class="rec-detail-label">${esc(t('pipe.detailFields'))}</div>
-        <table class="rec-detail-fields">${fieldEntries.map(([k, v]) => `<tr><th class="mono">${esc(k)}</th><td class="mono">${esc(fmt(v))}</td></tr>`).join('')}</table>
+        <table class="rec-detail-fields">${fieldEntries.map(([k, v]) => {
+          const formatted = formatPrettyJson(v);
+          return `<tr><th class="mono">${esc(k)}</th><td class="mono${formatted.isJson ? ' is-json' : ''}">${esc(formatted.text)}</td></tr>`;
+        }).join('')}</table>
       </div>` : '';
 
     const trail = (ex || rec.skippedAi) ? buildRecordTrail(rec) : { steps: [] };
@@ -2178,11 +2198,13 @@ output_records = rows`
       return `<li><span>⚙ ${esc(s.title)}</span> <span class="badge ${cls}">${esc(st)}</span></li>`;
     }).join('');
 
+    const inputFormatted = formatPrettyJson(rec.contextText || rec.contextPreview || '');
+
     body.innerHTML = `
       <div class="rec-detail-grid">
         <div class="rec-detail-col">
-          <div class="rec-detail-label">${esc(t('pipe.detailInput'))}${rec.truncated ? ` <span class="badge badge-warn">truncated</span>` : ''}</div>
-          <pre class="code-pre rec-detail-text">${esc(rec.contextText || rec.contextPreview || '')}</pre>
+          <div class="rec-detail-label">${esc(t('pipe.detailInput'))}${inputFormatted.isJson ? ' <span class="badge">JSON</span>' : ''}${rec.truncated ? ` <span class="badge badge-warn">truncated</span>` : ''}</div>
+          <pre class="code-pre rec-detail-text">${esc(inputFormatted.text)}</pre>
         </div>
         <div class="rec-detail-col">
           ${gauge}
