@@ -1,10 +1,11 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import json,shutil,subprocess,time,os
+import json,shutil,subprocess,time,os,sys
 V=Path(__file__).resolve().parent
 R=V.parent
-D=V/'output/guide'
-D.mkdir(exist_ok=True)
+high_res='--remix' in sys.argv
+D=V/('output/guide-remix' if high_res else 'output/guide')
+D.mkdir(exist_ok=True,parents=True)
 key='Sample/customer-ops/inquiry-routing-ja'
 for ext in ['decision','tests']:
  f=Path('profiles')/(key+'.'+ext+'.json')
@@ -20,7 +21,7 @@ proc=subprocess.Popen([R/'src/Decision.Web/bin/Debug/net10.0/Decision.Web.exe','
 try:
  with sync_playwright() as pw:
     b=pw.chromium.launch(channel='msedge')
-    p=b.new_page(viewport=dict(width=1440,height=810),device_scale_factor=1.5,locale='ja-JP',color_scheme='dark')
+    p=b.new_page(viewport=dict(width=1440,height=810),device_scale_factor=4 if high_res else 1.5,locale='ja-JP',color_scheme='dark')
     p.set_default_timeout(3500)
     p.add_init_script("localStorage.setItem('decision.tourSeen','done')")
     p.on('pageerror',lambda e:print(str(e)[:140]))
@@ -28,7 +29,23 @@ try:
     ev=p.evaluate
     def shot(n):
         p.wait_for_timeout(530); ev("document.querySelectorAll('.toast').forEach(e=>e.style.visibility='hidden')")
+        if high_res:
+            # Use a short example path for the camera only. Restore the real inputs before running.
+            ev("""root=>{
+              window.restorePaths=[]
+              const tree=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT)
+              function shorten(el,key) {
+                const old=el[key]
+                if(!old.includes(root)) return
+                window.restorePaths.push(()=>el[key]=old)
+                el[key]=old.replaceAll(root,'C:'+String.fromCharCode(92)+'Demo')
+              }
+              while(tree.nextNode()) shorten(tree.currentNode,'data')
+              document.querySelectorAll('input, textarea').forEach(el=>shorten(el,'value'))
+            }""",str(D))
         p.screenshot(path=D/(n+'.png'),animations='disabled')
+        if high_res:
+            ev("window.restorePaths.forEach(fn=>fn())")
     p.goto(url)
     p.wait_for_timeout(600)
     ev('selectProfile("'+key+'")')
@@ -42,6 +59,10 @@ try:
     for i,n in enumerate([0,9,21,29,100]):
         p.locator('#playContextText').fill(cases[0]['contextText'][:n])
         shot('type'+str(i))
+    if high_res:
+        for j,n in enumerate([3,6,12,15,18,24,27,32,35,100]):
+            p.locator('#playContextText').fill(cases[0]['contextText'][:n])
+            shot('key'+str(j))
     p.locator('#playRunBtn').click()
     shot('result')
     ev("switchMode('editor')")
