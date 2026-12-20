@@ -5048,6 +5048,7 @@ function openMcpModal() {
 
 function closeModal(id) {
   document.getElementById(id).classList.add('hidden');
+  if (id === 'pipelineScheduleModal') window.renderChatContext?.();
 }
 
 function closeModalOnBackdrop(e, id) {

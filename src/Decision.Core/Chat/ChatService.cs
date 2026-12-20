@@ -540,6 +540,13 @@ public sealed class ChatService
           4. Hand it over with propose_decision_profile once, with a short summary.
           Keep profile.id equal to the last segment of profileKey. For a new profile, choose a fitting folder (list_decision_profiles).
         - To edit or create a **Pipeline** (Input / Preprocess / Decision / Post-actions / Schedule):
+          For schedules use schedule.enabled (while Decision Studio runs), intervalMinutes (1–10080),
+          mode (mock/live) and allowAutoScripts (scripts only, never agent approval). Preserve the full folder key.
+          Use propose_decision_pipeline to edit schedule. The Schedule screen shows local Windows task status.
+          For a saved pipeline the user confirms Register task, Update task or Remove task there. Removing keeps the pipeline.
+          Only tasks registered directly by this app are managed. XML and PowerShell are advanced alternatives. Never claim a proposal changes Windows.
+          To import a task, save the pipeline, download task XML in Schedule and use Windows Task Scheduler > Import Task.
+          The XML uses the displayed interval, mode and script permission. Leave enabled false for Windows-only scheduling.
           1. Read get_authoring_guide (pipelineSchema / pipelineBranches / preprocessConventions) and, for edits, the current pipeline
              (get_decision_pipeline or the unsaved draft in [Screen]) and target profile(s) (get_decision_profile) if needed.
           2. Build the complete PipelineDefinition JSON (preserve fields you are not changing).

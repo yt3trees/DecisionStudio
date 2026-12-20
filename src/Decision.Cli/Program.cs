@@ -26,10 +26,12 @@ string? pipelinesDirArg = null;
 string? textArg = null;
 string? jsonArg = null;
 string? modeArg = null;
+int? intervalMinutes = null;
 double? thresholdArg = null;
 string? targetProfile = null;
 var dryRun = false;
 var allowScripts = false;
+var exactKey = false;
 string? outputArg = null;
 string? inputArg = null;
 string? aiEngineArg = null;
@@ -48,6 +50,14 @@ for (var i = 1; i < args.Length; i++)
 {
     switch (args[i])
     {
+        case "--interval-minutes" when command == "pipeline-schedule":
+            if (++i >= args.Length || !int.TryParse(args[i], out var minutes) || minutes is < 1 or > 10080)
+            {
+                Console.Error.WriteLine("Error: --interval-minutes requires an integer from 1 to 10080.");
+                return 2;
+            }
+            intervalMinutes = minutes;
+            break;
         case "--input" when i + 1 < args.Length:
             inputArg = args[++i];
             break;
@@ -105,6 +115,9 @@ for (var i = 1; i < args.Length; i++)
             break;
         case "--dry-run":
             dryRun = true;
+            break;
+        case "--exact-key":
+            exactKey = true;
             break;
         case "--allow-scripts":
             allowScripts = true;
@@ -257,6 +270,11 @@ switch (command)
             return 2;
         }
 
+        if (exactKey && !string.Equals(pipelineStore.ResolvePipelineKey(targetProfile), targetProfile, StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine($"Error: No saved pipeline at exact key: {targetProfile}");
+            return 2;
+        }
         var runRequest = new PipelineRunRequest
         {
             PipelineKey = targetProfile,
@@ -343,13 +361,40 @@ switch (command)
             return 2;
         }
 
-        var mode = modeArg ?? "mock";
+        var mode = modeArg?.ToLowerInvariant() ?? "mock";
+        if (mode is not ("mock" or "live"))
+        {
+            Console.Error.WriteLine("Error: --mode must be mock or live.");
+            return 2;
+        }
+        try
+        {
+            targetProfile = PipelineStore.ValidateAndNormalizeKey(targetProfile);
+        }
+        catch (ArgumentException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 2;
+        }
+        static string PsLiteral(string value) =>
+            "'" + System.Text.RegularExpressions.Regex.Replace(value, "['‘’‚‛]", "'$&") + "'";
+        // A trailing backslash before a closing double quote must be doubled in native arguments.
+        static string NativeArg(string value) =>
+            "\"" + value + new string('\\', value.Length - value.TrimEnd('\\').Length) + "\"";
         var exe = Environment.ProcessPath ?? "Decision.Cli.exe";
+        var prefix = Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
+            ? NativeArg(typeof(Program).Assembly.Location) + " " : "";
         var scriptFlag = allowScripts ? " --allow-scripts" : string.Empty;
+        var keyArg = (targetProfile.StartsWith('-') ? "--profile " : "") + NativeArg(targetProfile);
+        var arguments = $"{prefix}pipeline-run {keyArg} --mode {mode}{scriptFlag}" + (exactKey ? " --exact-key" : "") +
+            $" --profiles {NativeArg(store.RootDirectory)} --pipelines {NativeArg(pipelineStore.RootDirectory)}";
+        var trigger = intervalMinutes is int interval
+            ? $"-Once -At (Get-Date).AddMinutes({interval}) -RepetitionInterval (New-TimeSpan -Minutes {interval})"
+            : "-Daily -At 09:00";
         var psSnippet = $"""
-$action = New-ScheduledTaskAction -Execute '{exe}' -Argument 'pipeline-run "{targetProfile}" --mode {mode}{scriptFlag}'
-$trigger = New-ScheduledTaskTrigger -Daily -At 09:00
-Register-ScheduledTask -TaskName 'DecisionStudio-{targetProfile.Replace('/', '-')}' -Action $action -Trigger $trigger -Description 'Decision Studio pipeline: {targetProfile}'
+$action = New-ScheduledTaskAction -Execute {PsLiteral(exe)} -Argument {PsLiteral(arguments)} -WorkingDirectory {PsLiteral(Directory.GetCurrentDirectory())}
+$trigger = New-ScheduledTaskTrigger {trigger}
+Register-ScheduledTask -TaskName {PsLiteral("DecisionStudio-" + targetProfile.Replace('/', '-'))} -Action $action -Trigger $trigger -Description {PsLiteral("Decision Studio pipeline: " + targetProfile)}
 """;
         Console.WriteLine(psSnippet);
         return 0;
@@ -419,7 +464,7 @@ Usage:
   decision-cli pipeline-preprocess <pipelineKey>
   decision-cli pipeline-run <pipelineKey> [--mode mock|live] [--dry-run] [--allow-scripts] [--output <file.json|.csv|.xlsx>]
                            [--input <dir>] [--ai-engine claude|copilot] [--approve <id[,id...]>] [--approve-all]
-  decision-cli pipeline-schedule <pipelineKey> [--mode mock|live] [--allow-scripts]
+  decision-cli pipeline-schedule <pipelineKey> [--mode mock|live] [--allow-scripts] [--interval-minutes 1..10080]
   decision-cli export-pipeline <pipelineKey> [--out <dir>] [--definitions-only] [--no-tests] [--include-input-samples] [--no-zip]
   decision-cli portable-run --bundle <dir> [<input folder|files...>] [--input <dir>] [--ai-engine claude|copilot] [--yes] [--mode live|mock]
 
@@ -431,13 +476,14 @@ Commands:
   pipelines            List saved pipelines as JSON
   pipeline-preprocess  Run only preprocessing for a pipeline and print extracted records
   pipeline-run         Execute a pipeline (preprocess -> decision -> post-actions)
-  pipeline-schedule    Print a Windows Task Scheduler PowerShell command for a pipeline
+  pipeline-schedule    Print PowerShell to register a repeating task (default: daily 09:00)
   export-pipeline      Export one pipeline and its profiles as a self-contained portable folder (+ zip)
   portable-run         Run an exported portable folder (used by its run.cmd; asks which AI to use and for approvals)
 
 Options:
   --profiles, -d   Profiles directory (default: auto-detected 'profiles' folder)
   --pipelines      Pipelines directory (default: sibling 'pipelines' folder)
+  --exact-key      Require the full saved pipeline key without falling back to a matching id.
   --text, -t       Text input to evaluate
   --json, -j       JSON input to evaluate (instead of --text)
   --mode, -m       live (GitHub Copilot SDK) or mock (offline); also set via DECISION_MODE

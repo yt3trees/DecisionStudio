@@ -190,7 +190,7 @@ public sealed class ChatTests : IDisposable
             input = new { sourceType = "folder", folderPath = "C:\\Temp", searchPattern = "*.txt" },
             preprocess = new { enabled = false, engine = "powershell", script = "", contextKind = "text", contextTemplate = "" },
             postActions = Array.Empty<object>(),
-            schedule = new { enabled = false, intervalMinutes = 60, mode = "mock", allowAutoScripts = false }
+            schedule = new { enabled = true, intervalMinutes = 37, mode = "live", allowAutoScripts = true }
         };
 
         var pipeRes = await SendAsync(host, Call("propose_decision_pipeline", new { pipelineKey = "ops/daily-check", pipeline, summary = "add pipeline" }));
@@ -329,7 +329,7 @@ public sealed class ChatTests : IDisposable
     [Fact]
     public void Prompt_IncludesPipelineDraftAndTryInput()
     {
-        var pipeDraft = JsonDocument.Parse("""{"id":"p1","name":"My Pipe"}""").RootElement;
+        var pipeDraft = JsonDocument.Parse("""{"id":"p1","name":"My Pipe","schedule":{"intervalMinutes":37}}""").RootElement;
         var pipePrompt = ChatService.BuildPrompt(new ChatSendRequest
         {
             Message = "update script",
@@ -347,6 +347,7 @@ public sealed class ChatTests : IDisposable
         Assert.Contains("Focused pipeline node: step:input", pipePrompt);
         Assert.Contains("UNSAVED pipeline edits", pipePrompt);
         Assert.Contains("My Pipe", pipePrompt);
+        Assert.Contains("intervalMinutes", pipePrompt);
 
         var tryPrompt = ChatService.BuildPrompt(new ChatSendRequest
         {
@@ -429,6 +430,7 @@ public sealed class ChatTests : IDisposable
         Assert.Equal("pipeline", pipeProp.GetProperty("proposalKind").GetString());
         Assert.Equal("mock-pipe", pipeProp.GetProperty("pipelineKey").GetString());
         Assert.Equal("Mock pipeline", pipeProp.GetProperty("pipeline").GetProperty("name").GetString());
+        Assert.Equal(60, pipeProp.GetProperty("pipeline").GetProperty("schedule").GetProperty("intervalMinutes").GetInt32());
 
         var tryEvents = await SendChatAsync(client, new { backend = "mock", message = "please propose-try", lang = "ja" });
         var tryProp = Assert.Single(tryEvents, e => e.GetProperty("type").GetString() == "proposal");
@@ -581,6 +583,10 @@ public sealed class ChatTests : IDisposable
         var guide = await SendAsync(host, Call("get_authoring_guide", new { }));
         var text = guide.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
         Assert.Contains("aiPostActions", text);
+        Assert.Contains("intervalMinutes", text);
+        Assert.Contains("--interval-minutes", text);
+        Assert.Contains("Update task", text);
+        Assert.Contains("Remove task", text);
         Assert.Contains("allowedTools", text);
         Assert.Contains("outputSchema", text);
         Assert.Contains("_resultsFile", text);

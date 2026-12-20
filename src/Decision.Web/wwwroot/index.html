@@ -1755,11 +1755,38 @@
             </select>
           </label>
         </div>
-        <div class="panel-head" style="margin-top:10px;">
-          <span data-i18n="pipe.cliSchedHeading">CLI / Windows Task Scheduler snippet</span>
-          <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('pipeCliSnippetPre')" data-i18n="common.copy">Copy</button>
+        <div class="panel-head" style="margin-top:20px;">
+          <span data-i18n="pipe.cliSchedHeading">Register in Windows Task Scheduler</span>
+          <button type="button" class="btn btn-default btn-sm" id="winRefresh" onclick="loadWindowsTask()" data-i18n="pipe.winRefresh">Refresh</button>
         </div>
-        <pre id="pipeCliSnippetPre" class="code-pre" style="max-height:140px;"></pre>
+        <p id="winStatus" role="status" class="small"></p>
+        <p id="winNotice" class="small muted"></p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button type="button" class="btn btn-primary btn-sm hidden" id="winSubmit" onclick="confirmWindowsTask(false)"></button>
+          <button type="button" class="btn btn-danger btn-sm hidden" id="winRemove" onclick="confirmWindowsTask(true)" data-i18n="pipe.winDelete">Remove task</button>
+        </div>
+        <details>
+        <summary class="small" data-i18n="pipe.winAdvanced">Advanced options</summary>
+        <p id="pipeTaskCaption" class="small"></p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="pipeTaskXml" class="btn btn-default btn-sm" type="button" onclick="downloadPipelineTask()" data-i18n="pipe.taskXml">Download task XML</button>
+          <button id="pipeCopyTask" class="btn btn-default btn-sm" type="button" onclick="copyTextById('pipeTaskSnippetPre')" data-i18n="pipe.copyTask">Copy registration PowerShell</button>
+        </div>
+        <p class="muted small" data-i18n="pipe.taskXmlHint"></p>
+        <details>
+          <summary class="small" data-i18n="pipe.showCommand">Preview command</summary>
+          <pre id="pipeTaskSnippetPre" class="code-pre" style="white-space:pre-wrap;overflow-wrap:anywhere;"></pre>
+        </details>
+        </details>
+        <div class="panel-head" style="margin-top:20px;">
+          <span data-i18n="pipe.manualRun">Manual run</span>
+        </div>
+        <p class="small" data-i18n="pipe.schedRun"></p>
+        <button id="pipeCopyRun" class="btn btn-default btn-sm" type="button" onclick="copyTextById('pipeCliSnippetPre')" data-i18n="pipe.copyRun">Copy run command</button>
+        <details style="margin-top:10px;">
+          <summary class="small" data-i18n="pipe.showCommand">Preview command</summary>
+          <pre id="pipeCliSnippetPre" class="code-pre" style="white-space:pre-wrap;overflow-wrap:anywhere;"></pre>
+        </details>
       </div>
     </div>
   </div>

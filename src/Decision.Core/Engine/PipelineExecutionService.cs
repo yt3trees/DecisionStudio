@@ -1487,6 +1487,13 @@ public sealed partial class PipelineExecutionService
     public List<string> ValidatePipeline(PipelineDefinition pipeline)
     {
         var warnings = new List<string>();
+        if (pipeline.Schedule is { } schedule)
+        {
+            if (schedule.IntervalMinutes is < 1 or > 10080)
+                warnings.Add("schedule.intervalMinutes must be between 1 and 10080.");
+            if (schedule.Mode is not ("mock" or "live"))
+                warnings.Add("schedule.mode must be mock or live.");
+        }
         if (string.IsNullOrWhiteSpace(pipeline.Id))
         {
             warnings.Add("Pipeline id is empty.");

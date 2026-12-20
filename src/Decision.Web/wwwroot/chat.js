@@ -179,6 +179,7 @@ function renderChatContextBase(el) {
       el.textContent = t('chat.contextPipelineNew');
       el.classList.add('is-dirty');
     }
+    if (pCtx?.selection?.startsWith('schedule')) el.textContent += ' · ' + t('pipe.scheduleModalTitle');
     return;
   }
   if (state.view === 'history') {

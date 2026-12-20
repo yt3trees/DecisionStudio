@@ -1082,6 +1082,7 @@ public sealed class McpServerHost
             {
                 overview = "Pipelines (.pipeline.json) separate data extraction/post-processing from decision logic (.decision.json). A single file can expand into N records via PowerShell/Python preprocessing or CSV/JSON expansion.",
                 pipelinesDirectory = _pipelineStore.RootDirectory,
+                schedule = "schedule: { enabled: boolean (while Decision Studio runs), intervalMinutes: integer 1–10080, mode: mock/live, allowAutoScripts: boolean (scripts only) }. In Schedule the user confirms Register task, Update task or Remove task for a saved local pipeline. Only directly registered tasks are managed. Proposals edit schedule, never Windows. XML and PowerShell are advanced alternatives. The standalone CLI pipeline-schedule --interval-minutes only prints a script. Alternatively download task XML in Schedule and import it into Windows Task Scheduler. Leave enabled false for Windows-only runs.",
                 preprocessConventions = new
                 {
                     variables = "$InputFolder, $InputFiles, $InputRecords (Python: InputFolder, InputFiles, InputRecords, assign output_records = [...])",

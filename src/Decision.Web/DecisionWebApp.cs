@@ -99,6 +99,7 @@ namespace Decision.Web
                 sp.GetRequiredService<ExecutionHistoryStore>(),
                 new PipelineAiRunner(builder.Configuration["ClaudePath"])));
             builder.Services.AddHostedService<PipelineSchedulerService>();
+            builder.Services.AddSingleton<WindowsPipelineTasks>();
             PortableExportEndpoints.AddServices(builder.Services);
             ChatEndpoints.AddChat(builder.Services, builder.Configuration, profilesDir);
 
@@ -222,13 +223,25 @@ namespace Decision.Web
             return candidates.FirstOrDefault(Directory.Exists) ?? candidates[0];
         }
 
+        internal static (string? Exe, string? Project) FindCli()
+        {
+            var project = new[]
+            {
+                Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Decision.Cli")),
+                Path.GetFullPath(Path.Combine("src", "Decision.Cli"))
+            }.FirstOrDefault(path => File.Exists(Path.Combine(path, "Decision.Cli.csproj")));
+            return (FindSiblingExecutable("Decision.Cli"), project);
+        }
+
         private static object BuildMetaPayload(
             DecisionProfileStore store,
             PipelineStore pipelineStore,
             StorageLocationCoordinator coordinator)
         {
             var mcpExe = FindSiblingExecutable("Decision.Mcp");
-            var cliExe = FindSiblingExecutable("Decision.Cli");
+            var (cliExe, cliProject) = FindCli();
+            static string PsLiteral(string value) =>
+                "'" + System.Text.RegularExpressions.Regex.Replace(value, "['‘’‚‛]", "'$&") + "'";
             var mcpProject = FindMcpProjectDirectory(store.RootDirectory);
             object mcpServer = mcpExe is not null
                 ? new { command = mcpExe, args = new[] { "--profiles", store.RootDirectory } }
@@ -253,7 +266,10 @@ namespace Decision.Web
                 pipelinesDir = pipelineStore.RootDirectory,
                 defaultMode = Environment.GetEnvironmentVariable("DECISION_MODE") ?? "mock",
                 mcpSnippet,
-                cliCommand = cliExe is not null ? $"& \"{cliExe}\"" : @"dotnet run --project src\Decision.Cli --"
+                cliExe,
+                cliProject,
+                cliWorkingDirectory = Directory.GetCurrentDirectory(),
+                cliCommand = cliExe is not null ? $"& {PsLiteral(cliExe)}" : $"dotnet run --project {PsLiteral(cliProject ?? @"src\Decision.Cli")} --"
             };
         }
 
@@ -348,6 +364,7 @@ namespace Decision.Web
             app.MapGet("/favicon.ico", () => Results.Redirect("/favicon.svg", permanent: true));
 
             var api = app.MapGroup("/api");
+            api.MapPost("/windows-task", WindowsPipelineTasks.Handle);
 
             api.MapGet("/meta", (DecisionProfileStore store, PipelineStore pipelineStore, StorageLocationCoordinator coordinator) =>
                 Results.Ok(BuildMetaPayload(store, pipelineStore, coordinator)));

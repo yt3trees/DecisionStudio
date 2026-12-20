@@ -1478,10 +1478,14 @@ output_records = rows`
     renderPostActionsEditor();
   }
 
+  function pipelineSaveKey() {
+    const keyInput = document.getElementById('pipelineKeyInput')?.value.trim();
+    return keyInput || pState.currentKey || pState.pipeline.id || 'my-pipeline';
+  }
+
   async function saveCurrentPipeline() {
     syncPipelineFromForm();
-    const keyInput = document.getElementById('pipelineKeyInput')?.value.trim();
-    const targetKey = keyInput || pState.currentKey || pState.pipeline.id || 'my-pipeline';
+    const targetKey = pipelineSaveKey();
     pState.pipeline.id = targetKey.split('/').pop();
     try {
       const res = await api(`/api/pipelines/${encodeURIComponent(targetKey)}`, {
@@ -9478,23 +9482,194 @@ output_records = rows`
 
   function openPipelineScheduleModal() {
     syncPipelineFromForm();
-    const key = pState.currentKey || pState.pipeline.id || 'my-pipeline';
-    const cliCmd = state?.meta?.cliCommand || 'dotnet run --project src\\Decision.Cli --';
-    const schedEl = document.getElementById('pipeCliSnippetPre');
-    if (schedEl) {
-      schedEl.textContent = [
-        `# Run pipeline from CLI / PowerShell`,
-        `${cliCmd} pipeline-run "${key}" --mode ${pState.pipeline.schedule?.mode || 'mock'} --output ".\\out\\${key}.xlsx"`,
-        ``,
-        `# Register Windows Task Scheduler job (daily 09:00)`,
-        `${cliCmd} pipeline-schedule "${key}" --mode ${pState.pipeline.schedule?.mode || 'mock'}`
-      ].join('\n');
-    }
     openModalById('pipelineScheduleModal');
+    renderScheduleCommands();
+    loadWindowsTask();
+    window.renderChatContext?.();
+  }
+
+  let winTask = null;
+  let winBusy = false;
+
+  function taskSummary(info) {
+    if (!info) return t('pipe.winLoading');
+    if (info.state !== 'registered') return t('pipe.win_' + info.state);
+    const next = info.nextRun ? new Date(info.nextRun).toLocaleString() : '—';
+    return t('pipe.winRegistered', {
+      status: t(info.enabled ? 'pipe.winActive' : 'pipe.winDisabled'),
+      minutes: info.minutes ?? '—', mode: info.mode, next,
+      scripts: t(info.scripts ? 'pipe.winYes' : 'pipe.winNo')
+    });
+  }
+
+  function renderWindowsTask() {
+    const submit = document.getElementById('winSubmit');
+    const remove = document.getElementById('winRemove');
+    const registered = winTask?.state === 'registered';
+    const saved = pState.currentKey && pipelineSaveKey() === pState.currentKey;
+    const ready = registered || winTask?.state === 'absent';
+    const sched = pState.pipeline.schedule;
+    const notice = [];
+    if (!saved) notice.push(t('pipe.win_saveFirst'));
+    if (ready && sched.enabled) notice.push(t('pipe.winDuplicate'));
+    if (ready && saved) notice.push(t('pipe.winHint'));
+    document.getElementById('winStatus').textContent = taskSummary(winTask);
+    document.getElementById('winNotice').textContent = notice.join(' ');
+    document.getElementById('winRefresh').disabled = winBusy;
+    submit.classList.toggle('hidden', !ready || !saved);
+    submit.disabled = winBusy || document.getElementById('pipeTaskXml').disabled;
+    submit.textContent = t(registered ? 'pipe.winUpdate' : 'pipe.winCreate');
+    remove.classList.toggle('hidden', !registered || !saved);
+    remove.disabled = winBusy;
+  }
+
+  async function loadWindowsTask(operation = 'status', revision = null) {
+    if (winBusy) return;
+    const key = pipelineSaveKey();
+    winBusy = true;
+    if (operation === 'status') winTask = null;
+    renderWindowsTask();
+    try {
+      const result = await api('/api/windows-task', {
+        method: 'POST', headers: { 'X-Decision-Studio': 'schedule' },
+        body: JSON.stringify({ operation, key, revision, confirmed: operation !== 'status', schedule: pState.pipeline.schedule })
+      });
+      winTask = result;
+      if (operation !== 'status') {
+        const success = result.state === (operation === 'delete' ? 'absent' : 'registered');
+        showToast(success ? t('pipe.winDone_' + operation) : taskSummary(result), !success);
+      }
+    } catch {
+      winTask = { state: 'error' };
+    } finally {
+      winBusy = false;
+      if (key !== pipelineSaveKey()) {
+        winTask = null;
+        if (!document.getElementById('pipelineScheduleModal').classList.contains('hidden')) loadWindowsTask();
+      } else {
+        renderWindowsTask();
+        window.renderChatContext?.();
+      }
+    }
+  }
+
+  function confirmWindowsTask(remove) {
+    if (winBusy || !winTask || pipelineSaveKey() !== pState.currentKey) return;
+    const key = pipelineSaveKey();
+    const operation = remove ? 'delete' : winTask.state === 'registered' ? 'update' : 'create';
+    const revision = winTask.revision;
+    const dirty = isPipelineDirty();
+    const sched = pState.pipeline.schedule;
+    const snapshot = buildRawSnapshot();
+    const label = t(remove ? 'pipe.winDelete' : operation === 'create' ? 'pipe.winCreate' : 'pipe.winUpdate');
+    const lines = [key, taskSummary(winTask)];
+    if (remove) lines.push(t('pipe.winRemoveConfirm'));
+    else {
+      lines.push(t('pipe.winConfirm', { minutes: sched.intervalMinutes, mode: sched.mode,
+        scripts: t(sched.allowAutoScripts ? 'pipe.winYes' : 'pipe.winNo') }));
+      if (dirty) lines.push(t('pipe.winSaveConfirm'));
+      if (sched.enabled) lines.push(t('pipe.winDuplicate'));
+    }
+    openConfirmModal(label, '', async () => {
+      if (snapshot !== buildRawSnapshot() || winBusy) return showToast(t('pipe.win_changed'), true);
+      if (!remove && dirty && !await saveCurrentPipeline()) return;
+      if (key === pipelineSaveKey()) await loadWindowsTask(operation, revision);
+    }, { okLabel: label, okVariant: remove ? 'danger' : 'primary', html: lines.map(esc).join('<br>') });
+  }
+
+
+  function renderScheduleCommands() {
+    const el = document.getElementById('pipeCliSnippetPre');
+    if (!el) return;
+    const task = document.getElementById('pipeTaskSnippetPre');
+    const caption = document.getElementById('pipeTaskCaption');
+    const download = document.getElementById('pipeTaskXml');
+    const copyTask = document.getElementById('pipeCopyTask');
+    const copyRun = document.getElementById('pipeCopyRun');
+    const key = pipelineSaveKey().replaceAll('\\', '/').split('/').filter(Boolean).join('/').replace(/\.pipeline\.json$/i, '');
+    const minutes = Number(document.getElementById('pipeSchedInterval')?.value);
+    const meta = state.meta;
+    if (!key || key.includes('..') || /[<>:"|?*\x00-\x1f]/.test(key) || key.split('/').includes('.') ||
+        !Number.isInteger(minutes) || minutes < 1 || minutes > 10080 || !meta?.profilesDir || !meta.pipelinesDir) {
+      el.textContent = task.textContent = '# ' + t('pipe.schedInvalid');
+      caption.textContent = t('pipe.schedInvalid');
+      download.disabled = copyTask.disabled = copyRun.disabled = true;
+      return;
+    }
+    copyRun.disabled = false;
+    const sched = pState.pipeline.schedule;
+    const cli = meta.cliCommand || 'dotnet run --project src\\Decision.Cli --';
+    const buildArgs = quote => [
+      ...(key.startsWith('-') ? ['--profile'] : []), quote(key),
+      '--mode', sched.mode === 'live' ? 'live' : 'mock', '--exact-key',
+      '--profiles', quote(meta.profilesDir), '--pipelines', quote(meta.pipelinesDir),
+      ...(sched.allowAutoScripts ? ['--allow-scripts'] : [])
+    ].join(' ');
+    const quote = value => "'" + value.replace(/['‘’‚‛]/g, "'$&") + "'";
+    const common = buildArgs(quote);
+    const output = quote('.\\out\\' + key.replaceAll('/', '\\') + '.xlsx');
+    el.textContent = `${cli} pipeline-run ${common} --output ${output}`;
+    download.disabled = copyTask.disabled = !meta.cliExe && !meta.cliProject;
+    if (download.disabled) {
+      caption.textContent = t('pipe.taskMissing');
+      task.textContent = '';
+      return;
+    }
+    // Exec passes a Windows command line directly, without a PowerShell interpreter.
+    const nativeQuote = value => '"' + value.replace(/\\+$/, tail => tail + tail) + '"';
+    const prefix = meta.cliExe ? '' : 'run --project ' + nativeQuote(meta.cliProject) + ' -- ';
+    const args = prefix + 'pipeline-run ' + buildArgs(nativeQuote);
+    const exe = meta.cliExe || 'dotnet.exe';
+    const taskName = 'DecisionStudio-' + key.replaceAll('/', '-');
+    caption.textContent = t('pipe.schedPrint', { n: minutes });
+    task.textContent = [
+      'Register-ScheduledTask -TaskName ' + quote(taskName),
+      '-Action (New-ScheduledTaskAction -Execute ' + quote(exe) + ' -Argument ' + quote(args) +
+        ' -WorkingDirectory ' + quote(meta.cliWorkingDirectory) + ')',
+      `-Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(${minutes}) -RepetitionInterval (New-TimeSpan -Minutes ${minutes}))`,
+      '-Description ' + quote('Decision Studio: ' + key)
+    ].join(' ');
+    return { key, minutes, meta, args, exe, taskName };
+  }
+
+  function downloadPipelineTask() {
+    const options = renderScheduleCommands();
+    if (!options) return;
+    const { key, minutes, meta, args, exe, taskName } = options;
+    const start = new Date(Date.now() + minutes * 60000);
+    const localTime = new Date(start.getTime() - start.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+    const xml = `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Decision Studio: ${esc(key)}</Description></RegistrationInfo>
+  <Triggers>
+    <TimeTrigger>
+      <Repetition><Interval>PT${minutes}M</Interval></Repetition>
+      <StartBoundary>${localTime}</StartBoundary>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
+  </Triggers>
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy></Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>${esc(exe)}</Command>
+      <Arguments>${esc(args)}</Arguments>
+      <WorkingDirectory>${esc(meta.cliWorkingDirectory)}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>`;
+    const utf16 = new Uint16Array(xml.length + 1);
+    utf16[0] = 0xfeff;
+    for (let i = 0; i < xml.length; i++) utf16[i + 1] = xml.charCodeAt(i);
+    triggerDownload(new Blob([utf16], { type: 'application/xml' }), taskName + '.xml');
   }
 
   /* Header button shows whether the schedule is on, so it is visible without opening the dialog. */
   function updateScheduleButton() {
+    if (document.getElementById('pipelineScheduleModal')?.classList.contains('hidden') === false) {
+      renderScheduleCommands();
+      renderWindowsTask();
+    }
     const label = document.getElementById('pipelineScheduleLabel');
     const btn = document.getElementById('pipelineScheduleBtn');
     if (!label) return;
@@ -9590,10 +9765,11 @@ output_records = rows`
       }
       syncPipelineFromForm();
       return {
-        pipelineKey: pState.currentKey || '',
-        dirty: isPipelineDirty(),
+        pipelineKey: pipelineSaveKey(),
+        dirty: !pState.currentKey || isPipelineDirty(),
         pipeline: cloneJson(pState.pipeline),
-        selection: formatPipelineSelection(pState.sel),
+        selection: document.getElementById('pipelineScheduleModal')?.classList.contains('hidden') === false
+          ? 'schedule / Windows: ' + taskSummary(winTask) : formatPipelineSelection(pState.sel),
         scriptDependencies: scriptDependenciesForChat()
       };
     },
@@ -10071,6 +10247,9 @@ output_records = rows`
     confirmDeletePipelineKey,
     setPipelineRunScope,
     openPipelineScheduleModal,
+    loadWindowsTask: () => loadWindowsTask(),
+    confirmWindowsTask,
+    downloadPipelineTask,
     openPendingApprovals,
     openPipelineProfile,
     pipelinesUsingProfile,
