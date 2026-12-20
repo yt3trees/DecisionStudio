@@ -41,6 +41,9 @@ public class WindowsPipelineTaskTests
             xml = task.XmlText;
         }
         Assert.Contains("--exact-key", xml);
+        Assert.Contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>", xml);
+        Assert.Contains("<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>", xml);
+        Assert.Contains("<ExecutionTimeLimit>PT24H</ExecutionTimeLimit>", xml);
         Assert.Contains("pipeline-run", xml);
         Assert.Equal(!scripts, xml.Contains("run --project"));
         var next = DateTime.Today.AddDays(1);
@@ -71,5 +74,39 @@ public class WindowsPipelineTaskTests
             Assert.False(WindowsPipelineTasks.CanChange(registered with { State = "conflict" }, request));
             Assert.False(WindowsPipelineTasks.CanChange(absent, request));
         }
+    }
+
+    [Fact]
+    public void CollidingKeysGetDistinctTaskNamesOnlyWhenTheLegacyNameIsTaken()
+    {
+        var registered = new TaskStatusInfo("registered", "v1");
+        var absent = new TaskStatusInfo("absent");
+        var conflict = new TaskStatusInfo("conflict");
+        Assert.Equal(WindowsPipelineTasks.TaskName("a/b-c"), WindowsPipelineTasks.TaskName("a-b/c"));
+        Assert.NotEqual(WindowsPipelineTasks.AlternateTaskName("a/b-c"), WindowsPipelineTasks.AlternateTaskName("a-b/c"));
+
+        var legacy = WindowsPipelineTasks.TaskName("a-b/c");
+        var alternate = WindowsPipelineTasks.AlternateTaskName("a-b/c");
+        // Free legacy name: keep it (no rename for existing users).
+        Assert.Equal(legacy, WindowsPipelineTasks.ChooseName("a-b/c", n => absent));
+        // Legacy name already ours: keep it.
+        Assert.Equal(legacy, WindowsPipelineTasks.ChooseName("a-b/c", n => n == legacy ? registered : absent));
+        // Legacy name belongs to another key: use the disambiguated name.
+        Assert.Equal(alternate, WindowsPipelineTasks.ChooseName("a-b/c", n => n == legacy ? conflict : absent));
+        // Later lookups find the disambiguated task even once the other key's task is gone.
+        Assert.Equal(alternate, WindowsPipelineTasks.ChooseName("a-b/c", n => n == alternate ? registered : absent));
+    }
+
+    [Fact]
+    public void InvalidIntervalIsReportedSeparatelyFromSaveFirst()
+    {
+        var saved = new PipelineScheduleConfig { Enabled = true, IntervalMinutes = 10081, Mode = "mock" };
+        Assert.Equal("invalidInterval", WindowsPipelineTasks.CheckSchedule(saved, saved));
+        saved.IntervalMinutes = 0;
+        Assert.Equal("invalidInterval", WindowsPipelineTasks.CheckSchedule(saved, saved));
+        saved.IntervalMinutes = 60;
+        Assert.Null(WindowsPipelineTasks.CheckSchedule(saved, new PipelineScheduleConfig { Enabled = true, IntervalMinutes = 60, Mode = "mock" }));
+        Assert.Equal("saveFirst", WindowsPipelineTasks.CheckSchedule(saved, new PipelineScheduleConfig { Enabled = true, IntervalMinutes = 30, Mode = "mock" }));
+        Assert.Equal("saveFirst", WindowsPipelineTasks.CheckSchedule(saved, null));
     }
 }

@@ -1,0 +1,241 @@
+using System.Text.Json.Nodes;
+using Microsoft.Playwright;
+using Xunit;
+using static Microsoft.Playwright.Assertions;
+
+namespace Decision.UiTests.Scenarios;
+
+/// <summary>Regression tests for pipeline editor sync bugs (STEP 2 LLM fields, branch editing, previous run, schedule interval).</summary>
+[Collection(UiCollection.Name)]
+public sealed class PipelineEditorRegressionTests(BrowserFixture fixture)
+{
+    private const string LlmKey = "Sample/ai/llm-preprocess-extract-sample";
+    private const string BranchKey = "Sample/multi-branch-triage-sample";
+    private const string PlainKey = "Sample/log-triage-sample";
+
+    private static async Task OpenPipelineViewAsync(AppSession s)
+    {
+        await s.Page.Locator("#viewTabPipeline").ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => window.kitPipeline?.state?.initialized && !document.getElementById('pipelineWorkspace').classList.contains('hidden')");
+    }
+
+    private static async Task OpenPipelineAsync(AppSession s, string key)
+    {
+        await s.Page.Locator($"#pipelineTree .tree-item:has(.tree-label[title$=\"{key}\"])").First.ClickAsync();
+        await s.Page.WaitForFunctionAsync("k => window.kitPipeline.state.currentKey === k", key);
+    }
+
+    private static Task<bool> PipelineDirtyAsync(AppSession s) =>
+        s.EvalAsync<bool>("window.chatPipelineBridge.getContext().dirty");
+
+    private static string PipelineFile(AppSession s, string key) =>
+        Path.Combine(s.PipelinesDir, key.Replace('/', Path.DirectorySeparatorChar) + ".pipeline.json");
+
+    private static JsonNode ReadPipeline(AppSession s, string key) => JsonNode.Parse(File.ReadAllText(PipelineFile(s, key)))!;
+
+    private static void EditPipelineFile(AppSession s, string key, Action<JsonNode> edit)
+    {
+        var node = ReadPipeline(s, key);
+        edit(node);
+        File.WriteAllText(PipelineFile(s, key), node.ToJsonString());
+    }
+
+    private static Task SelectNodeAsync(AppSession s, string kind, string arg) =>
+        s.EvalAsync<object?>($"(window.selectPipelineNode('{kind}', '{arg}'), null)");
+
+    [UiFact]
+    public async Task OpeningAndSaving_KeepsLlmFieldsWithoutAControl_AndClampsConcurrency()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        EditPipelineFile(s, LlmKey, p =>
+        {
+            p["preprocess"]!["llm"]!["effort"] = "high";
+            p["preprocess"]!["llm"]!["concurrency"] = 12;
+        });
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, LlmKey);
+        await SelectNodeAsync(s, "step", "preprocess");
+
+        Assert.False(await PipelineDirtyAsync(s), "opening must not mark the pipeline dirty");
+        Assert.Equal("high", await s.EvalAsync<string>("window.kitPipeline.state.pipeline.preprocess.llm.effort"));
+        Assert.Equal(8, await s.EvalAsync<int>("window.kitPipeline.state.pipeline.preprocess.llm.concurrency"));
+        await Expect(s.Page.Locator("#pipePreLlmConcurrency")).ToHaveValueAsync("8");
+
+        await s.EvalAsync<object?>("(() => { const el = document.getElementById('pipePreLlmNote'); el.value = 'edited note'; el.dispatchEvent(new Event('input', { bubbles: true })); return null; })()");
+        Assert.True(await PipelineDirtyAsync(s));
+        await s.Page.Locator("#pipelineSaveBtn").ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => !window.chatPipelineBridge.getContext().dirty");
+        var llm = ReadPipeline(s, LlmKey)["preprocess"]!["llm"]!;
+        Assert.Equal("high", llm["effort"]!.GetValue<string>());
+        Assert.Equal(8, llm["concurrency"]!.GetValue<int>());
+        Assert.Equal("edited note", llm["note"]!.GetValue<string>());
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task DisabledLlmStep_WithOtherSettings_IsNotDeleted()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        EditPipelineFile(s, LlmKey, p =>
+        {
+            var llm = p["preprocess"]!["llm"]!.AsObject();
+            llm["enabled"] = false;
+            llm["prompt"] = "";
+            llm.Remove("outputSchema");
+            llm["model"] = "haiku";
+            llm["effort"] = "low";
+        });
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, LlmKey);
+        await SelectNodeAsync(s, "step", "preprocess");
+        Assert.False(await PipelineDirtyAsync(s));
+        Assert.Equal("haiku", await s.EvalAsync<string>("window.kitPipeline.state.pipeline.preprocess.llm.model"));
+        Assert.Equal("low", await s.EvalAsync<string>("window.kitPipeline.state.pipeline.preprocess.llm.effort"));
+    }
+
+    [UiFact]
+    public Task BranchLabelAndId_CanBeTypedContinuously_InCanvasView() => TypeBranchLabelAndIdAsync("canvas");
+
+    [UiFact]
+    public Task BranchLabelAndId_CanBeTypedContinuously_InOutlineView() => TypeBranchLabelAndIdAsync("outline");
+
+    private async Task TypeBranchLabelAndIdAsync(string view)
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, BranchKey);
+        await s.EvalAsync<object?>($"(window.setPipelineView('{view}'), null)");
+        await SelectNodeAsync(s, "branch", "b0");
+
+        foreach (var field in new[] { "label", "id" })
+        {
+            var input = s.Page.Locator($"input[oninput^=\"updatePipelineBranchField(0, '{field}'\"]").First;
+            await input.ClickAsync();
+            await input.FillAsync("");
+            await input.PressSequentiallyAsync("abcd");
+            await Expect(input).ToBeFocusedAsync();
+            await Expect(input).ToHaveValueAsync("abcd");
+            Assert.Equal("abcd", await s.EvalAsync<string>($"window.kitPipeline.state.pipeline.branches[0].{field}"));
+        }
+
+        Assert.Contains("abcd", await s.Page.Locator("#pipeBranchesBox .pipe-branch-item").First.InnerTextAsync());
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task BranchCondition_MissingOperator_IsNumeric_AndNestedGroupsAreReadOnly()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        EditPipelineFile(s, BranchKey, p =>
+        {
+            var branches = p["branches"]!.AsArray();
+            branches[0]!["condition"] = JsonNode.Parse("""{"input":"score","value":5}""");
+            branches[1]!["condition"] = JsonNode.Parse(
+                """{"all":[{"any":[{"input":"a","operator":"eq","stringValue":"x"},{"input":"b","operator":"eq","stringValue":"y"}]},{"input":"c","operator":"eq","stringValue":"z"}]}""");
+        });
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, BranchKey);
+        await SelectNodeAsync(s, "branch", "b0");
+
+        var row = s.Page.Locator(".pipe-cond-row").First;
+        await Expect(row.Locator("select")).ToHaveValueAsync("gte");
+        var value = row.Locator("input[type=number]");
+        await Expect(value).ToHaveValueAsync("5");
+        await value.FillAsync("6");
+        var cond = await s.EvalAsync<string>("JSON.stringify(window.kitPipeline.state.pipeline.branches[0].condition)");
+        Assert.Contains("\"value\":6", cond);
+        Assert.DoesNotContain("stringValue", cond);
+
+        await SelectNodeAsync(s, "branch", "b1");
+        var rows = s.Page.Locator(".pipe-cond-row");
+        await Expect(rows).ToHaveCountAsync(2);
+        Assert.Equal(0, await rows.Nth(0).Locator("input").CountAsync());
+        Assert.Contains(await s.EvalAsync<string>("t('routes.nestedJsonOnly')"), await rows.Nth(0).InnerTextAsync());
+        var nested = await s.EvalAsync<string>("JSON.stringify(window.kitPipeline.state.pipeline.branches[1].condition.all[0])");
+        Assert.Contains("\"any\"", nested);
+        Assert.DoesNotContain("\"input\":\"\"", nested);
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task PreviousRunId_IsNeverChangedByLoading()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.Page.RouteAsync("**/api/pipeline-runs?limit=50", route => route.FulfillAsync(new()
+        {
+            Status = 200,
+            ContentType = "application/json",
+            Body = """[{"runId":"run-other","timestamp":"2026-01-01T00:00:00Z","pipelineName":"other","pipelineKey":"x","processedCount":3}]"""
+        }));
+        EditPipelineFile(s, BranchKey, p =>
+        {
+            p["input"]!["sourceType"] = "previous-run";
+            p["input"]!["previousRunId"] = "run-gone-123";
+        });
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, BranchKey);
+        await SelectNodeAsync(s, "step", "input");
+        await Expect(s.Page.Locator("#pipePrevRunId")).ToHaveValueAsync("run-gone-123");
+        Assert.Equal("run-gone-123", await s.EvalAsync<string>("window.kitPipeline.state.pipeline.input.previousRunId"));
+        Assert.False(await PipelineDirtyAsync(s));
+
+        await OpenPipelineAsync(s, PlainKey);
+        await SelectNodeAsync(s, "step", "input");
+        await s.Page.Locator("#pipeSrcPanel-previous-run").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        Assert.Equal("", await s.EvalAsync<string>("window.kitPipeline.state.pipeline.input.previousRunId || ''"));
+        Assert.False(await PipelineDirtyAsync(s), "a pipeline without previousRunId must not get one assigned on load");
+
+        await s.EvalAsync<object?>("(window.setPipelineSourceType('previous-run'), null)");
+        await s.Page.Locator("#pipePrevRunId").SelectOptionAsync("run-other");
+        Assert.Equal("run-other", await s.EvalAsync<string>("window.kitPipeline.state.pipeline.input.previousRunId"));
+        Assert.True(await PipelineDirtyAsync(s));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task CopyToast_ShowsTheTranslatedText_NotAKey()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await s.EvalAsync<object?>(@"(() => {
+            Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.resolve() }, configurable: true });
+            const wrap = document.createElement('div'); wrap.className = 'pipe-guide-snip';
+            wrap.innerHTML = '<pre>x</pre><button type=""button"" id=""copyProbe"">c</button>';
+            document.body.appendChild(wrap);
+            window.copyGuideSnippet(document.getElementById('copyProbe'));
+            return null;
+        })()");
+        var toast = await s.Page.ToastAsync();
+        Assert.DoesNotContain("common.copied", toast);
+        Assert.Contains(await s.EvalAsync<string>("t('toast.copied')"), toast);
+    }
+
+    [UiFact]
+    public async Task ScheduleInterval_OutOfRangeOrNotANumber_IsFlaggedAndNeverSaved()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, PlainKey);
+        var before = await s.EvalAsync<int>("window.kitPipeline.state.pipeline.schedule.intervalMinutes");
+        var field = s.Page.Locator("#pipeSchedInterval");
+
+        foreach (var bad in new[] { "20000", "0", "abc", "1.5", "" })
+        {
+            await s.EvalAsync<object?>($"(() => {{ const el = document.getElementById('pipeSchedInterval'); el.value = '{bad}'; el.dispatchEvent(new Event('input', {{ bubbles: true }})); return null; }})()");
+            await Expect(field).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("\\bis-invalid\\b"));
+            Assert.Equal(before, await s.EvalAsync<int>("window.kitPipeline.state.pipeline.schedule.intervalMinutes"));
+        }
+
+        await s.EvalAsync<object?>("(() => { const el = document.getElementById('pipeSchedInterval'); el.value = '10080'; el.dispatchEvent(new Event('input', { bubbles: true })); return null; })()");
+        await Expect(field).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("\\bis-invalid\\b"));
+        Assert.Equal(10080, await s.EvalAsync<int>("window.kitPipeline.state.pipeline.schedule.intervalMinutes"));
+        await s.AssertNoProblemsAsync();
+    }
+}

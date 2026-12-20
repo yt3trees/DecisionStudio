@@ -16,7 +16,21 @@ public sealed record TaskRequest(string Key, string Operation, string? Revision 
 public sealed record TaskStatusInfo(string State, string? Revision = null, int? Minutes = null,
     string? Mode = null, bool Scripts = false, DateTime? NextRun = null, bool Enabled = true);
 
-public sealed class WindowsPipelineTasks(DecisionProfileStore profiles, PipelineStore pipelines)
+/// <summary>Result of removing the Windows tasks that belonged to pipelines that were deleted or re-keyed.</summary>
+public sealed record PipelineTaskCleanup(int Removed, IReadOnlyList<string> Warnings)
+{
+    public static readonly PipelineTaskCleanup None = new(0, []);
+}
+
+/// <summary>Seam so API tests never touch the real Task Scheduler.</summary>
+public interface IPipelineTaskCleaner
+{
+    /// <summary>Best-effort: removes only tasks this app registered for the given (old) pipeline keys. Never throws.</summary>
+    PipelineTaskCleanup RemoveForKeys(IReadOnlyCollection<string> pipelineKeys);
+}
+
+public sealed class WindowsPipelineTasks(DecisionProfileStore profiles, PipelineStore pipelines,
+    ILogger<WindowsPipelineTasks> logger) : IPipelineTaskCleaner
 {
     private readonly object _gate = new();
     private static readonly XNamespace Ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
@@ -49,19 +63,11 @@ public sealed class WindowsPipelineTasks(DecisionProfileStore profiles, Pipeline
     private TaskStatusInfo Process(TaskRequest request)
     {
         var key = PipelineStore.ValidateAndNormalizeKey(request.Key);
-        var name = "DecisionStudio-" + key.Replace('/', '-');
         using var user = WindowsIdentity.GetCurrent();
         var root = pipelines.RootDirectory;
-        var source = "DecisionStudio/pipeline/v1/" + user.User!.Value + "/" +
-            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.Combine(root, key).ToUpperInvariant())));
-        dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true)!)!;
-        scheduler.Connect();
-        dynamic folder = scheduler.GetFolder(@"\");
-        object? existing;
-        try { existing = folder.GetTask(name); }
-        catch (Exception ex) when (ex.HResult == unchecked((int)0x80070002)) { existing = null; }
-
-        var status = existing == null ? new TaskStatusInfo("absent") : ReadTask(existing, source);
+        var source = SourceFor(user.User!.Value, root, key);
+        dynamic folder = OpenRootFolder();
+        var (name, status) = ((string, TaskStatusInfo))Resolve(folder, key, source);
         if (request.Operation == "status") return status;
         if (!CanChange(status, request)) return new("changed");
         if (request.Operation == "delete")
@@ -74,10 +80,7 @@ public sealed class WindowsPipelineTasks(DecisionProfileStore profiles, Pipeline
         if (saved == null || !string.Equals(saved.PipelineKey, key, StringComparison.OrdinalIgnoreCase)
             || root != pipelines.RootDirectory) return new("saveFirst");
         var schedule = saved.Pipeline.Schedule;
-        if (request.Schedule is not { } expected || schedule.IntervalMinutes is < 1 or > 10080
-            || schedule.Mode is not ("mock" or "live") || schedule.Enabled != expected.Enabled
-            || schedule.IntervalMinutes != expected.IntervalMinutes || schedule.Mode != expected.Mode
-            || schedule.AllowAutoScripts != expected.AllowAutoScripts) return new("saveFirst");
+        if (CheckSchedule(schedule, request.Schedule) is { } rejected) return new(rejected);
 
         var (exe, project) = DecisionWebApp.FindCli();
         if (exe == null && project == null) return new("missing");
@@ -85,6 +88,101 @@ public sealed class WindowsPipelineTasks(DecisionProfileStore profiles, Pipeline
         // TASK_CREATE / TASK_UPDATE are deliberately distinct. Interactive token, no stored password.
         object registered = folder.RegisterTask(name, xml, request.Operation == "create" ? 2 : 4, user.Name, null, 3);
         return ReadTask(registered, source);
+    }
+
+    /// <summary>"invalidInterval" when the saved interval is outside 1..10080, "saveFirst" when the form differs from what is saved, else null.</summary>
+    public static string? CheckSchedule(PipelineScheduleConfig saved, PipelineScheduleConfig? expected)
+    {
+        if (saved.IntervalMinutes is < 1 or > 10080) return "invalidInterval";
+        if (expected is null || saved.Mode is not ("mock" or "live") || saved.Enabled != expected.Enabled
+            || saved.IntervalMinutes != expected.IntervalMinutes || saved.Mode != expected.Mode
+            || saved.AllowAutoScripts != expected.AllowAutoScripts) return "saveFirst";
+        return null;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static object OpenRootFolder()
+    {
+        dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true)!)!;
+        scheduler.Connect();
+        return scheduler.GetFolder(@"\");
+    }
+
+    private static string SourceFor(string userSid, string root, string key) =>
+        "DecisionStudio/pipeline/v1/" + userSid + "/" +
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.Combine(root, key).ToUpperInvariant())));
+
+    public static string TaskName(string key) => "DecisionStudio-" + key.Replace('/', '-');
+
+    /// <summary>Used only when <see cref="TaskName"/> is already taken by a task of a different key (e.g. a/b-c vs a-b/c).</summary>
+    public static string AlternateTaskName(string key) => TaskName(key) + "-" +
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key.ToUpperInvariant())))[..8];
+
+    /// <summary>
+    /// Keeps the legacy name whenever it is free or already ours, so existing registrations keep working;
+    /// falls back to the disambiguated name when the legacy name belongs to something else.
+    /// </summary>
+    public static string ChooseName(string key, Func<string, TaskStatusInfo> lookup)
+    {
+        var primary = TaskName(key);
+        var primaryStatus = lookup(primary);
+        if (primaryStatus.State == "registered") return primary;
+        var alternate = AlternateTaskName(key);
+        if (lookup(alternate).State == "registered") return alternate;
+        return primaryStatus.State == "absent" ? primary : alternate;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static (string Name, TaskStatusInfo Status) Resolve(dynamic folder, string key, string source)
+    {
+        TaskStatusInfo Lookup(string name)
+        {
+            object? existing;
+            try { existing = folder.GetTask(name); }
+            catch (Exception ex) when (ex.HResult == unchecked((int)0x80070002)) { existing = null; }
+            return existing == null ? new TaskStatusInfo("absent") : ReadTask(existing, source);
+        }
+
+        var chosen = ChooseName(key, Lookup);
+        return (chosen, Lookup(chosen));
+    }
+
+    public PipelineTaskCleanup RemoveForKeys(IReadOnlyCollection<string> pipelineKeys)
+    {
+        if (!OperatingSystem.IsWindows() || pipelineKeys.Count == 0) return PipelineTaskCleanup.None;
+        var removed = 0;
+        var warnings = new List<string>();
+        lock (_gate)
+        {
+            foreach (var raw in pipelineKeys)
+            {
+                try
+                {
+                    removed += RemoveOne(raw) ? 1 : 0;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to remove the Windows task of pipeline {Key}", raw);
+                    warnings.Add($"{raw}: {ex.Message}");
+                }
+            }
+        }
+        return new PipelineTaskCleanup(removed, warnings);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private bool RemoveOne(string rawKey)
+    {
+        var key = PipelineStore.ValidateAndNormalizeKey(rawKey);
+        using var user = WindowsIdentity.GetCurrent();
+        var source = SourceFor(user.User!.Value, pipelines.RootDirectory, key);
+        dynamic folder = OpenRootFolder();
+        var (name, status) = ((string, TaskStatusInfo))Resolve(folder, key, source);
+        // Only a task that carries this app's identity for exactly this root+key is ours to remove.
+        if (status.State != "registered") return false;
+        folder.DeleteTask(name, 0);
+        logger.LogInformation("Removed Windows task {Name} for pipeline {Key}", name, key);
+        return true;
     }
 
     public static bool CanChange(TaskStatusInfo current, TaskRequest request) =>
@@ -129,7 +227,11 @@ public sealed class WindowsPipelineTasks(DecisionProfileStore profiles, Pipeline
             E("RegistrationInfo", E("Description", "Decision Studio: " + key), E("Source", source)),
             E("Triggers", E("TimeTrigger", E("Repetition", E("Interval", $"PT{schedule.IntervalMinutes}M")), E("StartBoundary", start))),
             E("Principals", E("Principal", new XAttribute("id", "Author"), E("LogonType", "InteractiveToken"), E("RunLevel", "LeastPrivilege"))),
-            E("Settings", E("MultipleInstancesPolicy", "IgnoreNew")),
+            // Laptops on battery must keep running the schedule. A 24 h cap lets a hung run be killed
+            // (MultipleInstancesPolicy=IgnoreNew would otherwise block every later run), while still
+            // covering large live batches; the Task Scheduler default of 72 h is needlessly long.
+            E("Settings", E("MultipleInstancesPolicy", "IgnoreNew"), E("DisallowStartIfOnBatteries", "false"),
+                E("StopIfGoingOnBatteries", "false"), E("ExecutionTimeLimit", "PT24H")),
             E("Actions", new XAttribute("Context", "Author"), E("Exec", E("Command", exe ?? "dotnet.exe"),
                 E("Arguments", args), E("WorkingDirectory", Directory.GetCurrentDirectory())))).ToString();
     }

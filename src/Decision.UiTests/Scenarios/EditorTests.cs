@@ -234,4 +234,136 @@ public sealed class EditorTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#flowSvg [data-node]").First).ToBeVisibleAsync();
         await s.AssertNoProblemsAsync();
     }
+
+    [UiFact]
+    public async Task RenamingAQuestion_FollowsEscalation_AndNeverMergesWithAnotherQuestionMidTyping()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await s.SelectProfileAsync(Key);
+        await s.SwitchTabAsync("editor");
+        await s.EvalAsync<bool>(@"(() => {
+            state.doc.profile.escalation = { model: 'jev-latest', condition: { any: [
+                { question: 'riskLevel', field: 'confidence', operator: 'lt', value: 0.8 },
+                { question: 'isDestructive', field: 'confidence', operator: 'lt', value: 0.8 } ] } };
+            renderEscalationEditor();
+            return true; })()");
+
+        var name = s.Page.Locator("#q-card-2 input[oninput^='updateQuestionName']");
+        // One input event that lands exactly on another question's name, then more typing.
+        await name.FillAsync("isDestructive");
+        await name.PressSequentiallyAsync("2");
+        Assert.Equal("isDestructive2", await s.EvalAsync<string>("state.doc.profile.questions[2].name"));
+        Assert.Equal("isDestructive2", await s.EvalAsync<string>("state.doc.profile.escalation.condition.any[0].question"));
+        Assert.Equal("isDestructive", await s.EvalAsync<string>("state.doc.profile.escalation.condition.any[1].question"));
+        Assert.Equal("isDestructive", await s.EvalAsync<string>("state.doc.profile.primaryQuestion"));
+        Assert.Equal("isDestructive2", await s.Page.Locator("#escalationEditor select.mono").First.InputValueAsync());
+
+        // A fresh edit session after blur renames again from the current name.
+        await s.Page.Locator("#editName").FocusAsync();
+        await name.FillAsync("severity");
+        Assert.Equal("severity", await s.EvalAsync<string>("state.doc.profile.escalation.condition.any[0].question"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task EscalationOnAnUnknownQuestion_IsShownWithAWarning_NotAsTheFirstQuestion()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await s.SelectProfileAsync(Key);
+        await s.SwitchTabAsync("editor");
+        await s.EvalAsync<bool>(@"(() => {
+            state.doc.profile.escalation = { model: 'jev-latest', condition: { question: 'ghost', field: 'confidence', operator: 'lt', value: 0.8 } };
+            renderEscalationEditor();
+            return true; })()");
+        await Expect(s.Page.Locator("#escalationEditor select.mono").First).ToHaveValueAsync("ghost");
+        await Expect(s.Page.Locator("#escalationEditor .route-card-warning").First).ToContainTextAsync("ghost");
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task JsonTab_ShowsEditsMadeElsewhere_AndKeepsAnUnappliedDraft()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await s.SelectProfileAsync(Key);
+        await s.SwitchTabAsync("editor");
+        await s.Page.Locator("#q-card-0 textarea[oninput^='updateProfileNote']").FillAsync("memo from the editor");
+        await s.SwitchTabAsync("json");
+        var raw = s.Page.Locator("#profileRawJson");
+        Assert.Contains("memo from the editor", await raw.InputValueAsync());
+
+        // Applying other JSON edits must not revert the memo.
+        var node = JsonNode.Parse(await raw.InputValueAsync())!;
+        node["description"] = "draft text";
+        await raw.FillAsync(node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        // A background edit while a draft is pending does not clobber the draft.
+        await s.EvalAsync<bool>("(() => { state.doc.profile.name = 'Changed'; markDirty(true); return true; })()");
+        Assert.Contains("draft text", await raw.InputValueAsync());
+        await s.Page.Locator("#applyProfileJsonBtn").ClickAsync();
+        await s.Page.ExpectModalOpenAsync("confirmModal");
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        Assert.Equal("memo from the editor", await s.EvalAsync<string>("state.doc.profile.questions[0].note"));
+        Assert.Equal("draft text", await s.EvalAsync<string>("state.doc.profile.description"));
+
+        // Without a draft the tab follows later edits (no stale text).
+        await s.SwitchTabAsync("editor");
+        await s.Page.Locator("#q-card-0 textarea[oninput^='updateProfileNote']").FillAsync("second memo");
+        await s.SwitchTabAsync("json");
+        Assert.Contains("second memo", await raw.InputValueAsync());
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task InvalidInputSchemaText_IsKeptVisible_AndBlocksSaving()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await s.SelectProfileAsync(Key);
+        await s.SwitchTabAsync("editor");
+        var original = ReadProfile(s, Key)["name"]!.GetValue<string>();
+        await s.EvalAsync<bool>("(() => { setProfileContextKind('json'); return true; })()");
+        var schema = s.Page.Locator("#inputSchemaText");
+        await schema.FillAsync("{ \"type\": ");
+        await Expect(s.Page.Locator("#inputSchemaStatus")).ToContainTextAsync("JSON");
+
+        // Re-rendering while the box is not focused keeps the draft and its warning.
+        await s.Page.Locator("#editName").FillAsync("Edited while schema is broken");
+        await s.EvalAsync<bool>("(() => { renderRoutesEditor(); return true; })()");
+        await Expect(schema).ToHaveValueAsync("{ \"type\": ");
+        await Expect(s.Page.Locator("#inputSchemaStatus")).ToContainTextAsync("JSON");
+
+        await s.Page.Locator("#saveProfileBtn").ClickAsync();
+        await Expect(s.Page.Locator("#dirtyBadge")).ToBeVisibleAsync();
+        Assert.Equal(original, ReadProfile(s, Key)["name"]!.GetValue<string>());
+
+        await schema.FillAsync("{ \"type\": \"object\", \"properties\": {} }");
+        await s.Page.Locator("#saveProfileBtn").ClickAsync();
+        await Expect(s.Page.Locator("#dirtyBadge")).ToBeHiddenAsync();
+        Assert.Equal("Edited while schema is broken", ReadProfile(s, Key)["name"]!.GetValue<string>());
+        Assert.Equal("object", ReadProfile(s, Key)["inputSchema"]!["type"]!.GetValue<string>());
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task EditingARouteInputPath_RefreshesTheStep5Warnings()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await s.SelectProfileAsync(Key);
+        await s.SwitchTabAsync("editor");
+        await s.EvalAsync<bool>(@"(() => {
+            const p = state.doc.profile;
+            p.contextKind = 'json';
+            p.inputSchema = { type: 'object', properties: { checks: { type: 'object', properties: { ok: { type: 'boolean' } } } } };
+            p.routes[0].condition = { input: 'checks.ok', operator: 'eq', stringValue: 'true' };
+            renderRoutesEditor();
+            return true; })()");
+        var warnings = s.Page.Locator("#inputContractWarnings");
+        await Expect(warnings).Not.ToContainTextAsync("checks.nope");
+        await s.Page.Locator("#r-card-0 input[oninput*=\"'input'\"]").FillAsync("checks.nope");
+        await Expect(warnings).ToContainTextAsync("checks.nope");
+        await s.AssertNoProblemsAsync();
+    }
 }

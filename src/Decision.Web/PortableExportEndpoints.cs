@@ -31,6 +31,7 @@ public sealed class PortableExportJob
     public DateTimeOffset StartedAt { get; init; } = DateTimeOffset.Now;
     public volatile string Status = "running";
     public volatile string Phase = "copy-definitions";
+    public CancellationTokenSource Cts { get; } = new();
     public long BytesCopied;
     public long TotalBytes;
     public string? ZipPath;
@@ -69,7 +70,7 @@ public sealed class PortableExportJobStore
         {
             try
             {
-                var result = await exporter.ExportAsync(pipelineKey, options, progress);
+                var result = await exporter.ExportAsync(pipelineKey, options, progress, job.Cts.Token);
                 job.OutputDirectory = result.OutputDirectory;
                 job.ZipPath = result.ZipPath;
                 job.Warnings = result.Plan.Warnings;
@@ -78,13 +79,34 @@ public sealed class PortableExportJobStore
                 job.Phase = "done";
                 job.Status = "completed";
             }
+            catch (OperationCanceledException)
+            {
+                // ExportAsync has already removed everything it wrote by the time the exception reaches us.
+                job.Status = "cancelled";
+            }
             catch (Exception ex)
             {
                 job.Error = ex.Message;
                 job.Status = "failed";
             }
+            finally
+            {
+                job.Cts.Dispose();
+            }
         });
         return job;
+    }
+
+    /// <summary>Asks a running job to stop. Returns false when the job is unknown; a finished job is left as it is.</summary>
+    public bool Cancel(string id)
+    {
+        var job = Get(id);
+        if (job is null) return false;
+        if (job.Status == "running")
+        {
+            try { job.Cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        return true;
     }
 
     public bool Reveal(PortableExportJob job)
@@ -96,9 +118,10 @@ public sealed class PortableExportJobStore
     public static string MapPhase(string corePhase) => corePhase switch
     {
         "runtime" => "copy-runtime",
+        "docs" => "docs",
         "zip" => "zip",
         "done" => "done",
-        _ => "copy-definitions" // prepare / definitions / files / docs
+        _ => "copy-definitions" // prepare / definitions / files
     };
 
     private void Trim()
@@ -194,6 +217,10 @@ internal static class PortableExportEndpoints
                 }
                 var outDir = exporter.ValidateOutputDirectory(plan.OutputDirectory);
                 options.OutputDirectory = outDir;
+                if (PipelinePortableExporter.IsOutputReserved(outDir))
+                {
+                    return Results.BadRequest(new { error = $"この出力先は別の書き出しが使用中です。別の出力先を指定するか、完了を待ってください: {outDir}" });
+                }
                 var job = jobs.Start(exporter, req.PipelineKey.Trim(), options, outDir);
                 return Results.Accepted($"/api/pipelines/portable/export/{job.Id}", new { jobId = job.Id });
             }
@@ -228,6 +255,12 @@ internal static class PortableExportEndpoints
                 return Results.NotFound(new { error = "No zip is available for this export job." });
             }
             return Results.File(job.ZipPath, "application/zip", Path.GetFileName(job.ZipPath));
+        });
+
+        api.MapPost("/pipelines/portable/export/{jobId}/cancel", (string jobId, PortableExportJobStore jobs) =>
+        {
+            if (!jobs.Cancel(jobId)) return Results.NotFound(new { error = "Export job not found." });
+            return Results.Ok(new { status = jobs.Get(jobId)?.Status });
         });
 
         api.MapPost("/pipelines/portable/export/{jobId}/reveal", (string jobId, PortableExportJobStore jobs) =>

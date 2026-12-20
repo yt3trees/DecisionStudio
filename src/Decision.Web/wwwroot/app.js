@@ -456,10 +456,11 @@ function encodeKeyPath(key) {
 // Gate values can be replayed. Changed questions or route definitions need fresh results.
 function currentLogic() {
   const p = state.doc?.profile;
-  return p && JSON.stringify([p.model, p.primaryQuestion, p.questions, p.routes]);
+  return p && JSON.stringify([p.model, p.primaryQuestion, p.questions, p.routes, p.escalation, p.contextKind, p.inputSchema]);
 }
 
 function markDirty(flag = true) {
+  if (flag) refreshProfileRawJson();
   const logic = currentLogic();
   if (flag && logic !== state.logicKey) {
     state.suiteSeq++;
@@ -1869,23 +1870,37 @@ function renderProfileHeader() {
   document.getElementById('thresholdValue').textContent = th.toFixed(2);
   document.getElementById('warnBandHint').textContent = `warn ≥ ${Math.max(0, th - wb).toFixed(2)}`;
   renderThresholdDraftHint();
+  refreshProfileRawJson();
+}
+
+// An unapplied draft typed in the JSON tab belongs to one profile; it must survive other re-renders.
+function profileJsonDraftActive() {
+  const d = state.profileJsonDraft;
+  if (!d) return false;
+  if (d.key !== state.doc?.profileKey) { state.profileJsonDraft = null; return false; }
+  return true;
+}
+
+// Keep the JSON tab text in step with the profile, unless the user is holding an unapplied draft there.
+function refreshProfileRawJson() {
+  if (!state.doc || profileJsonDraftActive()) return;
   const rawEl = document.getElementById('profileRawJson');
-  if (rawEl) {
-    if (rawEl.tagName === 'TEXTAREA') {
-      rawEl.value = JSON.stringify(p, null, 2);
-    } else {
-      rawEl.textContent = JSON.stringify(p, null, 2);
-    }
-    // The text now matches the profile: drop the verdict about the previous text.
-    clearTimeout(profileJsonValidateTimer);
-    const statusEl = document.getElementById('profileJsonStatus');
-    if (statusEl) {
-      statusEl.textContent = '';
-      statusEl.className = 'json-status';
-    }
-    const applyButton = document.getElementById('applyProfileJsonBtn');
-    if (applyButton) applyButton.disabled = false;
+  if (!rawEl) return;
+  const text = JSON.stringify(state.doc.profile, null, 2);
+  if (rawEl.tagName === 'TEXTAREA') {
+    if (rawEl.value !== text) rawEl.value = text;
+  } else {
+    rawEl.textContent = text;
   }
+  // The text now matches the profile: drop the verdict about the previous text.
+  clearTimeout(profileJsonValidateTimer);
+  const statusEl = document.getElementById('profileJsonStatus');
+  if (statusEl) {
+    statusEl.textContent = '';
+    statusEl.className = 'json-status';
+  }
+  const applyButton = document.getElementById('applyProfileJsonBtn');
+  if (applyButton) applyButton.disabled = false;
 }
 
 function onThresholdInput(val) {
@@ -3757,7 +3772,7 @@ function renderQuestionsEditor() {
         <div class="form-grid-2">
           <label class="field">
             <span>${esc(t('q.name'))}</span>
-            <input class="input mono" value="${esc(q.name)}" oninput="updateQuestionName(${i}, this.value)" />
+            <input class="input mono" value="${esc(q.name)}" oninput="updateQuestionName(${i}, this.value)" onblur="endQuestionRename()" />
           </label>
           <label class="field">
             <span>${esc(t('q.instructions'))}</span>
@@ -3774,20 +3789,33 @@ function renderQuestionsEditor() {
   }).join('');
 }
 
+// While one name field is being edited, the references to rename are the ones that pointed at the
+// question when the edit began (not whatever happens to match the text after each keystroke).
+function beginQuestionRename(idx) {
+  const p = state.doc.profile;
+  const original = p.questions[idx].name;
+  const leaves = [];
+  const collect = c => forEachLeafCondition(c, leaf => { if (leaf.question === original) leaves.push(leaf); });
+  for (const r of p.routes || []) collect(r.condition);
+  collect(p.escalation?.condition);
+  state.qRename = { doc: state.doc, idx, primary: p.primaryQuestion === original, leaves };
+  return state.qRename;
+}
+
+function endQuestionRename() {
+  state.qRename = null;
+}
+
 function updateQuestionName(idx, newName) {
   const qs = state.doc.profile.questions;
-  const oldName = qs[idx].name;
+  let s = state.qRename;
+  if (!s || s.doc !== state.doc || s.idx !== idx) s = beginQuestionRename(idx);
   qs[idx].name = newName;
   document.querySelector(`#q-card-${idx} .sub-card-head .mono`).textContent = newName || t('q.unset');
-  if (state.doc.profile.primaryQuestion === oldName) {
-    state.doc.profile.primaryQuestion = newName;
-  }
-  for (const r of state.doc.profile.routes || []) {
-    forEachLeafCondition(r.condition, leaf => {
-      if (leaf.question === oldName) leaf.question = newName;
-    });
-  }
+  if (s.primary) state.doc.profile.primaryQuestion = newName;
+  for (const leaf of s.leaves) leaf.question = newName;
   markDirty(true);
+  renderEscalationEditor();
   renderPrimaryQuestionSelect();
   renderRoutesEditor();
   renderProfileHeader();
@@ -4385,11 +4413,13 @@ function setEscalationCutoff(cutoff) {
 function escalationLeafHtml(sub, leaf, qs) {
   const metric = conditionMetric(leaf) || 'value';
   const subArg = sub == null ? 'null' : sub;
+  const known = qs.some(q => q.name === leaf.question);
   return `<div class="form-grid-4">
     <label class="field"><span>${esc(t('routes.targetQ'))}</span>
       <select class="input-sm mono" onchange="updateEscalationLeaf(${subArg}, 'question', this.value)">
+        ${known ? '' : `<option value="${esc(leaf.question || '')}" selected>⚠ ${esc(leaf.question || '—')} (${esc(t('step4.unknownQ'))})</option>`}
         ${qs.map(q => `<option value="${esc(q.name)}" ${leaf.question === q.name ? 'selected' : ''}>${esc(q.name)} (${esc(q.kind)})</option>`).join('')}
-      </select></label>
+      </select>${known ? '' : `<div class="route-card-warning"><div>⚠ ${esc(t('step4.unknownQWarn', { name: leaf.question || '' }))}</div></div>`}</label>
     <label class="field"><span>${esc(t('routes.compareType'))}</span>
       <select class="input-sm" onchange="updateEscalationLeaf(${subArg}, 'field', this.value)">
         ${[...CONDITION_METRICS, 'value'].map(m => `<option value="${m}" ${metric === m ? 'selected' : ''}>${esc(t(m === 'value' ? 'routes.byNumber' : `routes.by.${m}`))}</option>`).join('')}
@@ -4526,20 +4556,25 @@ function updateInputSchemaText(text) {
   const raw = String(text || '').trim();
   if (!raw) {
     delete p.inputSchema;
+    state.inputSchemaDraft = null;
     if (status) status.textContent = '';
   } else {
     let parsed;
     try { parsed = JSON.parse(raw); } catch (e) {
+      // Keep what the user typed: re-renders restore it, and saving is blocked until it parses.
+      state.inputSchemaDraft = { key: state.doc.profileKey, text: String(text), msg: e.message };
       if (status) { status.className = 'route-card-warning'; status.textContent = `⚠ ${t('step5.invalidJson', { msg: e.message })}`; }
       return;
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      state.inputSchemaDraft = { key: state.doc.profileKey, text: String(text), notObject: true };
       if (status) { status.className = 'route-card-warning'; status.textContent = `⚠ ${t('step5.notObject')}`; }
       return;
     }
     p.inputSchema = parsed;
     if (status) status.textContent = '';
   }
+  state.inputSchemaDraft = null;
   markDirty(true);
   renderProfileHeader();
   renderInputContractWarnings();
@@ -4550,6 +4585,7 @@ function generateInputSchemaFromSample() {
   if (!sample) { showToast(t('step5.noSample')); return; }
   const p = state.doc.profile;
   p.inputSchema = inferSchemaFromSample(JSON.parse(sample));
+  state.inputSchemaDraft = null;
   if (p.contextKind !== 'json') p.contextKind = 'json';
   markDirty(true);
   renderProfileHeader();
@@ -4573,12 +4609,21 @@ function renderInputContractWarnings() {
   host.innerHTML = warnings.map(w => `<div class="route-card-warning"><div>⚠ ${esc(w)}</div></div>`).join('');
 }
 
+// Text typed into the schema box that does not parse yet; null once it is valid or belongs to another profile.
+function inputSchemaDraft() {
+  const d = state.inputSchemaDraft;
+  if (!d) return null;
+  if (d.key !== state.doc?.profileKey) { state.inputSchemaDraft = null; return null; }
+  return d;
+}
+
 function renderInputContractEditor() {
   const host = document.getElementById('inputContractEditor');
   if (!host || !state.doc) return;
   const p = state.doc.profile;
   const kind = (p.contextKind || 'text') === 'json' ? 'json' : 'text';
-  const schemaText = p.inputSchema ? JSON.stringify(p.inputSchema, null, 2) : '';
+  const draft = inputSchemaDraft();
+  const schemaText = draft ? draft.text : p.inputSchema ? JSON.stringify(p.inputSchema, null, 2) : '';
   const active = document.activeElement?.id === 'inputSchemaText';
   if (active) { renderInputContractWarnings(); return; }
   host.innerHTML = `
@@ -4597,12 +4642,12 @@ function renderInputContractEditor() {
         </select>
       </label>
     </div>
-    ${kind === 'json' || p.inputSchema ? `
+    ${kind === 'json' || p.inputSchema || draft ? `
     <label class="field full" style="margin-top:8px;">
       <span>${esc(t('step5.schema'))} <span class="field-key">inputSchema</span></span>
       <textarea id="inputSchemaText" class="input mono" rows="10" spellcheck="false" placeholder="${esc(t('step5.schemaPh'))}" oninput="updateInputSchemaText(this.value)">${esc(schemaText)}</textarea>
     </label>
-    <div id="inputSchemaStatus"></div>
+    <div id="inputSchemaStatus"${draft ? ` class="route-card-warning"` : ''}>${draft ? esc(`⚠ ${draft.notObject ? t('step5.notObject') : t('step5.invalidJson', { msg: draft.msg })}`) : ''}</div>
     <div style="margin-top:6px;">
       <button class="btn btn-default btn-sm" type="button" onclick="generateInputSchemaFromSample()">${esc(t('step5.generate'))}</button>
     </div>` : ''}
@@ -4802,7 +4847,8 @@ function updateRouteCustomCond(idx, field, val, sub = null) {
   }
   markDirty(true);
   document.querySelector(`#r-card-${idx} .route-cond-preview`).textContent = describeRouteCondition(state.doc.profile.routes[idx]);
-  if (field === 'stringValue') renderRouteWarnings();
+  if (field === 'stringValue' || field === 'input') renderRouteWarnings();
+  if (field === 'input') renderInputContractWarnings();
   renderProfileHeader();
   renderFlowDiagram();
 }
@@ -4901,6 +4947,9 @@ function validateProfileJsonEditor() {
 }
 
 function queueProfileJsonValidation() {
+  const rawEl = document.getElementById('profileRawJson');
+  const same = state.doc && rawEl && rawEl.value === JSON.stringify(state.doc.profile, null, 2);
+  state.profileJsonDraft = state.doc && !same ? { key: state.doc.profileKey } : null;
   clearTimeout(profileJsonValidateTimer);
   profileJsonValidateTimer = setTimeout(validateProfileJsonEditor, 250);
 }
@@ -4962,6 +5011,8 @@ function applyProfileJsonEditor() {
   const diffHtml = buildLineDiff(before, after);
   openConfirmModal(t('json.confirmTitle'), '', () => {
     state.flowSelection = null;
+    state.profileJsonDraft = null;
+    state.inputSchemaDraft = null;
     state.doc.profile = parsed;
     markDirty(true);
     populateEditorForm();
@@ -4980,6 +5031,10 @@ function applyProfileJsonEditor() {
 
 async function saveCurrentProfile() {
   if (!state.doc) return;
+  if (inputSchemaDraft()) {
+    showToast(t('step5.saveBlocked'), true);
+    return false;
+  }
   try {
     const res = await api(`/api/profiles/${encodeKeyPath(state.doc.profileKey)}`, {
       method: 'PUT',
@@ -5024,6 +5079,7 @@ function switchMode(name) {
   document.getElementById('profileWorkspace')?.setAttribute('data-mode', name);
   if (!state.flowFocused) applyFlowCollapsedForMode(name);
   if (name === 'history') mountHistory('profile');
+  if (name === 'json') refreshProfileRawJson();
   window.renderChatContext?.();
 }
 // Older callers (pipeline.js, chat.js, desktop shell) still say "tab".

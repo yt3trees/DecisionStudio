@@ -97,6 +97,8 @@ internal static class PortableCli
 
         // インストール済みのアプリの設定は使わず、このフォルダの定義だけで動かす。相対パスもこのフォルダ基準にする
         Environment.SetEnvironmentVariable("DECISION_PROFILES_DIR", null);
+        // 入力の相対パスは bundle ではなく呼び出した側のフォルダ基準。run.cmd は bundle へ移動する前に DECISION_CALLER_DIR へ控える
+        var callerDir = ResolveCallerDirectory(Environment.GetEnvironmentVariable(CallerDirVariable), Directory.GetCurrentDirectory());
         Directory.SetCurrentDirectory(bundle);
 
         var mode = string.Equals(modeArg, "mock", StringComparison.OrdinalIgnoreCase) ? "mock" : "live";
@@ -135,7 +137,13 @@ internal static class PortableCli
         // 同梱した参照ファイル (取引先マスタなど) は、スクリプトが「input フォルダの隣」として探す。
         // 外部のフォルダやファイルを渡すとその隣を探すため見つからない
         var bundleInput = Path.GetFullPath(Path.Combine(runner.BundleDirectory, PipelinePortableExporter.InputFolderName));
-        var external = inputs.Any(p => !Path.GetFullPath(p.Trim().Trim('"')).StartsWith(bundleInput, StringComparison.OrdinalIgnoreCase));
+        var bundleInputPrefix = bundleInput.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var external = inputs.Any(p =>
+        {
+            var full = PortableRunner.ResolveInputPath(p, callerDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return !string.Equals(full, bundleInputPrefix.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+                && !full.StartsWith(bundleInputPrefix, StringComparison.OrdinalIgnoreCase);
+        });
         if (external && manifest.Warnings.Any(w => w.Code == "REFERENCED_FILES_INCLUDED"))
         {
             Console.WriteLine("[注意] このパイプラインのスクリプトは input フォルダの隣にある同梱ファイル (マスタ等) を参照します。");
@@ -175,7 +183,8 @@ internal static class PortableCli
             Mode = mode,
             InputPaths = inputs,
             AiEngine = aiEngine,
-            ApproveAll = approveAll
+            ApproveAll = approveAll,
+            BaseDirectory = callerDir
         });
 
         foreach (var line in PortableRunner.BuildSummaryLines(outcome))
@@ -185,6 +194,14 @@ internal static class PortableCli
         }
         return outcome.ExitCode;
     }
+
+    internal const string CallerDirVariable = "DECISION_CALLER_DIR";
+
+    /// <summary>run.cmd が渡した呼び出し元フォルダ (存在するときだけ)。なければ起動時のカレントディレクトリ。</summary>
+    internal static string ResolveCallerDirectory(string? fromEnvironment, string currentDirectory)
+        => !string.IsNullOrWhiteSpace(fromEnvironment) && Directory.Exists(fromEnvironment.Trim().Trim('"'))
+            ? Path.GetFullPath(fromEnvironment.Trim().Trim('"'))
+            : currentDirectory;
 
     private static string? AskAiEngine()
     {

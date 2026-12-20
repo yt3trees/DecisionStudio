@@ -2071,6 +2071,7 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 .json-status { margin: 0 12px 8px; min-height: 20px; font-size: 12px; color: var(--fg-muted); }
 .json-status.is-valid { color: var(--success-fg); }
 .json-status.is-invalid { color: var(--danger-fg); }
+.input.is-invalid { border-color: var(--danger-fg); }
 .json-diff-intro { margin-bottom: 10px; color: var(--fg-muted); font-size: 12.5px; }
 .json-diff {
   max-height: 50vh; overflow: auto; border: 1px solid var(--border-muted);

@@ -394,7 +394,8 @@ switch (command)
         var psSnippet = $"""
 $action = New-ScheduledTaskAction -Execute {PsLiteral(exe)} -Argument {PsLiteral(arguments)} -WorkingDirectory {PsLiteral(Directory.GetCurrentDirectory())}
 $trigger = New-ScheduledTaskTrigger {trigger}
-Register-ScheduledTask -TaskName {PsLiteral("DecisionStudio-" + targetProfile.Replace('/', '-'))} -Action $action -Trigger $trigger -Description {PsLiteral("Decision Studio pipeline: " + targetProfile)}
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 24)
+Register-ScheduledTask -TaskName {PsLiteral("DecisionStudio-" + targetProfile.Replace('/', '-'))} -Action $action -Trigger $trigger -Settings $settings -Description {PsLiteral("Decision Studio pipeline: " + targetProfile)}
 """;
         Console.WriteLine(psSnippet);
         return 0;

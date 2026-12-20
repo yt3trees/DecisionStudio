@@ -23,6 +23,9 @@ public sealed class PipelinePortableExporter
     // 出力先にそのままのパスでコピーすると定義と衝突するトップレベル名。ここに当たる作業フォルダは workspace/ へ逃がす
     private static readonly string[] ReservedTopLevel = ["profiles", "pipelines", "input", "output", "bin", "history", "exports"];
 
+    // 書き出し中の出力先 (完全パス)。同じ出力先を同時に使わせない
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> ReservedOutputs = new(StringComparer.OrdinalIgnoreCase);
+
     private static readonly Regex DriveRegex = new(@"(?<![A-Za-z0-9])[A-Za-z]:\\", RegexOptions.Compiled);
     private static readonly Regex UncRegex = new(@"\\\\[A-Za-z0-9_.\-$]+\\", RegexOptions.Compiled);
 
@@ -731,6 +734,10 @@ public sealed class PipelinePortableExporter
         return Path.Combine(root, "exports", $"{pipelineId}-portable-{DateTime.Now:yyyyMMdd-HHmmss}");
     }
 
+    /// <summary>この出力先が、実行中の別の書き出しに確保されているか。</summary>
+    public static bool IsOutputReserved(string outputDirectory)
+        => ReservedOutputs.ContainsKey(Path.GetFullPath(outputDirectory.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
     /// <summary>出力先として使えるか確認し、完全パスを返す。使えないときは <see cref="PortableExportException"/>。</summary>
     public string ValidateOutputDirectory(string outputDirectory)
     {
@@ -750,6 +757,10 @@ public sealed class PipelinePortableExporter
         if (File.Exists(full))
         {
             throw new PortableExportException($"出力先がファイルです: {full}");
+        }
+        if (IsOutputReserved(full))
+        {
+            throw new PortableExportException($"この出力先は別の書き出しが使用中です。別の出力先を指定するか、完了を待ってください: {full}");
         }
         if (Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any())
         {
@@ -785,11 +796,34 @@ public sealed class PipelinePortableExporter
         var pipelineBytes = Encoding.UTF8.GetByteCount(state.PipelineJson);
         var totalBytes = plan.FilesTotalBytes + plan.Runtime.SizeBytes + pipelineBytes;
         var copier = new Copier(progress, totalBytes);
-        var createdFresh = !Directory.Exists(outDir);
-        progress?.Report(new PortableExportProgress { Phase = "prepare", TotalBytes = totalBytes });
+
+        // 同じ出力先を同時に 2 本が使うと、片方の失敗時の後始末が相手のファイルを消してしまう。先に確保した 1 本だけが書く
+        var reservationKey = outDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (!ReservedOutputs.TryAdd(reservationKey, 0))
+        {
+            throw new PortableExportException($"この出力先は別の書き出しが使用中です。別の出力先を指定するか、完了を待ってください: {outDir}");
+        }
+
+        string? tempZipPath = null;
+        bool createdFresh;
+        try
+        {
+            // 確保後に再確認する (検証から確保までの間に他のプロセスが使い始めた場合)。ここで失敗しても他者のファイルは触らない
+            if (Directory.Exists(outDir) && Directory.EnumerateFileSystemEntries(outDir).Any())
+            {
+                throw new PortableExportException($"出力先フォルダが空ではありません。別のフォルダを指定してください: {outDir}");
+            }
+            createdFresh = !Directory.Exists(outDir);
+        }
+        catch
+        {
+            ReservedOutputs.TryRemove(reservationKey, out _);
+            throw;
+        }
 
         try
         {
+            progress?.Report(new PortableExportProgress { Phase = "prepare", TotalBytes = totalBytes });
             Directory.CreateDirectory(outDir);
             foreach (var d in new[] { InputFolderName, OutputFolderName })
             {
@@ -850,7 +884,13 @@ public sealed class PipelinePortableExporter
                 zipPath = outDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + ".zip";
                 if (File.Exists(zipPath)) File.Delete(zipPath);
                 cancellationToken.ThrowIfCancellationRequested();
-                await Task.Run(() => ZipFile.CreateFromDirectory(outDir, zipPath, CompressionLevel.Fastest, includeBaseDirectory: true), cancellationToken);
+                // 一時名に書いて最後に改名する。途中で失敗・中止しても同名の zip を残さない (再実行が「zip が既にあります」で止まらない)
+                tempZipPath = zipPath + ".partial";
+                if (File.Exists(tempZipPath)) File.Delete(tempZipPath);
+                await ZipFile.CreateFromDirectoryAsync(outDir, tempZipPath, CompressionLevel.Fastest, includeBaseDirectory: true, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                File.Move(tempZipPath, zipPath);
+                tempZipPath = null;
             }
 
             progress?.Report(new PortableExportProgress { Phase = "done", BytesCopied = totalBytes, TotalBytes = totalBytes });
@@ -858,15 +898,42 @@ public sealed class PipelinePortableExporter
         }
         catch
         {
-            // 途中で失敗・中止したときは作りかけを残さない (元からあった空フォルダは残す)
-            try
-            {
-                if (createdFresh && Directory.Exists(outDir)) Directory.Delete(outDir, recursive: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-            }
+            // 途中で失敗・中止したときは作りかけを残さない。この書き出しで作ったフォルダは消し、
+            // 元からあった空フォルダは中身 (この書き出しが書いたもの全部) だけを消して残す
+            CleanupPartialOutput(outDir, createdFresh, tempZipPath);
             throw;
+        }
+        finally
+        {
+            ReservedOutputs.TryRemove(reservationKey, out _);
+        }
+    }
+
+    private static void CleanupPartialOutput(string outDir, bool createdFresh, string? tempZipPath)
+    {
+        try
+        {
+            if (tempZipPath is not null && File.Exists(tempZipPath)) File.Delete(tempZipPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        try
+        {
+            if (!Directory.Exists(outDir)) return;
+            if (createdFresh)
+            {
+                Directory.Delete(outDir, recursive: true);
+                return;
+            }
+            foreach (var entry in Directory.EnumerateFileSystemEntries(outDir).ToList())
+            {
+                if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
+                else File.Delete(entry);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
     }
 

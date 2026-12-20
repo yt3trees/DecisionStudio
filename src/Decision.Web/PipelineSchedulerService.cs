@@ -10,17 +10,31 @@ namespace Decision.Web;
 public sealed class PipelineSchedulerService : BackgroundService
 {
     private readonly PipelineStore _pipelineStore;
-    private readonly PipelineExecutionService _pipelineService;
+    private readonly Func<PipelineRunRequest, CancellationToken, Task> _run;
+    private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<PipelineSchedulerService> _logger;
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastRuns = new(StringComparer.OrdinalIgnoreCase);
+    // Baseline per pipeline: when the interval started counting, and which interval it was counted for.
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Since, int IntervalMinutes)> _lastRuns = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, Task> _running = new(StringComparer.OrdinalIgnoreCase);
 
     public PipelineSchedulerService(
         PipelineStore pipelineStore,
         PipelineExecutionService pipelineService,
         ILogger<PipelineSchedulerService> logger)
+        : this(pipelineStore, (req, ct) => pipelineService.ExecutePipelineAsync(req, ct), () => DateTimeOffset.UtcNow, logger)
+    {
+    }
+
+    // Seam for tests: no real pipeline engine and a controllable clock.
+    internal PipelineSchedulerService(
+        PipelineStore pipelineStore,
+        Func<PipelineRunRequest, CancellationToken, Task> run,
+        Func<DateTimeOffset> clock,
+        ILogger<PipelineSchedulerService> logger)
     {
         _pipelineStore = pipelineStore;
-        _pipelineService = pipelineService;
+        _run = run;
+        _clock = clock;
         _logger = logger;
     }
 
@@ -31,16 +45,22 @@ public sealed class PipelineSchedulerService : BackgroundService
         {
             while (await timer.WaitForNextTickAsync(stoppingToken))
             {
-                await CheckAndRunDuePipelinesAsync(stoppingToken);
+                CheckAndStartDuePipelines(stoppingToken);
             }
         }
         catch (OperationCanceledException)
         {
             // Normal shutdown.
         }
+
+        // Runs received the same stopping token; give them a chance to finish unwinding.
+        await WaitForRunsAsync();
     }
 
-    private async Task CheckAndRunDuePipelinesAsync(CancellationToken cancellationToken)
+    internal Task WaitForRunsAsync() => Task.WhenAll(_running.Values.ToArray());
+
+    /// <summary>Starts every due run without awaiting it; a pipeline whose previous run is still going is skipped.</summary>
+    internal void CheckAndStartDuePipelines(CancellationToken cancellationToken)
     {
         List<StoredPipelineDocument> pipelines;
         try
@@ -53,7 +73,8 @@ public sealed class PipelineSchedulerService : BackgroundService
             return;
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var doc in pipelines)
         {
             if (cancellationToken.IsCancellationRequested)
@@ -61,45 +82,75 @@ public sealed class PipelineSchedulerService : BackgroundService
                 break;
             }
 
+            seen.Add(doc.PipelineKey);
             var sched = doc.Pipeline.Schedule;
             if (sched is null || !sched.Enabled || sched.IntervalMinutes <= 0)
             {
+                // Forget the baseline so re-enabling later starts a fresh interval instead of firing at once.
+                _lastRuns.TryRemove(doc.PipelineKey, out _);
                 continue;
             }
 
-            var lastRun = _lastRuns.GetValueOrDefault(doc.PipelineKey, DateTimeOffset.MinValue);
-            if (lastRun == DateTimeOffset.MinValue)
+            var interval = Math.Max(1, sched.IntervalMinutes);
+            if (!_lastRuns.TryGetValue(doc.PipelineKey, out var baseline) || baseline.IntervalMinutes != interval)
             {
-                // On first discovery after server boot, record baseline so we don't fire immediately on startup.
-                _lastRuns[doc.PipelineKey] = now;
+                // First discovery (server boot, newly enabled, or interval changed): the next run is one interval from now.
+                _lastRuns[doc.PipelineKey] = (now, interval);
                 continue;
             }
 
-            if (now - lastRun < TimeSpan.FromMinutes(Math.Max(1, sched.IntervalMinutes)))
+            if (now - baseline.Since < TimeSpan.FromMinutes(interval))
             {
                 continue;
             }
 
-            _lastRuns[doc.PipelineKey] = now;
-            try
+            if (_running.ContainsKey(doc.PipelineKey))
             {
-                _logger.LogInformation("Running scheduled pipeline '{PipelineKey}' (mode={Mode}).", doc.PipelineKey, sched.Mode);
-                await _pipelineService.ExecutePipelineAsync(
-                    new PipelineRunRequest
-                    {
-                        PipelineKey = doc.PipelineKey,
-                        Pipeline = doc.Pipeline,
-                        Mode = string.Equals(sched.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock",
-                        DryRun = false,
-                        AutoRunPostActions = true,
-                        AllowAutoScripts = sched.AllowAutoScripts
-                    },
-                    cancellationToken);
+                _logger.LogInformation("Skipping scheduled pipeline '{PipelineKey}': previous run is still in progress.", doc.PipelineKey);
+                continue;
             }
-            catch (Exception ex)
+
+            _lastRuns[doc.PipelineKey] = (now, interval);
+            var request = new PipelineRunRequest
             {
-                _logger.LogWarning(ex, "Scheduled pipeline '{PipelineKey}' failed.", doc.PipelineKey);
-            }
+                PipelineKey = doc.PipelineKey,
+                Pipeline = doc.Pipeline,
+                Mode = string.Equals(sched.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock",
+                DryRun = false,
+                AutoRunPostActions = true,
+                AllowAutoScripts = sched.AllowAutoScripts
+            };
+            var registered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _running[doc.PipelineKey] = RunAsync(request, sched.Mode, registered.Task, cancellationToken);
+            registered.SetResult();
+        }
+
+        foreach (var key in _lastRuns.Keys.Where(k => !seen.Contains(k)).ToList())
+        {
+            _lastRuns.TryRemove(key, out _);
+        }
+    }
+
+    private async Task RunAsync(PipelineRunRequest request, string mode, Task registered, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Wait until the caller has registered this run, so the cleanup below can never precede the registration.
+            await registered;
+            _logger.LogInformation("Running scheduled pipeline '{PipelineKey}' (mode={Mode}).", request.PipelineKey, mode);
+            await _run(request, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Shutdown.
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Scheduled pipeline '{PipelineKey}' failed.", request.PipelineKey);
+        }
+        finally
+        {
+            _running.TryRemove(request.PipelineKey!, out _);
         }
     }
 }

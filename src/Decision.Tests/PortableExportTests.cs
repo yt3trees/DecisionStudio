@@ -378,8 +378,9 @@ public sealed class PortableExportTests : IDisposable
     {
         var cmd = PortableTemplates.RunCmd();
         Assert.Contains("if defined DECISION_NO_PAUSE goto :end", cmd);
-        Assert.Contains("/c:\"--no-pause\"", cmd);
-        Assert.Contains("if not errorlevel 1 pause", cmd);
+        Assert.Contains("if /i \"%%~A\"==\"--no-pause\" goto :end", cmd);
+        Assert.Contains("if /i \"%%~A\"==\"--yes\" goto :end", cmd);
+        Assert.Contains("if defined DS_PAUSE pause", cmd);
         Assert.Contains(":end", cmd);
     }
 
@@ -883,5 +884,137 @@ public sealed class PortableExportTests : IDisposable
         var auto = await service.ExecutePipelineAsync(new PipelineRunRequest { PipelineKey = "flow", Mode = "mock", AllowAutoScripts = true });
         Assert.Equal("ok", auto.PostActionResults.Single(r => r.ActionId == "s2").Status);
         Assert.Equal("pending_approval", auto.PostActionResults.Single(r => r.ActionId == "ag").Status);
+    }
+
+    // ------------------------------------------------------------------ 失敗・中止の後始末 / 出力先の確保 / 入力パス解決
+
+    private sealed class ActionProgress(Action<PortableExportProgress> onReport) : IProgress<PortableExportProgress>
+    {
+        public void Report(PortableExportProgress value) => onReport(value);
+    }
+
+    [Fact]
+    public async Task Export_CancelledIntoAnExistingEmptyFolder_LeavesItEmpty_AndRetrySucceeds()
+    {
+        SaveProfile("gate");
+        SavePipeline("flow");
+        var outDir = OutDir("existing");
+        Directory.CreateDirectory(outDir);
+
+        using var cts = new CancellationTokenSource();
+        var progress = new ActionProgress(p => { if (p.Phase == "docs") cts.Cancel(); });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _exporter.ExportAsync("flow", DefinitionsOnly(outDir), progress, cts.Token));
+
+        Assert.True(Directory.Exists(outDir));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(outDir));
+
+        var retry = await _exporter.ExportAsync("flow", DefinitionsOnly(outDir));
+        Assert.True(File.Exists(Path.Combine(retry.OutputDirectory, "portable.json")));
+    }
+
+    [Fact]
+    public async Task Export_CancelledIntoANewFolder_RemovesTheFolderItCreated()
+    {
+        SaveProfile("gate");
+        SavePipeline("flow");
+        var outDir = OutDir("fresh");
+
+        using var cts = new CancellationTokenSource();
+        var progress = new ActionProgress(p => { if (p.Phase == "docs") cts.Cancel(); });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _exporter.ExportAsync("flow", DefinitionsOnly(outDir), progress, cts.Token));
+
+        Assert.False(Directory.Exists(outDir));
+        Assert.False(PipelinePortableExporter.IsOutputReserved(outDir));
+    }
+
+    [Fact]
+    public async Task Export_CancelledDuringZip_LeavesNoZipOrPartialFile_AndRetrySucceeds()
+    {
+        SaveProfile("gate");
+        SavePipeline("flow");
+        var outDir = OutDir("zipcancel");
+
+        using var cts = new CancellationTokenSource();
+        var progress = new ActionProgress(p => { if (p.Phase == "zip") cts.Cancel(); });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _exporter.ExportAsync("flow", DefinitionsOnly(outDir, o => o.CreateZip = true), progress, cts.Token));
+
+        Assert.False(File.Exists(outDir + ".zip"));
+        Assert.False(File.Exists(outDir + ".zip.partial"));
+        Assert.False(Directory.Exists(outDir));
+
+        var retry = await _exporter.ExportAsync("flow", DefinitionsOnly(outDir, o => o.CreateZip = true));
+        Assert.True(File.Exists(retry.ZipPath));
+        Assert.False(File.Exists(outDir + ".zip.partial"));
+    }
+
+    [Fact]
+    public async Task Export_TwoExportsToTheSameFolder_SecondIsRejected_AndFirstKeepsItsFiles()
+    {
+        SaveProfile("gate");
+        SavePipeline("flow");
+        var outDir = OutDir("race");
+
+        using var reachedDocs = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var progress = new ActionProgress(p =>
+        {
+            if (p.Phase != "docs") return;
+            reachedDocs.Set();
+            Assert.True(release.Wait(TimeSpan.FromSeconds(30)));
+        });
+        var first = Task.Run(() => _exporter.ExportAsync("flow", DefinitionsOnly(outDir), progress));
+        Assert.True(reachedDocs.Wait(TimeSpan.FromSeconds(30)));
+
+        Assert.True(PipelinePortableExporter.IsOutputReserved(outDir));
+        var ex = await Assert.ThrowsAsync<PortableExportException>(() => _exporter.ExportAsync("flow", DefinitionsOnly(outDir)));
+        Assert.Contains("使用中", ex.Message);
+
+        release.Set();
+        var result = await first;
+        Assert.True(File.Exists(Path.Combine(result.OutputDirectory, "portable.json")));
+        Assert.True(File.Exists(Path.Combine(result.OutputDirectory, "run.cmd")));
+        Assert.False(PipelinePortableExporter.IsOutputReserved(outDir));
+    }
+
+    [Fact]
+    public void ResolveInputPath_RelativePathsFollowTheCallerFolder_AbsolutePathsStay()
+    {
+        var caller = Path.Combine(_root, "caller dir");
+        Directory.CreateDirectory(caller);
+        Assert.Equal(Path.Combine(caller, "data"), PortableRunner.ResolveInputPath("data", caller));
+        Assert.Equal(Path.Combine(caller, "data", "a.txt"), PortableRunner.ResolveInputPath("\"data/a.txt\"", caller));
+        var abs = Path.Combine(_root, "elsewhere");
+        Assert.Equal(abs, PortableRunner.ResolveInputPath(abs, caller));
+        Assert.Equal(Path.Combine(Directory.GetCurrentDirectory(), "x"), PortableRunner.ResolveInputPath("x", null));
+    }
+
+    [Fact]
+    public async Task PortableRunner_ResolvesARelativeInputFolderAgainstTheCallerFolder_NotTheBundle()
+    {
+        SaveProfile("gate");
+        MakeInputFolder(("seed.txt", "seed"));
+        SavePipeline("flow");
+        var bundle = await ExportBundle("flow", o => o.IncludeSampleInput = true);
+
+        var caller = Path.Combine(_root, "caller");
+        Directory.CreateDirectory(Path.Combine(caller, "data"));
+        File.WriteAllText(Path.Combine(caller, "data", "one.txt"), "one");
+        File.WriteAllText(Path.Combine(caller, "data", "two.txt"), "two");
+
+        await using var runner = OpenBundle(bundle);
+        var outcome = await runner.RunAsync(new PortableRunOptions { Mode = "mock", InputPaths = ["data"], BaseDirectory = caller });
+        Assert.Null(outcome.ErrorMessage);
+        Assert.Equal(2, outcome.Result!.TotalRecords);
+
+        // 呼び出し側に無い相対パスは、bundle 内に同名があっても見つからない
+        var missing = await runner.RunAsync(new PortableRunOptions { Mode = "mock", InputPaths = ["input"], BaseDirectory = caller });
+        Assert.Contains("入力が見つかりません", missing.ErrorMessage);
+
+        // 入力を渡さなければ従来どおり bundle/input
+        var def = await runner.RunAsync(new PortableRunOptions { Mode = "mock", BaseDirectory = caller });
+        Assert.Equal(1, def.Result!.TotalRecords);
     }
 }

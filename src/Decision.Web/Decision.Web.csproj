@@ -9,6 +9,9 @@
     <ProjectReference Include="..\Decision.Core\Decision.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Decision.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Update="wwwroot\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

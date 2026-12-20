@@ -692,6 +692,7 @@ output_records = rows`
     });
     pState.folders = res.folders || [];
     pState.pipelines = res.pipelines || pState.pipelines;
+    notifyWindowsTaskCleanup(res);
     if (pState.currentKey && pState.currentKey.startsWith(sourcePath + '/')) {
       pState.currentKey = res.path + pState.currentKey.slice(sourcePath.length);
       // The file moved on disk: undo must not bring back the old folder in the key.
@@ -716,6 +717,13 @@ output_records = rows`
     } else {
       renderPipelineSelect();
     }
+    notifyWindowsTaskCleanup(res);
+  }
+
+  /* Deleting, moving or renaming a pipeline removes the Windows task this app registered for its old key. */
+  function notifyWindowsTaskCleanup(res) {
+    if (res?.windowsTaskWarning) showToast(t('pipe.winCleanupFailed', { msg: res.windowsTaskWarning }), true);
+    else if (res?.windowsTaskRemoved) showToast(t('pipe.winCleanupDone'));
   }
 
   async function submitPipelineTransfer(mode, sourceKey, targetKey) {
@@ -731,6 +739,7 @@ output_records = rows`
     } else {
       renderPipelineSelect();
     }
+    notifyWindowsTaskCleanup(res);
     return res.document.pipelineKey;
   }
 
@@ -741,6 +750,7 @@ output_records = rows`
       if (key === pState.currentKey) createNewPipelineDraft();
       else renderPipelineSelect();
       showToast(t('pipe.toastDeleted', { key }));
+      notifyWindowsTaskCleanup(res);
     });
   }
 
@@ -785,20 +795,19 @@ output_records = rows`
 
     const prevSel = document.getElementById('pipePrevRunId');
     if (prevSel) {
-      if (!pState.runs.length) {
-        prevSel.innerHTML = `<option value="">${esc(t('pipe.noPrevRuns'))}</option>`;
-      } else {
-        prevSel.innerHTML = pState.runs.map(r => {
+      // Loading must never change previousRunId: keep the saved id as an option even if the fetched list lacks it,
+      // and never auto-assign a run. Only the user changing the select may change it.
+      const savedRunId = pState.pipeline.input?.previousRunId || '';
+      let html = `<option value="">${esc(t(pState.runs.length ? 'pipe.prevRunUnset' : 'pipe.noPrevRuns'))}</option>` +
+        pState.runs.map(r => {
           const ts = formatShortTime(r.timestamp);
           return `<option value="${esc(r.runId)}">${esc(ts)} · ${esc(r.pipelineName || r.runId)} (${r.processedCount})</option>`;
         }).join('');
-        if (pState.pipeline.input?.previousRunId) {
-          prevSel.value = pState.pipeline.input.previousRunId;
-        } else if (pState.runs[0]) {
-          pState.pipeline.input.previousRunId = pState.runs[0].runId;
-          prevSel.value = pState.runs[0].runId;
-        }
+      if (savedRunId && !pState.runs.some(r => r.runId === savedRunId)) {
+        html += `<option value="${esc(savedRunId)}">${esc(savedRunId)}</option>`;
       }
+      prevSel.innerHTML = html;
+      prevSel.value = savedRunId;
     }
   }
 
@@ -1366,30 +1375,38 @@ output_records = rows`
       preLlmErrEl.textContent = preLlmSchemaInvalid ? t('pipe.chkBadPreLlmSchema') : '';
       preLlmErrEl.classList.toggle('hidden', !preLlmSchemaInvalid);
     }
-    if (preLlmEnabled || preLlmPrompt.trim() || preLlmSchemaRaw) {
-      const nextLlm = {
-        enabled: preLlmEnabled,
-        engine: document.getElementById('pipePreLlmEngine')?.value || 'claude',
-        prompt: preLlmPrompt,
-        timeoutSec: Math.min(1800, Math.max(5, Number(document.getElementById('pipePreLlmTimeout')?.value || 90)))
-      };
-      const mdl = (document.getElementById('pipePreLlmModel')?.value || '').trim();
-      if (mdl) nextLlm.model = mdl;
-      const conc = Number(document.getElementById('pipePreLlmConcurrency')?.value || 2);
-      if (Number.isFinite(conc) && conc >= 1 && conc <= 8) nextLlm.concurrency = Math.round(conc);
-      const outF = (document.getElementById('pipePreLlmOutputField')?.value || '').trim();
-      if (outF) nextLlm.outputField = outF;
-      const sysP = (document.getElementById('pipePreLlmSystemPrompt')?.value || '').trim();
-      if (sysP) nextLlm.systemPrompt = sysP;
-      const mockO = (document.getElementById('pipePreLlmMockOutput')?.value || '').trim();
-      if (mockO) nextLlm.mockOutput = mockO;
-      const note = (document.getElementById('pipePreLlmNote')?.value || '').trim();
-      if (note) nextLlm.note = note;
-      if (preLlmSchema) nextLlm.outputSchema = preLlmSchema;
-      else if (preLlmSchemaInvalid && p.preprocess.llm?.outputSchema) nextLlm.outputSchema = p.preprocess.llm.outputSchema;
-      p.preprocess.llm = nextLlm;
-    } else {
-      delete p.preprocess.llm;
+    {
+      // Start from the stored object so fields without a form control (effort, future fields) survive a sync.
+      const base = p.preprocess.llm && typeof p.preprocess.llm === 'object' && !Array.isArray(p.preprocess.llm) ? p.preprocess.llm : null;
+      const formTouched = preLlmEnabled || preLlmPrompt.trim() || preLlmSchemaRaw;
+      if (base || formTouched) {
+        // Copy: history snapshots and the saved snapshot must not share this object.
+        const nextLlm = { ...(base || {}) };
+        nextLlm.enabled = preLlmEnabled;
+        nextLlm.engine = document.getElementById('pipePreLlmEngine')?.value || 'claude';
+        nextLlm.prompt = preLlmPrompt;
+        nextLlm.timeoutSec = Math.min(1800, Math.max(5, Number(document.getElementById('pipePreLlmTimeout')?.value || 90)));
+        const setOrDelete = (key, value) => { if (value) nextLlm[key] = value; else delete nextLlm[key]; };
+        setOrDelete('model', (document.getElementById('pipePreLlmModel')?.value || '').trim());
+        const concEl2 = document.getElementById('pipePreLlmConcurrency');
+        const concRaw = Number(concEl2?.value || 2);
+        const conc = Number.isFinite(concRaw) ? Math.min(8, Math.max(1, Math.round(concRaw))) : 2;
+        nextLlm.concurrency = conc;
+        if (concEl2 && concEl2.value !== '' && String(conc) !== concEl2.value) concEl2.value = String(conc);
+        setOrDelete('outputField', (document.getElementById('pipePreLlmOutputField')?.value || '').trim());
+        setOrDelete('systemPrompt', (document.getElementById('pipePreLlmSystemPrompt')?.value || '').trim());
+        setOrDelete('mockOutput', (document.getElementById('pipePreLlmMockOutput')?.value || '').trim());
+        setOrDelete('note', (document.getElementById('pipePreLlmNote')?.value || '').trim());
+        if (preLlmSchema) nextLlm.outputSchema = preLlmSchema;
+        else if (!preLlmSchemaInvalid) delete nextLlm.outputSchema;
+        // else: invalid schema text in the form: keep the last valid stored schema
+        const defaults = ['enabled', 'engine', 'prompt', 'timeoutSec', 'concurrency'];
+        const hasContent = nextLlm.enabled || Object.entries(nextLlm).some(([k, v]) =>
+          !defaults.includes(k) && v != null && v !== '' && !(typeof v === 'object' && !Object.keys(v).length)) ||
+          String(nextLlm.prompt || '').trim();
+        if (hasContent) p.preprocess.llm = nextLlm;
+        else delete p.preprocess.llm;
+      }
     }
 
     p.tableConfig = p.tableConfig || {};
@@ -1398,7 +1415,17 @@ output_records = rows`
     p.schedule = p.schedule || {};
     p.schedule.enabled = !!document.getElementById('pipeSchedEnabled')?.checked;
     p.schedule.allowAutoScripts = !!document.getElementById('pipeSchedAllowScripts')?.checked;
-    p.schedule.intervalMinutes = Math.max(1, Number(document.getElementById('pipeSchedInterval')?.value || 60));
+    const intervalEl = document.getElementById('pipeSchedInterval');
+    const intervalRaw = intervalEl ? String(intervalEl.value).trim() : '';
+    const intervalNum = Number(intervalRaw);
+    const intervalOk = !intervalEl || (intervalRaw !== '' && Number.isInteger(intervalNum) && intervalNum >= 1 && intervalNum <= 10080);
+    if (intervalEl) {
+      intervalEl.classList.toggle('is-invalid', !intervalOk);
+      intervalEl.setAttribute('aria-invalid', intervalOk ? 'false' : 'true');
+    }
+    // An invalid value is never saved: keep the last valid interval and flag the field.
+    if (intervalEl && intervalOk) p.schedule.intervalMinutes = intervalNum;
+    else if (!Number.isInteger(p.schedule.intervalMinutes) || p.schedule.intervalMinutes < 1) p.schedule.intervalMinutes = 60;
     p.schedule.mode = document.getElementById('pipeSchedMode')?.value || 'mock';
     updateScheduleButton();
 
@@ -1542,6 +1569,7 @@ output_records = rows`
       pState.pipelines = res.pipelines || [];
       createNewPipelineDraft();
       showToast(t('pipe.toastDeleted', { key }));
+      notifyWindowsTaskCleanup(res);
     });
   }
 
@@ -4643,6 +4671,15 @@ output_records = rows`
 
   const NUMERIC_BRANCH_OPS = new Set(['gte', 'gt', 'lte', 'lt']);
 
+  /* Mirrors RouteEvaluator.MatchesInput: a missing operator is eq with a stringValue, otherwise gte. */
+  function branchLeafOperator(leaf) {
+    return String(leaf?.operator || (leaf?.stringValue != null ? 'eq' : 'gte')).toLowerCase();
+  }
+
+  function isNestedBranchCond(c) {
+    return !!(c && ((Array.isArray(c.all) && c.all.length) || (Array.isArray(c.any) && c.any.length)));
+  }
+
   function isNumericBranchOp(op) {
     return NUMERIC_BRANCH_OPS.has(String(op || '').toLowerCase());
   }
@@ -4784,6 +4821,14 @@ output_records = rows`
     if (p.branches.length === 0) {
       delete p.branches;
     }
+    if (pState.canvasRoot) {
+      const parsedRoot = parseBranchPath(pState.canvasRoot);
+      if (parsedRoot && parsedRoot.branchIdx === idx) pState.canvasRoot = '';
+      else if (parsedRoot && parsedRoot.branchIdx > idx) {
+        const bi = parsedRoot.branchIdx - 1;
+        pState.canvasRoot = parsedRoot.rest ? `b${bi}.${parsedRoot.rest}` : `b${bi}`;
+      }
+    }
     pState.previewBranchesStale = true;
     pState.sel = { kind: 'step', step: 'decision' };
     pState.trail = null;
@@ -4830,7 +4875,17 @@ output_records = rows`
     }
     if (field === 'label' || field === 'id' || field === 'color' || field === 'enabled' || field === 'profileKey') {
       renderInspectorHead();
-      renderStep3DecisionUi();
+      const typing = (field === 'label' || field === 'id') && document.activeElement instanceof HTMLInputElement;
+      const boxEl = document.getElementById('pipeBranchesBox');
+      if (typing && boxEl && boxEl.contains(document.activeElement)) {
+        // The focused input lives inside the list box (outline view): rebuilding it would drop focus after one character,
+        // so patch only the dependent label in place.
+        const item = boxEl.querySelectorAll('.pipe-branch-list > .pipe-branch-item')[idx];
+        const badge = item?.querySelector('.pipe-branch-item-head .badge[class*="badge-"]');
+        if (badge) badge.textContent = b.label || b.id || '-';
+      } else {
+        renderStep3DecisionUi();
+      }
       if (field === 'profileKey' || field === 'color' || field === 'enabled') renderPostActionsEditor();
     }
     pState.previewBranchesStale = true;
@@ -4867,7 +4922,7 @@ output_records = rows`
     if (!b) return;
     const prev = b.condition || {};
     const existingLeaf = () => {
-      if (prev.input) return { input: prev.input, operator: prev.operator || 'eq', ...(prev.value != null ? { value: prev.value } : { stringValue: prev.stringValue ?? '' }) };
+      if (prev.input) return { input: prev.input, operator: branchLeafOperator(prev), ...(prev.value != null ? { value: prev.value } : { stringValue: prev.stringValue ?? '' }) };
       const firstChild = (prev.all || prev.any || [])[0];
       if (firstChild?.input) return cloneJson(firstChild);
       return { input: '', operator: 'eq', stringValue: '' };
@@ -4902,7 +4957,8 @@ output_records = rows`
     } else {
       leaf = b.condition;
     }
-    if (!leaf) return;
+    if (!leaf || isNestedBranchCond(leaf)) return;
+    if (!leaf.operator) leaf.operator = branchLeafOperator(leaf);
 
     if (field === 'input') {
       leaf.input = val;
@@ -5042,7 +5098,14 @@ output_records = rows`
   }
 
   function renderBranchCondLeafRowHtml(branchIdx, itemIdx, leaf, removable) {
-    const op = (leaf?.operator || (leaf?.value != null ? 'gte' : 'eq')).toLowerCase();
+    if (isNestedBranchCond(leaf)) {
+      return `
+      <div class="pipe-cond-row">
+        <div class="muted small" style="grid-column: 1 / -1;"><code>${esc(formatBranchConditionSummary(leaf))}</code> · ${esc(t('routes.nestedJsonOnly'))}</div>
+        ${removable ? `<button type="button" class="icon-btn" onclick="removePipelineBranchCondItem(${branchIdx}, ${itemIdx})" aria-label="Remove">✕</button>` : '<span></span>'}
+      </div>`;
+    }
+    const op = branchLeafOperator(leaf);
     const isNum = isNumericBranchOp(op);
     const val = isNum
       ? (leaf?.value != null ? String(leaf.value) : '')
@@ -5139,7 +5202,7 @@ output_records = rows`
     }
 
     const overrideOpen = !!(b.contextKind || b.contextTemplate);
-    const bCount = branchRecordCount(b);
+    const bCount = branchRecordCountFor(b.id) || 0;
     const branchJumpHtml = (bCount > 0 && pState.runResult?.records?.length)
       ? `<div class="pipe-insp-jump-bar">
           <span class="muted small mono">${esc(t('pipe.recordsCountUnit', { n: bCount }))}</span>
@@ -7545,7 +7608,7 @@ output_records = rows`
     const pre = btn?.closest('.pipe-guide-snip')?.querySelector('pre');
     if (!pre) return;
     navigator.clipboard?.writeText(pre.textContent || '').then(() => {
-      if (typeof showToast === 'function') showToast(t('common.copied') || 'Copied');
+      if (typeof showToast === 'function') showToast(t('toast.copied'));
     }).catch(() => {});
   }
 
@@ -8047,7 +8110,7 @@ output_records = rows`
     if (!panel || panel._jsonValue === undefined) return;
     const text = JSON.stringify(panel._jsonValue, null, 2);
     navigator.clipboard?.writeText(text).then(() => {
-      if (typeof showToast === 'function') showToast(t('common.copied') || 'Copied');
+      if (typeof showToast === 'function') showToast(t('toast.copied'));
     }).catch(() => {});
   }
 
@@ -8099,7 +8162,7 @@ output_records = rows`
     const pre = tip?.querySelector('.pipe-var-tip-pre');
     if (!pre) return;
     navigator.clipboard?.writeText(pre.textContent || '').then(() => {
-      if (typeof showToast === 'function') showToast(t('common.copied') || 'Copied');
+      if (typeof showToast === 'function') showToast(t('toast.copied'));
     }).catch(() => {});
   }
 
@@ -9511,6 +9574,7 @@ output_records = rows`
     const sched = pState.pipeline.schedule;
     const notice = [];
     if (!saved) notice.push(t('pipe.win_saveFirst'));
+    if (winTask?.state === 'invalidInterval') notice.push(t('pipe.schedInvalid'));
     if (ready && sched.enabled) notice.push(t('pipe.winDuplicate'));
     if (ready && saved) notice.push(t('pipe.winHint'));
     document.getElementById('winStatus').textContent = taskSummary(winTask);
@@ -9627,6 +9691,7 @@ output_records = rows`
       '-Action (New-ScheduledTaskAction -Execute ' + quote(exe) + ' -Argument ' + quote(args) +
         ' -WorkingDirectory ' + quote(meta.cliWorkingDirectory) + ')',
       `-Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(${minutes}) -RepetitionInterval (New-TimeSpan -Minutes ${minutes}))`,
+      '-Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 24))',
       '-Description ' + quote('Decision Studio: ' + key)
     ].join(' ');
     return { key, minutes, meta, args, exe, taskName };
@@ -9649,7 +9714,7 @@ output_records = rows`
     </TimeTrigger>
   </Triggers>
   <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
-  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy></Settings>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT24H</ExecutionTimeLimit></Settings>
   <Actions Context="Author">
     <Exec>
       <Command>${esc(exe)}</Command>
@@ -9837,7 +9902,7 @@ output_records = rows`
     el: null, mode: 'full', includeTests: true, includeSample: false, createZip: true,
     outputDir: '', outputEdited: false, analysis: null, runtime: null, analyzeError: '',
     analyzing: false, seq: 0, debounce: null, pollTimer: null, pollToken: 0,
-    key: '', wasDirty: false, job: null, jobId: null, exporting: false, observer: null, lastFocus: null
+    key: '', wasDirty: false, job: null, jobId: null, exporting: false, cancelRequested: false, cancelling: false, observer: null, lastFocus: null
   };
 
   function portableSavedKey() {
@@ -9873,7 +9938,17 @@ output_records = rows`
     portable.pollTimer = null;
   }
 
+  // Stops the server-side job (and its cleanup) when the user leaves while an export runs. Safe to call repeatedly.
+  function cancelPortableJob() {
+    if (!portable.exporting) return Promise.resolve();
+    portable.cancelRequested = true;
+    if (!portable.jobId) return Promise.resolve(); // job id not known yet: startPortableExport cancels once it arrives
+    portable.cancelling = true;
+    return api(`/api/pipelines/portable/export/${encodeURIComponent(portable.jobId)}/cancel`, { method: 'POST', body: '{}' }).catch(() => {});
+  }
+
   function closePortableModal() {
+    cancelPortableJob();
     clearTimeout(portable.debounce);
     stopPortablePolling();
     portable.seq++;
@@ -9921,6 +9996,7 @@ output_records = rows`
     // watch the class so polling never outlives the dialog.
     portable.observer = new MutationObserver(() => {
       if (el.classList.contains('hidden')) {
+        cancelPortableJob();
         clearTimeout(portable.debounce);
         stopPortablePolling();
         portable.seq++;
@@ -9939,7 +10015,8 @@ output_records = rows`
     const el = ensurePortableModal();
     Object.assign(portable, {
       mode: 'full', includeTests: true, includeSample: false, createZip: true, outputDir: '', outputEdited: false,
-      analysis: null, runtime: null, analyzeError: '', key, job: null, jobId: null, exporting: false
+      analysis: null, runtime: null, analyzeError: '', key, job: null, jobId: null, exporting: false,
+      cancelRequested: false, cancelling: false
     });
     portable.wasDirty = isPipelineDirty();
     portable.lastFocus = document.activeElement;
@@ -10098,12 +10175,15 @@ output_records = rows`
     let html = '';
     if (portable.exporting && (!j || status === 'running')) {
       const total = Number(j?.totalBytes) || 0, done = Number(j?.bytesCopied) || 0;
-      const pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : null;
+      // The zip step has no byte progress: show an indeterminate bar instead of a full one.
+      const pct = total > 0 && j?.phase !== 'zip' ? Math.min(100, Math.round(done / total * 100)) : null;
       const phaseKey = j?.phase ? 'pipe.portablePhase.' + j.phase : '';
-      const phase = !j?.phase ? t('pipe.portableStarting') : (t(phaseKey) === phaseKey ? j.phase : t(phaseKey));
+      const phase = portable.cancelling ? t('pipe.portableCancelling') : !j?.phase ? t('pipe.portableStarting') : (t(phaseKey) === phaseKey ? j.phase : t(phaseKey));
       html = `<div class="portable-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" ${pct != null ? `aria-valuenow="${pct}"` : ''}>
         <div class="portable-bar${pct == null ? ' is-indeterminate' : ''}"><span style="width:${pct == null ? 40 : pct}%"></span></div>
-        <div class="portable-progress-meta"><span>${esc(phase)}</span><span>${total > 0 ? esc(t('pipe.portableCopied', { done: portableMb(done), total: portableMb(total) })) : ''}</span></div></div>`;
+        <div class="portable-progress-meta"><span>${esc(phase)}</span><span>${total > 0 && j?.phase !== 'zip' ? esc(t('pipe.portableCopied', { done: portableMb(done), total: portableMb(total) })) : ''}</span></div></div>`;
+    } else if (status === 'cancelled') {
+      html = `<div class="portable-note" role="status"><strong>${esc(t('pipe.portableCancelled'))}</strong> ${esc(t('pipe.portableCancelledHint'))}</div>`;
     } else if (status === 'failed') {
       html = `<div class="portable-note is-err" role="alert"><strong>${esc(t('pipe.portableFailed'))}</strong> ${esc(j.error || '')}</div>`;
     } else if (status === 'completed') {
@@ -10120,12 +10200,17 @@ output_records = rows`
       if (j.zipPath) btns.push(`<button type="button" class="btn btn-default" id="portableDownload">${esc(t('pipe.portableDownload'))}</button>`);
       btns.push(`<button type="button" class="btn btn-primary" id="portableCloseBtn">${esc(t('pipe.portableClose'))}</button>`);
     } else {
-      btns.push(`<button type="button" class="btn btn-default" id="portableCloseBtn">${esc(t('pipe.portableCancel'))}</button>`);
+      // While exporting, Cancel stops the job (and removes what it wrote) but keeps the dialog so the result is visible.
+      btns.push(`<button type="button" class="btn btn-default" id="${portable.exporting ? 'portableCancelExport' : 'portableCloseBtn'}" ${portable.exporting && portable.cancelling ? 'disabled' : ''}>${esc(t('pipe.portableCancel'))}</button>`);
       const cantExport = portable.exporting || portable.analyzing || !!portable.analyzeError || !portable.analysis;
-      btns.push(`<button type="button" class="btn btn-primary" id="portableExport" ${cantExport ? 'disabled' : ''}>${esc(t(status === 'failed' ? 'pipe.portableRetry' : 'pipe.portableExportBtn'))}</button>`);
+      btns.push(`<button type="button" class="btn btn-primary" id="portableExport" ${cantExport ? 'disabled' : ''}>${esc(t(status === 'failed' || status === 'cancelled' ? 'pipe.portableRetry' : 'pipe.portableExportBtn'))}</button>`);
     }
     foot.innerHTML = btns.join('');
     foot.querySelector('#portableCloseBtn')?.addEventListener('click', closePortableModal);
+    foot.querySelector('#portableCancelExport')?.addEventListener('click', async () => {
+      await cancelPortableJob();
+      renderPortableProgress();
+    });
     foot.querySelector('#portableExport')?.addEventListener('click', startPortableExport);
     foot.querySelector('#portableReveal')?.addEventListener('click', revealPortableOutput);
     foot.querySelector('#portableDownload')?.addEventListener('click', downloadPortableZip);
@@ -10134,6 +10219,8 @@ output_records = rows`
   async function startPortableExport() {
     if (portable.exporting) return;
     portable.exporting = true;
+    portable.cancelRequested = false;
+    portable.cancelling = false;
     portable.job = null;
     renderPortableModal();
     try {
@@ -10144,6 +10231,7 @@ output_records = rows`
       });
       portable.jobId = res.jobId;
       pollPortableJob();
+      if (portable.cancelRequested) cancelPortableJob(); // the user cancelled before the job id came back
     } catch (err) {
       portable.exporting = false;
       portable.job = { status: 'failed', error: err.message || String(err) };
@@ -10167,6 +10255,7 @@ output_records = rows`
           return;
         }
         portable.exporting = false;
+        portable.cancelling = false;
         renderPortableModal();
       } catch (err) {
         if (token !== portable.pollToken) return;

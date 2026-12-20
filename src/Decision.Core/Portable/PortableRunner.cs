@@ -24,6 +24,9 @@ public sealed class PortableRunOptions
 
     /// <summary>true で承認が要る後続処理 (スクリプト・エージェント) をすべて承認して実行する。</summary>
     public bool ApproveAll { get; set; }
+
+    /// <summary>相対パスの入力を解決する基準フォルダ (run.cmd を呼んだ側のカレントディレクトリ)。空なら現在のカレントディレクトリ。</summary>
+    public string? BaseDirectory { get; set; }
 }
 
 public sealed class PortableRunOutcome
@@ -127,7 +130,7 @@ public sealed class PortableRunner : IAsyncDisposable
         }
 
         var pipeline = PipelineStore.CloneDefinition(doc.Pipeline);
-        var inputError = ApplyInput(pipeline, options.InputPaths);
+        var inputError = ApplyInput(pipeline, options.InputPaths, options.BaseDirectory);
         if (inputError is not null)
         {
             outcome.ErrorMessage = inputError;
@@ -181,11 +184,11 @@ public sealed class PortableRunner : IAsyncDisposable
     /// ファイルは、同じフォルダにあるならそのフォルダ + ファイル名だけの検索パターン (フォルダ入力のまま)、
     /// 別々のフォルダにあるときはファイル指定入力にする。失敗理由を返す (成功は null)。
     /// </summary>
-    private string? ApplyInput(PipelineDefinition pipeline, IReadOnlyList<string> inputPaths)
+    private string? ApplyInput(PipelineDefinition pipeline, IReadOnlyList<string> inputPaths, string? baseDirectory)
     {
         var input = pipeline.Input ??= new PipelineInputConfig();
         var isScript = string.Equals((input.SourceType ?? string.Empty).Trim(), "script", StringComparison.OrdinalIgnoreCase);
-        var paths = inputPaths.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => Path.GetFullPath(p.Trim().Trim('"'))).ToList();
+        var paths = inputPaths.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => ResolveInputPath(p, baseDirectory)).ToList();
 
         if (paths.Count == 0)
         {
@@ -243,6 +246,18 @@ public sealed class PortableRunner : IAsyncDisposable
         input.FolderPath = string.Empty;
         input.FilePaths = files;
         return null;
+    }
+
+    /// <summary>
+    /// 利用者が渡した入力パスを完全パスにする。相対パスは bundle ではなく呼び出し側のフォルダ (baseDirectory) 基準。
+    /// baseDirectory が空・存在しないときは現在のカレントディレクトリ。絶対パスはそのまま。
+    /// </summary>
+    public static string ResolveInputPath(string path, string? baseDirectory)
+    {
+        var trimmed = path.Trim().Trim('"');
+        if (Path.IsPathRooted(trimmed)) return Path.GetFullPath(trimmed);
+        var baseDir = string.IsNullOrWhiteSpace(baseDirectory) ? Directory.GetCurrentDirectory() : baseDirectory.Trim().Trim('"');
+        return Path.GetFullPath(trimmed, Path.GetFullPath(baseDir));
     }
 
     private string ResolveInsideBundle(string path)

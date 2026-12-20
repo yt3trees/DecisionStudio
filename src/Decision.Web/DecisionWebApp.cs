@@ -100,6 +100,7 @@ namespace Decision.Web
                 new PipelineAiRunner(builder.Configuration["ClaudePath"])));
             builder.Services.AddHostedService<PipelineSchedulerService>();
             builder.Services.AddSingleton<WindowsPipelineTasks>();
+            builder.Services.AddSingleton<IPipelineTaskCleaner>(sp => sp.GetRequiredService<WindowsPipelineTasks>());
             PortableExportEndpoints.AddServices(builder.Services);
             ChatEndpoints.AddChat(builder.Services, builder.Configuration, profilesDir);
 
@@ -140,6 +141,16 @@ namespace Decision.Web
                 ? new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory, WebRootPath = baseWebRoot }
                 : new WebApplicationOptions { Args = args };
 
+        }
+
+        /// <summary>Keys of the saved pipelines at or below a pipelines folder (captured before the folder is deleted or renamed).</summary>
+        private static List<string> PipelineKeysUnderFolder(PipelineStore store, string folderPath)
+        {
+            var folder = PipelineStore.ValidateAndNormalizeKey(folderPath);
+            return store.ListAllPipelines()
+                .Select(p => p.PipelineKey)
+                .Where(k => k.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
         private static void TryRecord(
@@ -778,12 +789,22 @@ namespace Decision.Web
                 }
             });
 
-            api.MapPost("/pipelines/move", (PipelineTransferRequest req, PipelineStore store) =>
+            api.MapPost("/pipelines/move", (PipelineTransferRequest req, PipelineStore store, IPipelineTaskCleaner cleaner) =>
             {
                 try
                 {
+                    var sourceKey = store.ResolvePipelineKey(req.SourceKey);
                     var moved = store.MovePipeline(req.SourceKey, req.TargetKey);
-                    return Results.Ok(new { document = moved, pipelines = store.ListAllPipelines(), folders = store.ListFolders() });
+                    // The old key's Windows task would otherwise keep running (and later hit a new pipeline saved at that key).
+                    var cleanup = sourceKey is not null && !string.Equals(sourceKey, moved.PipelineKey, StringComparison.OrdinalIgnoreCase)
+                        ? cleaner.RemoveForKeys([sourceKey])
+                        : PipelineTaskCleanup.None;
+                    return Results.Ok(new
+                    {
+                        document = moved, pipelines = store.ListAllPipelines(), folders = store.ListFolders(),
+                        windowsTaskRemoved = cleanup.Removed > 0,
+                        windowsTaskWarning = cleanup.Warnings.Count > 0 ? string.Join("; ", cleanup.Warnings) : null
+                    });
                 }
                 catch (Exception ex)
                 {
@@ -806,12 +827,19 @@ namespace Decision.Web
                 }
             });
 
-            api.MapPost("/pipeline-folders/rename", (FolderRenameRequest req, PipelineStore store) =>
+            api.MapPost("/pipeline-folders/rename", (FolderRenameRequest req, PipelineStore store, IPipelineTaskCleaner cleaner) =>
             {
                 try
                 {
+                    var affected = PipelineKeysUnderFolder(store, req.SourcePath);
                     var target = store.RenameFolder(req.SourcePath, req.TargetPath);
-                    return Results.Ok(new { path = target, folders = store.ListFolders(), pipelines = store.ListAllPipelines() });
+                    var cleanup = cleaner.RemoveForKeys(affected);
+                    return Results.Ok(new
+                    {
+                        path = target, folders = store.ListFolders(), pipelines = store.ListAllPipelines(),
+                        windowsTaskRemoved = cleanup.Removed > 0,
+                        windowsTaskWarning = cleanup.Warnings.Count > 0 ? string.Join("; ", cleanup.Warnings) : null
+                    });
                 }
                 catch (Exception ex)
                 {
@@ -819,13 +847,20 @@ namespace Decision.Web
                 }
             });
 
-            api.MapDelete("/pipeline-folders", (string path, bool? recursive, PipelineStore store) =>
+            api.MapDelete("/pipeline-folders", (string path, bool? recursive, PipelineStore store, IPipelineTaskCleaner cleaner) =>
             {
                 try
                 {
+                    var affected = PipelineKeysUnderFolder(store, path);
                     var deleted = store.DeleteFolder(path, recursive ?? false);
+                    var cleanup = deleted ? cleaner.RemoveForKeys(affected) : PipelineTaskCleanup.None;
                     return deleted
-                        ? Results.Ok(new { deleted = true, folders = store.ListFolders(), pipelines = store.ListAllPipelines() })
+                        ? Results.Ok(new
+                        {
+                            deleted = true, folders = store.ListFolders(), pipelines = store.ListAllPipelines(),
+                            windowsTaskRemoved = cleanup.Removed > 0,
+                            windowsTaskWarning = cleanup.Warnings.Count > 0 ? string.Join("; ", cleanup.Warnings) : null
+                        })
                         : Results.NotFound(new { error = "Folder not found." });
                 }
                 catch (Exception ex)
@@ -1042,10 +1077,19 @@ namespace Decision.Web
                 }
             });
 
-            api.MapDelete("/pipelines/{*key}", (string key, PipelineStore store) =>
+            api.MapDelete("/pipelines/{*key}", (string key, PipelineStore store, IPipelineTaskCleaner cleaner) =>
             {
-                var deleted = store.DeletePipeline(Uri.UnescapeDataString(key));
-                return deleted ? Results.Ok(new { deleted = true, pipelines = store.ListAllPipelines() }) : Results.NotFound(new { error = "Pipeline not found." });
+                var idOrKey = Uri.UnescapeDataString(key);
+                var resolved = store.ResolvePipelineKey(idOrKey);
+                var deleted = store.DeletePipeline(idOrKey);
+                if (!deleted) return Results.NotFound(new { error = "Pipeline not found." });
+                var cleanup = resolved is null ? PipelineTaskCleanup.None : cleaner.RemoveForKeys([resolved]);
+                return Results.Ok(new
+                {
+                    deleted = true, pipelines = store.ListAllPipelines(),
+                    windowsTaskRemoved = cleanup.Removed > 0,
+                    windowsTaskWarning = cleanup.Warnings.Count > 0 ? string.Join("; ", cleanup.Warnings) : null
+                });
             });
 
             api.MapGet("/pipeline-runs", (string? pipeline, int? limit, PipelineRunStore runStore) =>
