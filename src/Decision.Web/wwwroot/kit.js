@@ -38,7 +38,7 @@
     'kit.score.counts': 'PASS {p} · WARN {w} · FAIL {f}{e}',
     'kit.score.errors': ' · ERROR {n}',
     'kit.score.baseline': 'Previous',
-    'kit.score.failing': 'Failing cases',
+    'kit.score.failing': 'Failing cases · Select to see what to adjust',
     'kit.score.none': 'Every case passes.',
     'kit.cm.title': 'Expected × actual route',
     'kit.cm.expected': 'Expected ↓',
@@ -172,7 +172,7 @@
     'kit.score.counts': 'PASS {p} · WARN {w} · FAIL {f}{e}',
     'kit.score.errors': ' · ERROR {n}',
     'kit.score.baseline': '前回',
-    'kit.score.failing': '失敗したケース',
+    'kit.score.failing': '失敗したケース · 選択して見直し箇所を表示',
     'kit.score.none': 'すべてのケースが通っています。',
     'kit.cm.title': '期待ルート × 実際のルート',
     'kit.cm.expected': '期待 ↓',
@@ -748,6 +748,15 @@
     host.querySelectorAll('[data-case]').forEach(b => b.addEventListener('click', () => {
       const i = Number(b.dataset.case);
       if (typeof selectQuickCase === 'function') selectQuickCase(i);
+      if (['fail', 'error'].includes(s.cases[i]?.status)) {
+        if (state.testFilter === 'warn') setTestFilter('fail');
+        const diagnosis = $('test-diagnosis-' + i);
+        if (diagnosis) {
+          diagnosis.focus({ preventScroll: true });
+          diagnosis.scrollIntoView({ block: 'center' });
+          return;
+        }
+      }
       if (typeof focusPlayground === 'function') focusPlayground();
     }));
     if (animate) {

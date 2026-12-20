@@ -3323,9 +3323,13 @@ function editFlowSelection() {
   if (state.flowFocused) toggleFlowFocus(false);
   if (key === 'input') return focusPlayground();
   if (key === 'gate') return focusThresholdSlider();
+  focusProfileCard(key);
+}
+
+function focusProfileCard(key, selector = '[data-edit-focus]') {
   switchTab('editor');
   const card = document.getElementById(`${key[0]}-card-${key.slice(1)}`);
-  const field = card?.querySelector('[data-edit-focus]');
+  const field = card?.querySelector(selector);
   (field || card)?.scrollIntoView({ block: 'center' });
   field?.focus({ preventScroll: true });
   flashElement(card);
@@ -3436,8 +3440,73 @@ async function rerunFailedTests() {
   }
 }
 
+function testDiagnosis(tc, res) {
+  const exec = res.execution;
+  const { routes, questions } = state.doc.profile;
+  const expected = routes.findIndex(r => r.id === tc.expectedRoute);
+  const actual = routes.findIndex(r => r.id === res.actualRoute);
+  if (!exec || res.status === 'error') return esc(res.message || exec?.errorKind || 'Error');
+  if (expected < 0) return esc(t('route.undefined', { id: tc.expectedRoute }));
+  if (actual === expected && tc.minProbability == null && tc.maxProbability == null) return esc(res.message || '');
+  if (actual === expected) {
+    const bounds = [tc.minProbability ?? '−∞', tc.maxProbability ?? '∞'];
+    return esc(t('tests.bounds', { value: exec.primaryProbability ?? '—', range: bounds.join(' … ') }));
+  }
+  const diff = t('tests.diff', { expected: routeLabel(tc.expectedRoute, routes), actual: routeLabel(res.actualRoute, routes) });
+  const priority = actual >= 0 && !routes[actual].condition.isDefault &&
+    (routes[expected].condition.isDefault || actual < expected);
+  const index = priority ? actual : expected;
+  const c = routes[index].condition;
+  const names = conditionQuestions(c).map(n => n.toLowerCase());
+  const answers = exec.answers || [];
+  const used = answers.filter(a => names.includes(a.name.toLowerCase()));
+  const choice = answers.find(a => a.kind === 'choice' && a.value && !names.includes(a.name.toLowerCase()));
+  const other = answers.filter(a => !names.includes(a.name.toLowerCase()) && a.kind !== 'refused');
+  const summary = a => a.name + ' = ' + (a.kind === 'boolean' && a.probability != null
+    ? shortPercent(a.probability) : a.value ?? a.level ?? a.score ?? '—');
+  let rule = describeCondition(c, exec.threshold, exec.warnThreshold);
+  const readings = used.map(summary);
+  forEachLeafCondition(c, leaf => {
+    if (leaf.input) readings.push('input.' + leaf.input + ' = ' + (JSON.stringify(exec.inputValues?.[leaf.input]) ?? '—'));
+  });
+  let measured = readings.join(' · ');
+  let hint = t(priority ? 'tests.priority' : 'tests.checkRule');
+  if (!isCompoundCondition(c) && !c.input && used.length) {
+    const a = used[0];
+    const metric = conditionMetric(c);
+    const value = answerMetric(a, metric);
+    const target = conditionTarget(c, exec.threshold, exec.warnThreshold);
+    if (c.stringValue == null && value != null && target != null) {
+      const yesProbability = a.kind === 'boolean' && !metric;
+      const fmt = yesProbability ? shortPercent : String;
+      rule = a.name + metricSuffix(c.field) + ' ' + formatOperatorSymbol(c.operator || 'gte') + ' ' + fmt(target);
+      measured = fmt(value);
+      if (!priority && yesProbability && (c.operator || 'gte') === 'gte' && value < target) {
+        measured += ' (' + t('tests.shortfall', { gap: Number(((target - value) * 100).toFixed(4)) }) + ')';
+        if (choice) hint = t('tests.considerOr', { condition: summary(choice), route: routes[index].label });
+      }
+    }
+  }
+  return `<div class="test-diagnosis">
+    <strong>${esc(diff)}</strong>
+    <div>${esc(t(priority ? 'tests.firstRule' : 'tests.expectedRule'))} <b class="mono">${esc(rule)}</b>
+      ${measured ? ' · ' + esc(t('tests.observed')) + ' <b class="mono">' + esc(measured) + '</b>' : ''}</div>
+    ${other.length ? '<div class="muted">' + esc(t('tests.unused')) + ' ' + esc(other.map(summary).join(' · ')) + '</div>' : ''}
+    <div>${esc(hint)}</div>
+    <div><button type="button" class="btn btn-sm" onclick="focusProfileCard('r${index}', '[data-condition-mode]')">${esc(t('tests.editRule', { route: routes[index].label }))}</button>
+    ${questions.map((q, i) => names.includes(q.name.toLowerCase()) ? `<button type="button" class="btn btn-sm" onclick="focusProfileCard('q${i}')">${esc(t('tests.editQuestion', { name: q.name }))}</button>` : '').join(' ')}</div>
+  </div>`;
+}
+
 function renderTestCasesTable() {
   const tbody = document.getElementById('testCasesTbody');
+  const profile = state.doc?.profile;
+  const questions = profile?.questions || [];
+  const primary = profile?.primaryQuestion || questions.find(q => q.kind === 'boolean')?.name || questions[0]?.name;
+  const kind = questions.find(q => q.name.toLowerCase() === primary?.toLowerCase())?.kind;
+  const header = document.querySelector('#tab-tests .col-prob');
+  header.innerHTML = esc(t('tests.primary')) + '<br>' + esc(t('tests.' + (kind || 'colProb'))) +
+    '<small title="' + esc(primary || '') + '">' + esc(primary || '') + '</small>';
   const cases = state.doc?.testSuite?.cases || [];
   const routes = state.doc?.profile?.routes || [];
   const failCount = state.lastSuiteResult?.cases?.filter(item => item?.status === 'fail' || item?.status === 'error').length || 0;
@@ -3465,7 +3534,11 @@ function renderTestCasesTable() {
       || (state.testFilter === 'fail' && (status === 'fail' || status === 'error'))
       || (state.testFilter === 'warn' && status === 'warn');
     if (!matchesFilter) return '';
-    const prob = res?.execution?.primaryProbability != null ? Number(res.execution.primaryProbability).toFixed(2) : '-';
+    const value = res?.execution?.primaryProbability;
+    const score = kind === 'score' && res?.execution?.answers?.find(a => a.name.toLowerCase() === primary.toLowerCase());
+    const prob = value == null ? '—' : score && score.score == null
+      ? esc(t('tests.choice')) + ' ' + shortPercent(value)
+      : kind === 'score' ? Number(value) : shortPercent(value);
     const badgeClass = status === 'pass' ? 'badge-pass' : status === 'warn' ? 'badge-warn' : status === 'idle' ? '' : 'badge-fail';
     const actual = routes.find(r => r.id === res?.actualRoute);
     const actualLabel = esc(routeLabel(res?.actualRoute, routes));
@@ -3504,7 +3577,7 @@ function renderTestCasesTable() {
           </div>
         </td>
       </tr>
-      ${failed ? `<tr class="test-route-diff"><td colspan="7">${esc(t('tests.diff', { expected: routeLabel(tc.expectedRoute, routes), actual: routeLabel(res?.actualRoute, routes) }))}</td></tr>` : ''}
+      ${failed ? `<tr class="test-route-diff" id="test-diagnosis-${i}" tabindex="-1"><td colspan="7">${testDiagnosis(tc, res)}</td></tr>` : ''}
     `;
   }).join('');
   tbody.innerHTML = visibleRows || `<tr><td colspan="7" class="muted">${esc(t('tests.noFilterMatch'))}</td></tr>`;
@@ -4309,7 +4382,7 @@ function renderRoutesEditor() {
           </div>
           <label class="field">
             <span>${esc(t('routes.condType'))}</span>
-            <select class="input" onchange="updateRouteConditionMode(${i}, this.value)">
+            <select class="input" data-condition-mode onchange="updateRouteConditionMode(${i}, this.value)">
               <option value="threshold" ${mode === 'threshold' ? 'selected' : ''}>${esc(t('routes.modeThreshold'))}</option>
               <option value="warn" ${mode === 'warn' ? 'selected' : ''}>${esc(t('routes.modeWarn'))}</option>
               <option value="custom" ${mode === 'custom' ? 'selected' : ''}>${esc(t('routes.modeCustom'))}</option>
@@ -4326,6 +4399,7 @@ function renderRoutesEditor() {
             <select class="input" onchange="updateRouteAgentAction(${i}, this.value)">
               ${agentActionOptions(r.agentAction, t('routes.agentActionNone'))}
             </select>
+            <small class="muted">${esc(t('routes.agentActionHelp'))}</small>
           </label>
           <label class="field full memo-field">
             <span>${esc(t('memo.label'))} <span class="field-key">note</span></span>

@@ -2016,7 +2016,11 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 #tab-tests .col-id { width: 56px; }
 #tab-tests .col-route { width: 18%; }
 #tab-tests .col-expected { width: 21%; }
-#tab-tests .col-prob { width: 80px; }
+#tab-tests .gh-table th.col-prob { width: 132px; white-space: normal; overflow-wrap: anywhere; text-transform: none; }
+#tab-tests .col-prob small { display: block; font-weight: normal; }
+.test-diagnosis { display: grid; gap: 6px; color: var(--fg-default); white-space: normal; line-height: 1.55; }
+.test-diagnosis strong { color: var(--danger-fg); }
+.test-diagnosis .btn { white-space: normal; overflow-wrap: anywhere; }
 #tab-tests .col-status { width: 72px; }
 #tab-tests .col-actions { width: 100px; }
 #tab-tests .table-wrap { container-type: inline-size; }

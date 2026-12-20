@@ -1191,6 +1191,8 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>An empty escalation model, or the same model as the profile, gives the same answers twice and is flagged with a warning.</li>
         </ul>
 
+        <h3>Diagnosing failed tests</h3>
+        <p>Select a failing case to compare the expected rule with the observed answers or inspect the rule that matched first. Edit the question if the answer is wrong, or review the route condition and priority if the answer is correct. Rerun all cases. The primary question column shows the probability of Yes for a boolean, confidence in the chosen option for a choice, or the numeric score (confidence if the score is missing). A 6% chance of Yes means a 94% chance of No.</p>
         <h3>Automation vs accuracy (Tests tab)</h3>
         <p>After a test run, the Tests tab shows the "Automation vs accuracy" card. It sorts cases by first-pass decision confidence, charts the accuracy when the most confident cases are automated, and suggests a confidence cutoff for target accuracies of 100%, 95% and 90%. "Escalate below this" puts that cutoff into the STEP 4 condition.</p>
         <div class="callout callout-warn">
@@ -1198,7 +1200,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           Mock probabilities are placeholders. Measure the cutoff in Live and measure again after changing the model or the question text. With fewer than 10 labeled cases the suggestion is unstable and the card says so.
         </div>
         <h3>Agent integration (STEP 5 and each route's next action)</h3>
-        <p>For a profile that AI agents call over MCP, set the input format, input schema and the action on failure in STEP 5 of the editor, and each route's "Agent action" on the STEP 3 route cards. The result then carries the next action (<code>agentAction</code>) and input problems (<code>inputWarnings</code>), and the agent acts on them. The full flow, with diagrams, is in <a href="#mcp-agent">"Letting an agent use decisions"</a>.</p>
+        <p>For a profile that AI agents call over MCP, set the input format, input schema and the action on failure in STEP 5 of the editor, and each route's "Instruction for the caller (optional)" on the STEP 3 route cards. The result then carries the next action (<code>agentAction</code>) and input problems (<code>inputWarnings</code>), and the agent acts on them. The full flow, with diagrams, is in <a href="#mcp-agent">"Letting an agent use decisions"</a>.</p>
       </section>
 
       <!-- 07 Samples -->
@@ -1485,10 +1487,10 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <div class="grid-2">
           <div class="card">
             <h4>STEP 3 route cards</h4>
-            <p>"Agent action" picks the <code>agentAction</code> for the route (<code>proceed</code> / <code>ask_human</code> / <code>stop</code>). The description becomes the instruction the agent shows the user.</p>
+            <p>"Instruction for the caller (optional)" picks the <code>agentAction</code> for the route (<code>proceed</code> / <code>ask_human</code> / <code>stop</code>). The description becomes the instruction the agent shows the user.</p>
           </div>
           <div class="card">
-            <h4>STEP 5 Agent integration</h4>
+            <h4>STEP 5 Input format and error handling</h4>
             <p>Set the input format (<code>contextKind</code>), the input schema (<code>inputSchema</code>), and the action when the judgement fails (<code>onErrorAction</code>). "Generate from sample input" drafts the schema for you.</p>
           </div>
         </div>
