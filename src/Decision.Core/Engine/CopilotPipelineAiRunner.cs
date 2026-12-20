@@ -109,7 +109,10 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
 
     private static Regex GlobToRegex(string pattern)
     {
-        var p = pattern.Replace('\\', '/').TrimStart('.', '/');
+        // Drop a leading "./" or "/" only: ".decision-agent/..." keeps its dot.
+        var p = pattern.Replace('\\', '/');
+        while (p.StartsWith("./", StringComparison.Ordinal)) p = p[2..];
+        p = p.TrimStart('/');
         if (p.Length == 0 || p == "**") return new Regex("^.*$");
         var rx = "^" + Regex.Escape(p).Replace(@"\*\*/", "(.*/)?").Replace(@"\*\*", ".*").Replace(@"\*", "[^/]*").Replace(@"\?", "[^/]") + "$";
         return new Regex(rx, OperatingSystem.IsWindows() ? RegexOptions.IgnoreCase : RegexOptions.None);
@@ -176,6 +179,11 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
             ? $"The working directory is {workDirFull}. Always pass absolute paths inside it to file tools; a relative path such as \"out/report.md\" means {Path.Combine(workDirFull, "out", "report.md")}."
               + (string.IsNullOrWhiteSpace(request.SystemPrompt) ? string.Empty : "\n\n" + request.SystemPrompt)
             : request.SystemPrompt;
+        if (!string.IsNullOrWhiteSpace(request.OutputSchema))
+        {
+            // Copilot has no structured-output switch: ask for the shape, then extract and check the JSON below.
+            system = (string.IsNullOrWhiteSpace(system) ? string.Empty : system + "\n\n") + JsonAnswerInstruction(request.OutputSchema);
+        }
         if (!string.IsNullOrWhiteSpace(system))
         {
             create.SystemMessage = new SystemMessageConfig { Mode = SystemMessageMode.Append, Content = system };
@@ -261,6 +269,32 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
             }
 
             var (aborted, error) = await done.Task;
+
+            // With an output schema, one correction round when the reply holds no JSON that matches it.
+            string? structured = null;
+            if (!string.IsNullOrWhiteSpace(request.OutputSchema) && !aborted && error is null && !overTurns)
+            {
+                var problem = CheckJsonAnswer(lastText, request.OutputSchema, out structured);
+                if (problem is not null)
+                {
+                    done = new TaskCompletionSource<(bool Aborted, string? Error)>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    try
+                    {
+                        await session.SendAsync(new MessageOptions
+                        {
+                            Prompt = $"Your last reply cannot be used: {problem}. Reply again with only the JSON value that matches the schema, no other text."
+                        }, cancellationToken);
+                        (aborted, error) = await done.Task;
+                        problem = aborted || error is not null ? problem : CheckJsonAnswer(lastText, request.OutputSchema, out structured);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        problem = ex.Message;
+                    }
+
+                    if (problem is not null && error is null && !aborted) error = "The reply did not match the output schema: " + problem;
+                }
+            }
             sw.Stop();
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -281,9 +315,25 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
                 DurationMs = sw.ElapsedMilliseconds,
                 PermissionDenials = denials.Concat(notes).ToList(),
                 ToolCalls = toolCalls.ToList(),
+                StructuredJson = failure is null ? structured : null,
                 Command = $"copilot session (tools: {(tools.Count > 0 ? string.Join(", ", tools) : "none")})"
             };
         }
+    }
+
+    public static string JsonAnswerInstruction(string schema) =>
+        "Your final reply must be only one JSON value that matches this JSON Schema, with no explanation and no code fence:\n" + schema;
+
+    /// <summary>Finds the JSON value in a reply (bare, or inside a ```json fence) and checks it against the schema. Null when it fits.</summary>
+    public static string? CheckJsonAnswer(string reply, string schema, out string? json)
+    {
+        json = null;
+        var node = PipelineJsonOutput.Extract(reply);
+        if (node is null) return "no JSON value was found";
+        var problems = PipelineJsonOutput.Validate(schema, node);
+        if (problems.Count > 0) return string.Join("; ", problems.Take(5));
+        json = node.ToJsonString();
+        return null;
     }
 
     public async ValueTask DisposeAsync()

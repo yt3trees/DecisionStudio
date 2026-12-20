@@ -23,6 +23,9 @@ public sealed class PipelineAiRequest
     public int? MaxTurns { get; init; }
     public double? MaxBudgetUsd { get; init; }
     public int TimeoutSec { get; init; } = 120;
+
+    /// <summary>JSON Schema (as JSON text) the final answer must match. Null: free text.</summary>
+    public string? OutputSchema { get; init; }
 }
 
 public sealed class PipelineAiResult
@@ -38,6 +41,9 @@ public sealed class PipelineAiResult
     /// <summary>Tool calls the engine made, for the run log ("view ok", "create failed: ...").</summary>
     public IReadOnlyList<string> ToolCalls { get; init; } = [];
     public string? Command { get; init; }
+
+    /// <summary>The final answer as JSON text when OutputSchema was given (Claude: structured_output; Copilot: the JSON found in the reply).</summary>
+    public string? StructuredJson { get; init; }
 }
 
 /// <summary>Runs the llm and agent post-actions. Tests replace it with a fake.</summary>
@@ -108,6 +114,7 @@ public sealed class ClaudeCliPipelineAiRunner
         if (!string.IsNullOrWhiteSpace(request.Model)) { args.Add("--model"); args.Add(request.Model.Trim()); }
         if (!string.IsNullOrWhiteSpace(request.Effort) && ClaudeCliChatBackend.Efforts.Contains(request.Effort)) { args.Add("--effort"); args.Add(request.Effort); }
         if (!string.IsNullOrWhiteSpace(request.SystemPrompt)) { args.Add("--append-system-prompt"); args.Add(request.SystemPrompt); }
+        if (!string.IsNullOrWhiteSpace(request.OutputSchema)) { args.Add("--json-schema"); args.Add(request.OutputSchema); }
         return args;
     }
 
@@ -228,6 +235,9 @@ public sealed class ClaudeCliPipelineAiRunner
                 }
             }
 
+            string? structured = root.TryGetProperty("structured_output", out var so) && so.ValueKind is JsonValueKind.Object or JsonValueKind.Array
+                ? so.GetRawText()
+                : null;
             var ok = !isError && exitCode == 0 && (subtype is null || subtype == "success");
             return new PipelineAiResult
             {
@@ -239,7 +249,8 @@ public sealed class ClaudeCliPipelineAiRunner
                 SessionId = session,
                 DurationMs = durationMs,
                 PermissionDenials = denials,
-                Command = command
+                Command = command,
+                StructuredJson = structured
             };
         }
         catch (JsonException ex)

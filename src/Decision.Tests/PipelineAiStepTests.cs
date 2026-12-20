@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Decision.Core.Copilot;
 using Decision.Core.Engine;
 using Decision.Core.Models;
@@ -237,7 +238,9 @@ public sealed class PipelineAiStepTests : IDisposable
         var call = Assert.Single(runner.Calls);
         Assert.Equal(Path.GetFullPath(workDir), call.Request.WorkDirectory);
         Assert.Equal(["Read", "Glob", "Write"], call.Request.Tools);
-        Assert.Equal(["Read", "Glob", "Write(out/**)"], call.Request.AllowedTools);
+        // The tool list as written, plus write access to this run's results.json only.
+        Assert.Equal(["Read", "Glob", "Write(out/**)"], call.Request.AllowedTools.Take(3));
+        Assert.Matches(@"^Write\(\.decision-agent/\d{8}-\d{6}-report/results\.json\)$", Assert.Single(call.Request.AllowedTools.Skip(3)));
         Assert.Equal(20, call.Request.MaxTurns);
         Assert.Equal(600, call.Request.TimeoutSec);
         Assert.Contains("unattended", call.Request.SystemPrompt);
@@ -405,5 +408,151 @@ public sealed class PipelineAiStepTests : IDisposable
             var report = run.PostActionResults.Single(p => p.ActionId == "blocked-report");
             Assert.True(report.Status is "pending_approval" or "skipped", report.Status);
         }
+    }
+
+    private static JsonObject Schema(string json) => (JsonObject)JsonNode.Parse(json)!;
+
+    private const string VerdictSchema = """{"type":"object","required":["severity","comment"],"properties":{"severity":{"type":"string","enum":["low","high"]},"comment":{"type":"string"},"score":{"type":"integer"}},"additionalProperties":false}""";
+
+    [Fact]
+    public async Task LlmPerItem_WithOutputSchema_SendsTheSchemaAndSpreadsTheAnswerIntoFields()
+    {
+        var (service, runner) = CreateService();
+        runner.Respond = r => new PipelineAiResult { Success = true, Text = "ignored", StructuredJson = """{"severity":"high","comment":"stop","score":3}""" };
+        var action = LlmPerItem();
+        action.Llm!.OutputField = null;
+        action.Llm.OutputSchema = Schema(VerdictSchema);
+        var run = await service.ExecutePipelineAsync(new PipelineRunRequest { PipelineKey = "ai", Pipeline = Pipeline(action), Mode = "live", AutoRunPostActions = true });
+
+        var call = Assert.Single(runner.Calls);
+        Assert.Equal(JsonNode.Parse(VerdictSchema)!.ToJsonString(), call.Request.OutputSchema);
+        Assert.True(call.Request.MaxTurns >= 2, "Claude Code answers --json-schema through an extra turn");
+        var blocked = run.Records.Single(r => r.Execution?.Route == "block");
+        Assert.Equal("high", blocked.Fields["severity"]);
+        Assert.Equal("stop", blocked.Fields["comment"]);
+        Assert.Equal(3L, blocked.Fields["score"]);
+        Assert.False(blocked.Fields.ContainsKey("llmOutput"), "with a schema and no outputField only the properties are written");
+        Assert.Contains("severity", run.Columns);
+        Assert.Equal("ok", run.PostActionResults.Single().Status);
+    }
+
+    [Fact]
+    public async Task LlmPerItem_AnswerThatBreaksTheSchema_IsAnError_AndCopilotTextJsonIsAccepted()
+    {
+        var (service, runner) = CreateService();
+        runner.Respond = r => new PipelineAiResult { Success = true, Text = """{"severity":"medium","comment":"x"}""" };
+        var action = LlmPerItem();
+        action.Llm!.OutputSchema = Schema(VerdictSchema);
+        var bad = await service.ExecutePipelineAsync(new PipelineRunRequest { PipelineKey = "ai", Pipeline = Pipeline(action), Mode = "live", AutoRunPostActions = true });
+        var pr = bad.PostActionResults.Single();
+        Assert.Equal("error", pr.Status);
+        Assert.Contains("output schema", pr.ErrorMessage);
+
+        // No structured_output (Copilot): the JSON inside the reply text is used.
+        runner.Respond = r => new PipelineAiResult { Success = true, Text = "Here you go:\n```json\n{\"severity\":\"low\",\"comment\":\"fine\"}\n```" };
+        var ok = await service.ExecutePipelineAsync(new PipelineRunRequest { PipelineKey = "ai", Pipeline = Pipeline(action), Mode = "live", AutoRunPostActions = true });
+        var blocked = ok.Records.Single(r => r.Execution?.Route == "block");
+        Assert.Equal("low", blocked.Fields["severity"]);
+        Assert.Equal("""{"severity":"low","comment":"fine"}""", blocked.Fields["aiComment"]);
+    }
+
+    [Fact]
+    public async Task LlmPerItem_WithSchemaInMockMode_FillsPlaceholderFieldsOfTheDeclaredShape()
+    {
+        var (service, runner) = CreateService();
+        var action = LlmPerItem();
+        action.Llm!.MockOutput = null;
+        action.Llm.OutputField = null;
+        action.Llm.OutputSchema = Schema(VerdictSchema);
+        var run = await service.ExecutePipelineAsync(new PipelineRunRequest { PipelineKey = "ai", Pipeline = Pipeline(action), Mode = "mock", AutoRunPostActions = true });
+        var blocked = run.Records.Single(r => r.Execution?.Route == "block");
+        Assert.Equal("low", blocked.Fields["severity"]);
+        Assert.Equal("[mock] comment", blocked.Fields["comment"]);
+        Assert.Equal(0L, blocked.Fields["score"]);
+        Assert.Empty(runner.Calls);
+    }
+
+    [Fact]
+    public async Task Agent_FinalReplyGoesToOutputField_SchemaFieldsToEveryRecord_AndResultsJsonPerRecord()
+    {
+        var (service, runner) = CreateService();
+        var workDir = Path.Combine(_tempDir, "workspace");
+        var action = AgentAction(workDir);
+        action.Agent!.OutputSchema = Schema("""{"type":"object","properties":{"reportPath":{"type":"string"}},"required":["reportPath"]}""");
+        runner.Respond = r =>
+        {
+            // The agent writes per-record results where the system prompt tells it to.
+            var rel = System.Text.RegularExpressions.Regex.Match(r.SystemPrompt!, @"write (\S+results\.json)").Groups[1].Value;
+            File.WriteAllText(Path.Combine(r.WorkDirectory, rel), """[{"_recordId":"__ID__","policy":"P-2","fixed":true},{"_recordId":"nope","policy":"x"}]""".Replace("__ID__", RecordIdFromRecordsFile(r.WorkDirectory, rel)));
+            return new PipelineAiResult { Success = true, Text = "done", StructuredJson = """{"reportPath":"out/report.md"}""" };
+        };
+        var pending = await service.ExecutePipelineAsync(new PipelineRunRequest { PipelineKey = "ai", Pipeline = Pipeline(action), Mode = "mock", AutoRunPostActions = true });
+        var (res, _, _) = await service.ExecutePostActionAsync(new PipelinePostActionExecuteRequest { Action = action, Records = pending.Records, Mode = "live" });
+
+        Assert.Equal("ok", res.Status);
+        Assert.Equal("agentOutput", res.OutputField);
+        Assert.Contains(res.Logs, l => l.Contains("results.json merged into 1 record"));
+        var blocked = pending.Records.Single(r => r.Execution?.Route == "block");
+        Assert.Equal("""{"reportPath":"out/report.md"}""", blocked.Fields["agentOutput"]);
+        Assert.Equal("out/report.md", blocked.Fields["reportPath"]);
+        Assert.Equal("P-2", blocked.Fields["policy"]);
+        Assert.Equal(true, blocked.Fields["fixed"]);
+    }
+
+    private static string RecordIdFromRecordsFile(string workDir, string resultsRel)
+    {
+        var recordsFile = Path.Combine(workDir, Path.GetDirectoryName(resultsRel)!, "records.json");
+        using var doc = JsonDocument.Parse(File.ReadAllText(recordsFile));
+        return doc.RootElement[0].GetProperty("_recordId").GetString()!;
+    }
+
+    [Fact]
+    public async Task Agent_InMockMode_WritesMockTextToOutputField_SoNestedStepsCanUseIt()
+    {
+        var (service, _) = CreateService();
+        var action = AgentAction(Path.Combine(_tempDir, "ws"));
+        action.RequireConfirmation = false;
+        action.Agent!.OutputField = "report";
+        var run = await service.ExecutePipelineAsync(new PipelineRunRequest { PipelineKey = "ai", Pipeline = Pipeline(action), Mode = "mock", AutoRunPostActions = true });
+        var blocked = run.Records.Single(r => r.Execution?.Route == "block");
+        Assert.Equal("[mock] 1 record(s)", blocked.Fields["report"]);
+        Assert.Contains("report", run.Columns);
+    }
+
+    [Fact]
+    public void CopilotPathCheck_KeepsTheDotOfHiddenFolders()
+    {
+        var root = Path.Combine(_tempDir, "ws");
+        var results = ".decision-agent/20261220-120000-report/results.json";
+        Assert.True(CopilotPipelineAiRunner.IsAllowedPath(root, Path.Combine(root, ".decision-agent", "20261220-120000-report", "results.json"), [results]));
+        Assert.False(CopilotPipelineAiRunner.IsAllowedPath(root, Path.Combine(root, "decision-agent", "20261220-120000-report", "results.json"), [results]));
+        Assert.True(CopilotPipelineAiRunner.IsAllowedPath(root, Path.Combine(root, "out", "a.md"), ["./out/**"]));
+    }
+
+    [Fact]
+    public void AllowedTools_AllOrStar_MeansEveryFileTool_AndStillRefusesCommands()
+    {
+        var (tools, allowed, blocked) = PipelineExecutionService.SplitAgentTools(["all", "Bash"]);
+        Assert.Equal(["Read", "Glob", "Grep", "Write", "Edit"], tools);
+        Assert.Equal(["Read", "Glob", "Grep", "Write", "Edit"], allowed);
+        Assert.Equal(["Bash"], blocked);
+        Assert.Equal(tools, PipelineExecutionService.SplitAgentTools(["*"]).Tools);
+    }
+
+    [Fact]
+    public void JsonOutput_ExtractsFencedJson_AndValidationWarnsAboutBadSchemas()
+    {
+        Assert.Equal("""{"a":1}""", PipelineJsonOutput.Extract("text ```json\n{\"a\":1}\n``` more")!.ToJsonString());
+        Assert.Equal("""{"a":1}""", PipelineJsonOutput.Extract("Sure! {\"a\":1} done")!.ToJsonString());
+        Assert.Null(PipelineJsonOutput.Extract("no json here"));
+        Assert.Equal("""{"color":"blue"}""", ClaudeCliPipelineAiRunner.Parse("""{"result":"x","structured_output":{"color":"blue"},"is_error":false,"subtype":"success"}""", "", 0, 1).StructuredJson);
+        Assert.Contains("--json-schema", ClaudeCliPipelineAiRunner.BuildArguments(new PipelineAiRequest { Prompt = "p", WorkDirectory = ".", OutputSchema = "{}" }));
+
+        var (service, _) = CreateService();
+        var action = LlmPerItem();
+        action.Llm!.OutputSchema = Schema("""{"type":"objekt","properties":{"_hidden":{"type":"string"}}}""");
+        var warnings = service.ValidatePipeline(Pipeline(action));
+        Assert.Contains(warnings, w => w.Contains("llm.outputSchema") && w.Contains("objekt"));
+        Assert.Contains(warnings, w => w.Contains("'_hidden'"));
     }
 }

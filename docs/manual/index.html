@@ -1885,6 +1885,19 @@ dotnet test DecisionStudio.slnx</pre>
           <li><strong>体験サンプル</strong>: <code>Sample/multi-branch-triage-sample</code> を開いて「入力プレビュー」→「実行」を押すと、機械分岐・AI スキップ・複数プロファイル判定・全件集計を一通り確認できます。</li>
         </ul>
 
+        <h3>後続処理で LLM やエージェントを使う (Claude Code / GitHub Copilot)</h3>
+        <p>後続処理には、スクリプトとプロファイル連携のほかに「LLM 文章生成」と「AI エージェント」を追加できます。ルートのレーンで <code>+ LLM</code> / <code>+ Agent</code> を押すか、処理の種類を切り替えます。どちらもエンジンに Claude Code (Claude Code CLI) か GitHub Copilot (Copilot SDK) を選べ、モデルは AI チャットと同じ一覧から選びます。文章やファイルを作るだけで、ルートは決めません。LLM の出力で分岐させたいときは、その項目を読むプロファイルを連携で挟みます。</p>
+        <ul>
+          <li><strong>LLM 文章生成 (<code>actionType: "llm"</code>)</strong>: ツールを使わない単発の生成です。「レコードごと」はレコード 1 件ずつ呼び、結果をレコードの項目 (<code>llm.outputField</code>、既定 <code>llmOutput</code>) に書きます。この項目は結果テーブルの列になり、後続のスクリプトや出力ファイルからも使えます。「全体で 1 回」は対象レコード全体を <code>{{_records}}</code> として渡し、要約などを後続処理の結果欄に出します。</li>
+          <li><strong>AI エージェント (<code>actionType: "agent"</code>)</strong>: 対象レコード全体に対して 1 回動きます。レコードは作業フォルダ内の実行フォルダに <code>records.json</code> として置かれ、タスクから <code>{{_recordsFile}}</code> で参照します。作業フォルダは候補から選ぶか入力し (デスクトップ版はフォルダ選択ボタンも使えます)、相対パスは <code>pipelines/</code> を置いたフォルダが起点です。</li>
+          <li><strong>許可するツール</strong>: 「読む」「ファイルを探す」「文字列検索」「ファイル作成」「ファイル編集」をチェックで選びます。「書き込める場所」に <code>out/**</code> のように書くと、書き込みをその範囲に絞れます。「すべて」(JSON では <code>"all"</code>) は作業フォルダ内のファイル操作をすべて許可します。シェル・Web・MCP はどの設定でも使えません。</li>
+          <li><strong>承認</strong>: エージェントは既定で「実行前に確認する」がオンで、承認するまで <code>承認待ち</code> で止まります。定期実行の自動許可はスクリプトだけが対象で、エージェントは定期実行でも承認待ちになります。</li>
+          <li><strong>プロンプト / タスクの編集</strong>: 拡大ボタンで大きなエディタが開きます。「クリックで挿入」の変数ボタンか、<code>{{</code> と入力したときの補完で変数を入れられます (レコードの項目、<code>_routeLabel</code> などの判定結果、<code>{{_json}}</code>、エージェントでは <code>{{_recordsFile}}</code>・<code>{{_resultsFile}}</code>・<code>{{_count}}</code> など)。</li>
+          <li><strong>JSON で返させる (<code>outputSchema</code>)</strong>: 「JSON で返させる」をオンにして項目名・型・説明を並べると、その形の JSON で答えさせます。Claude Code は <code>--json-schema</code> で強制し、GitHub Copilot は回答を検証して合わなければ 1 回だけ再依頼します。各項目はレコードの項目になり、後続処理から <code>{{項目}}</code> や <code>$Record.項目</code> でそのまま使えます。選択肢 (<code>enum</code>) や入れ子は「JSON Schema で編集」から書けます。Mock モードで Mock 出力が空なら、項目に合わせた仮の JSON が入ります。</li>
+          <li><strong>エージェントの結果の受け取り方</strong>: 最終回答は対象レコード全件の「最終回答を入れる項目」(<code>agent.outputField</code>、既定 <code>agentOutput</code>) に入ります。JSON で返させれば、その各項目も全件に入ります。レコードごとに違う結果がほしいときは、タスクで <code>{{_resultsFile}}</code> に <code>_recordId</code> 付きの JSON 配列を書かせると、実行後に該当レコードの項目へ取り込まれます。同じルートでエージェントの次に置いた処理は、承認して実行した後にこれらの項目を読めます。</li>
+          <li><strong>体験サンプル</strong>: <code>Sample/ai/llm-review-comment-sample</code> (LLM のコメントと JSON 出力) と <code>Sample/ai/agent-blocked-report-sample</code> (エージェントの報告書作成と結果の取り込み) を Mock で実行すると、エンジンを呼ばずに流れを確かめられます。Live では Claude Code または GitHub Copilot の利用枠を使います。</li>
+        </ul>
+
         <h3>結果ドロワー (ストリーミング実行・テーブル / ボード・ヒストグラム)</h3>
         <p>画面下部の結果ドロワーには「入力プレビュー」「判定結果」「後続処理」「実行ログ」の 4 タブがあります。Live 実行前には対象件数と見積もりを表示し、実行中は <code>/api/pipelines/run-stream</code> によるストリーミングで結果がリアルタイムに積み上がります。</p>
         <ul>

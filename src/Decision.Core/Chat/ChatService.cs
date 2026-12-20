@@ -531,6 +531,11 @@ public sealed class ChatService
              Claude Code / GitHub Copilot agent step use actionType "agent" (agent.task, agent.workDirectory,
              agent.allowedTools, requireConfirmation true). Pick llm.engine / agent.engine "claude" or "copilot" as the
              user asks (see pipelineSchema.preprocessConventions.aiPostActions). They never decide routes.
+             When later steps need the answer as data, give llm / agent an outputSchema (JSON Schema object): every
+             top-level property becomes a record field that nested post-actions and the results table can read. An
+             agent's final reply lands in agent.outputField (default agentOutput) on every matching record, and the
+             agent can return per-record fields by writing {{_resultsFile}} (array with _recordId). allowedTools:
+             "all" means every file tool inside the work folder; Write(out/**) limits where it may write.
           3. Hand it over with propose_decision_pipeline once, with a short summary.
           Keep pipeline.id equal to the last segment of pipelineKey.
           If a script uses a PowerShell module (e.g. ImportExcel) or a Python package (e.g. openpyxl), check it with

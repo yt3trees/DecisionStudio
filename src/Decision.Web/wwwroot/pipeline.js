@@ -2988,6 +2988,375 @@ output_records = rows`
     updatePipelineDirtyUi();
   }
 
+  // ---- llm / agent editors: model list, JSON output, tools, work folder, prompt variables ----
+
+  const aiModelCache = {};
+
+  /** The engine's model list, shared with the AI chat (/api/chat/models). Re-renders once it arrives. */
+  function aiModelsFor(engine) {
+    const e = engine || 'claude';
+    if (aiModelCache[e]) return Array.isArray(aiModelCache[e]) ? aiModelCache[e] : [];
+    aiModelCache[e] = 'loading';
+    fetch(`/api/chat/models?backend=${encodeURIComponent(e)}`)
+      .then(r => (r.ok ? r.json() : []))
+      .catch(() => [])
+      .then(list => {
+        aiModelCache[e] = Array.isArray(list) ? list : [];
+        renderPostActionsEditor();
+      });
+    return [];
+  }
+
+  function aiModelSelectHtml(group, c, p) {
+    const models = aiModelsFor(c.engine).filter(m => m.id && m.id !== 'auto');
+    const cur = c.model || '';
+    const opts = [`<option value="">${esc(t('pipe.aiModelDefault'))}</option>`]
+      .concat(models.map(m => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.name && m.name !== m.id ? `${m.name} (${m.id})` : m.id)}</option>`));
+    if (cur && !models.some(m => m.id === cur)) opts.push(`<option value="${esc(cur)}" selected>${esc(cur)}</option>`);
+    return `<select class="input input-sm" data-ai-model="${group}" aria-label="${esc(t('pipe.aiModel'))}" onchange="updatePostActionAiField('${p}', '${group}', 'model', this.value)">${opts.join('')}</select>`;
+  }
+
+  /** Variables a prompt (llm) or task (agent) can use, as {token, tip, cls}. */
+  function aiTemplateVars(act, path) {
+    const v = (name, tip, cls) => ({ token: `{{${name}}}`, name, tip, cls });
+    if (act?.actionType === 'agent') {
+      return ['_recordsFile', '_resultsFile', '_runDir', '_workDir', '_count'].map(n => v(n, t('pipe.aiVar' + n), 'is-root'));
+    }
+    if (act?.executionMode !== 'per-item') {
+      return ['_records', '_count'].map(n => v(n, t('pipe.aiVar' + n), 'is-root'));
+    }
+    // This step's own outputs are not inputs yet.
+    const own = new Set([act.llm?.outputField || 'llmOutput', ...Object.keys(act.llm?.outputSchema?.properties || {})].map(x => x.toLowerCase()));
+    const fields = inferUpstreamRecordFields().fields.filter(f => !own.has(f.toLowerCase())).slice(0, 16).map(f => v(f, t('pipe.varDescUpstreamItem'), 'is-upstream'));
+    const decision = ['_routeLabel', '_route', '_primaryProbability', '_source', '_answers'].map(n => v(n, t('pipe.varDesc_' + n), 'is-decision'));
+    const whole = [v('_json', t('pipe.aiVar_json'), 'is-root')];
+    const chain = pathDepth(path) > 1 ? ['_chainedRoute', '_chainedRouteLabel'].map(n => v(n, t('pipe.varDesc_' + n), 'is-chain')) : [];
+    return [...whole, ...fields, ...decision, ...chain];
+  }
+
+  function aiVarChipsHtml(act, path, onclickFor) {
+    return `<div class="pipe-var-bar pipe-ai-vars"><div class="pipe-var-row">
+      <span class="pipe-var-label">${esc(t('pipe.varInsertLabel'))}</span>
+      ${aiTemplateVars(act, path).map(x => `<button type="button" class="pipe-field-chip ${x.cls}" title="${esc(x.tip || x.token)}" onclick="${onclickFor(x.token)}">${esc(x.token)}</button>`).join('')}
+      <span class="pipe-var-slash-hint">${esc(t('pipe.aiTplHint'))}</span>
+    </div></div>`;
+  }
+
+  /** Prompt / task: chips, an expand button, and a textarea with {{ completion. */
+  function aiTemplateFieldHtml(act, safePath, group, field, labelKey, rows) {
+    const p = jsAttr(safePath);
+    const kind = group === 'llm' ? 'llm-prompt' : 'agent-task';
+    const value = act[group]?.[field] || '';
+    return `
+      <div class="field">
+        <div class="pipe-ai-field-head">
+          <span>${esc(t(labelKey))} <span class="field-key">${group}.${field}</span></span>
+          <button class="pipe-expand-btn pipe-expand-btn-xs" type="button" data-ai-expand="${kind}" onclick="openCodeEditorModal('${kind}', '${p}')" title="${esc(t('pipe.expandEditor'))}" aria-label="${esc(t('pipe.expandEditor'))}">
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 3.5h4v4M16.5 3.5l-5 5M7.5 16.5h-4v-4M3.5 16.5l5-5"></path></svg>
+          </button>
+        </div>
+        ${aiVarChipsHtml(act, safePath, tok => `insertAiTemplateToken('${p}', '${group}', '${field}', '${esc(tok).replace(/'/g, "\\'")}')`)}
+        <textarea class="code-textarea pipe-ai-prompt" rows="${rows}" spellcheck="false" data-ai-tpl-path="${esc(safePath)}" data-ai-tpl-field="${group}.${field}" oninput="updatePostActionAiField('${p}', '${group}', '${field}', this.value)">${esc(value)}</textarea>
+      </div>`;
+  }
+
+  function insertAiTemplateToken(path, group, field, token) {
+    const ta = [...document.querySelectorAll('textarea[data-ai-tpl-path]')]
+      .find(el => el.dataset.aiTplPath === path && el.dataset.aiTplField === `${group}.${field}` && el.offsetParent);
+    if (ta) insertTextAtCursor(ta, token);
+  }
+
+  // JSON output (outputSchema): a field table for the common case, raw JSON for the rest.
+  const AI_SCHEMA_TYPES = ['string', 'number', 'integer', 'boolean', 'array', 'object'];
+
+  function aiSchemaHtml(act, safePath, group) {
+    const c = act[group] || {};
+    const p = jsAttr(safePath);
+    const sch = c.outputSchema;
+    const props = Object.entries(sch?.properties || {});
+    const required = new Set(sch?.required || []);
+    return `
+      <div class="pipe-ai-schema" data-ai-schema="${group}">
+        <label class="checkbox-inline">
+          <input type="checkbox" data-ai-json="${group}" ${sch ? 'checked' : ''} onchange="toggleAiOutputSchema('${p}', '${group}', this.checked)" />
+          <span>${esc(t('pipe.aiJsonOutput'))} <span class="field-key">${group}.outputSchema</span></span>
+        </label>
+        <div class="muted small pipe-ai-hint">${esc(t(group === 'agent' ? 'pipe.aiJsonHintAgent' : 'pipe.aiJsonHint'))}</div>
+        ${sch ? `
+          <div class="pipe-ai-schema-rows">
+            ${props.map(([name, def], i) => {
+              const type = Array.isArray(def?.type) ? def.type.find(x => x !== 'null') : (def?.type || 'string');
+              return `<div class="pipe-ai-schema-row" data-ai-schema-row="${i}">
+                <input class="input input-sm mono" value="${esc(name)}" aria-label="${esc(t('pipe.aiSchemaName'))}" placeholder="${esc(t('pipe.aiSchemaName'))}" onchange="updateAiSchemaField('${p}', '${group}', ${i}, 'name', this.value)" />
+                <select class="input input-sm" aria-label="${esc(t('pipe.aiSchemaType'))}" onchange="updateAiSchemaField('${p}', '${group}', ${i}, 'type', this.value)">
+                  ${AI_SCHEMA_TYPES.map(x => `<option value="${x}" ${x === type ? 'selected' : ''}>${esc(t('pipe.aiType_' + x))}</option>`).join('')}
+                </select>
+                <input class="input input-sm" value="${esc(def?.description || '')}" aria-label="${esc(t('pipe.aiSchemaDesc'))}" placeholder="${esc(t('pipe.aiSchemaDesc'))}" oninput="updateAiSchemaField('${p}', '${group}', ${i}, 'description', this.value)" />
+                <label class="checkbox-inline small" title="${esc(t('pipe.aiSchemaRequired'))}"><input type="checkbox" ${required.has(name) ? 'checked' : ''} onchange="updateAiSchemaField('${p}', '${group}', ${i}, 'required', this.checked)" /> ${esc(t('pipe.aiSchemaRequiredShort'))}</label>
+                <button class="icon-btn" type="button" aria-label="${esc(t('pipe.aiSchemaRemove'))}" onclick="removeAiSchemaField('${p}', '${group}', ${i})">✕</button>
+              </div>`;
+            }).join('')}
+            <button class="btn btn-default btn-sm" type="button" onclick="addAiSchemaField('${p}', '${group}')">${esc(t('pipe.aiSchemaAdd'))}</button>
+          </div>
+          <details class="pipe-ai-schema-json">
+            <summary class="muted small">${esc(t('pipe.aiSchemaJson'))}</summary>
+            <textarea class="code-textarea" rows="8" spellcheck="false" data-ai-schema-json="${group}" onchange="updateAiOutputSchemaJson('${p}', '${group}', this)">${esc(JSON.stringify(sch, null, 2))}</textarea>
+            <div class="small pipe-ai-schema-error hidden" style="color:var(--danger-fg);"></div>
+          </details>` : ''}
+      </div>`;
+  }
+
+  function setAiSchema(path, group, schema) {
+    const act = getActionByPath(path);
+    if (!act) return;
+    act[group] = act[group] || {};
+    if (schema) act[group].outputSchema = schema;
+    else delete act[group].outputSchema;
+    renderPostActionsEditor();
+    renderPipelineCanvas();
+    updateStepperBadges();
+    updatePipelineDirtyUi();
+  }
+
+  function toggleAiOutputSchema(path, group, on) {
+    const first = group === 'agent' ? 'summary' : 'comment';
+    setAiSchema(path, group, on
+      ? { type: 'object', properties: { [first]: { type: 'string' } }, required: [first], additionalProperties: false }
+      : null);
+  }
+
+  function currentAiSchema(path, group) {
+    const sch = getActionByPath(path)?.[group]?.outputSchema;
+    return sch ? cloneJson(sch) : null;
+  }
+
+  function updateAiSchemaField(path, group, idx, key, value) {
+    const sch = currentAiSchema(path, group);
+    if (!sch) return;
+    const entries = Object.entries(sch.properties || {});
+    if (!entries[idx]) return;
+    const [name, def] = entries[idx];
+    let required = new Set(sch.required || []);
+    if (key === 'name') {
+      const nn = String(value || '').trim();
+      if (!nn || nn === name || entries.some(([n]) => n === nn)) { renderPostActionsEditor(); return; }
+      entries[idx] = [nn, def];
+      if (required.delete(name)) required.add(nn);
+    } else if (key === 'type') {
+      const d = { ...def, type: value };
+      if (value !== 'array') delete d.items; else d.items = d.items || { type: 'string' };
+      if (value !== 'object') delete d.properties;
+      entries[idx] = [name, d];
+    } else if (key === 'description') {
+      const d = { ...def };
+      if (value) d.description = value; else delete d.description;
+      entries[idx] = [name, d];
+    } else if (key === 'required') {
+      if (value) required.add(name); else required.delete(name);
+    }
+    sch.properties = Object.fromEntries(entries);
+    sch.required = Object.keys(sch.properties).filter(n => required.has(n));
+    if (key === 'description') {
+      // Typing: keep focus, update the model only.
+      const act = getActionByPath(path);
+      act[group].outputSchema = sch;
+      const raw = document.querySelector(`textarea[data-ai-schema-json="${group}"]`);
+      if (raw && document.activeElement !== raw) raw.value = JSON.stringify(sch, null, 2);
+      updatePipelineDirtyUi();
+      return;
+    }
+    setAiSchema(path, group, sch);
+  }
+
+  function addAiSchemaField(path, group) {
+    const sch = currentAiSchema(path, group) || { type: 'object', properties: {}, required: [], additionalProperties: false };
+    sch.properties = sch.properties || {};
+    let n = 1;
+    while (sch.properties[`field${n}`]) n++;
+    sch.properties[`field${n}`] = { type: 'string' };
+    sch.required = [...(sch.required || []), `field${n}`];
+    setAiSchema(path, group, sch);
+  }
+
+  function removeAiSchemaField(path, group, idx) {
+    const sch = currentAiSchema(path, group);
+    if (!sch) return;
+    const name = Object.keys(sch.properties || {})[idx];
+    if (!name) return;
+    delete sch.properties[name];
+    sch.required = (sch.required || []).filter(r => r !== name);
+    setAiSchema(path, group, sch);
+  }
+
+  function updateAiOutputSchemaJson(path, group, el) {
+    const errEl = el.parentElement?.querySelector('.pipe-ai-schema-error');
+    try {
+      const parsed = JSON.parse(el.value);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(t('pipe.aiSchemaNotObject'));
+      errEl?.classList.add('hidden');
+      setAiSchema(path, group, parsed);
+    } catch (e) {
+      if (errEl) {
+        errEl.textContent = e.message;
+        errEl.classList.remove('hidden');
+      }
+    }
+  }
+
+  // Allowed tools as checkboxes. "all" = every file tool; Write / Edit may be limited to a path pattern.
+  const AGENT_TOOL_CHOICES = ['Read', 'Glob', 'Grep', 'Write', 'Edit'];
+
+  function parseAgentTools(list) {
+    const st = { all: false, names: new Set(), pattern: '', other: [] };
+    (list || []).forEach(raw => {
+      const r = String(raw || '').trim();
+      if (!r) return;
+      if (r === '*' || r.toLowerCase() === 'all') { st.all = true; return; }
+      const m = /^([A-Za-z_]\w*)(?:\((.*)\))?$/.exec(r);
+      const name = m?.[1] || r;
+      if (AGENT_TOOL_CHOICES.includes(name)) {
+        st.names.add(name);
+        if (m?.[2] && (name === 'Write' || name === 'Edit')) st.pattern = st.pattern || m[2];
+      } else {
+        st.other.push(r);
+      }
+    });
+    return st;
+  }
+
+  function buildAgentTools(st) {
+    if (st.all) return ['all', ...st.other];
+    const out = AGENT_TOOL_CHOICES.filter(n => st.names.has(n))
+      .map(n => ((n === 'Write' || n === 'Edit') && st.pattern ? `${n}(${st.pattern})` : n));
+    return [...out, ...st.other];
+  }
+
+  function setAgentTool(path, name, on) {
+    const act = getActionByPath(path);
+    if (!act) return;
+    const st = parseAgentTools(act.agent?.allowedTools);
+    if (name === 'all') {
+      st.all = !!on;
+      // Leaving "all" falls back to read-only tools instead of none.
+      if (!on && st.names.size === 0) ['Read', 'Glob', 'Grep'].forEach(n => st.names.add(n));
+    }
+    else if (on) st.names.add(name);
+    else st.names.delete(name);
+    updatePostActionAiField(path, 'agent', 'allowedTools', buildAgentTools(st), true);
+  }
+
+  function setAgentWritePattern(path, pattern) {
+    const act = getActionByPath(path);
+    if (!act) return;
+    const st = parseAgentTools(act.agent?.allowedTools);
+    st.pattern = String(pattern || '').trim();
+    updatePostActionAiField(path, 'agent', 'allowedTools', buildAgentTools(st), true);
+  }
+
+  function agentToolsHtml(c, p) {
+    const st = parseAgentTools(c.allowedTools);
+    const writes = st.all || st.names.has('Write') || st.names.has('Edit');
+    return `
+      <div class="field pipe-agent-tools">
+        <span>${esc(t('pipe.agentTools'))} <span class="field-key">agent.allowedTools</span></span>
+        <div class="pipe-agent-tool-row">
+          <label class="checkbox-inline"><input type="checkbox" data-agent-tool="all" ${st.all ? 'checked' : ''} onchange="setAgentTool('${p}', 'all', this.checked)" /> <strong>${esc(t('pipe.agentToolAll'))}</strong></label>
+          ${AGENT_TOOL_CHOICES.map(n => `<label class="checkbox-inline" title="${esc(t('pipe.agentTool' + n))}"><input type="checkbox" data-agent-tool="${n}" ${st.all || st.names.has(n) ? 'checked' : ''} ${st.all ? 'disabled' : ''} onchange="setAgentTool('${p}', '${n}', this.checked)" /> ${esc(t('pipe.agentTool' + n))}</label>`).join('')}
+        </div>
+        ${writes && !st.all ? `<label class="pipe-ai-inline pipe-agent-write">
+          <span class="muted small">${esc(t('pipe.agentWritePattern'))}</span>
+          <input class="input input-sm mono" data-agent-write-pattern value="${esc(st.pattern)}" placeholder="${esc(t('pipe.agentWritePatternPh'))}" onchange="setAgentWritePattern('${p}', this.value)" />
+        </label>` : ''}
+        <span class="muted small">${esc(t(st.all ? 'pipe.agentToolAllHint' : 'pipe.agentToolsHint'))}</span>
+        ${st.other.length ? `<span class="small" style="color:var(--warn-fg);">${esc(t('pipe.agentToolsOther', { list: st.other.join(', ') }))}</span>` : ''}
+        <span class="muted small mono" data-agent-tools-raw>${esc((c.allowedTools || []).join(', ') || '-')}</span>
+      </div>`;
+  }
+
+  // Work folder: datalist of existing folders, a picker on the desktop app, and where the path points.
+  const agentFolderState = { info: null, loading: false, resolved: {} };
+
+  function loadAgentFolders(path) {
+    const key = String(path || '');
+    if (key in agentFolderState.resolved) return;
+    agentFolderState.resolved[key] = null;
+    fetch(`/api/pipelines/agent-work-folder?path=${encodeURIComponent(key)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(info => {
+        if (!info) return;
+        agentFolderState.info = info;
+        agentFolderState.resolved[key] = info;
+        let dl = document.getElementById('pipeAgentFolderList');
+        if (!dl) {
+          dl = document.createElement('datalist');
+          dl.id = 'pipeAgentFolderList';
+          document.body.appendChild(dl);
+        }
+        dl.innerHTML = (info.folders || []).map(f => `<option value="${esc(f)}"></option>`).join('');
+        renderAgentFolderStatus(key);
+      })
+      .catch(() => {});
+  }
+
+  function agentFolderStatusText(path) {
+    const info = agentFolderState.resolved[String(path || '')];
+    if (!info) return '';
+    return path
+      ? t(info.exists ? 'pipe.agentFolderExists' : 'pipe.agentFolderMissing', { path: info.resolved || '' })
+      : t('pipe.agentFolderRoot', { path: info.root || '' });
+  }
+
+  function renderAgentFolderStatus(path) {
+    document.querySelectorAll('[data-agent-folder-status]').forEach(el => {
+      if (el.dataset.agentFolderStatus === String(path || '')) el.textContent = agentFolderStatusText(path);
+    });
+  }
+
+  function onAgentWorkFolderInput(path, el) {
+    const value = el.value.trim();
+    updatePostActionAiField(path, 'agent', 'workDirectory', value);
+    const status = el.closest('.field')?.querySelector('[data-agent-folder-status]');
+    if (status) {
+      status.dataset.agentFolderStatus = value;
+      status.textContent = agentFolderStatusText(value);
+    }
+    clearTimeout(agentFolderState.timer);
+    agentFolderState.timer = setTimeout(() => loadAgentFolders(value), 250);
+  }
+
+  async function pickAgentWorkFolder(path) {
+    const act = getActionByPath(path);
+    if (!act || typeof desktopRequest !== 'function') return;
+    try {
+      const initial = agentFolderState.resolved[act.agent?.workDirectory || '']?.resolved || agentFolderState.info?.root || '';
+      const picked = await desktopRequest('pickFolder', { initial, allowNewFolder: true, title: t('pipe.agentWorkDir') });
+      if (!picked) return;
+      const res = await fetch(`/api/pipelines/agent-work-folder?picked=${encodeURIComponent(picked)}`).then(r => r.json());
+      agentFolderState.resolved[res.value || ''] = res;
+      updatePostActionAiField(path, 'agent', 'workDirectory', res.value || picked, true);
+    } catch (e) {
+      showToast?.(String(e?.message || e), true);
+    }
+  }
+
+  function agentWorkFolderHtml(c, p) {
+    const value = c.workDirectory || '';
+    loadAgentFolders(value);
+    const canPick = typeof isDesktop !== 'undefined' && isDesktop;
+    return `
+      <div class="field">
+        <span>${esc(t('pipe.agentWorkDir'))} <span class="field-key">agent.workDirectory</span></span>
+        <div class="pipe-ai-folder-row">
+          <input class="input input-sm mono" list="pipeAgentFolderList" data-agent-work-folder value="${esc(value)}" placeholder="samples/ai-steps/workspace" oninput="onAgentWorkFolderInput('${p}', this)" />
+          ${canPick ? `<button class="pipe-icon-btn" type="button" onclick="pickAgentWorkFolder('${p}')" title="${esc(t('pipe.agentPickFolder'))}" aria-label="${esc(t('pipe.agentPickFolder'))}">
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V4.5a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1V15.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"></path></svg>
+          </button>` : ''}
+        </div>
+        <span class="muted small mono" data-agent-folder-status="${esc(value)}">${esc(agentFolderStatusText(value))}</span>
+        <span class="muted small">${esc(t('pipe.agentWorkDirHint'))}</span>
+      </div>`;
+  }
+
   function renderLlmFieldsHtml(act, safePath, insp) {
     const c = act.llm || {};
     const p = jsAttr(safePath);
@@ -3006,21 +3375,18 @@ output_records = rows`
         <div class="${insp ? 'pipe-insp-stack' : 'form-grid-2'}">
           <label class="field">
             <span>${esc(t('pipe.aiModel'))} <span class="field-key">llm.model</span></span>
-            <input class="input input-sm mono" value="${esc(c.model || '')}" placeholder="${esc((c.engine || 'claude') === 'copilot' ? t('pipe.aiModelDefault') : 'haiku / sonnet / opus')}" oninput="updatePostActionAiField('${p}', 'llm', 'model', this.value.trim())" />
+            ${aiModelSelectHtml('llm', c, p)}
           </label>
           ${perItem ? `<label class="field">
             <span>${esc(t('pipe.llmOutputField'))} <span class="field-key">llm.outputField</span></span>
-            <input class="input input-sm mono" value="${esc(c.outputField || '')}" placeholder="llmOutput" oninput="updatePostActionAiField('${p}', 'llm', 'outputField', this.value.trim())" />
+            <input class="input input-sm mono" value="${esc(c.outputField || '')}" placeholder="${esc(c.outputSchema ? t('pipe.llmOutputFieldSchemaPh') : 'llmOutput')}" oninput="updatePostActionAiField('${p}', 'llm', 'outputField', this.value.trim())" />
           </label>` : ''}
         </div>
-        <label class="field">
-          <span>${esc(t('pipe.llmPrompt'))} <span class="field-key">llm.prompt</span></span>
-          <textarea class="code-textarea pipe-ai-prompt" rows="6" spellcheck="false" oninput="updatePostActionAiField('${p}', 'llm', 'prompt', this.value)">${esc(c.prompt || '')}</textarea>
-          <span class="muted small">${esc(t(perItem ? 'pipe.llmVarsPerItem' : 'pipe.llmVarsBatch'))}</span>
-        </label>
+        ${aiTemplateFieldHtml(act, safePath, 'llm', 'prompt', 'pipe.llmPrompt', 6)}
+        ${aiSchemaHtml(act, safePath, 'llm')}
         <label class="field">
           <span>${esc(t('pipe.aiMock'))} <span class="field-key">llm.mockOutput</span></span>
-          <input class="input input-sm" value="${esc(c.mockOutput || '')}" placeholder="${esc(perItem ? '[mock] {{_routeLabel}} {{_source}}' : '[mock] {{_count}} record(s)')}" oninput="updatePostActionAiField('${p}', 'llm', 'mockOutput', this.value)" />
+          <input class="input input-sm" value="${esc(c.mockOutput || '')}" placeholder="${esc(c.outputSchema ? t('pipe.aiMockSchemaPh') : perItem ? '[mock] {{_routeLabel}} {{_source}}' : '[mock] {{_count}} record(s)')}" oninput="updatePostActionAiField('${p}', 'llm', 'mockOutput', this.value)" />
         </label>
       </div>`;
   }
@@ -3039,32 +3405,28 @@ output_records = rows`
           <label class="pipe-ai-inline"><input type="number" min="5" max="3600" class="input input-sm" value="${esc(String(act.timeoutSec ?? 600))}" oninput="updatePostActionTimeout('${p}', this.value)" /> <span class="muted small">${esc(t('pipe.aiTimeoutUnit'))}</span></label>
         </div>
         <div class="muted small pipe-ai-hint">${esc(t('pipe.agentHint'))}</div>
+        ${agentWorkFolderHtml(c, p)}
         <div class="${insp ? 'pipe-insp-stack' : 'form-grid-2'}">
           <label class="field">
-            <span>${esc(t('pipe.agentWorkDir'))} <span class="field-key">agent.workDirectory</span></span>
-            <input class="input input-sm mono" value="${esc(c.workDirectory || '')}" placeholder="samples/ai-steps/workspace" oninput="updatePostActionAiField('${p}', 'agent', 'workDirectory', this.value.trim())" />
-          </label>
-          <label class="field">
             <span>${esc(t('pipe.aiModel'))} <span class="field-key">agent.model</span></span>
-            <input class="input input-sm mono" value="${esc(c.model || '')}" placeholder="${esc((c.engine || 'claude') === 'copilot' ? t('pipe.aiModelDefault') : 'sonnet')}" oninput="updatePostActionAiField('${p}', 'agent', 'model', this.value.trim())" />
-          </label>
-          <label class="field">
-            <span>${esc(t('pipe.agentTools'))} <span class="field-key">agent.allowedTools</span></span>
-            <input class="input input-sm mono" value="${esc((c.allowedTools || []).join(', '))}" placeholder="Read, Glob, Grep, Write(out/**)" onchange="updatePostActionAgentTools('${p}', this.value)" />
+            ${aiModelSelectHtml('agent', c, p)}
           </label>
           <label class="field">
             <span>${esc(t('pipe.agentMaxTurns'))} <span class="field-key">agent.maxTurns</span></span>
             <input type="number" min="1" max="200" class="input input-sm" value="${esc(String(c.maxTurns ?? ''))}" placeholder="20" oninput="updatePostActionAiField('${p}', 'agent', 'maxTurns', this.value ? Number(this.value) : null)" />
           </label>
         </div>
+        ${agentToolsHtml(c, p)}
+        ${aiTemplateFieldHtml(act, safePath, 'agent', 'task', 'pipe.agentTask', 7)}
         <label class="field">
-          <span>${esc(t('pipe.agentTask'))} <span class="field-key">agent.task</span></span>
-          <textarea class="code-textarea pipe-ai-prompt" rows="7" spellcheck="false" oninput="updatePostActionAiField('${p}', 'agent', 'task', this.value)">${esc(c.task || '')}</textarea>
-          <span class="muted small">${esc(t('pipe.agentVars'))}</span>
+          <span>${esc(t('pipe.agentOutputField'))} <span class="field-key">agent.outputField</span></span>
+          <input class="input input-sm mono" value="${esc(c.outputField || '')}" placeholder="agentOutput" oninput="updatePostActionAiField('${p}', 'agent', 'outputField', this.value.trim())" />
+          <span class="muted small">${esc(t('pipe.agentOutputHint'))}</span>
         </label>
+        ${aiSchemaHtml(act, safePath, 'agent')}
         <label class="field">
           <span>${esc(t('pipe.aiMock'))} <span class="field-key">agent.mockOutput</span></span>
-          <input class="input input-sm" value="${esc(c.mockOutput || '')}" placeholder="[mock] ..." oninput="updatePostActionAiField('${p}', 'agent', 'mockOutput', this.value)" />
+          <input class="input input-sm" value="${esc(c.mockOutput || '')}" placeholder="${esc(c.outputSchema ? t('pipe.aiMockSchemaPh') : '[mock] ...')}" oninput="updatePostActionAiField('${p}', 'agent', 'mockOutput', this.value)" />
         </label>
       </div>`;
   }
@@ -4622,11 +4984,19 @@ output_records = rows`
     }
     if (type === 'llm') {
       metas.push(`<span class="pc-tag">${esc(act.executionMode === 'per-item' ? t('pipe.llmModePerItem') : t('pipe.llmModeBatch'))}</span>`);
-      if (act.executionMode === 'per-item') metas.push(`<span class="pc-tag mono">→ ${esc(act.llm?.outputField || 'llmOutput')}</span>`);
+      if (act.executionMode === 'per-item') {
+        const schemaFields = Object.keys(act.llm?.outputSchema?.properties || {});
+        const outs = act.llm?.outputSchema
+          ? [act.llm?.outputField, ...schemaFields].filter(Boolean)
+          : [act.llm?.outputField || 'llmOutput'];
+        if (outs.length) metas.push(`<span class="pc-tag mono" title="${esc(outs.join(', '))}">→ ${esc(outs.length > 2 ? `${outs.slice(0, 2).join(', ')} +${outs.length - 2}` : outs.join(', '))}</span>`);
+      }
     }
     if (type === 'agent') {
       metas.push(`<span class="pc-tag">${esc(aiEngineName(act.agent?.engine))}</span>`);
       if (act.requireConfirmation !== false) metas.push(`<span class="pc-tag is-confirm">${esc(t('pipe.cvConfirm'))}</span>`);
+      const agentOuts = [act.agent?.outputField || 'agentOutput', ...Object.keys(act.agent?.outputSchema?.properties || {})];
+      metas.push(`<span class="pc-tag mono" title="${esc(agentOuts.join(', '))}">→ ${esc(agentOuts.length > 2 ? `${agentOuts.slice(0, 2).join(', ')} +${agentOuts.length - 2}` : agentOuts.join(', '))}</span>`);
     }
     if (uses > 1) metas.push(`<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>`);
     if (pr) {
@@ -5486,7 +5856,7 @@ output_records = rows`
 
   function tplTargetOf(el) {
     if (!el) return null;
-    if (el.id === 'pipeContextTemplate' || el.dataset?.tplField) return el;
+    if (el.id === 'pipeContextTemplate' || el.dataset?.tplField || el.dataset?.aiTplPath) return el;
     if (el.id === 'pipeCodeEditorTextarea' && (el.dataset?.modalEditorKind === 'template' || el.dataset?.modalEditorKind === 'post-template')) return el;
     return null;
   }
@@ -5503,7 +5873,10 @@ output_records = rows`
     const m = /\{\{\s*([\w.\-]*)$/.exec(before);
     if (!m) { hideTplSuggest(); return; }
     const partial = m[1].toLowerCase();
-    const names = templateFieldNames(!!el.dataset?.tplField).filter(n => n.toLowerCase().startsWith(partial)).slice(0, 12);
+    const pool = el.dataset?.aiTplPath !== undefined
+      ? aiTemplateVars(getActionByPath(el.dataset.aiTplPath), el.dataset.aiTplPath).map(x => x.name)
+      : templateFieldNames(!!el.dataset?.tplField);
+    const names = pool.filter(n => n.toLowerCase().startsWith(partial)).slice(0, 12);
     if (!names.length) { hideTplSuggest(); return; }
     let box = document.getElementById('pipeTplSuggest');
     if (!box) {
@@ -6098,6 +6471,7 @@ output_records = rows`
     (pState.previewResult?.columns || []).forEach(push);
     (pState.runResult?.columns || []).forEach(push);
     if (detected.length) {
+      aiProducedFields().forEach(push);
       return { fields: detected, source: 'detected' };
     }
 
@@ -6131,11 +6505,34 @@ output_records = rows`
       const tplRe = /\{\{\s*([A-Za-z_][\w.-]*)\s*\}\}/g;
       let tm;
       while ((tm = tplRe.exec(tpl)) !== null) pushInf(tm[1]);
+      aiProducedFields().forEach(pushInf);
       return { fields: inferred, source: inferred.length ? 'inferred' : 'unknown' };
     }
 
     ['source', 'fileName', 'sizeBytes', 'content'].forEach(pushInf);
     return { fields: inferred, source: 'direct' };
+  }
+
+  /** Record fields that llm / agent steps of the pipeline write (outputField and outputSchema properties). */
+  function aiProducedFields() {
+    const out = [];
+    const add = f => { if (f && !f.startsWith('_') && !out.includes(f)) out.push(f); };
+    const walk = list => (list || []).forEach(a => {
+      if (a.actionType === 'llm') {
+        if (a.executionMode === 'per-item') {
+          if (a.llm?.outputField) add(a.llm.outputField);
+          else if (!a.llm?.outputSchema) add('llmOutput');
+          Object.keys(a.llm?.outputSchema?.properties || {}).forEach(add);
+        }
+      } else if (a.actionType === 'agent') {
+        add(a.agent?.outputField || 'agentOutput');
+        Object.keys(a.agent?.outputSchema?.properties || {}).forEach(add);
+      }
+      walk(a.postActions);
+    });
+    walk(pState.pipeline?.postActions);
+    (pState.pipeline?.branches || []).forEach(b => walk(b.postActions));
+    return out;
   }
 
   function formatRecordFieldToken(field, engine, mode) {
@@ -8107,6 +8504,12 @@ output_records = rows`
       return;
     }
 
+    if (m.kind === 'llm-prompt' || m.kind === 'agent-task') {
+      const act = getActionByPath(m.actionPath);
+      box.innerHTML = act ? aiVarChipsHtml(act, m.actionPath, tok => `insertCodeEditorToken('${esc(tok).replace(/'/g, "\\'")}')`) : '';
+      return;
+    }
+
     const isChain = m.kind === 'post-template';
     const names = templateFieldNames(isChain);
     box.innerHTML = names.length ? `
@@ -8167,6 +8570,14 @@ output_records = rows`
       if (engineEl) engineEl.value = engine;
       if (modeEl) modeEl.value = mode;
       subtitle = act.description ? `${act.description} (${engine})` : engine;
+    } else if (kind === 'llm-prompt' || kind === 'agent-task') {
+      const act = getActionByPath(safeActionPath);
+      if (!act) return;
+      const group = kind === 'llm-prompt' ? 'llm' : 'agent';
+      initialValue = (kind === 'llm-prompt' ? act.llm?.prompt : act.agent?.task) || '';
+      title = t(kind === 'llm-prompt' ? 'pipe.editorTitleLlmPrompt' : 'pipe.editorTitleAgentTask');
+      const engineName = aiEngineName(act[group]?.engine);
+      subtitle = act.description ? `${act.description} (${engineName})` : engineName;
     } else if (kind === 'post-template') {
       const act = getActionByPath(safeActionPath);
       if (!act) return;
@@ -8191,11 +8602,14 @@ output_records = rows`
     fmtBtn?.classList.toggle('hidden', !(isScript || kind === 'template'));
     checkBtn?.classList.toggle('hidden', !isScript);
     testBtn?.classList.toggle('hidden', !isScript);
-    toolbarEl?.classList.toggle('hidden', kind === 'post-template');
+    const isAiText = kind === 'llm-prompt' || kind === 'agent-task';
+    toolbarEl?.classList.toggle('hidden', kind === 'post-template' || isAiText);
 
     ta.dataset.modalEditorKind = kind;
     if (kind === 'post-template') ta.dataset.tplField = '1';
     else delete ta.dataset.tplField;
+    if (isAiText) ta.dataset.aiTplPath = safeActionPath;
+    else delete ta.dataset.aiTplPath;
     ta.placeholder = placeholder;
     ta.value = initialValue;
 
@@ -8284,6 +8698,13 @@ output_records = rows`
         syncCodeHighlight(el);
       });
       syncCodeHighlight(ta);
+    } else if (m.kind === 'llm-prompt' || m.kind === 'agent-task') {
+      const group = m.kind === 'llm-prompt' ? 'llm' : 'agent';
+      const field = m.kind === 'llm-prompt' ? 'prompt' : 'task';
+      updatePostActionAiField(m.actionPath, group, field, val);
+      document.querySelectorAll('textarea[data-ai-tpl-path]').forEach(el => {
+        if (el !== ta && el.dataset.aiTplPath === m.actionPath && el.dataset.aiTplField === `${group}.${field}` && el.value !== val) el.value = val;
+      });
     } else if (m.kind === 'post-template') {
       updatePostActionField(m.actionPath, 'contextTemplate', val);
       document.querySelectorAll(`input[data-post-tpl-path="${CSS.escape(m.actionPath)}"]`).forEach(el => {
@@ -8883,6 +9304,16 @@ output_records = rows`
     updatePostActionField,
     updatePostActionAiField,
     updatePostActionAgentTools,
+    insertAiTemplateToken,
+    toggleAiOutputSchema,
+    updateAiSchemaField,
+    addAiSchemaField,
+    removeAiSchemaField,
+    updateAiOutputSchemaJson,
+    setAgentTool,
+    setAgentWritePattern,
+    onAgentWorkFolderInput,
+    pickAgentWorkFolder,
     updatePostActionTimeout,
     togglePipelineStep,
     toggleAllPipelineSteps,

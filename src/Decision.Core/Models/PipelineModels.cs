@@ -256,6 +256,15 @@ public sealed class PipelineLlmConfig
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Concurrency { get; set; }
 
+    /// <summary>
+    /// JSON Schema the answer must match (type, required, properties, items, enum, additionalProperties: false).
+    /// Claude Code enforces it with --json-schema; Copilot is asked for it and the reply is checked (one retry).
+    /// Each top-level property of an object answer becomes a record field.
+    /// </summary>
+    [JsonPropertyName("outputSchema")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.Nodes.JsonObject? OutputSchema { get; set; }
+
     /// <summary>Text used instead of calling the model in mock mode. It is a {{field}} template too.</summary>
     [JsonPropertyName("mockOutput")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -295,6 +304,16 @@ public sealed class PipelineAgentConfig
     [JsonPropertyName("workDirectory")]
     public string WorkDirectory { get; set; } = string.Empty;
 
+    /// <summary>Record field that receives the agent's final reply on every matching record (default "agentOutput").</summary>
+    [JsonPropertyName("outputField")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OutputField { get; set; }
+
+    /// <summary>JSON Schema for the agent's final reply; its top-level properties are written to every matching record.</summary>
+    [JsonPropertyName("outputSchema")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.Nodes.JsonObject? OutputSchema { get; set; }
+
     /// <summary>Tools the agent may use, in Claude Code style: "Read", "Glob", "Grep", "Write(out/**)", "Edit". Bash and other code-running tools are refused. For Copilot they map to view/glob/grep/create/edit.</summary>
     [JsonPropertyName("allowedTools")]
     public List<string> AllowedTools { get; set; } = ["Read", "Glob", "Grep"];
@@ -315,6 +334,9 @@ public sealed class PipelineAgentConfig
 
     /// <summary>Tools that run commands or code. The agent step never allows them.</summary>
     public static readonly string[] BlockedTools = ["Bash", "PowerShell", "BashOutput", "KillShell", "WebFetch", "NotebookEdit"];
+
+    /// <summary>What "*" or "all" in allowedTools stands for: every file tool, inside the work folder only.</summary>
+    public static readonly string[] AllFileTools = ["Read", "Glob", "Grep", "Write", "Edit"];
 }
 
 public sealed class PipelineBranchDef

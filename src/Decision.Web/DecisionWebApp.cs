@@ -894,6 +894,14 @@ namespace Decision.Web
                 }
             });
 
+            // Agent work folder: where a (relative) path points, and existing folders to pick from.
+            api.MapGet("/pipelines/agent-work-folder", (string? path, string? picked, PipelineExecutionService pipelineService) =>
+            {
+                var value = string.IsNullOrWhiteSpace(picked) ? path : pipelineService.ToAgentWorkFolderValue(picked);
+                var info = pipelineService.DescribeAgentWorkFolder(value);
+                return Results.Ok(new { value, info.Root, info.Resolved, info.Exists, info.Folders });
+            });
+
             api.MapPost("/pipelines/post-action", async (PipelinePostActionExecuteRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
             {
                 try

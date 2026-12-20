@@ -2167,6 +2167,20 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 .pipe-ai-inline { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .pipe-ai-inline input { width: 76px; }
 .pipe-ai-prompt { font-family: var(--font-mono); font-size: 12px; line-height: 1.5; min-height: 110px; width: 100%; }
+.pipe-ai-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pipe-ai-vars { margin: 4px 0; }
+.pipe-ai-folder-row { display: flex; gap: 6px; align-items: center; }
+.pipe-ai-folder-row .input { flex: 1; min-width: 0; }
+.pipe-agent-tool-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.pipe-agent-tool-row .checkbox-inline { margin: 0; }
+.pipe-agent-write { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.pipe-agent-write .input { flex: 1; min-width: 0; }
+.pipe-ai-schema { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 8px; }
+.pipe-ai-schema-rows { display: flex; flex-direction: column; gap: 4px; }
+.pipe-ai-schema-row { display: grid; grid-template-columns: minmax(80px, 1fr) minmax(80px, .8fr) minmax(100px, 1.6fr) auto auto; gap: 4px; align-items: center; }
+.pipe-ai-schema-rows > .btn { align-self: flex-start; }
+.pipe-ai-schema-json textarea { width: 100%; margin-top: 4px; }
+
 .pipe-vars-help { margin-top: 2px; font-size: 12px; }
 .pipe-vars-help summary { cursor: pointer; color: var(--accent-fg); user-select: none; width: fit-content; }
 

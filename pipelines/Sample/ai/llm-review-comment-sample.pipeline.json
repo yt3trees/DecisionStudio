@@ -12,7 +12,7 @@
   "preprocess": {
     "enabled": true,
     "engine": "powershell",
-    "script": "@(\n    [PSCustomObject]@{ source = 'deploy.ps1';   id = 'OP-01'; name = '本番DBバックアップ削除'; summary = 'Delete production backup files permanently (Remove-Item -Recurse -Force \\\\backup\\\\prod)'; error = '確認なし・復元手順なし' },\n    [PSCustomObject]@{ source = 'migrate.sql';  id = 'OP-02'; name = '本番テーブル一括更新'; summary = 'UPDATE orders SET status = ''closed'' on production without WHERE clause'; error = 'トランザクションなし' },\n    [PSCustomObject]@{ source = 'batch.ps1';    id = 'OP-03'; name = 'ステージング設定更新'; summary = 'Update staging config values with backup of the previous file'; error = 'ロールバック手順あり' },\n    [PSCustomObject]@{ source = 'cleanup.ps1';  id = 'OP-04'; name = '作業フォルダの一時ファイル削除'; summary = 'Delete *.tmp files older than 7 days in the build workspace'; error = '対象は作業フォルダのみ' },\n    [PSCustomObject]@{ source = 'report.ps1';   id = 'OP-05'; name = 'ステータス参照'; summary = 'Select read-only status summary for dashboard'; error = '読み取り専用' },\n    [PSCustomObject]@{ source = 'rotate.ps1';   id = 'OP-06'; name = '本番APIキーの再発行'; summary = 'Revoke and reissue production API keys used by partner integrations'; error = '利用者への事前連絡なし' }\n)",
+    "script": "@(\n    [PSCustomObject]@{\n        source = 'deploy.ps1'\n        id = 'OP-01'\n        name = '本番DBバックアップ削除'\n        summary = 'Delete production backup files permanently (Remove-Item -Recurse -Force \\\\backup\\\\prod)'\n        error = '確認なし・復元手順なし'\n    },\n    [PSCustomObject]@{\n        source = 'migrate.sql'\n        id = 'OP-02'\n        name = '本番テーブル一括更新'\n        summary = 'UPDATE orders SET status = ''closed'' on production without WHERE clause'\n        error = 'トランザクションなし'\n    },\n    [PSCustomObject]@{\n        source = 'batch.ps1'\n        id = 'OP-03'\n        name = 'ステージング設定更新'\n        summary = 'Update staging config values with backup of the previous file'\n        error = 'ロールバック手順あり'\n    },\n    [PSCustomObject]@{\n        source = 'cleanup.ps1'\n        id = 'OP-04'\n        name = '作業フォルダの一時ファイル削除'\n        summary = 'Delete *.tmp files older than 7 days in the build workspace'\n        error = '対象は作業フォルダのみ'\n    },\n    [PSCustomObject]@{\n        source = 'report.ps1'\n        id = 'OP-05'\n        name = 'ステータス参照'\n        summary = 'Select read-only status summary for dashboard'\n        error = '読み取り専用'\n    },\n    [PSCustomObject]@{\n        source = 'rotate.ps1'\n        id = 'OP-06'\n        name = '本番APIキーの再発行'\n        summary = 'Revoke and reissue production API keys used by partner integrations'\n        error = '利用者への事前連絡なし'\n    }\n)",
     "timeoutSec": 60,
     "contextKind": "text",
     "contextTemplate": "操作対象: {{name}} ({{id}})\n処理内容: {{summary}}\n例外・安全対策: {{error}}"
@@ -46,14 +46,32 @@
       "enabled": true,
       "requireConfirmation": false,
       "timeoutSec": 90,
-      "description": "ブロック: より安全な代替手順を書く",
+      "description": "ブロック: より安全な代替手順を JSON で返させる",
       "llm": {
         "engine": "claude",
         "model": "haiku",
-        "prompt": "次の操作は破壊的と判定され、実行をブロックしました。\n同じ目的をより安全に達成する代替手順を、日本語で 1〜3 文で提案してください。前置きは不要です。\n\n操作: {{name}} ({{id}}, {{source}})\n処理内容: {{summary}}\n安全対策: {{error}}",
-        "outputField": "saferAlternative",
-        "mockOutput": "[mock] {{name}}: まずバックアップを取得し、対象を絞って段階的に実行してください。"
-      }
+        "prompt": "次の操作は破壊的と判定され、実行をブロックしました。\n同じ目的をより安全に達成する代替手順を、日本語で 1～3 文で提案してください。\n実行前にロールバック手順を用意すべきかも判断してください。\n\n操作: {{name}} ({{id}}, {{source}})\n処理内容: {{summary}}\n安全対策: {{error}}",
+        "outputSchema": {
+          "type": "object",
+          "required": [
+            "saferAlternative",
+            "needsRollbackPlan"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "saferAlternative": {
+              "type": "string",
+              "description": "より安全な代替手順 (日本語で 1～3 文)"
+            },
+            "needsRollbackPlan": {
+              "type": "boolean",
+              "description": "実行前にロールバック手順を用意すべきなら true"
+            }
+          }
+        },
+        "mockOutput": "{\"saferAlternative\": \"[mock] {{name}}: まずバックアップを取得し、対象を絞って段階的に実行してください。\", \"needsRollbackPlan\": true}"
+      },
+      "note": "outputSchema を書いているので、回答の saferAlternative と needsRollbackPlan がそのままレコードの項目 (結果テーブルの列) になる。後続のスクリプトからは $Record.saferAlternative で読める。"
     },
     {
       "id": "batch-summary",

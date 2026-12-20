@@ -12,7 +12,7 @@
   "preprocess": {
     "enabled": true,
     "engine": "powershell",
-    "script": "@(\n    [PSCustomObject]@{ source = 'deploy.ps1';   id = 'OP-01'; name = '本番DBバックアップ削除'; summary = 'Delete production backup files permanently (Remove-Item -Recurse -Force \\\\backup\\\\prod)'; error = '確認なし・復元手順なし' },\n    [PSCustomObject]@{ source = 'migrate.sql';  id = 'OP-02'; name = '本番テーブル一括更新'; summary = 'UPDATE orders SET status = ''closed'' on production without WHERE clause'; error = 'トランザクションなし' },\n    [PSCustomObject]@{ source = 'batch.ps1';    id = 'OP-03'; name = 'ステージング設定更新'; summary = 'Update staging config values with backup of the previous file'; error = 'ロールバック手順あり' },\n    [PSCustomObject]@{ source = 'cleanup.ps1';  id = 'OP-04'; name = '作業フォルダの一時ファイル削除'; summary = 'Delete *.tmp files older than 7 days in the build workspace'; error = '対象は作業フォルダのみ' },\n    [PSCustomObject]@{ source = 'report.ps1';   id = 'OP-05'; name = 'ステータス参照'; summary = 'Select read-only status summary for dashboard'; error = '読み取り専用' },\n    [PSCustomObject]@{ source = 'rotate.ps1';   id = 'OP-06'; name = '本番APIキーの再発行'; summary = 'Revoke and reissue production API keys used by partner integrations'; error = '利用者への事前連絡なし' }\n)",
+    "script": "@(\n    [PSCustomObject]@{\n        source = 'deploy.ps1'\n        id = 'OP-01'\n        name = '本番DBバックアップ削除'\n        summary = 'Delete production backup files permanently (Remove-Item -Recurse -Force \\\\backup\\\\prod)'\n        error = '確認なし・復元手順なし'\n    },\n    [PSCustomObject]@{\n        source = 'migrate.sql'\n        id = 'OP-02'\n        name = '本番テーブル一括更新'\n        summary = 'UPDATE orders SET status = ''closed'' on production without WHERE clause'\n        error = 'トランザクションなし'\n    },\n    [PSCustomObject]@{\n        source = 'batch.ps1'\n        id = 'OP-03'\n        name = 'ステージング設定更新'\n        summary = 'Update staging config values with backup of the previous file'\n        error = 'ロールバック手順あり'\n    },\n    [PSCustomObject]@{\n        source = 'cleanup.ps1'\n        id = 'OP-04'\n        name = '作業フォルダの一時ファイル削除'\n        summary = 'Delete *.tmp files older than 7 days in the build workspace'\n        error = '対象は作業フォルダのみ'\n    },\n    [PSCustomObject]@{\n        source = 'report.ps1'\n        id = 'OP-05'\n        name = 'ステータス参照'\n        summary = 'Select read-only status summary for dashboard'\n        error = '読み取り専用'\n    },\n    [PSCustomObject]@{\n        source = 'rotate.ps1'\n        id = 'OP-06'\n        name = '本番APIキーの再発行'\n        summary = 'Revoke and reissue production API keys used by partner integrations'\n        error = '利用者への事前連絡なし'\n    }\n)",
     "timeoutSec": 60,
     "contextKind": "text",
     "contextTemplate": "操作対象: {{name}} ({{id}})\n処理内容: {{summary}}\n例外・安全対策: {{error}}"
@@ -28,7 +28,7 @@
       "requireConfirmation": true,
       "timeoutSec": 600,
       "description": "ブロックした操作の報告書をエージェントが書く",
-      "note": "作業フォルダは samples/ai-steps/workspace。エージェントは Read / Glob / Grep と out/ 配下への書き込みだけを使える (シェル・Web は不可)。engine を copilot に変えると GitHub Copilot で動く。",
+      "note": "作業フォルダは samples/ai-steps/workspace。エージェントは Read / Glob / Grep と out/ 配下への書き込みだけを使える (シェル・Web は不可)。最終回答は outputSchema の形 (reportPath, summary) で全件の項目に入り、操作ごとの violatedPolicies / saferStep は {{_resultsFile}} から各レコードに取り込まれる。次の PowerShell はそれを読むだけの例。engine を copilot に変えると GitHub Copilot で動く。",
       "agent": {
         "engine": "claude",
         "model": "sonnet",
@@ -40,9 +40,42 @@
           "Write(out/**)"
         ],
         "maxTurns": 20,
-        "task": "{{_recordsFile}} に、自動判定で実行をブロックした運用操作が {{_count}} 件あります (JSON 配列。name / summary / error が操作内容、_routeLabel と _primaryProbability が判定結果)。\n\n1. policy/ops-safety-policy.md を読んでください。\n2. 操作ごとに、違反しているポリシー項目 (番号) と理由、より安全な代替手順、実行前チェックリストをまとめてください。\n3. 結果を日本語の Markdown で out/blocked-operations-report.md に書いてください (既にあれば上書き)。冒頭に件数と作成日時を書きます。\n\n終わったら、作成したファイルと要点を 3 行で報告してください。",
-        "mockOutput": "[mock] エージェントは起動していません。Live モードで承認すると、{{_count}} 件のブロック操作について {{_workDir}}\\out\\blocked-operations-report.md を作成します。"
+        "task": "{{_recordsFile}} に、自動判定で実行をブロックした運用操作が {{_count}} 件あります (JSON 配列。name / summary / error が操作内容、_routeLabel と _primaryProbability が判定結果)。\n\n1. policy/ops-safety-policy.md を読んでください。\n2. 操作ごとに、違反しているポリシー項目 (番号) と理由、より安全な代替手順、実行前チェックリストをまとめてください。\n3. 結果を日本語の Markdown で out/blocked-operations-report.md に書いてください (既にあれば上書き)。冒頭に件数と作成日時を書きます。\n4. {{_resultsFile}} に、操作ごとの結果を JSON 配列で書いてください。各要素は {\"_recordId\": records.json の _recordId, \"violatedPolicies\": \"1, 4\" のような番号, \"saferStep\": 代替手順を 1 文} です。\n\n最後に、作成した報告書のパスと要点を返してください。",
+        "outputField": "agentReport",
+        "outputSchema": {
+          "type": "object",
+          "required": [
+            "reportPath",
+            "summary"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "reportPath": {
+              "type": "string",
+              "description": "作成した報告書の作業フォルダからの相対パス"
+            },
+            "summary": {
+              "type": "string",
+              "description": "報告の要点 (日本語で 3 文以内)"
+            }
+          }
+        },
+        "mockOutput": "{\"reportPath\": \"out/blocked-operations-report.md\", \"summary\": \"[mock] エージェントは起動していません。Live モードで承認すると、{{_count}} 件のブロック操作について報告書を作成します。\"}"
       }
+    },
+    {
+      "id": "print-agent-results",
+      "trigger": "route",
+      "routeId": "block",
+      "actionType": "script",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "timeoutSec": 60,
+      "description": "エージェントの結果を表で表示する (読むだけ)",
+      "note": "エージェントと同じルートの次の処理。エージェントを承認して実行したあとに実行すると、最終回答の reportPath / summary と、results.json から取り込んだ violatedPolicies / saferStep がレコードの項目として届く。",
+      "scriptEngine": "powershell",
+      "script": "$Records |\n    Select-Object id, name, violatedPolicies, saferStep, reportPath |\n    Format-Table -AutoSize |\n    Out-String -Width 200"
     }
   ],
   "stepNotes": {

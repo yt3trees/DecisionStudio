@@ -242,6 +242,11 @@ STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定
 - `agent`: 対象レコード全体に対して 1 回動かす。レコードは `<workDirectory>/.decision-agent/<日時>-<id>/records.json` に置かれ、タスクから `{{_recordsFile}}` (作業フォルダからの相対パス)・`{{_runDir}}`・`{{_workDir}}`・`{{_count}}` で参照する。相対パスの `workDirectory` は `pipelines/` を置いたフォルダ基準
 - `agent.allowedTools` は Claude Code の書き方 (`Read`, `Glob`, `Grep`, `Write(out/**)`, `Edit`) で書く。`Write(パス)` で書き込み先を絞れる。Bash・PowerShell・WebFetch・MCP ツールは常に拒否し、ファイル操作は作業フォルダ内に限る (Copilot では `view` / `glob` / `grep` / `create` / `edit` / `apply_patch` に読み替え、権限ハンドラで同じ範囲を確認する)
 - `agent` は `requireConfirmation: true` を既定とし、承認されるまで `pending_approval` で止まる。定期実行の `allowAutoScripts` はスクリプトだけが対象で、エージェントは定期実行でも承認待ちになる。`timeoutSec` は長め (例 600) にし、`maxTurns` (既定 20) で回数を抑える
+- `agent.allowedTools` に `"all"` (または `"*"`) と書くと、作業フォルダ内のファイル操作 (Read, Glob, Grep, Write, Edit) をまとめて許可する。シェル・Web・MCP は `all` でも拒否する
+- 後続処理で答えをデータとして使うときは `outputSchema` (JSON Schema) を書く。Claude Code は `--json-schema` で強制し、Copilot は回答を検証して 1 回だけ再依頼する。オブジェクトの各プロパティがレコードの項目になり、後続のスクリプトや `{{項目}}`、結果テーブル、出力ファイルからそのまま使える。プロパティ名は `_` で始めない
+- `llm` の per-item で `outputSchema` を書いたときは、`outputField` を書かなければプロパティだけを項目に入れる (書けば JSON そのものも入る)。Mock モードで `mockOutput` が空なら、宣言した形の仮の JSON を返す
+- `agent` の最終回答は対象レコード全件の `agent.outputField` (既定 `agentOutput`) に入り、エージェントの下につなげた後続処理から `{{agentOutput}}` / `$Record.agentOutput` で読める。`outputSchema` を書けば最終回答の各プロパティも全件に入る
+- レコードごとに違う結果を返させるときは、タスクで `{{_resultsFile}}` に `_recordId` 付きの JSON 配列を書かせる。実行後に該当レコードの項目へ取り込む (このファイルだけは許可ツールに関係なく書き込める)
 - 例: `pipelines/Sample/ai/llm-review-comment-sample.pipeline.json` (LLM コメント)、`pipelines/Sample/ai/agent-blocked-report-sample.pipeline.json` (エージェント)
 
 ```json
@@ -266,6 +271,12 @@ STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定
 
 Decision Studio の GUI 画面・タブ・編集可能項目・データモデルを追加・変更するときは、必ず同じ変更の中でアプリ内 AI チャットからもその画面や項目を読み取り・編集提案できるように同期してください。アプリ本体の改修にチャット側が追いつかない状態を残してはいけません。
 
+利用者は画面を直接触るより、サイドの AI チャットに頼んでプロファイルやパイプラインを作ることが多いです。新しい機能や設定項目は、AI チャットから作れて初めて使える機能になります。次の 3 点を、機能追加と同じ変更 (同じコミット) で必ず済ませてください。後回しにしたり、別の作業に分けたりしないでください。
+
+- AI チャットとの同期: 下のチェックリストを上から確認し、新しい項目を AI が読めて、提案でき、検証できるようにする。項目を足しただけで終わらせない
+- AI チャットでの作成確認: 実際にサイドチャット (Claude Code と GitHub Copilot の両方が望ましい) に「サンプルと同じようなものを作って」と頼み、提案された JSON に新しい項目が正しく入るかを確かめる。入らない、または誤るときは `BuildSystemPrompt` と `get_authoring_guide` を直して再確認する
+- マニュアルとガイドの更新: `docs/manual/index.html` (日本語) と `docs/manual/index.en.html` (英語) に、新しい項目の意味と使い方を書き足す。このファイル (AGENTS.md) のスキーマ説明と、画面のヒント文 (`i18n.js`) も合わせて更新する
+
 ### 改修チェックリスト
 
 新しい画面・タブ・設定項目・スキーマを追加または変更したら、以下を必ず確認・更新すること:
@@ -284,5 +295,9 @@ Decision Studio の GUI 画面・タブ・編集可能項目・データモデ�
    - 新しい画面ヘッダーにも AI チャット開閉ボタン (`data-chat-toggle`) を配置すること
 5. 自動テスト (`src/Decision.Tests/ChatTests.cs`)
    - 提案ツールのバリデーションとディスク非書き込み、`BuildPrompt` のコンテキスト出力、SSE ストリーム配信のテストを追加し、`dotnet test` が全件 PASS することを確認すること
+   - 新しい項目を含む `propose_*` の提案がバリデーションを通ること、`get_authoring_guide` にその項目の説明があることもテストすること
+6. 実機確認とマニュアル
+   - サイドチャットで新しい項目を使ったものを作らせ、提案の差分を確認してエディタに反映し、保存と実行まで通ることを確かめること
+   - `docs/manual/index.html` と `docs/manual/index.en.html` に説明を追加すること (画面の名前・項目名・使い方・注意点)
 
 

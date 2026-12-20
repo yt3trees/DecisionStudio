@@ -579,6 +579,9 @@ public sealed class ChatTests : IDisposable
         var text = guide.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
         Assert.Contains("aiPostActions", text);
         Assert.Contains("allowedTools", text);
+        Assert.Contains("outputSchema", text);
+        Assert.Contains("_resultsFile", text);
+        Assert.Contains("agentOutput", text);
         Assert.Contains("copilot", text);
     }
 
