@@ -546,6 +546,43 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public async Task ProposePipeline_WithLlmAndAgentSteps_ValidatesWithoutWritingAndGuideDocumentsThem()
+    {
+        var host = CreateHost(chatMode: true);
+        object Pipeline(string workDirectory) => new
+        {
+            id = "ai-steps",
+            name = "AI steps",
+            profileKey = "risk/chat-draft",
+            input = new { sourceType = "folder", folderPath = "C:\\Temp", searchPattern = "*.txt" },
+            preprocess = new { enabled = false, engine = "powershell", script = "", contextKind = "text", contextTemplate = "" },
+            postActions = new object[]
+            {
+                new { id = "comment", trigger = "complete", actionType = "llm", executionMode = "per-item", llm = new { engine = "copilot", prompt = "{{_json}}", outputField = "aiComment" } },
+                new { id = "report", trigger = "complete", actionType = "agent", requireConfirmation = true, timeoutSec = 600, agent = new { engine = "claude", task = "Read {{_recordsFile}}", workDirectory, allowedTools = new[] { "Read", "Write(out/**)" } } }
+            }
+        };
+
+        var ok = await SendAsync(host, Call("propose_decision_pipeline", new { pipelineKey = "ops/ai-steps", pipeline = Pipeline("work"), summary = "ai steps" }));
+        Assert.False(ok.GetProperty("result").GetProperty("isError").GetBoolean());
+        var okText = ok.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+        Assert.DoesNotContain("llm.prompt", okText);
+        Assert.DoesNotContain("agent.workDirectory", okText);
+
+        var bad = await SendAsync(host, Call("propose_decision_pipeline", new { pipelineKey = "ops/ai-steps", pipeline = Pipeline(""), summary = "ai steps" }));
+        Assert.Contains("agent.workDirectory is empty", bad.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!);
+
+        var pipeDir = PipelineStore.DefaultDirectoryFor(ProfilesDir);
+        Assert.False(File.Exists(Path.Combine(pipeDir, "ops", "ai-steps.pipeline.json")));
+
+        var guide = await SendAsync(host, Call("get_authoring_guide", new { }));
+        var text = guide.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+        Assert.Contains("aiPostActions", text);
+        Assert.Contains("allowedTools", text);
+        Assert.Contains("copilot", text);
+    }
+
+    [Fact]
     public async Task AuthoringGuide_DocumentsUncertaintyInputEscalationAndEngines()
     {
         var host = CreateHost(chatMode: true);

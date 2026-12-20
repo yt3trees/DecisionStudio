@@ -527,6 +527,10 @@ public sealed class ChatService
              into AI-skip direct post-actions (profileKey: null), use pipeline.branches[] (see pipelineBranches and
              pipelineSchema.sampleBranchedPipeline in get_authoring_guide) and keep top-level profileKey empty ("") and
              top-level postActions for trigger="complete" only.
+             For an LLM comment or summary step use actionType "llm" (llm.prompt, llm.outputField for per-item); for a
+             Claude Code / GitHub Copilot agent step use actionType "agent" (agent.task, agent.workDirectory,
+             agent.allowedTools, requireConfirmation true). Pick llm.engine / agent.engine "claude" or "copilot" as the
+             user asks (see pipelineSchema.preprocessConventions.aiPostActions). They never decide routes.
           3. Hand it over with propose_decision_pipeline once, with a short summary.
           Keep pipeline.id equal to the last segment of pipelineKey.
           If a script uses a PowerShell module (e.g. ImportExcel) or a Python package (e.g. openpyxl), check it with

@@ -2414,20 +2414,21 @@ output_records = rows`
       id: newId,
       trigger,
       routeId: resolvedRouteId,
-      actionType: actionType === 'profile' ? 'profile' : 'script',
+      actionType: ['profile', 'llm', 'agent'].includes(actionType) ? actionType : 'script',
       executionMode: 'batch',
       enabled: true,
       requireConfirmation: true,
       targetProfileKey: '',
       contextTemplate: '',
       scriptEngine: 'powershell',
-      script: actionType === 'profile' ? '' : (isAiSkipParent
+      script: actionType !== 'script' ? '' : (isAiSkipParent
         ? '$Records |\n  Select-Object _source, _branchLabel, _status |\n  Export-Csv -Path "C:\\temp\\branch-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"'
         : '$Records |\n  Select-Object _source, _routeLabel, _primaryProbability |\n  Export-Csv -Path "C:\\temp\\decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"'),
       timeoutSec: 60,
       description: '',
       postActions: []
     });
+    ensureAiActionDefaults(targetList[targetList.length - 1]);
     pState.openSteps.add('post');
     applyOpenStepsToDom();
     pState.expandedPostActions.add(newId);
@@ -2540,6 +2541,13 @@ output_records = rows`
       const engName = act.scriptEngine === 'python' ? 'Python' : act.scriptEngine === 'pwsh' ? 'pwsh' : 'PowerShell';
       const modeName = act.executionMode === 'per-item' ? t('pipe.modePerItem') : t('pipe.modeBatch');
       typeLabel = `${t('pipe.thenScript', { engine: engName })} · ${modeName}`;
+    } else if (actType === 'llm') {
+      typeIcon = '✦';
+      const modeName = act.executionMode === 'per-item' ? t('pipe.llmModePerItem') : t('pipe.llmModeBatch');
+      typeLabel = `${t('pipe.thenLlm', { engine: aiEngineName(act.llm?.engine) })} · ${modeName}`;
+    } else if (actType === 'agent') {
+      typeIcon = '⚑';
+      typeLabel = t('pipe.thenAgent', { engine: aiEngineName(act.agent?.engine) });
     }
 
     const routeExists = !isRoute || !routes.length || routes.some(r => r.id.toLowerCase() === (act.routeId || '').toLowerCase());
@@ -2639,6 +2647,8 @@ output_records = rows`
                   <option value="none" ${actType === 'none' ? 'selected' : ''}>${esc(t('pipe.actNone'))}</option>
                   <option value="profile" ${actType === 'profile' ? 'selected' : ''}>${esc(t('pipe.actProfile'))}</option>
                   <option value="script" ${actType === 'script' ? 'selected' : ''}>${esc(t('pipe.actScript'))}</option>
+                  <option value="llm" ${actType === 'llm' ? 'selected' : ''}>${esc(t('pipe.actLlm'))}</option>
+                  <option value="agent" ${actType === 'agent' ? 'selected' : ''}>${esc(t('pipe.actAgent'))}</option>
                 </select>
               </label>
             </div>
@@ -2701,6 +2711,8 @@ output_records = rows`
                 <textarea class="code-textarea pipe-script-textarea" rows="5" spellcheck="false" data-script-assist="post" data-post-script-path="${safePath}" data-script-engine="${esc(act.scriptEngine || 'powershell')}" data-script-mode="${esc(act.executionMode || 'batch')}" data-script-depth="${depth}" oninput="updatePostActionField('${jsAttr(safePath)}', 'script', this.value)">${esc(act.script || '')}</textarea>
               </div>
             ` : ''}
+            ${actType === 'llm' ? renderLlmFieldsHtml(act, safePath, insp) : ''}
+            ${actType === 'agent' ? renderAgentFieldsHtml(act, safePath, insp) : ''}
           </div>
         ` : ''}
       </div>
@@ -2903,10 +2915,165 @@ output_records = rows`
     enhanceAllScriptEditors();
   }
 
+  const AI_ENGINES = [['claude', 'Claude Code'], ['copilot', 'GitHub Copilot']];
+
+  function aiEngineName(engine) {
+    return (AI_ENGINES.find(e => e[0] === (engine || 'claude')) || [null, engine])[1];
+  }
+
+  function aiEngineSelectHtml(group, current, p) {
+    return `<select class="input-sm" aria-label="${esc(t('pipe.aiEngine'))}" onchange="updatePostActionAiField('${p}', '${group}', 'engine', this.value, true)">
+      ${AI_ENGINES.map(([v, label]) => `<option value="${v}" ${(current || 'claude') === v ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+    </select>`;
+  }
+
+  /** Fills the llm / agent settings the first time a post-action becomes that type. */
+  function ensureAiActionDefaults(act) {
+    if (act.actionType === 'llm') {
+      if (!act.llm) {
+        act.llm = {
+          engine: 'claude',
+          model: 'haiku',
+          prompt: t('pipe.llmDefaultPrompt'),
+          outputField: 'llmComment'
+        };
+        act.executionMode = 'per-item';
+      }
+      // requireConfirmation is left as is: llm steps ignore it, and a step switched back to script keeps asking.
+    } else if (act.actionType === 'agent') {
+      if (!act.agent) {
+        act.agent = {
+          engine: 'claude',
+          model: 'sonnet',
+          task: t('pipe.agentDefaultTask'),
+          workDirectory: '',
+          allowedTools: ['Read', 'Glob', 'Grep', 'Write(out/**)'],
+          maxTurns: 20
+        };
+        act.requireConfirmation = true;
+        if (!act.timeoutSec || act.timeoutSec < 300) act.timeoutSec = 600;
+      }
+      act.executionMode = 'batch';
+    }
+  }
+
+  /** llm / agent settings. Typing only touches the model and the canvas so the field keeps focus. */
+  function updatePostActionAiField(path, group, field, val, rerender = false) {
+    const act = getActionByPath(path);
+    if (!act) return;
+    act[group] = act[group] || {};
+    if (val === '' || val === null || val === undefined || (typeof val === 'number' && Number.isNaN(val))) delete act[group][field];
+    else act[group][field] = val;
+    // Claude Code aliases mean nothing to Copilot: leave the model empty so Copilot uses its default.
+    if (field === 'engine' && val === 'copilot' && ['haiku', 'sonnet', 'opus', 'fable'].includes(String(act[group].model || '').toLowerCase())) {
+      delete act[group].model;
+    }
+    if (rerender) renderPostActionsEditor();
+    if (rerender) renderInspectorHead();
+    renderPipelineCanvas();
+    updateStepperBadges();
+    updatePipelineDirtyUi();
+  }
+
+  function updatePostActionAgentTools(path, text) {
+    const tools = String(text || '').split(/[,\n]/).map(s => s.trim()).filter(Boolean);
+    updatePostActionAiField(path, 'agent', 'allowedTools', tools);
+  }
+
+  function updatePostActionTimeout(path, val) {
+    const act = getActionByPath(path);
+    if (!act) return;
+    const n = Number(val);
+    if (Number.isFinite(n) && n > 0) act.timeoutSec = Math.round(n);
+    updatePipelineDirtyUi();
+  }
+
+  function renderLlmFieldsHtml(act, safePath, insp) {
+    const c = act.llm || {};
+    const p = jsAttr(safePath);
+    const perItem = act.executionMode === 'per-item';
+    return `
+      <div class="pipe-post-detail pipe-ai-detail">
+        <div class="pipe-inline-toolbar">
+          ${aiEngineSelectHtml('llm', c.engine, p)}
+          <select class="input-sm" data-act-field="executionMode" aria-label="${esc(t('pipe.execMode'))}" onchange="updatePostActionField('${p}', 'executionMode', this.value)">
+            <option value="per-item" ${perItem ? 'selected' : ''}>${esc(t('pipe.llmModePerItem'))}</option>
+            <option value="batch" ${!perItem ? 'selected' : ''}>${esc(t('pipe.llmModeBatch'))}</option>
+          </select>
+          <label class="pipe-ai-inline"><input type="number" min="5" max="3600" class="input input-sm" value="${esc(String(act.timeoutSec ?? 60))}" oninput="updatePostActionTimeout('${p}', this.value)" /> <span class="muted small">${esc(t('pipe.aiTimeoutUnit'))}</span></label>
+        </div>
+        <div class="muted small pipe-ai-hint">${esc(t('pipe.llmHint'))}</div>
+        <div class="${insp ? 'pipe-insp-stack' : 'form-grid-2'}">
+          <label class="field">
+            <span>${esc(t('pipe.aiModel'))} <span class="field-key">llm.model</span></span>
+            <input class="input input-sm mono" value="${esc(c.model || '')}" placeholder="${esc((c.engine || 'claude') === 'copilot' ? t('pipe.aiModelDefault') : 'haiku / sonnet / opus')}" oninput="updatePostActionAiField('${p}', 'llm', 'model', this.value.trim())" />
+          </label>
+          ${perItem ? `<label class="field">
+            <span>${esc(t('pipe.llmOutputField'))} <span class="field-key">llm.outputField</span></span>
+            <input class="input input-sm mono" value="${esc(c.outputField || '')}" placeholder="llmOutput" oninput="updatePostActionAiField('${p}', 'llm', 'outputField', this.value.trim())" />
+          </label>` : ''}
+        </div>
+        <label class="field">
+          <span>${esc(t('pipe.llmPrompt'))} <span class="field-key">llm.prompt</span></span>
+          <textarea class="code-textarea pipe-ai-prompt" rows="6" spellcheck="false" oninput="updatePostActionAiField('${p}', 'llm', 'prompt', this.value)">${esc(c.prompt || '')}</textarea>
+          <span class="muted small">${esc(t(perItem ? 'pipe.llmVarsPerItem' : 'pipe.llmVarsBatch'))}</span>
+        </label>
+        <label class="field">
+          <span>${esc(t('pipe.aiMock'))} <span class="field-key">llm.mockOutput</span></span>
+          <input class="input input-sm" value="${esc(c.mockOutput || '')}" placeholder="${esc(perItem ? '[mock] {{_routeLabel}} {{_source}}' : '[mock] {{_count}} record(s)')}" oninput="updatePostActionAiField('${p}', 'llm', 'mockOutput', this.value)" />
+        </label>
+      </div>`;
+  }
+
+  function renderAgentFieldsHtml(act, safePath, insp) {
+    const c = act.agent || {};
+    const p = jsAttr(safePath);
+    return `
+      <div class="pipe-post-detail pipe-ai-detail">
+        <div class="pipe-inline-toolbar">
+          ${aiEngineSelectHtml('agent', c.engine, p)}
+          <label class="checkbox-inline">
+            <input type="checkbox" ${act.requireConfirmation !== false ? 'checked' : ''} onchange="updatePostActionField('${p}', 'requireConfirmation', this.checked)" />
+            <span>${esc(t('pipe.confirmBeforeRun'))}</span>
+          </label>
+          <label class="pipe-ai-inline"><input type="number" min="5" max="3600" class="input input-sm" value="${esc(String(act.timeoutSec ?? 600))}" oninput="updatePostActionTimeout('${p}', this.value)" /> <span class="muted small">${esc(t('pipe.aiTimeoutUnit'))}</span></label>
+        </div>
+        <div class="muted small pipe-ai-hint">${esc(t('pipe.agentHint'))}</div>
+        <div class="${insp ? 'pipe-insp-stack' : 'form-grid-2'}">
+          <label class="field">
+            <span>${esc(t('pipe.agentWorkDir'))} <span class="field-key">agent.workDirectory</span></span>
+            <input class="input input-sm mono" value="${esc(c.workDirectory || '')}" placeholder="samples/ai-steps/workspace" oninput="updatePostActionAiField('${p}', 'agent', 'workDirectory', this.value.trim())" />
+          </label>
+          <label class="field">
+            <span>${esc(t('pipe.aiModel'))} <span class="field-key">agent.model</span></span>
+            <input class="input input-sm mono" value="${esc(c.model || '')}" placeholder="${esc((c.engine || 'claude') === 'copilot' ? t('pipe.aiModelDefault') : 'sonnet')}" oninput="updatePostActionAiField('${p}', 'agent', 'model', this.value.trim())" />
+          </label>
+          <label class="field">
+            <span>${esc(t('pipe.agentTools'))} <span class="field-key">agent.allowedTools</span></span>
+            <input class="input input-sm mono" value="${esc((c.allowedTools || []).join(', '))}" placeholder="Read, Glob, Grep, Write(out/**)" onchange="updatePostActionAgentTools('${p}', this.value)" />
+          </label>
+          <label class="field">
+            <span>${esc(t('pipe.agentMaxTurns'))} <span class="field-key">agent.maxTurns</span></span>
+            <input type="number" min="1" max="200" class="input input-sm" value="${esc(String(c.maxTurns ?? ''))}" placeholder="20" oninput="updatePostActionAiField('${p}', 'agent', 'maxTurns', this.value ? Number(this.value) : null)" />
+          </label>
+        </div>
+        <label class="field">
+          <span>${esc(t('pipe.agentTask'))} <span class="field-key">agent.task</span></span>
+          <textarea class="code-textarea pipe-ai-prompt" rows="7" spellcheck="false" oninput="updatePostActionAiField('${p}', 'agent', 'task', this.value)">${esc(c.task || '')}</textarea>
+          <span class="muted small">${esc(t('pipe.agentVars'))}</span>
+        </label>
+        <label class="field">
+          <span>${esc(t('pipe.aiMock'))} <span class="field-key">agent.mockOutput</span></span>
+          <input class="input input-sm" value="${esc(c.mockOutput || '')}" placeholder="[mock] ..." oninput="updatePostActionAiField('${p}', 'agent', 'mockOutput', this.value)" />
+        </label>
+      </div>`;
+  }
+
   function updatePostActionField(path, field, val) {
     const act = getActionByPath(path);
     if (!act) return;
     act[field] = val;
+    if (field === 'actionType') ensureAiActionDefaults(act);
     if (field === 'trigger' || field === 'routeId' || field === 'actionType' || field === 'enabled' || field === 'targetProfileKey' || field === 'scriptEngine' || field === 'executionMode') {
       renderPostActionsEditor();
     }
@@ -2972,6 +3139,25 @@ output_records = rows`
     return text ? `<span class="pc-memo" title="${esc(text)}">${esc(text)}</span>` : '';
   }
 
+  function checkAiAction(a, node, push) {
+    if (a.actionType === 'llm' && !(a.llm?.prompt || '').trim()) push('error', t('pipe.chkNoLlmPrompt'), node);
+    if (a.actionType === 'agent') {
+      if (!(a.agent?.task || '').trim()) push('error', t('pipe.chkNoAgentTask'), node);
+      if (!(a.agent?.workDirectory || '').trim()) push('error', t('pipe.chkNoAgentWorkDir'), node);
+    }
+  }
+
+  /** Adds record fields a post-action created (an llm outputField) to the result columns. */
+  function mergeNewRecordColumns(records) {
+    const run = pState.runResult;
+    if (!run) return;
+    run.columns = run.columns || [];
+    const seen = new Set(run.columns.map(c => c.toLowerCase()));
+    (records || []).forEach(r => Object.keys(r.fields || {}).forEach(k => {
+      if (!k.startsWith('_') && !seen.has(k.toLowerCase())) { seen.add(k.toLowerCase()); run.columns.push(k); }
+    }));
+  }
+
   function runConfiguredPostActionNow(path) {
     const { list, idx, parent } = getActionListAndIndex(path);
     const act = list && idx >= 0 ? list[idx] : null;
@@ -2992,7 +3178,7 @@ output_records = rows`
           const ex = resolveExec(r);
           return ex && !ex.errorKind && (ex.route || '').toLowerCase() === (act.routeId || '').toLowerCase();
         });
-    if (act.actionType === 'script' && act.requireConfirmation !== false) {
+    if ((act.actionType === 'script' || act.actionType === 'agent') && act.requireConfirmation !== false) {
       openScriptConfirmModal(act, targets, parent?.id || null, branchId || null);
     } else {
       executePostActionDirect(act, targets, parent?.id || null, { branchId: branchId || null });
@@ -3003,6 +3189,15 @@ output_records = rows`
     pState.pendingScriptConfirm = { action, targetRecords, parentActionId, branchId };
     const meta = document.getElementById('scriptConfirmMeta');
     const code = document.getElementById('scriptConfirmCode');
+    const title = document.getElementById('scriptConfirmTitle');
+    if (title) title.textContent = t(action.actionType === 'agent' ? 'pipe.confirmAgentTitle' : 'pipe.confirmScriptTitle');
+    if (action.actionType === 'agent') {
+      const c = action.agent || {};
+      if (meta) meta.textContent = t('pipe.agentTargets', { n: targetRecords.length, engine: aiEngineName(c.engine), dir: c.workDirectory || '-' });
+      if (code) code.textContent = `# allowedTools: ${(c.allowedTools || []).join(', ') || '(none)'}\n# maxTurns: ${c.maxTurns ?? 20} · timeout: ${action.timeoutSec ?? 600} s\n\n${c.task || ''}`;
+      openModalById('scriptConfirmModal');
+      return;
+    }
     if (meta) {
       meta.textContent = t('pipe.scriptTargets', {
         n: targetRecords.length,
@@ -3040,6 +3235,7 @@ output_records = rows`
       if (pState.runResult) {
         const updatedMap = new Map((res.records || []).map(r => [r.recordId, r]));
         pState.runResult.records = pState.runResult.records.map(r => updatedMap.get(r.recordId) || r);
+        mergeNewRecordColumns(res.records);
         const toMerge = [res.actionResult, ...(res.childActionResults || [])].filter(Boolean);
         for (const item of toMerge) {
           const existingIdx = (pState.runResult.postActionResults || []).findIndex(p =>
@@ -3086,7 +3282,13 @@ output_records = rows`
       : `<span class="pipe-post-ctx mono">${pr.branchId ? `[${esc(pr.branchId)}] ` : ''}${esc(pr.trigger)}${pr.routeId ? `=${esc(pr.routeId)}` : ''}</span>`;
     const kind = pr.actionType === 'profile'
       ? `↗ ${esc(getProfileByKey(pr.targetProfileKey || act?.targetProfileKey)?.name || pr.targetProfileKey || act?.targetProfileKey || 'profile')}`
-      : pr.actionType === 'script' ? '⚙ script' : esc(pr.actionType);
+      : pr.actionType === 'script' ? '⚙ script'
+      : pr.actionType === 'llm' ? `✦ ${esc(t('pipe.actLlm'))}${pr.outputField ? ` → ${esc(pr.outputField)}` : ''}`
+      : pr.actionType === 'agent' ? `⚑ ${esc(t('pipe.actAgent'))}` : esc(pr.actionType);
+    const aiMeta = [
+      pr.costUsd != null ? `$${Number(pr.costUsd).toFixed(4)}` : '',
+      pr.durationMs ? `${(pr.durationMs / 1000).toFixed(1)} s` : ''
+    ].filter(Boolean).join(' · ');
     return `
       <div class="pipe-post-result-card ${pr.status === 'pending_approval' ? 'is-pending' : ''}" data-post-result-idx="${idx}">
         <div class="pipe-post-result-head">
@@ -3102,8 +3304,11 @@ output_records = rows`
               : ''}
           </div>
         </div>
-        ${pr.outputPreview ? `<pre class="code-pre" style="max-height:140px;">${esc(pr.outputPreview)}</pre>` : ''}
+        ${(pr.actionType === 'llm' || pr.actionType === 'agent') && aiMeta ? `<div class="muted small mono">${esc(aiMeta)}</div>` : ''}
+        ${pr.workDirectory ? `<div class="muted small mono">${esc(t('pipe.agentRunDir'))}: ${esc(pr.workDirectory)}</div>` : ''}
+        ${pr.outputText || pr.outputPreview ? `<pre class="code-pre" style="max-height:${pr.outputText ? 320 : 140}px; white-space:pre-wrap;">${esc(pr.outputText || pr.outputPreview)}</pre>` : ''}
         ${pr.errorMessage ? `<div class="small" style="color:var(--danger-fg);">${esc(pr.errorMessage)}</div>` : ''}
+        ${(pr.actionType === 'agent' || pr.actionType === 'llm') && pr.logs?.length ? `<details class="small"><summary class="muted">${esc(t('pipe.aiLogs'))} (${pr.logs.length})</summary><pre class="code-pre" style="max-height:200px; white-space:pre-wrap;">${esc(pr.logs.join('\n'))}</pre></details>` : ''}
       </div>`;
   }
 
@@ -3218,11 +3423,11 @@ output_records = rows`
             <div class="bulk-approve-body">
               ${ctx}
               <strong>${esc(pr.description || pr.actionId)}</strong>
-              <span class="muted small mono">${esc(action.scriptEngine || 'powershell')} · ${esc(action.executionMode || 'batch')} · ${e.targets.length} record(s)</span>
+              <span class="muted small mono">${action.actionType === 'agent' ? `⚑ ${esc(aiEngineName(action.agent?.engine))} · ${esc(action.agent?.workDirectory || '-')}` : `${esc(action.scriptEngine || 'powershell')} · ${esc(action.executionMode || 'batch')}`} · ${e.targets.length} record(s)</span>
               <details class="bulk-approve-details" onclick="event.stopPropagation()">
                 <summary class="small">${esc(t('pipe.bulkApproveDetails'))}</summary>
                 <div class="bulk-approve-records small mono">${shown.map(ri => `<button type="button" class="bulk-approve-rec" title="${esc(allRecs[ri].execution?.routeLabel || '')}" onclick="event.preventDefault(); openPipelineRecordDetail(${ri}, [${idxs.join(',')}])">${esc(allRecs[ri].source || allRecs[ri].recordId)}</button>`).join('')}${ids.length > shown.length ? `<span class="muted">… +${ids.length - shown.length}</span>` : ''}</div>
-                <pre class="code-pre" style="max-height:200px;">${esc(action.script || '')}</pre>
+                <pre class="code-pre" style="max-height:200px;">${esc(action.actionType === 'agent' ? `# allowedTools: ${(action.agent?.allowedTools || []).join(', ')}\n\n${action.agent?.task || ''}` : (action.script || ''))}</pre>
               </details>
             </div>
           </label>`;
@@ -3661,6 +3866,8 @@ output_records = rows`
       const eng = act.scriptEngine === 'python' ? 'Python' : act.scriptEngine === 'pwsh' ? 'pwsh' : 'PowerShell';
       return `⚙ ${eng}`;
     }
+    if (act.actionType === 'llm') return `✦ ${t('pipe.actLlm')} · ${aiEngineName(act.llm?.engine)}`;
+    if (act.actionType === 'agent') return `⚑ ${t('pipe.actAgent')} · ${aiEngineName(act.agent?.engine)}`;
     return `• ${t('pipe.actNone')}`;
   }
 
@@ -4141,6 +4348,8 @@ output_records = rows`
         <div class="pipe-insp-add">
           <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${branchPath}', 'script')">${esc(t('pipe.cvAddScript'))}</button>
           <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${branchPath}', 'profile')">${esc(t('pipe.cvAddProfile'))}</button>
+          <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${branchPath}', 'llm')">${esc(t('pipe.cvAddLlm'))}</button>
+          <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${branchPath}', 'agent')">${esc(t('pipe.cvAddAgent'))}</button>
         </div>`;
     } else {
       const routeItems = bRoutes.map(r => {
@@ -4314,6 +4523,8 @@ output_records = rows`
           <div class="pipe-insp-add">
             <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('${trig}', '${rid}', '${pp}', 'script')">${esc(t('pipe.cvAddScript'))}</button>
             <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('${trig}', '${rid}', '${pp}', 'profile')">${esc(t('pipe.cvAddProfile'))}</button>
+            <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('${trig}', '${rid}', '${pp}', 'llm')">${esc(t('pipe.cvAddLlm'))}</button>
+            <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('${trig}', '${rid}', '${pp}', 'agent')">${esc(t('pipe.cvAddAgent'))}</button>
           </div>
         </div>`;
     }
@@ -4407,6 +4618,14 @@ output_records = rows`
     if (!enabled) metas.push(`<span class="pc-tag">${esc(t('pipe.disabledBadge'))}</span>`);
     if (type === 'script') {
       metas.push(`<span class="pc-tag">${esc(act.executionMode === 'per-item' ? t('pipe.modePerItem') : t('pipe.modeBatch'))}</span>`);
+      if (act.requireConfirmation !== false) metas.push(`<span class="pc-tag is-confirm">${esc(t('pipe.cvConfirm'))}</span>`);
+    }
+    if (type === 'llm') {
+      metas.push(`<span class="pc-tag">${esc(act.executionMode === 'per-item' ? t('pipe.llmModePerItem') : t('pipe.llmModeBatch'))}</span>`);
+      if (act.executionMode === 'per-item') metas.push(`<span class="pc-tag mono">→ ${esc(act.llm?.outputField || 'llmOutput')}</span>`);
+    }
+    if (type === 'agent') {
+      metas.push(`<span class="pc-tag">${esc(aiEngineName(act.agent?.engine))}</span>`);
       if (act.requireConfirmation !== false) metas.push(`<span class="pc-tag is-confirm">${esc(t('pipe.cvConfirm'))}</span>`);
     }
     if (uses > 1) metas.push(`<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>`);
@@ -5074,6 +5293,8 @@ output_records = rows`
           }
         } else if (a.actionType === 'script' && !(a.script || '').trim()) {
           push('error', t('pipe.chkNoScriptAction'), node);
+        } else {
+          checkAiAction(a, node, push);
         }
       });
     };
@@ -5133,6 +5354,8 @@ output_records = rows`
           else walk(a.postActions, a.targetProfileKey, path, new Set([a.targetProfileKey]), false);
         } else if (a.actionType === 'script' && !(a.script || '').trim()) {
           push('error', t('pipe.chkNoScriptAction'), node);
+        } else {
+          checkAiAction(a, node, push);
         }
       });
       return issues;
@@ -5481,7 +5704,7 @@ output_records = rows`
           routes.add(`${path}|${r.toLowerCase()}`);
           steps.push({ kind: 'profile', depth, path, title: profileDisplayName(a.targetProfileKey) || c.targetProfileName, route: c.execution?.routeLabel || r, color: c.execution?.routeColor || 'info' });
           walk(a.postActions, path, r, depth + 1, false);
-        } else if (a.actionType === 'script') {
+        } else if (['script', 'llm', 'agent'].includes(a.actionType)) {
           const pr = postResultFor(a.id, branchIdForPath(path));
           const hit = pr && (!pr.targetRecordIds?.length || pr.targetRecordIds.includes(rec.recordId));
           if (!hit) return;
@@ -5507,7 +5730,7 @@ output_records = rows`
       (pState.pipeline.postActions || []).forEach((a, i) => {
         if (a.trigger !== 'complete' || a.enabled === false || (a.actionType || 'none') === 'none') return;
         const path = String(i);
-        if (a.actionType === 'script') {
+        if (['script', 'llm', 'agent'].includes(a.actionType)) {
           const pr = postResultFor(a.id, '');
           const hit = pr && (!pr.targetRecordIds?.length || pr.targetRecordIds.includes(rec.recordId));
           if (hit) {
@@ -5598,6 +5821,8 @@ output_records = rows`
         || '(profile)';
       return `→ ${targetName}${extraSuffix}`;
     }
+    if (act.actionType === 'llm') return `✦ ${t('pipe.actLlm')}${extraSuffix}`;
+    if (act.actionType === 'agent') return `⚑ ${t('pipe.actAgent')}${extraSuffix}`;
     const eng = act.scriptEngine === 'python' ? 'Python' : act.scriptEngine === 'pwsh' ? 'pwsh' : 'PowerShell';
     return `⚙ ${eng}${extraSuffix}`;
   }
@@ -8656,6 +8881,9 @@ output_records = rows`
     removePipelinePostAction,
     togglePostActionCard,
     updatePostActionField,
+    updatePostActionAiField,
+    updatePostActionAgentTools,
+    updatePostActionTimeout,
     togglePipelineStep,
     toggleAllPipelineSteps,
     focusPipelineStep,

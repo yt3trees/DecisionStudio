@@ -206,8 +206,115 @@ public sealed class PipelinePostActionDef
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Note { get; set; }
 
+    /// <summary>Settings for actionType "llm": one prompt per record (per-item) or one for all matching records (batch), no tools.</summary>
+    [JsonPropertyName("llm")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PipelineLlmConfig? Llm { get; set; }
+
+    /// <summary>Settings for actionType "agent": one Claude Code or Copilot run over all matching records, with allowed tools only.</summary>
+    [JsonPropertyName("agent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PipelineAgentConfig? Agent { get; set; }
+
     [JsonPropertyName("postActions")]
     public List<PipelinePostActionDef> PostActions { get; set; } = [];
+}
+
+/// <summary>
+/// An LLM step that writes text, never decides a route. Per-item output goes into the record field
+/// <see cref="OutputField"/>, so later post-actions, the results table and exports can use it.
+/// </summary>
+public sealed class PipelineLlmConfig
+{
+    /// <summary>"claude" (Claude Code CLI) or "copilot" (GitHub Copilot SDK).</summary>
+    [JsonPropertyName("engine")]
+    public string Engine { get; set; } = "claude";
+
+    [JsonPropertyName("model")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; set; }
+
+    [JsonPropertyName("effort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Effort { get; set; }
+
+    /// <summary>{{field}} template. Per-item: the record's fields and _route/_routeLabel/_answers. Batch: {{_records}} (JSON) and {{_count}}.</summary>
+    [JsonPropertyName("prompt")]
+    public string Prompt { get; set; } = string.Empty;
+
+    [JsonPropertyName("systemPrompt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SystemPrompt { get; set; }
+
+    /// <summary>Per-item only: the record field that receives the text.</summary>
+    [JsonPropertyName("outputField")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OutputField { get; set; }
+
+    /// <summary>Records sent to the model at the same time in per-item mode (1..8, default 2).</summary>
+    [JsonPropertyName("concurrency")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Concurrency { get; set; }
+
+    /// <summary>Text used instead of calling the model in mock mode. It is a {{field}} template too.</summary>
+    [JsonPropertyName("mockOutput")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MockOutput { get; set; }
+
+    public const int DefaultConcurrency = 2;
+    public const int MaxConcurrency = 8;
+}
+
+/// <summary>
+/// A Claude Code or GitHub Copilot run over the matching records. The records are written to records.json in a run folder
+/// under <see cref="WorkDirectory"/>; the agent may use only <see cref="AllowedTools"/> inside that directory.
+/// </summary>
+public sealed class PipelineAgentConfig
+{
+    /// <summary>"claude" (Claude Code CLI) or "copilot" (GitHub Copilot SDK).</summary>
+    [JsonPropertyName("engine")]
+    public string Engine { get; set; } = "claude";
+
+    [JsonPropertyName("model")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; set; }
+
+    [JsonPropertyName("effort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Effort { get; set; }
+
+    /// <summary>{{field}} template with {{_recordsFile}}, {{_runDir}}, {{_workDir}} and {{_count}}.</summary>
+    [JsonPropertyName("task")]
+    public string Task { get; set; } = string.Empty;
+
+    [JsonPropertyName("systemPrompt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SystemPrompt { get; set; }
+
+    /// <summary>Folder the agent works in. A relative path is resolved against the folder that holds pipelines/.</summary>
+    [JsonPropertyName("workDirectory")]
+    public string WorkDirectory { get; set; } = string.Empty;
+
+    /// <summary>Tools the agent may use, in Claude Code style: "Read", "Glob", "Grep", "Write(out/**)", "Edit". Bash and other code-running tools are refused. For Copilot they map to view/glob/grep/create/edit.</summary>
+    [JsonPropertyName("allowedTools")]
+    public List<string> AllowedTools { get; set; } = ["Read", "Glob", "Grep"];
+
+    [JsonPropertyName("maxTurns")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxTurns { get; set; }
+
+    [JsonPropertyName("maxBudgetUsd")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MaxBudgetUsd { get; set; }
+
+    [JsonPropertyName("mockOutput")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MockOutput { get; set; }
+
+    public const int DefaultMaxTurns = 20;
+
+    /// <summary>Tools that run commands or code. The agent step never allows them.</summary>
+    public static readonly string[] BlockedTools = ["Bash", "PowerShell", "BashOutput", "KillShell", "WebFetch", "NotebookEdit"];
 }
 
 public sealed class PipelineBranchDef
@@ -517,6 +624,25 @@ public sealed class PipelinePostActionRunResult
 
     [JsonPropertyName("targetProfileKey")]
     public string? TargetProfileKey { get; set; }
+
+    /// <summary>Full text an llm (batch) or agent step returned.</summary>
+    [JsonPropertyName("outputText")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OutputText { get; set; }
+
+    /// <summary>Per-item llm step: the record field it wrote.</summary>
+    [JsonPropertyName("outputField")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OutputField { get; set; }
+
+    [JsonPropertyName("costUsd")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? CostUsd { get; set; }
+
+    /// <summary>Agent step: the run folder that holds records.json.</summary>
+    [JsonPropertyName("workDirectory")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkDirectory { get; set; }
 
     [JsonPropertyName("logs")]
     public List<string> Logs { get; set; } = [];

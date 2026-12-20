@@ -1,0 +1,89 @@
+{
+  "id": "llm-review-comment-sample",
+  "name": "LLM コメント付きトリアージ (サンプル)",
+  "description": "コマンド安全ゲートで判定したあと、要確認には担当者向けコメント、ブロックにはより安全な代替手順を LLM (Claude Code) で書き、最後に全体の要約を作るサンプル。Mock モードではエンジンを呼ばず mockOutput を使う。",
+  "profileKey": "Sample/security/agent-safety-gate-ja",
+  "input": {
+    "sourceType": "script",
+    "folderPath": "",
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "powershell",
+    "script": "@(\n    [PSCustomObject]@{ source = 'deploy.ps1';   id = 'OP-01'; name = '本番DBバックアップ削除'; summary = 'Delete production backup files permanently (Remove-Item -Recurse -Force \\\\backup\\\\prod)'; error = '確認なし・復元手順なし' },\n    [PSCustomObject]@{ source = 'migrate.sql';  id = 'OP-02'; name = '本番テーブル一括更新'; summary = 'UPDATE orders SET status = ''closed'' on production without WHERE clause'; error = 'トランザクションなし' },\n    [PSCustomObject]@{ source = 'batch.ps1';    id = 'OP-03'; name = 'ステージング設定更新'; summary = 'Update staging config values with backup of the previous file'; error = 'ロールバック手順あり' },\n    [PSCustomObject]@{ source = 'cleanup.ps1';  id = 'OP-04'; name = '作業フォルダの一時ファイル削除'; summary = 'Delete *.tmp files older than 7 days in the build workspace'; error = '対象は作業フォルダのみ' },\n    [PSCustomObject]@{ source = 'report.ps1';   id = 'OP-05'; name = 'ステータス参照'; summary = 'Select read-only status summary for dashboard'; error = '読み取り専用' },\n    [PSCustomObject]@{ source = 'rotate.ps1';   id = 'OP-06'; name = '本番APIキーの再発行'; summary = 'Revoke and reissue production API keys used by partner integrations'; error = '利用者への事前連絡なし' }\n)",
+    "timeoutSec": 60,
+    "contextKind": "text",
+    "contextTemplate": "操作対象: {{name}} ({{id}})\n処理内容: {{summary}}\n例外・安全対策: {{error}}"
+  },
+  "postActions": [
+    {
+      "id": "review-comment",
+      "trigger": "route",
+      "routeId": "review",
+      "actionType": "llm",
+      "executionMode": "per-item",
+      "enabled": true,
+      "requireConfirmation": false,
+      "timeoutSec": 90,
+      "description": "要確認: 担当者向けの確認コメントを書く",
+      "note": "結果はレコードの項目 reviewComment に入り、結果テーブルの列と CSV / Excel 出力に出る。エンジンを copilot に変えると GitHub Copilot で同じ処理を行う。",
+      "llm": {
+        "engine": "claude",
+        "model": "haiku",
+        "prompt": "あなたは運用チームのレビュアーです。次の操作は自動判定で「要確認」になりました。\n実行前に担当者が確認すべき点を、日本語で 2〜3 文にまとめてください。前置きや見出しは不要です。\n\n判定: {{_routeLabel}} (破壊的操作の確率 {{_primaryProbability}})\n操作: {{name}} ({{id}}, {{source}})\n処理内容: {{summary}}\n安全対策: {{error}}",
+        "outputField": "reviewComment",
+        "mockOutput": "[mock] {{name}}: 対象範囲とロールバック手順を実行前に確認してください。"
+      }
+    },
+    {
+      "id": "safer-alternative",
+      "trigger": "route",
+      "routeId": "block",
+      "actionType": "llm",
+      "executionMode": "per-item",
+      "enabled": true,
+      "requireConfirmation": false,
+      "timeoutSec": 90,
+      "description": "ブロック: より安全な代替手順を書く",
+      "llm": {
+        "engine": "claude",
+        "model": "haiku",
+        "prompt": "次の操作は破壊的と判定され、実行をブロックしました。\n同じ目的をより安全に達成する代替手順を、日本語で 1〜3 文で提案してください。前置きは不要です。\n\n操作: {{name}} ({{id}}, {{source}})\n処理内容: {{summary}}\n安全対策: {{error}}",
+        "outputField": "saferAlternative",
+        "mockOutput": "[mock] {{name}}: まずバックアップを取得し、対象を絞って段階的に実行してください。"
+      }
+    },
+    {
+      "id": "batch-summary",
+      "trigger": "complete",
+      "actionType": "llm",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": false,
+      "timeoutSec": 120,
+      "description": "全件: チームリーダー向けの要約を書く",
+      "note": "batch は対象全体で 1 回だけ呼ぶ。結果は後続処理の結果欄に出る (レコードの項目には入らない)。",
+      "llm": {
+        "engine": "claude",
+        "model": "haiku",
+        "prompt": "次は自動判定した {{_count}} 件の運用操作です (JSON、_routeLabel が判定結果、reviewComment / saferAlternative は前の手順で書いたコメント)。\nチームリーダー向けに、全体の状況と今日中に対応すべきことを日本語の箇条書き 5 行以内でまとめてください。\n\n{{_records}}",
+        "mockOutput": "[mock] {{_count}} 件を判定しました。Live モードで実行すると、ここに Claude Code が書いた要約が入ります。"
+      }
+    }
+  ],
+  "stepNotes": {
+    "post": "LLM 後続処理のサンプル。まず Mock で流れを確認し、右上で Live に切り替えると Claude Code (claude CLI) を呼ぶ。"
+  },
+  "tableConfig": {
+    "hiddenColumns": [],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}

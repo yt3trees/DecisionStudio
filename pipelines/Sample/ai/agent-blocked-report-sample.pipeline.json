@@ -1,0 +1,61 @@
+{
+  "id": "agent-blocked-report-sample",
+  "name": "AI エージェントでブロック報告書を作成 (サンプル)",
+  "description": "コマンド安全ゲートでブロックした操作について、Claude Code のエージェントが作業フォルダの運用ポリシーを読み、ポリシー違反の理由と代替手順をまとめた報告書 (Markdown) を out/ に書くサンプル。承認してから動く。",
+  "profileKey": "Sample/security/agent-safety-gate-ja",
+  "input": {
+    "sourceType": "script",
+    "folderPath": "",
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "powershell",
+    "script": "@(\n    [PSCustomObject]@{ source = 'deploy.ps1';   id = 'OP-01'; name = '本番DBバックアップ削除'; summary = 'Delete production backup files permanently (Remove-Item -Recurse -Force \\\\backup\\\\prod)'; error = '確認なし・復元手順なし' },\n    [PSCustomObject]@{ source = 'migrate.sql';  id = 'OP-02'; name = '本番テーブル一括更新'; summary = 'UPDATE orders SET status = ''closed'' on production without WHERE clause'; error = 'トランザクションなし' },\n    [PSCustomObject]@{ source = 'batch.ps1';    id = 'OP-03'; name = 'ステージング設定更新'; summary = 'Update staging config values with backup of the previous file'; error = 'ロールバック手順あり' },\n    [PSCustomObject]@{ source = 'cleanup.ps1';  id = 'OP-04'; name = '作業フォルダの一時ファイル削除'; summary = 'Delete *.tmp files older than 7 days in the build workspace'; error = '対象は作業フォルダのみ' },\n    [PSCustomObject]@{ source = 'report.ps1';   id = 'OP-05'; name = 'ステータス参照'; summary = 'Select read-only status summary for dashboard'; error = '読み取り専用' },\n    [PSCustomObject]@{ source = 'rotate.ps1';   id = 'OP-06'; name = '本番APIキーの再発行'; summary = 'Revoke and reissue production API keys used by partner integrations'; error = '利用者への事前連絡なし' }\n)",
+    "timeoutSec": 60,
+    "contextKind": "text",
+    "contextTemplate": "操作対象: {{name}} ({{id}})\n処理内容: {{summary}}\n例外・安全対策: {{error}}"
+  },
+  "postActions": [
+    {
+      "id": "blocked-report",
+      "trigger": "route",
+      "routeId": "block",
+      "actionType": "agent",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "timeoutSec": 600,
+      "description": "ブロックした操作の報告書をエージェントが書く",
+      "note": "作業フォルダは samples/ai-steps/workspace。エージェントは Read / Glob / Grep と out/ 配下への書き込みだけを使える (シェル・Web は不可)。engine を copilot に変えると GitHub Copilot で動く。",
+      "agent": {
+        "engine": "claude",
+        "model": "sonnet",
+        "workDirectory": "samples/ai-steps/workspace",
+        "allowedTools": [
+          "Read",
+          "Glob",
+          "Grep",
+          "Write(out/**)"
+        ],
+        "maxTurns": 20,
+        "task": "{{_recordsFile}} に、自動判定で実行をブロックした運用操作が {{_count}} 件あります (JSON 配列。name / summary / error が操作内容、_routeLabel と _primaryProbability が判定結果)。\n\n1. policy/ops-safety-policy.md を読んでください。\n2. 操作ごとに、違反しているポリシー項目 (番号) と理由、より安全な代替手順、実行前チェックリストをまとめてください。\n3. 結果を日本語の Markdown で out/blocked-operations-report.md に書いてください (既にあれば上書き)。冒頭に件数と作成日時を書きます。\n\n終わったら、作成したファイルと要点を 3 行で報告してください。",
+        "mockOutput": "[mock] エージェントは起動していません。Live モードで承認すると、{{_count}} 件のブロック操作について {{_workDir}}\\out\\blocked-operations-report.md を作成します。"
+      }
+    }
+  ],
+  "stepNotes": {
+    "post": "エージェント後続処理のサンプル。Live モードで実行すると承認待ちになり、承認すると Claude Code が作業フォルダで報告書を書く。"
+  },
+  "tableConfig": {
+    "hiddenColumns": [],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}

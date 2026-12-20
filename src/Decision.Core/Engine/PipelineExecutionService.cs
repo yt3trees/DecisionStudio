@@ -6,7 +6,7 @@ using Decision.Core.Storage;
 
 namespace Decision.Core.Engine;
 
-public sealed class PipelineExecutionService
+public sealed partial class PipelineExecutionService
 {
     public const int MaxChainDepth = 5;
 
@@ -23,6 +23,7 @@ public sealed class PipelineExecutionService
     private readonly PipelineRunStore _runStore;
     private readonly ScriptExecutionService _scriptService;
     private readonly ExecutionHistoryStore? _historyStore;
+    private readonly IPipelineAiRunner _aiRunner;
 
     public PipelineExecutionService(
         DecisionProfileStore profileStore,
@@ -30,8 +31,10 @@ public sealed class PipelineExecutionService
         PipelineStore pipelineStore,
         PipelineRunStore runStore,
         ScriptExecutionService scriptService,
-        ExecutionHistoryStore? historyStore = null)
+        ExecutionHistoryStore? historyStore = null,
+        IPipelineAiRunner? aiRunner = null)
     {
+        _aiRunner = aiRunner ?? new PipelineAiRunner();
         _profileStore = profileStore;
         _decisionService = decisionService;
         _pipelineStore = pipelineStore;
@@ -719,6 +722,7 @@ public sealed class PipelineExecutionService
         result.DurationMs = sw.ElapsedMilliseconds;
         logs.Add(Log("info", "decision", $"Pipeline completed in {result.DurationMs} ms (processed={result.ProcessedCount}, errors={result.ErrorCount})."));
 
+        AppendRecordFieldColumns(result.Columns, result.Records);
         try
         {
             _runStore.SaveRun(result);
@@ -1270,6 +1274,7 @@ public sealed class PipelineExecutionService
         result.DurationMs = sw.ElapsedMilliseconds;
         logs.Add(Log("info", "decision", $"Branched pipeline completed in {result.DurationMs} ms (processed={result.ProcessedCount}, unmatched={result.UnmatchedCount}, errors={result.ErrorCount})."));
 
+        AppendRecordFieldColumns(result.Columns, result.Records);
         try
         {
             _runStore.SaveRun(result);
@@ -1393,6 +1398,7 @@ public sealed class PipelineExecutionService
                     }
                 }
 
+                AppendRecordFieldColumns(savedRun.Columns, savedRun.Records);
                 _runStore.SaveRun(savedRun);
             }
         }
@@ -1689,6 +1695,14 @@ public sealed class PipelineExecutionService
                     warnings.Add($"Post-action '{act.Id}' has actionType='script' but script is empty.");
                 }
             }
+            else if (string.Equals(act.ActionType, "llm", StringComparison.OrdinalIgnoreCase))
+            {
+                ValidateLlmAction(act, warnings);
+            }
+            else if (string.Equals(act.ActionType, "agent", StringComparison.OrdinalIgnoreCase))
+            {
+                ValidateAgentAction(act, warnings);
+            }
         }
     }
 
@@ -1769,7 +1783,9 @@ public sealed class PipelineExecutionService
                 matching,
                 mode,
                 thresholdOverride,
-                allowUnconfirmedScript: allowAutoScripts || approvedSet.Contains(action.Id),
+                // allowAutoScripts (scheduled runs) covers scripts only: an agent step always waits for a person.
+                allowUnconfirmedScript: (allowAutoScripts && !string.Equals(action.ActionType, "agent", StringComparison.OrdinalIgnoreCase))
+                    || approvedSet.Contains(action.Id),
                 branchVisited,
                 chainDepth,
                 logs,
@@ -1998,6 +2014,16 @@ public sealed class PipelineExecutionService
                 DurationMs = sw.ElapsedMilliseconds,
                 OutputPreview = summaryText
             };
+        }
+
+        if (actionType == "llm")
+        {
+            return await RunLlmPostActionAsync(action, matchingRecords, mode, logs, cancellationToken);
+        }
+
+        if (actionType == "agent")
+        {
+            return await RunAgentPostActionAsync(action, matchingRecords, mode, allowUnconfirmedScript, logs, cancellationToken);
         }
 
         if (actionType == "script")

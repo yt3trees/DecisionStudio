@@ -31,3 +31,6 @@ samples/invoice-risk/output/
 samples/expense-claim/output/
 
 samples/bug-triage-excel/output/
+
+samples/ai-steps/workspace/out/
+samples/ai-steps/workspace/.decision-agent/

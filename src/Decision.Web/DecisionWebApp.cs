@@ -96,7 +96,8 @@ namespace Decision.Web
                 sp.GetRequiredService<PipelineStore>(),
                 sp.GetRequiredService<PipelineRunStore>(),
                 sp.GetRequiredService<ScriptExecutionService>(),
-                sp.GetRequiredService<ExecutionHistoryStore>()));
+                sp.GetRequiredService<ExecutionHistoryStore>(),
+                new PipelineAiRunner(builder.Configuration["ClaudePath"])));
             builder.Services.AddHostedService<PipelineSchedulerService>();
             ChatEndpoints.AddChat(builder.Services, builder.Configuration, profilesDir);
 

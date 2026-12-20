@@ -232,6 +232,36 @@ Jev は日本語の品質が英語より低いため、テストで確かめて�
 
 STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定プロファイル) または AI スキップ (直接後続処理) へ振り分けたいときは、パイプライン最上位に `"branches": [ ... ]` を指定します。各ブランチは `condition` (`input` パス・数値/文字列比較・`contains`/`not_contains`・`all`/`any`・`isDefault`)、`profileKey` (空または `null` で AI スキップ)、任意の `contextKind`/`contextTemplate` 上書き、`note`、配下の `postActions` を持ちます。全体共通の `trigger: "complete"` アクションはトップレベル `postActions` に置きます (例: `pipelines/Sample/multi-branch-triage-sample.pipeline.json`)。
 
+### 後続処理で LLM やエージェントを使う (`actionType: "llm"` / `"agent"`)
+
+後続処理には、スクリプトとプロファイル連携のほかに、Claude Code または GitHub Copilot を使う 2 種類があります。どちらも文章やファイルを作るだけで、ルートは決めません。LLM の出力で分岐させたいときは、その項目を読むプロファイルを連携 (`actionType: "profile"`) で挟んでください。
+
+- エンジンは `engine` に `"claude"` (Claude Code CLI) か `"copilot"` (GitHub Copilot SDK) を書く。`model` は任意 (Claude は `haiku` / `sonnet` / `opus` などの別名も可、Copilot は空なら既定のモデル)
+- Mock モードではエンジンを呼ばず、`mockOutput` (`{{項目名}}` テンプレート) を結果にする。単体テストやサンプルの確認は Mock で行う
+- `llm`: ツールなしの単発生成。`executionMode: "per-item"` はレコードごとに呼び、結果をレコードの項目 `llm.outputField` (既定 `llmOutput`) に書く。後続のスクリプト、結果テーブル、出力ファイルからそのまま使える。`"batch"` は対象レコード全体で 1 回呼び、`{{_records}}` (JSON 配列) と `{{_count}}` を使える。結果は後続処理の結果 (`outputText`) に入る
+- `agent`: 対象レコード全体に対して 1 回動かす。レコードは `<workDirectory>/.decision-agent/<日時>-<id>/records.json` に置かれ、タスクから `{{_recordsFile}}` (作業フォルダからの相対パス)・`{{_runDir}}`・`{{_workDir}}`・`{{_count}}` で参照する。相対パスの `workDirectory` は `pipelines/` を置いたフォルダ基準
+- `agent.allowedTools` は Claude Code の書き方 (`Read`, `Glob`, `Grep`, `Write(out/**)`, `Edit`) で書く。`Write(パス)` で書き込み先を絞れる。Bash・PowerShell・WebFetch・MCP ツールは常に拒否し、ファイル操作は作業フォルダ内に限る (Copilot では `view` / `glob` / `grep` / `create` / `edit` / `apply_patch` に読み替え、権限ハンドラで同じ範囲を確認する)
+- `agent` は `requireConfirmation: true` を既定とし、承認されるまで `pending_approval` で止まる。定期実行の `allowAutoScripts` はスクリプトだけが対象で、エージェントは定期実行でも承認待ちになる。`timeoutSec` は長め (例 600) にし、`maxTurns` (既定 20) で回数を抑える
+- 例: `pipelines/Sample/ai/llm-review-comment-sample.pipeline.json` (LLM コメント)、`pipelines/Sample/ai/agent-blocked-report-sample.pipeline.json` (エージェント)
+
+```json
+{
+  "id": "review-comment",
+  "trigger": "route",
+  "routeId": "review",
+  "actionType": "llm",
+  "executionMode": "per-item",
+  "timeoutSec": 90,
+  "llm": {
+    "engine": "claude",
+    "model": "haiku",
+    "prompt": "判定: {{_routeLabel}}\n{{_json}}\n\n確認担当者向けのコメントを2文で書いてください。",
+    "outputField": "reviewComment",
+    "mockOutput": "[mock] {{name}} の安全対策を確認してください"
+  }
+}
+```
+
 ## アプリ改修時の必須ルール (AI チャット編集対応の担保)
 
 Decision Studio の GUI 画面・タブ・編集可能項目・データモデルを追加・変更するときは、必ず同じ変更の中でアプリ内 AI チャットからもその画面や項目を読み取り・編集提案できるように同期してください。アプリ本体の改修にチャット側が追いつかない状態を残してはいけません。
