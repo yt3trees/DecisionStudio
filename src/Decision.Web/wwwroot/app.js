@@ -4335,6 +4335,19 @@ function updateEscalation(field, val) {
   else if (field === 'description') esc.description = val || undefined;
   markDirty(true);
   renderProfileHeader();
+  // Only the warning depends on the model; re-rendering the inputs would take focus away while typing.
+  if (field === 'model') renderEscalationModelWarning();
+}
+
+function escalationModelWarningHtml() {
+  const p = state.doc.profile;
+  const e = p.escalation;
+  return e && (!e.model || e.model === p.model) ? `<div class="route-card-warning"><div>⚠ ${esc(t('step4.sameModel'))}</div></div>` : '';
+}
+
+function renderEscalationModelWarning() {
+  const host = document.getElementById('escalationModelWarning');
+  if (host) host.innerHTML = escalationModelWarningHtml();
 }
 
 // Edit one leaf of the escalation condition: the condition itself, or term `sub` of its any/all group.
@@ -4421,7 +4434,7 @@ function renderEscalationEditor() {
       <div class="muted small" style="margin-bottom:6px;">${esc(t('step4.when'))}</div>
       ${condHtml}
     </div>
-    ${!e.model || e.model === p.model ? `<div class="route-card-warning"><div>⚠ ${esc(t('step4.sameModel'))}</div></div>` : ''}`;
+    <div id="escalationModelWarning">${escalationModelWarningHtml()}</div>`;
 }
 
 /* ---- Agent actions: what an agent calling the profile should do after each route (and on failure). ---- */
