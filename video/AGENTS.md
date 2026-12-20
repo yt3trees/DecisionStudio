@@ -4,7 +4,7 @@
 
 ## すぐに試す
 
-この PC には `.venv` を作成済みです。Prism と Sapphire は Blender 4.5 LTS と NVIDIA OptiX を使います。初回は Blender のレンダリング後に動画を合成します。前の判定フロー拡大版は `.\render.cmd --flow` で生成できます。
+この PC には `.venv` を作成済みです。パイプライン編、Prism と Sapphire は Blender 4.5 LTS と NVIDIA OptiX を使います。初回は Blender のレンダリング後に動画を合成します。前の判定フロー拡大版は `.\render.cmd --flow` で生成できます。
 
 ```powershell
 .\render.cmd --prism --out output/prism-release
@@ -15,6 +15,9 @@
 
 | コマンド | 内容 | 出力ファイル |
 | --- | --- | --- |
+| `.\render.cmd --pipeline` | 第2弾「パイプライン編」。経費申請の機械分岐、AI 判定、後続処理とチャット提案 | `Decision-Studio-Pipeline.mp4` |
+| `.\render.cmd --pipeline --uhd` | パイプライン編を 3840×2160 で合成 | `Decision-Studio-Pipeline-4K.mp4` |
+| `.\render.cmd --pipeline --frame 17.35` | AI を呼ばない 2 経路と AI 判定の比較 | `Decision-Studio-Pipeline-17.35s.png` |
 | `.\render.cmd --prism` | Prism。障害報告の振り分けと通知基準の変更をテストする例 | `Decision-Studio-Prism.mp4` |
 | `.\render.cmd --prism --uhd` | Prism を 3840×2160 で合成 | `Decision-Studio-Prism-4K.mp4` |
 | `.\render.cmd --blender` | Sapphire。Cycles の封筒、ロゴ、業務例のアイコンと実画面を合成 | `Decision-Studio-Sapphire.mp4` |
@@ -29,7 +32,7 @@
 | `.\render.cmd` | キック連動版。しきい値を調整してテストする流れを紹介 | `Decision-Studio-Sync.mp4` |
 | `.\render.cmd --original` | 初版。一定の拍に合わせた背景 | `Decision-Studio.mp4` |
 
-どの版でも `--frame 12.5` のように秒数を付けると、その時刻の PNG だけを生成します。指定範囲は 0 秒以上、動画の終了時刻未満です。`--prism`、`--flow`、`--blender` は約 51.77 秒、ほかの版は約 47.33 秒です。`render.cmd` は同じフォルダの `.venv\Scripts\python.exe` で `render.py` を実行します。
+どの版でも `--frame 12.5` のように秒数を付けると、その時刻の PNG だけを生成します。指定範囲は 0 秒以上、動画の終了時刻未満です。`--pipeline`、`--prism`、`--flow`、`--blender` は約 51.77 秒、ほかの版は約 47.33 秒です。`render.cmd` は同じフォルダの `.venv\Scripts\python.exe` で `render.py` を実行します。
 
 ## 別の PC で準備する
 
@@ -45,6 +48,34 @@ python -m venv .venv
 ```
 
 ## 映像を編集する
+
+### 第2弾「パイプライン編」 (`--pipeline`)
+
+```powershell
+.\render.cmd --pipeline --out output/pipeline-release
+.\render.cmd --pipeline --uhd --out output/pipeline-release
+.\render.cmd --pipeline --frame 34.8 --out output/pipeline-check
+```
+
+カットと効果音は `pipeline_film.py` にあります。拍は `flow.seconds(beat)` で `0.095 + beat × 0.5535` 秒に換算します。Prism と同じく、ロゴの組み立ては 519 フレーム目、製品名の表示は 578 フレーム目からで、タイトルは 16 拍をまたぎます。40 拍目から全体図を 2 小節（266 フレーム）延長し、仕分けを 26.67 秒から 54 拍目までに収めています。表の確認時刻は延長後の動画の秒数です。
+
+| 拍 | 見せる内容 | 確認用の `--frame`（秒） |
+| --- | --- | --- |
+| 0〜16 | 3 枚の申請カードを中央で見せ、490〜540 フレーム目で左へ送りロゴを組み立てる | 3.8、7.0、8.94 |
+| 16〜40 | ロゴの退場後、STEP 1・2 と検算結果に寄る。紫の AI 判定ノードから左下のカードを引き出し、リスク確率 68% と要確認基準 60% を比較 | 10.6333、11.3、13.8、17.35、20.15 |
+| 40〜約48 | 4 ステップ全体を固定し、3 経路に光を流す | 24.4 |
+| 約48〜54 | 100 件を仕分け。AI スキップ 56 件（38・18）、AI 判定 44 件（24・14・6） | 28.3、29.45 |
+| 54〜69.6 | 背景の結果表を消し、REQ-004 の REVIEW 行と LLM の `reviewComment` を拡大。実行前承認、Excel と CSV 出力へ移る | 30.7、32.9、34.8、36.45、38.05 |
+| 69.6〜78.75 | 実チャット画面の「差分を見て反映」を押し、4 列を組み立てて約 2 秒間表示 | 39.8、41.05、42.5 |
+| 78.75〜終了 | CLI と MCP の一括実行例。端末と軌道リングが消え、中央でロゴが最終和音に合わせて光る | 45.9、47.5、48.83、49.42 |
+
+提案ボタンの押下と効果音は `APPLY`（71.85 拍）、各列の着地と上昇和音は `LAND`（72.7、73.35、74、74.65 拍）を共用します。74.97 拍で全体図への切り替えが完了し、78.75 拍まで約 2.09 秒間保持します。
+
+透過素材は `output/atelier/letter/` と `output/prism-plates/` の `logo`、`routes`、`resolve` を共有します。Blender とフォントの設定は Prism と共通です。`FLIGHTS` の着地フレームを描画、件数、クリック音で共用し、`TYPING` でコメントと打鍵音を合わせます。`soundtrack.tracks(flow)` の BGM は全編固定ゲインです。48 kHz ステレオの合成時に各チャンネル 2,484,800 サンプルと有限値を検証します。2930 フレーム目の `GLINT_FRAME` はロゴ上部だけを光らせます。
+
+実行例は Mock です。100 件の内訳、`expenses` という保存名、チャットの会話、コメントと出力ファイルは説明用です。実際の AI 呼び出しやスクリプト実行はありません。通常のレンダリングには撮影済みの `assets/pipeline-canvas.png`、`assets/pipeline-results.png`、`assets/chat-pipeline.png` を使います。
+
+画面を撮り直す場合だけ、リポジトリ全体と Playwright を導入した Python、Microsoft Edge が必要です。`video` で `python output/capture-pipeline.py` を実行すると、ローカルの `src/Decision.Web/wwwroot` の描画関数で 3 枚を上書きします。通信はローカル素材の応答に限定し、日本語、ダークモード、4 倍で撮影します。`multi-branch-triage-sample.pipeline.json` の経費 3 分岐を映像用に横 4 列に並べ、結果表の「AI なし・直接処理」を「AI スキップ」と表示します。配置を変えたら `COLUMNS`、`fork()`、`results()` の切り出し座標も確認してください。`chat()` の押下位置は撮影時に出力される `button centre` を使います。
 
 ### Prism (`--prism`)
 
@@ -149,7 +180,7 @@ Blender で対象のシーンを編集して保存すると、次回の `--blend
 
 ## BGM と書き出し
 
-`--prism` では `prism.mix_audio()`、`--blender`、`--flow`、改訂版、`--film` では `soundtrack.build()` がステレオ効果音を合成し、`Reveal Mode.mp3` とミックスします。ほかの版は同曲のみです。`assets/kick-track.json` にはキックの時刻と強さが 74 組あります。通常はそのまま使います。再検出する場合は次を実行します。既存の JSON が更新されます。
+`--pipeline` では `pipeline_film.mix_audio()`、`--prism` では `prism.mix_audio()`、`--blender`、`--flow`、改訂版、`--film` では `soundtrack.build()` がステレオ効果音を合成し、`Reveal Mode.mp3` とミックスします。ほかの版は同曲のみです。`assets/kick-track.json` にはキックの時刻と強さが 74 組あります。通常はそのまま使います。再検出する場合は次を実行します。既存の JSON が更新されます。
 
 ```powershell
 .\.venv\Scripts\python.exe kicks.py
@@ -157,4 +188,4 @@ Blender で対象のシーンを編集して保存すると、次回の `--blend
 
 `studio.py` の `response()` が光の立ち上がりと減衰、背景シェーダーの `wash` が明るさを制御します。曲を差し替える場合は `kicks.py` の参照キック（現曲は 4.520 秒）、`studio.py` の `begin()` の拍間隔、`render.py` のカット位置、フェード、フレーム数、曲名を一緒に見直します。
 
-既定の解像度は 1920×1080 です。`--uhd` を付けると 3840×2160 で描画し、ファイル名に `-4K` が付きます。どちらも 60 fps、H.264 と AAC ステレオです。`--prism`、`--flow`、`--blender` は 3106 フレーム、ほかの版は 2840 フレームです。書き出し後は字幕の見切れ、実画面の拡大位置、音と背景の同期、最後の余韻を確認します。`.venv/`、`output/`、`__pycache__/` はこのフォルダの Git 管理対象から外しています。
+既定の解像度は 1920×1080 です。`--uhd` を付けると 3840×2160 で描画し、ファイル名に `-4K` が付きます。どちらも 60 fps、H.264 と AAC ステレオです。`--pipeline`、`--prism`、`--flow`、`--blender` は 3106 フレーム、ほかの版は 2840 フレームです。書き出し後は字幕の見切れ、実画面の拡大位置、音と背景の同期、最後の余韻を確認します。`.venv/`、`output/`（撮影用の `capture-pipeline.py` を除く）、`__pycache__/` はこのフォルダの Git 管理対象から外しています。

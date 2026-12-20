@@ -477,6 +477,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     global WORKFLOW, STORY
     versions = parser.add_mutually_exclusive_group()
+    versions.add_argument('--pipeline', action='store_true', help='Follow expense claims through a branching pipeline')
     versions.add_argument('--prism', action='store_true', help='Prism: follow an incident and test a change in notification policy')
     versions.add_argument('--blender', action='store_true', help='Composite the Blender Cycles passes with the extended decision flow')
     versions.add_argument('--flow', action='store_true', help='Follow the outage through the decision flow in close-up')
@@ -497,8 +498,12 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     name = 'Decision-Studio-Story' if STORY else 'Decision-Studio-Workflow' if WORKFLOW else 'Decision-Studio' if args.original else 'Decision-Studio-Sync'
     render_frame = render
-    expanded = args.flow or args.blender or args.prism
-    if args.prism:
+    expanded = args.flow or args.blender or args.prism or args.pipeline
+    if args.pipeline:
+        import pipeline_film as film
+        name = 'Decision-Studio-Pipeline'
+        render_frame = film.Pipeline(preview=args.frame is not None).render
+    elif args.prism:
         import prism as film
         name = 'Decision-Studio-Prism'
         render_frame = film.Prism(preview=args.frame is not None).render
@@ -536,7 +541,7 @@ def main():
         import soundtrack
         with tempfile.TemporaryDirectory(dir=args.out) as tmp:
             mix = Path(tmp) / 'mix.wav'
-            if args.prism:
+            if args.prism or args.pipeline:
                 film.mix_audio(mix)
             else:
                 soundtrack.build(mix, film.landing_cues(), refined=args.refined or expanded,
