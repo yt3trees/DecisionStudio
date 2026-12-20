@@ -1781,7 +1781,13 @@ output_records = rows`
     const hasChained = records.some(r => r.chainedResults?.length > 0);
     renderColumnsPopover(inputCols, qCols, hasChained);
 
-    const visibleInputCols = inputCols.filter(c => !pState.hiddenColumns.has(`in:${c}`));
+    const aiOutputFields = collectAiOutputFields();
+    const rawVisibleInputCols = inputCols.filter(c => !pState.hiddenColumns.has(`in:${c}`));
+    const visibleInputCols = [
+      ...rawVisibleInputCols.filter(c => aiOutputFields.has(c.toLowerCase())),
+      ...rawVisibleInputCols.filter(c => !aiOutputFields.has(c.toLowerCase()) && c.toLowerCase() !== 'source'),
+      ...rawVisibleInputCols.filter(c => !aiOutputFields.has(c.toLowerCase()) && c.toLowerCase() === 'source')
+    ];
     const visibleQCols = qCols.filter(q => !pState.hiddenColumns.has(`q:${q.name}`));
     const showChained = hasChained && !pState.hiddenColumns.has('meta:chained');
 
@@ -1812,7 +1818,7 @@ output_records = rows`
       ${showChained ? `<th>${esc(t('pipe.colChained'))}</th>` : ''}
       <th>${esc(t('pipe.colStatus'))}</th>
       <th>${esc(t('pipe.colSource'))}</th>
-      ${visibleInputCols.map(c => `<th>${esc(c)}</th>`).join('')}
+      ${visibleInputCols.map(c => `<th>${aiOutputFields.has(c.toLowerCase()) ? '<span class="pipe-col-ai-tag" title="AI">✦</span>' : ''}${esc(c)}</th>`).join('')}
       ${visibleQCols.map(q => `<th>${esc(q.name)}</th>`).join('')}
       <th style="width:136px;">${esc(t('tests.colActions'))}</th>
     </tr>`;
@@ -1847,7 +1853,7 @@ output_records = rows`
         ${showChained ? `<td>${chainedHtml || '-'}</td>` : ''}
         <td><span class="badge ${statusBadge}">${esc(r.status.toUpperCase())}</span></td>
         <td class="mono" title="${esc(r.source)}">${esc(r.source)}</td>
-        ${visibleInputCols.map(c => `<td title="${esc(formatFieldVal(r.fields, c))}">${esc(formatFieldVal(r.fields, c))}</td>`).join('')}
+        ${visibleInputCols.map(c => renderFieldCellHtml(r.fields, c, aiOutputFields.has(c.toLowerCase()))).join('')}
         ${visibleQCols.map(q => `<td class="mono">${esc(formatQuestionCell(exec, q.name))}</td>`).join('')}
         <td onclick="event.stopPropagation()">
           ${(exec || r.skippedAi) ? `<button class="btn btn-default btn-sm" type="button" onclick="selectPipelineRecord(${idx})">${esc(t('batch.showFlow'))}</button>` : ''}
@@ -1857,6 +1863,61 @@ output_records = rows`
     }).join('');
 
     updateSelectionBar();
+  }
+
+  function collectAiOutputFields() {
+    const set = new Set();
+    const walk = list => {
+      for (const a of list || []) {
+        if (a.enabled === false) continue;
+        if (a.actionType === 'llm') {
+          if (a.llm?.outputField) set.add(String(a.llm.outputField).toLowerCase());
+          else if (!a.llm?.outputSchema?.properties) set.add('llmoutput');
+          for (const k of Object.keys(a.llm?.outputSchema?.properties || {})) set.add(k.toLowerCase());
+        } else if (a.actionType === 'agent') {
+          set.add(String(a.agent?.outputField || 'agentOutput').toLowerCase());
+          for (const k of Object.keys(a.agent?.outputSchema?.properties || {})) set.add(k.toLowerCase());
+        }
+        if (a.postActions?.length) walk(a.postActions);
+      }
+    };
+    for (const b of pState.pipeline?.branches || []) walk(b.postActions);
+    walk(pState.pipeline?.postActions);
+    return set;
+  }
+
+  function renderFieldCellHtml(fields, key, isAiCol = false) {
+    const raw = formatFieldVal(fields, key);
+    if (!raw) return '<td></td>';
+    const trimmed = raw.trim();
+    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object') {
+          const pretty = JSON.stringify(parsed, null, 2);
+          if (Array.isArray(parsed)) {
+            const label = parsed.length ? `[${parsed.length}] ${parsed.slice(0, 2).map(x => typeof x === 'object' ? '{…}' : String(x)).join(', ')}` : '[]';
+            return `<td title="${esc(pretty)}"><span class="pipe-json-chip mono">${esc(label)}</span></td>`;
+          }
+          const entries = Object.entries(parsed);
+          const boolEntries = entries.filter(([, v]) => typeof v === 'boolean');
+          if (entries.length > 0 && boolEntries.length >= Math.ceil(entries.length / 2)) {
+            const flagged = boolEntries.filter(([, v]) => v === true).map(([k]) => k);
+            if (flagged.length > 0) {
+              const sample = flagged.slice(0, 2).join(', ') + (flagged.length > 2 ? '…' : '');
+              return `<td title="${esc(pretty)}"><span class="pipe-json-chip is-warn">${esc(t('pipe.checksFlagged', { n: flagged.length }))}: ${esc(sample)}</span></td>`;
+            }
+            return `<td title="${esc(pretty)}"><span class="pipe-json-chip is-ok">${esc(t('pipe.checksAllOk'))}</span></td>`;
+          }
+          const keys = Object.keys(parsed);
+          const summary = keys.slice(0, 3).join(', ') + (keys.length > 3 ? ` +${keys.length - 3}` : '');
+          return `<td title="${esc(pretty)}"><span class="pipe-json-chip mono">{${esc(summary)}}</span></td>`;
+        }
+      } catch {
+        // Fall through to plain text rendering
+      }
+    }
+    return `<td class="${isAiCol ? 'pipe-cell-wrap' : ''}" title="${esc(raw)}">${esc(raw)}</td>`;
   }
 
   function formatFieldVal(fields, key) {
@@ -1891,6 +1952,25 @@ output_records = rows`
     const sel = document.getElementById('pipeRouteFilterSelect');
     if (sel) sel.value = '';
     renderPipelineResultsTable();
+  }
+
+  function jumpToPipelineResults(branchId = '', routeId = '') {
+    if (!pState.runResult?.records?.length) return;
+    pState.resultBranchFilter = branchId || '';
+    const sel = document.getElementById('pipeRouteFilterSelect');
+    if (sel) sel.value = '';
+    renderPipelineResultsTable();
+    if (routeId && sel) {
+      const opt = Array.from(sel.options).find(o => o.value.toLowerCase() === routeId.toLowerCase());
+      if (opt) {
+        sel.value = opt.value;
+        renderPipelineResultsTable();
+      }
+    }
+    switchPipelineSubTab('results');
+    requestAnimationFrame(() => {
+      document.getElementById('batchResultsWrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
   }
 
   function toggleColumnPickerPopover() {
@@ -3671,7 +3751,7 @@ output_records = rows`
           </div>
         </div>
         ${(pr.actionType === 'llm' || pr.actionType === 'agent') && aiMeta ? `<div class="muted small mono">${esc(aiMeta)}</div>` : ''}
-        ${pr.workDirectory ? `<div class="muted small mono">${esc(t('pipe.agentRunDir'))}: ${esc(pr.workDirectory)}</div>` : ''}
+        ${pr.workDirectory ? `<div class="pipe-output-path-row muted small mono"><span class="pipe-output-path-text" title="${esc(pr.workDirectory)}">${esc(t('pipe.agentRunDir'))}: ${esc(pr.workDirectory)}</span><span class="pipe-output-path-actions"><button type="button" class="btn btn-default btn-xs" data-path="${esc(pr.workDirectory)}" onclick="openPostOutputPath(this, true)">${esc(t('pipe.revealFolder'))}</button></span></div>` : ''}
         ${renderOutputPathsHtml(pr.outputText || pr.outputPreview)}
         ${pr.outputText || pr.outputPreview ? `<pre class="code-pre" style="max-height:${pr.outputText ? 320 : 140}px; white-space:pre-wrap;">${esc(pr.outputText || pr.outputPreview)}</pre>` : ''}
         ${pr.errorMessage ? `<div class="small" style="color:var(--danger-fg);">${esc(pr.errorMessage)}</div>` : ''}
@@ -3730,6 +3810,20 @@ output_records = rows`
     const bulkCount = document.getElementById('pipePostApproveAllCount');
     if (bulkCount) bulkCount.textContent = String(n);
     bulkBtn?.classList.toggle('hidden', n === 0);
+    const banner = document.getElementById('pipeResultsPendingBanner');
+    if (banner) {
+      banner.classList.toggle('hidden', n === 0);
+      if (n > 0) {
+        banner.innerHTML = `
+          <span class="pipe-pending-banner-msg">⚠ ${esc(t('pipe.pendingBannerText', { n }))}</span>
+          <span class="panel-head-actions">
+            <button type="button" class="btn btn-primary btn-xs" onclick="openBulkApproveModal()">${esc(t('pipe.pendingBannerReview'))}</button>
+            <button type="button" class="btn btn-default btn-xs" onclick="openPendingApprovals()">${esc(t('pipe.inspOpenPostTab'))}</button>
+          </span>`;
+      } else {
+        banner.innerHTML = '';
+      }
+    }
   }
 
   function openPostActionResult(idx) {
@@ -3772,10 +3866,28 @@ output_records = rows`
           const base = p.split(/[\\/]/).pop() || p;
           return `<div class="pipe-output-path-row">
             <span class="pipe-output-path-text mono" title="${esc(p)}"><strong>${esc(base)}</strong> <span class="muted">${esc(p)}</span></span>
-            <button type="button" class="btn btn-default btn-xs" data-path="${esc(p)}" onclick="copyPostOutputPath(this)">${esc(t('pipe.copyPath'))}</button>
+            <span class="pipe-output-path-actions">
+              <button type="button" class="btn btn-default btn-xs" data-path="${esc(p)}" onclick="openPostOutputPath(this, false)">${esc(t('pipe.openFile'))}</button>
+              <button type="button" class="btn btn-default btn-xs" data-path="${esc(p)}" onclick="openPostOutputPath(this, true)">${esc(t('pipe.revealFolder'))}</button>
+              <button type="button" class="btn btn-default btn-xs" data-path="${esc(p)}" onclick="copyPostOutputPath(this)">${esc(t('pipe.copyPath'))}</button>
+            </span>
           </div>`;
         }).join('')}
       </div>`;
+  }
+
+  async function openPostOutputPath(btn, reveal = false) {
+    const path = btn?.dataset?.path || '';
+    if (!path) return;
+    try {
+      await api('/api/local/open-path', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, reveal: !!reveal })
+      });
+    } catch (e) {
+      showToast(e.message, true);
+    }
   }
 
   function copyPostOutputPath(btn) {
@@ -4796,6 +4908,13 @@ output_records = rows`
     }
 
     const overrideOpen = !!(b.contextKind || b.contextTemplate);
+    const bCount = branchRecordCount(b);
+    const branchJumpHtml = (bCount > 0 && pState.runResult?.records?.length)
+      ? `<div class="pipe-insp-jump-bar">
+          <span class="muted small mono">${esc(t('pipe.recordsCountUnit', { n: bCount }))}</span>
+          <button type="button" class="btn btn-default btn-xs" onclick="jumpToPipelineResults('${jsAttr(esc(b.id || ''))}', '')">${esc(t('pipe.viewFilteredResults', { n: bCount }))}</button>
+        </div>`
+      : '';
     return `
       <div class="pipe-branch-editor">
         <div class="pipe-branch-editor-bar">
@@ -4810,6 +4929,7 @@ output_records = rows`
             <button type="button" class="btn btn-default btn-sm" title="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${idx})">✕</button>
           </div>
         </div>
+        ${branchJumpHtml}
 
         <div class="form-grid-2">
           <label class="field">
@@ -4921,7 +5041,7 @@ output_records = rows`
           </div>
         </div>
         ${(pr.actionType === 'llm' || pr.actionType === 'agent') && aiMeta ? `<div class="muted small mono">${esc(aiMeta)}</div>` : ''}
-        ${pr.workDirectory ? `<div class="muted small mono">${esc(t('pipe.agentRunDir'))}: ${esc(pr.workDirectory)}</div>` : ''}
+        ${pr.workDirectory ? `<div class="pipe-output-path-row muted small mono"><span class="pipe-output-path-text" title="${esc(pr.workDirectory)}">${esc(t('pipe.agentRunDir'))}: ${esc(pr.workDirectory)}</span><span class="pipe-output-path-actions"><button type="button" class="btn btn-default btn-xs" data-path="${esc(pr.workDirectory)}" onclick="openPostOutputPath(this, true)">${esc(t('pipe.revealFolder'))}</button></span></div>` : ''}
         ${pathsHtml}
         ${outText ? `<pre class="code-pre pipe-insp-result-pre">${esc(outText)}</pre>` : ''}
         ${noOutput ? `<div class="muted small">${esc(t('pipe.inspNoOutput'))}</div>` : ''}
@@ -4975,6 +5095,11 @@ output_records = rows`
               : `<span class="badge badge-${esc(r?.color || 'info')}">${esc(r?.label || sel.routeId)}</span> <code class="pipe-route-id-code">${esc(sel.routeId)}</code>`}
             ${cnt != null ? `<span class="pc-count">${esc(t('pipe.recordsCountUnit', { n: cnt }))}</span>` : ''}
           </div>
+          ${(!isComplete && cnt > 0 && pState.runResult?.records?.length && !parentAct) ? `
+            <div class="pipe-insp-jump-bar">
+              <span class="muted small mono">${esc(t('pipe.recordsCountUnit', { n: cnt }))}</span>
+              <button type="button" class="btn btn-default btn-xs" onclick="jumpToPipelineResults('${jsAttr(esc(parentBranch?.id || ''))}', '${jsAttr(esc(sel.routeId || ''))}')">${esc(t('pipe.viewFilteredResults', { n: cnt }))}</button>
+            </div>` : ''}
           ${r?.description ? `<p class="muted small">${esc(r.description)}</p>` : ''}
           ${r?.note ? `<div class="pipe-memo-readonly"><span class="pipe-insp-sub">${esc(t('memo.profileRoute'))}</span><p class="small">${esc(r.note)}</p></div>` : ''}
           <div class="pipe-insp-sub">${esc(t('pipe.inspLaneActions'))}</div>
@@ -5102,10 +5227,27 @@ output_records = rows`
       metas.push(`<span class="pc-tag mono" title="${esc(agentOuts.join(', '))}">→ ${esc(agentOuts.length > 2 ? `${agentOuts.slice(0, 2).join(', ')} +${agentOuts.length - 2}` : agentOuts.join(', '))}</span>`);
     }
     if (uses > 1) metas.push(`<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>`);
+    let resultLineHtml = '';
     if (pr) {
       const cls = pr.status === 'ok' ? 'is-ok' : pr.status === 'pending_approval' ? 'is-pending' : pr.status === 'skipped' ? '' : 'is-error';
       const txt = pr.status === 'pending_approval' ? t('pipe.pendingApproval') : pr.status.toUpperCase();
       metas.push(`<span class="pc-status ${cls}">${esc(txt)} · ${esc(t('pipe.recordsCountUnit', { n: pr.targetRecordCount }))}</span>`);
+      if (pr.errorMessage) {
+        resultLineHtml = `<span class="pc-result-line is-error" title="${esc(pr.errorMessage)}">⚠ ${esc(pr.errorMessage)}</span>`;
+      } else {
+        const outText = pr.outputText || pr.outputPreview || '';
+        const outPaths = extractFilePathsFromOutput(outText);
+        if (outPaths.length) {
+          const firstBase = outPaths[0].split(/[\\/]/).pop() || outPaths[0];
+          const suffix = outPaths.length > 1 ? ` +${outPaths.length - 1}` : '';
+          resultLineHtml = `<span class="pc-result-line is-file mono" title="${esc(outPaths.join('\n'))}">📄 ${esc(firstBase)}${esc(suffix)}</span>`;
+        } else if (outText && (type === 'script' || type === 'agent' || (type === 'llm' && act.executionMode === 'batch'))) {
+          const lastLine = outText.split(/\r?\n/).map(s => s.trim()).filter(Boolean).pop() || '';
+          if (lastLine) {
+            resultLineHtml = `<span class="pc-result-line mono" title="${esc(lastLine)}">${esc(lastLine)}</span>`;
+          }
+        }
+      }
     }
     const onTrail = pState.trail?.paths.has(path);
 
@@ -5146,6 +5288,7 @@ output_records = rows`
           <span class="pc-node-title">${esc(nodeTitleFor(act))}</span>
           ${act.description ? `<span class="pc-node-sub">${esc(act.description)}</span>` : ''}
           ${metas.length ? `<span class="pc-node-meta">${metas.join('')}</span>` : ''}
+          ${resultLineHtml}
           ${memoHtml(act.note)}
           ${canvasIssueDot(ctx.issues.get(key))}
         </button>
@@ -9431,7 +9574,9 @@ output_records = rows`
     executeConfirmedScriptAction,
     approvePendingPostAction,
     openPostActionResult,
+    openPostOutputPath,
     copyPostOutputPath,
+    jumpToPipelineResults,
     openBulkApproveModal,
     toggleBulkApproveAll,
     updateBulkApproveSummary,

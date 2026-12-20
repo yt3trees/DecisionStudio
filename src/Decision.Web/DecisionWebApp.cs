@@ -1068,6 +1068,90 @@ namespace Decision.Web
                 return deleted ? Results.Ok(new { deleted = true }) : Results.NotFound(new { error = "Pipeline run not found." });
             });
 
+            api.MapPost("/local/open-path", (HttpContext http, OpenLocalPathRequest req) =>
+            {
+                var remoteIp = http.Connection.RemoteIpAddress;
+                if (remoteIp is not null && !System.Net.IPAddress.IsLoopback(remoteIp))
+                {
+                    return Results.Forbid();
+                }
+
+                var raw = req.Path?.Trim();
+                if (string.IsNullOrWhiteSpace(raw) || !Path.IsPathRooted(raw))
+                {
+                    return Results.BadRequest(new { error = "An absolute path is required." });
+                }
+
+                string fullPath;
+                try
+                {
+                    fullPath = Path.GetFullPath(raw);
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+
+                var isFile = File.Exists(fullPath);
+                var isDir = !isFile && Directory.Exists(fullPath);
+                if (!isFile && !isDir)
+                {
+                    return Results.NotFound(new { error = $"Path not found: {fullPath}" });
+                }
+
+                var reveal = req.Reveal == true;
+                if (!reveal && isFile)
+                {
+                    var ext = Path.GetExtension(fullPath).ToLowerInvariant();
+                    if (ext is ".exe" or ".bat" or ".cmd" or ".ps1" or ".psm1" or ".vbs" or ".vbe" or ".js" or ".jse" or ".wsf" or ".msi" or ".com" or ".scr" or ".hta" or ".pif" or ".reg")
+                    {
+                        return Results.BadRequest(new { error = $"Opening executable file type ({ext}) is not allowed. Use folder reveal instead." });
+                    }
+                }
+
+                try
+                {
+                    if (OperatingSystem.IsWindows())
+                    {
+                        if (reveal)
+                        {
+                            var args = isFile ? $"/select,\"{fullPath}\"" : $"\"{fullPath}\"";
+                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", args)
+                            {
+                                UseShellExecute = true
+                            });
+                        }
+                        else
+                        {
+                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(fullPath)
+                            {
+                                UseShellExecute = true
+                            });
+                        }
+                    }
+                    else if (OperatingSystem.IsMacOS())
+                    {
+                        var psi = new System.Diagnostics.ProcessStartInfo("open") { UseShellExecute = false };
+                        if (reveal && isFile) psi.ArgumentList.Add("-R");
+                        psi.ArgumentList.Add(fullPath);
+                        System.Diagnostics.Process.Start(psi);
+                    }
+                    else
+                    {
+                        var target = reveal && isFile ? (Path.GetDirectoryName(fullPath) ?? fullPath) : fullPath;
+                        var psi = new System.Diagnostics.ProcessStartInfo("xdg-open") { UseShellExecute = false };
+                        psi.ArgumentList.Add(target);
+                        System.Diagnostics.Process.Start(psi);
+                    }
+
+                    return Results.Ok(new { opened = true, path = fullPath, reveal });
+                }
+                catch (Exception ex)
+                {
+                    return Results.Problem(title: "Failed to open path", detail: ex.Message, statusCode: 500);
+                }
+            });
+
             app.MapGet("/manual", (HttpContext http, DecisionProfileStore store, string? lang) =>
             {
                 var useJapanese = string.IsNullOrWhiteSpace(lang)
@@ -1149,6 +1233,7 @@ public sealed record ScriptTestRequest(
     List<string>? InputFiles = null,
     int? TimeoutSec = null);
 public sealed record ProfilesDirUpdateRequest(string? Path);
+public sealed record OpenLocalPathRequest(string? Path, bool? Reveal = false);
 public sealed record DecisionProviderSettingsRequest(
     string? Provider,
     string? JevDefaultModel = null,
