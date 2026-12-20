@@ -1927,6 +1927,8 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
   font-size: 12px; color: var(--fg-muted); padding: 2px 9px; border-radius: 8px;
   border: 1px solid var(--border-muted); background: var(--bg-subtle);
 }
+.meta-menu-btn:lang(ja) { padding-inline: 8px 10px; }
+.meta-menu-btn:lang(ja) > span { position: relative; top: 1px; }
 .meta-menu-btn::-webkit-details-marker { display: none; }
 .meta-menu-btn:hover, .meta-menu[open] .meta-menu-btn { color: var(--fg-default); border-color: var(--border-default); }
 .meta-menu-pop {
