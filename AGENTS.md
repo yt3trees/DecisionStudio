@@ -3,6 +3,8 @@
 このディレクトリには Decision Studio の業務判定プロファイル (`profiles/**/*.decision.json`) と単体テスト (`*.tests.json`) が格納されています。
 Claude Code や GitHub Copilot からユーザーと対話しながらプロファイルを新規作成・改善・検証する際は、このガイドに従ってください。
 
+プロファイルの判定結果とパイプラインの編集欄は、フローとの境界をドラッグして幅を変更し、ダブルクリックで標準幅に戻せます。幅は画面ごとにブラウザーに保存され、定義 JSON には含めません。
+
 ## 協働ワークフロー (推奨)
 
 1. 既存構成の確認: MCP ツール `list_decision_profiles` / `get_decision_profile` または `profiles/` 配下のファイルを読む

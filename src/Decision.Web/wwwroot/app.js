@@ -5314,6 +5314,67 @@ function applySidebarWidth(width) {
   return w;
 }
 
+function setupInspectorResizer(handle) {
+  const grid = handle.parentElement;
+  const pane = document.getElementById(handle.getAttribute('aria-controls'));
+  const key = 'decision.' + pane.id + 'Width';
+  const min = Number(handle.getAttribute('aria-valuemin'));
+  // Leave room for the flow and the divider even when chat opens.
+  const max = () => Math.max(min, grid.clientWidth - 400);
+  const width = () => Math.round(pane.getBoundingClientRect().width);
+  function applyWidth(w) {
+    grid.style.setProperty('--pane-width', `min(${w}px, max(${min}px, 100% - 400px))`);
+  }
+  function resize(value) {
+    const w = Math.round(Math.max(min, Math.min(max(), value)));
+    applyWidth(w);
+    return w;
+  }
+  function reset() {
+    grid.style.removeProperty('--pane-width');
+    localStorage.removeItem(key);
+  }
+  const saved = Number(localStorage.getItem(key));
+  // Restore without measuring the grid, which may still be hidden.
+  if (saved >= min && Number.isFinite(saved)) applyWidth(saved);
+  const observer = new ResizeObserver(() => {
+    if (!handle.offsetWidth) return;
+    handle.setAttribute('aria-valuenow', width());
+    handle.setAttribute('aria-valuemax', Math.max(width(), max()));
+  });
+  observer.observe(grid);
+  observer.observe(pane);
+
+  let drag;
+  handle.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || drag) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, width: width() };
+    handle.classList.add('dragging');
+  });
+  handle.addEventListener('pointermove', e => {
+    if (drag?.id === e.pointerId && (drag.moved || e.clientX !== drag.x)) {
+      drag.moved = true;
+      resize(drag.width + drag.x - e.clientX);
+    }
+  });
+  handle.addEventListener('lostpointercapture', e => {
+    if (drag?.id !== e.pointerId) return;
+    handle.classList.remove('dragging');
+    if (drag.moved) localStorage.setItem(key, String(width()));
+    drag = null;
+  });
+  handle.addEventListener('dblclick', reset);
+  handle.addEventListener('keydown', e => {
+    if (e.key === 'Enter') reset();
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      localStorage.setItem(key, String(resize(width() + (e.key === 'ArrowLeft' ? 16 : -16))));
+    } else return;
+    e.preventDefault();
+  });
+}
+
 function setupSidebarResizer() {
   const saved = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
   applySidebarWidth(saved || SIDEBAR_WIDTH_DEFAULT);
@@ -5544,6 +5605,7 @@ window.addEventListener('DOMContentLoaded', () => {
   setupLanguageSwitch();
   updateFlowCollapseButton();
   setupSidebarResizer();
+  document.querySelectorAll('.inspector-resizer').forEach(setupInspectorResizer);
   setupModalA11y();
   setupTabsA11y();
   renderBatchFilterChips();

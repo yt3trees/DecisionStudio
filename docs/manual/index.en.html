@@ -921,6 +921,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <text x="690" y="304" font-size="10" fill="#8b949e">Add this input to tests</text>
           </svg>
           <div class="diagram-caption">Figure 2: Layout of the Sidebar, header, decision flow, modes, result, and AI chat</div>
+          <p>When profile results or pipeline settings appear on the right, drag the divider beside the flow to resize the pane. Each view remembers its own width. Double-click the divider to restore the default. With the divider focused, use the arrow keys to resize and Enter to reset.</p>
           <h3>Finding and editing linked profiles</h3>
           <p>Expand the arrow beside a pipeline to see profiles referenced by the main decision or branches and by nested post-actions. Search by profile name, select a child to edit it, then use the ← link above the title to return. For a Missing entry, check the saved profile key.</p>
           <p>In Profiles, combine search with Used in pipelines or Unused in pipelines. The count includes each saved pipeline once, even if it references the profile several times. Unused profiles may still be called directly from the CLI or MCP. Before editing a shared profile, ask AI chat which pipelines the change would affect.</p>
