@@ -1961,6 +1961,7 @@ dotnet test DecisionStudio.slnx</pre>
         <p>次の内容は警告として表示されますが、書き出しは続行されます。内容を確認し、必要なら書き出す前にパイプラインを直してください。</p>
         <ul>
           <li>インラインスクリプト内の絶対パス (書き換えられません)。Excel サンプルの出力先などは、<code>input</code> / <code>output</code> からの相対パスやバンドルのルート基準に直してください。</li>
+          <li>スクリプトが入力フォルダの隣のファイル (例: 取引先マスタ <code>vendor-master.csv</code>) をファイル名で参照している場合、そのファイルをバンドル直下 (<code>input</code> の隣) に自動で同梱します。機密情報が含まれていないか確認してください。</li>
           <li><code>openai:</code> / <code>foundry:</code> のモデルを使うプロファイル。受け取る人が API キーを設定する必要があります。</li>
           <li><code>jev-</code> のモデルを使うプロファイル。</li>
           <li>スケジュール設定は引き継がれません。</li>
@@ -1970,11 +1971,11 @@ dotnet test DecisionStudio.slnx</pre>
         <h4>受け取った人の実行方法</h4>
         <p><code>run.cmd [入力フォルダまたはファイル] [オプション]</code> で実行します。</p>
         <ul>
-          <li>オプション: <code>--input &lt;dir&gt;</code> (入力フォルダ)、<code>--mode live|mock</code> (既定は <code>live</code>。<code>mock</code> は AI なしのオフライン動作確認)、<code>--ai-engine claude|copilot</code>、<code>--yes</code> (確認を省略)。</li>
+          <li>オプション: <code>--input &lt;dir&gt;</code> (入力フォルダ)、<code>--mode live|mock</code> (既定は <code>live</code>。<code>mock</code> は AI なしのオフライン動作確認)、<code>--ai-engine claude|copilot</code>、<code>--yes</code> (確認を省略)、<code>--no-pause</code> (最後のキー待ちをしない。<code>--yes</code> のときや環境変数 <code>DECISION_NO_PAUSE</code> があるときも同じ)。同梱の参照ファイル (マスタ等) を使うパイプラインは、外部フォルダを渡さず <code>input</code> フォルダに入れて実行してください。</li>
           <li><strong>AI の選択</strong>: パイプラインに LLM / エージェントの後続処理があると、<code>run.cmd</code> が Claude Code と GitHub Copilot のどちらを使うかを尋ねます (使える方が表示されます)。選べるのは後続処理の LLM / エージェントだけです。判定 (設問 → ルート) は常にプロファイルの判定エンジン (既定は GitHub Copilot) で行い、Claude は判定エンジンではないため、Live の判定には GitHub Copilot のログインが必要です。</li>
           <li><strong>承認</strong>: 承認が必要なステップ (<code>requireConfirmation</code> 付きのスクリプト、エージェント) は一覧で表示され、まとめて 1 回だけ y/N で承認します。N を選ぶとそれらはスキップされ、承認待ちとして報告されます。スクリプトは受け取った人の PC で実行されるため、実行前に <code>README.txt</code> と <code>portable.json</code> を確認してもらってください。</li>
           <li><strong>設定の分離</strong>: 設定はバンドル内の <code>settings.local.json</code> に閉じ、環境変数 <code>DECISION_PROFILES_DIR</code> は無視されます。バンドルは自分のプロファイルだけを使います。</li>
-          <li><strong>Claude Code / Copilot から使う</strong>: 展開したフォルダを開き、「input のファイルを判定して」のように頼みます。<code>CLAUDE.md</code> / <code>AGENTS.md</code> が、ユーザーに承認を確認したうえで <code>run.cmd --yes --ai-engine &lt;claude|copilot&gt; --input &lt;folder&gt;</code> を実行し、最新の <code>output/*.json</code> を要約するようエージェントに指示しています。</li>
+          <li><strong>Claude Code / Copilot から使う</strong>: 展開したフォルダを開き、「input のファイルを判定して」のように頼みます。<code>CLAUDE.md</code> / <code>AGENTS.md</code> が、ユーザーに承認を確認したうえで <code>run.cmd --yes --ai-engine &lt;claude|copilot&gt;</code> を実行し、最新の <code>output/*.json</code> を要約するようエージェントに指示しています。</li>
           <li><strong>関連コマンド</strong>: <code>pipeline-run</code> に <code>--input &lt;dir&gt;</code>、<code>--ai-engine claude|copilot</code>、<code>--approve &lt;id,...&gt;</code>、<code>--approve-all</code> が追加されました。<code>run.cmd</code> が内部で呼ぶのは <code>portable-run --bundle &lt;dir&gt;</code> です。</li>
         </ul>
 

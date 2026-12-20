@@ -180,6 +180,7 @@ function renderChatContextBase(el) {
       el.classList.add('is-dirty');
     }
     if (pCtx?.selection?.startsWith('schedule')) el.textContent += ' · ' + t('pipe.scheduleModalTitle');
+    if (portableDialogContext()) el.textContent += ' · ' + t('pipe.portableTitle');
     return;
   }
   if (state.view === 'history') {
@@ -526,6 +527,15 @@ function toolTarget(name, input) {
 }
 
 /* ---------- Sending ---------- */
+// The portable export dialog (pipeline.js) is plain DOM; read its state from there.
+function portableDialogContext() {
+  const el = document.getElementById('pipelinePortableModal');
+  if (!el || el.classList.contains('hidden')) return null;
+  const mode = el.querySelector('input[name="portableMode"]:checked')?.value || 'full';
+  const chk = id => !!el.querySelector('#' + id)?.checked;
+  return `mode=${mode}; includeTests=${chk('portableTests')}; includeSampleInput=${chk('portableSample')}; createZip=${chk('portableZip')}`;
+}
+
 function editorContext() {
   const pCtx = window.chatPipelineBridge?.getContext?.() || null;
   const tryKindEl = document.getElementById('playContextKind');
@@ -547,6 +557,8 @@ function editorContext() {
     pipeline: pCtx?.pipeline && (pCtx.dirty || !pCtx.pipelineKey) ? pCtx.pipeline : undefined,
     pipelineSelection: pCtx?.selection || null,
     pipelineScriptDependencies: pCtx?.scriptDependencies || null,
+    portableExportOpen: !!portableDialogContext(),
+    portableExportOptions: portableDialogContext() || undefined,
     decisionProvider: state.providerSettings?.provider || null,
     jevDefaultModel: state.providerSettings?.jevDefaultModel || null,
     openAiDefaultModel: state.providerSettings?.openAiDefaultModel || null,

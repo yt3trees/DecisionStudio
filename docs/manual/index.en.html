@@ -1936,6 +1936,7 @@ dotnet test DecisionStudio.slnx</pre>
         <p>These are shown as warnings, and the export still proceeds. Review them and fix the pipeline before exporting if needed.</p>
         <ul>
           <li>Absolute paths inside inline scripts (they are not rewritten). Fix them, for example Excel sample output paths, to be relative to <code>input</code> / <code>output</code> or the bundle root.</li>
+          <li>When a script references a file next to the input folder by name (for example the vendor master <code>vendor-master.csv</code>), that file is bundled automatically at the bundle root, next to <code>input</code>. Check it for sensitive data.</li>
           <li>Profiles using <code>openai:</code> / <code>foundry:</code> models. The recipient must configure API keys.</li>
           <li>Profiles using <code>jev-</code> models.</li>
           <li>Schedule settings are not carried over.</li>
@@ -1945,11 +1946,11 @@ dotnet test DecisionStudio.slnx</pre>
         <h4>How the recipient runs it</h4>
         <p>Run <code>run.cmd [input folder or files] [options]</code>.</p>
         <ul>
-          <li>Options: <code>--input &lt;dir&gt;</code>, <code>--mode live|mock</code> (default <code>live</code>; <code>mock</code> runs offline without AI as a dry check), <code>--ai-engine claude|copilot</code>, <code>--yes</code> (skip prompts).</li>
+          <li>Options: <code>--input &lt;dir&gt;</code>, <code>--mode live|mock</code> (default <code>live</code>; <code>mock</code> runs offline without AI as a dry check), <code>--ai-engine claude|copilot</code>, <code>--yes</code> (skip prompts), <code>--no-pause</code> (do not wait for a key at the end; also skipped with <code>--yes</code> or when <code>DECISION_NO_PAUSE</code> is set). For pipelines that use bundled reference files (such as a master), put the files in the <code>input</code> folder instead of passing an external folder.</li>
           <li><strong>Choosing the AI</strong>: If the pipeline has LLM / agent post-actions, <code>run.cmd</code> asks whether to use Claude Code or GitHub Copilot (it shows which is available). This choice covers only the LLM / agent post-actions. Decisions (questions → routes) always use the profile's decision engine (GitHub Copilot by default); Claude is not a decision engine, so Live decisions need a GitHub Copilot login.</li>
           <li><strong>Approvals</strong>: Steps that need approval (scripts with <code>requireConfirmation</code>, agent steps) are listed and approved once with y/N. With N they are skipped and reported as pending. Scripts run on the recipient's PC, so ask them to check <code>README.txt</code> and <code>portable.json</code> first.</li>
           <li><strong>Isolated settings</strong>: Settings stay in <code>settings.local.json</code> inside the bundle, and <code>DECISION_PROFILES_DIR</code> is ignored, so the bundle uses only its own profiles.</li>
-          <li><strong>Using it from Claude Code / Copilot</strong>: Open the folder and ask, for example, "judge the files in input". <code>CLAUDE.md</code> / <code>AGENTS.md</code> tell the agent to run <code>run.cmd --yes --ai-engine &lt;claude|copilot&gt; --input &lt;folder&gt;</code> (after confirming approvals with the user) and to summarize the newest <code>output/*.json</code>.</li>
+          <li><strong>Using it from Claude Code / Copilot</strong>: Open the folder and ask, for example, "judge the files in input". <code>CLAUDE.md</code> / <code>AGENTS.md</code> tell the agent to run <code>run.cmd --yes --ai-engine &lt;claude|copilot&gt;</code> (after confirming approvals with the user) and to summarize the newest <code>output/*.json</code>.</li>
           <li><strong>Related commands</strong>: <code>pipeline-run</code> gains <code>--input &lt;dir&gt;</code>, <code>--ai-engine claude|copilot</code>, <code>--approve &lt;id,...&gt;</code>, and <code>--approve-all</code>. <code>run.cmd</code> calls <code>portable-run --bundle &lt;dir&gt;</code> internally.</li>
         </ul>
 

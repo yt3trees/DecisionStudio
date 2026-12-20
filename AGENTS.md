@@ -312,13 +312,14 @@ STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定
 書き出し前に直すべき警告 (警告が出ても書き出しは進む):
 
 - インラインスクリプト内の絶対パスは書き換わらない。`input/` / `output/` からの相対パスか、バンドルのルート基準で書く (例: Excel サンプルの出力先)
+- スクリプトが入力フォルダの隣のファイル (例: `Split-Path -Parent $InputFolder` で探す `vendor-master.csv`) をファイル名で参照していれば、バンドル直下 (input の隣) に自動で同梱し警告に出す。マスタ類は入力フォルダの隣に置き、スクリプトからファイル名で参照すると配布しやすい
 - `openai:` / `foundry:` のモデルを使うプロファイルは、受け取る人が API キーを設定する必要がある
 - `jev-` のモデルを使うプロファイルは、受け取る人の環境で使えるか確認する
 - スケジュール設定は引き継がれない。フォルダ以外の入力ソースは `input` フォルダに変換される
 
 実行時の Claude / Copilot の選択:
 
-- `run.cmd [入力] [--input <dir>] [--mode live|mock] [--ai-engine claude|copilot] [--yes]`。LLM / エージェントの後続処理があるときだけ、実行時に Claude Code か GitHub Copilot を選ばせる
+- `run.cmd [入力] [--input <dir>] [--mode live|mock] [--ai-engine claude|copilot] [--yes] [--no-pause]`。`--yes` か `--no-pause` (または環境変数 `DECISION_NO_PAUSE`) があると最後のキー待ちをしないので、エージェントから呼ぶときに付ける。同梱の参照ファイルを使うパイプラインは、外部フォルダを渡さず `input/` に入れて実行する。LLM / エージェントの後続処理があるときだけ、実行時に Claude Code か GitHub Copilot を選ばせる
 - 選べるのは後続処理 (`actionType: "llm"` / `"agent"`) の `engine` だけ。判定 (設問 → ルート) は常にプロファイルの判定エンジン (既定は GitHub Copilot) で行い、Claude は判定エンジンではない
 - 承認が必要なステップ (`requireConfirmation` 付きスクリプト、エージェント) は実行前に一覧し、1 回だけ承認する。N ならスキップして承認待ちとして報告する
 - 関連 CLI: `pipeline-run` の `--input <dir>` / `--ai-engine claude|copilot` / `--approve <id,...>` / `--approve-all`、`run.cmd` が内部で呼ぶ `portable-run --bundle <dir>`

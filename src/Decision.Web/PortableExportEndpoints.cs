@@ -24,7 +24,7 @@ public sealed class PortableExportRequest
 }
 
 /// <summary>One background export. Fields are updated from the worker task and read by the status endpoint.</summary>
-internal sealed class PortableExportJob
+public sealed class PortableExportJob
 {
     public required string Id { get; init; }
     public required string OutputDirectory { get; set; }
@@ -42,7 +42,7 @@ internal sealed class PortableExportJob
 /// In-memory registry of portable export jobs (singleton). The client only ever refers to a job by id,
 /// so folders to open or zips to download always come from the server's own records.
 /// </summary>
-internal sealed class PortableExportJobStore
+public sealed class PortableExportJobStore
 {
     private const int MaxJobs = 20;
     private readonly ConcurrentDictionary<string, PortableExportJob> _jobs = new(StringComparer.Ordinal);

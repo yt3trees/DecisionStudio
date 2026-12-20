@@ -148,6 +148,8 @@ public sealed class PipelinePortableExporter
             ProcessAction(action, plan, state, Register, approvalSeen, aiSeen);
         }
 
+        AddScriptReferencedSiblings(work, original, plan);
+
         plan.Requirements.AiStepsPresent = plan.AiSteps.Count > 0;
         plan.Requirements.NeedsCopilotLogin = plan.Profiles.Any(p => UsesCopilot(p.Model));
         plan.InputSearchPattern = work.Input.SearchPattern;
@@ -166,6 +168,97 @@ public sealed class PipelinePortableExporter
         state.PipelineJson = PipelineStore.SerializeDefinition(work);
         DetectRuntime(plan, state, options);
         return state;
+    }
+
+    // バンドル直下に置くと同梱物と衝突する名前
+    private static readonly string[] ReservedRootFiles = ["run.cmd", "README.txt", "CLAUDE.md", "AGENTS.md", ManifestFileName, "settings.local.json"];
+    private const int SiblingScanLimit = 200;
+    private const long SiblingMaxBytes = 20L * 1024 * 1024;
+
+    /// <summary>
+    /// 前処理・後続処理のスクリプトが、入力フォルダの 1 つ上にあるファイル (例: 取引先マスタ vendor-master.csv) を
+    /// ファイル名で参照していれば、同じ位置関係になるようバンドル直下 (input の 1 つ上) に同梱する。
+    /// スクリプトは書き換えないため、`Split-Path -Parent $InputFolder` のような相対的な参照がそのまま動く。
+    /// </summary>
+    private static void AddScriptReferencedSiblings(PipelineDefinition work, PipelineDefinition original, PortableExportPlan plan)
+    {
+        var folderPath = original.Input?.FolderPath;
+        if (string.IsNullOrWhiteSpace(folderPath)) return;
+
+        string parent;
+        try
+        {
+            var inputFolder = Path.GetFullPath(folderPath.Trim().Trim('"'));
+            parent = Path.GetDirectoryName(inputFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? string.Empty;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return;
+        }
+        if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent)) return;
+
+        var scripts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(work.Preprocess?.Script)) scripts.Add(work.Preprocess.Script);
+        scripts.AddRange(PortablePipelineWalker.AllActions(work).Select(a => a.Script).Where(s => !string.IsNullOrWhiteSpace(s))!);
+        if (scripts.Count == 0) return;
+
+        List<string> candidates;
+        try
+        {
+            candidates = Directory.EnumerateFiles(parent).Take(SiblingScanLimit).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        var added = new List<string>();
+        foreach (var file in candidates.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+        {
+            var name = Path.GetFileName(file);
+            if (ReservedRootFiles.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+            // 短すぎる名前 (a.txt など) は偶然一致しやすいので対象外。名前全体が引用符やパス区切りに囲まれた形で現れるものだけ拾う
+            if (name.Length < 5 || !scripts.Any(s => ReferencesFileName(s, name))) continue;
+            long size;
+            try { size = new FileInfo(file).Length; } catch (IOException) { continue; }
+            if (size > SiblingMaxBytes)
+            {
+                plan.Warnings.Add(new PortableWarning
+                {
+                    Code = "REFERENCED_FILE_TOO_LARGE",
+                    Message = $"スクリプトが参照している {name} は大きすぎるため同梱しませんでした ({size / (1024 * 1024)} MB)。配布先で input フォルダの隣に置いてください。"
+                });
+                continue;
+            }
+            AddFile(plan, file, name);
+            added.Add(name);
+        }
+
+        if (added.Count > 0)
+        {
+            plan.Warnings.Add(new PortableWarning
+            {
+                Code = "REFERENCED_FILES_INCLUDED",
+                Message = $"スクリプトが入力フォルダの隣のファイルを参照しているため、input の隣 (バンドル直下) に同梱しました: {string.Join(", ", added)}。機密情報が含まれていないか確認してから配布してください。"
+            });
+        }
+    }
+
+    private static bool ReferencesFileName(string script, string fileName)
+    {
+        var idx = 0;
+        while ((idx = script.IndexOf(fileName, idx, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            var before = idx == 0 ? ' ' : script[idx - 1];
+            var afterIdx = idx + fileName.Length;
+            var after = afterIdx >= script.Length ? ' ' : script[afterIdx];
+            if (!char.IsLetterOrDigit(before) && before is not ('-' or '_' or '.') && !char.IsLetterOrDigit(after) && after is not ('-' or '_' or '.'))
+            {
+                return true;
+            }
+            idx = afterIdx;
+        }
+        return false;
     }
 
     private static bool UsesCopilot(string? model)

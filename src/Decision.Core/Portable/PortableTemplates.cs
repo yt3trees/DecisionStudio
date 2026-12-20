@@ -35,8 +35,12 @@ public static class PortableTemplates
         "",
         ":done",
         "rem Pause only when started by double-click (so a console window does not vanish).",
+        "rem Agents (Claude Code / Copilot) pass --yes or --no-pause, or set DECISION_NO_PAUSE, so they never wait for a key.",
+        "if defined DECISION_NO_PAUSE goto :end",
+        "echo(%* | findstr /i /c:\"--yes\" /c:\"--no-pause\" >nul && goto :end",
         "echo %cmdcmdline% | find /i \"%~0\" >nul",
         "if not errorlevel 1 pause",
+        ":end",
         "exit /b %EXIT_CODE%",
         ""
     ]);
@@ -171,16 +175,18 @@ public static class PortableTemplates
         sb.AppendLine("## 実行手順");
         sb.AppendLine();
         sb.AppendLine("1. このフォルダ (run.cmd がある場所) をカレントにする");
-        sb.AppendLine("2. 動作確認は `run.cmd --mode mock` (AI を呼ばない)");
-        sb.AppendLine("3. 本番は `run.cmd --yes --ai-engine <claude|copilot> --input <入力フォルダ>` を対話なしで実行する");
+        sb.AppendLine("2. 動作確認は `run.cmd --mode mock --no-pause` (AI を呼ばない)");
+        sb.AppendLine("3. 本番は `run.cmd --yes --ai-engine <claude|copilot>` を対話なしで実行する (`--no-pause` は `--yes` があれば不要)");
         sb.AppendLine("   - `--input` を省略すると input フォルダを読みます。ファイルを直接渡すこともできます");
+        sb.AppendLine("   - 判定するファイルは、できるだけ input フォルダにコピーしてから `--input` なしで実行してください。スクリプトが input の隣の同梱ファイル (マスタ等) を参照する場合、外部フォルダを渡すと見つかりません");
         sb.AppendLine("   - AI の後続処理がないパイプラインでは `--ai-engine` は不要です");
+        sb.AppendLine("   - `--ai-engine` は、あなたが Claude Code なら `claude`、GitHub Copilot なら `copilot` を既定とし、ユーザーが別のものを望めばそれに従います");
         sb.AppendLine("4. 結果は output フォルダの最新の `*.json` (と同名の `.xlsx`) に出ます。JSON を読み、ルートごとの件数・エラー・保留中の承認をユーザーに要約してください");
         sb.AppendLine();
         sb.AppendLine("## 守ること");
         sb.AppendLine();
         sb.AppendLine("- `--yes` を付けると、下の「承認が必要な処理」がユーザーの PC で実行されます。付ける前に、内容をユーザーに伝えて許可を得てください");
-        sb.AppendLine("- 許可が得られないときは `--yes` なしで実行します。承認待ちの処理は実行されず、結果に pending_approval と出ます");
+        sb.AppendLine("- 許可が得られないときは `--yes` の代わりに `--no-pause` を付けて実行します。承認待ちの処理は実行されず、結果に pending_approval と出ます");
         sb.AppendLine("- ユーザーに頼まれない限り、profiles と pipelines のファイルは編集しません");
         sb.AppendLine("- output フォルダ以外にはファイルを書きません");
         sb.AppendLine();

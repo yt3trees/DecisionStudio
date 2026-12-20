@@ -315,6 +315,75 @@ public sealed class PortableExportTests : IDisposable
     }
 
     [Fact]
+    public async Task Export_BundlesFilesNextToTheInputFolderThatScriptsReferenceByName()
+    {
+        SaveProfile("gate");
+        MakeInputFolder(("a.txt", "x"));
+        File.WriteAllText(Path.Combine(_root, "vendor-master.csv"), "取引先名,振込先\nA,1");
+        File.WriteAllText(Path.Combine(_root, "unrelated-notes.csv"), "not referenced");
+        SavePipeline("flow", p =>
+        {
+            p.Preprocess = new PipelinePreprocessConfig
+            {
+                Enabled = true,
+                Script = "$masterPath = Join-Path (Split-Path -Parent $InputFolder) 'vendor-master.csv'"
+            };
+        });
+
+        var plan = _exporter.Analyze("flow");
+        Assert.Contains(plan.Files, f => f.RelativeDest == "vendor-master.csv");
+        Assert.DoesNotContain(plan.Files, f => f.RelativeDest == "unrelated-notes.csv");
+        Assert.Contains(plan.Warnings, w => w.Code == "REFERENCED_FILES_INCLUDED" && w.Message.Contains("vendor-master.csv"));
+
+        var result = await _exporter.ExportAsync("flow", new PortableExportOptions { OutputDirectory = OutDir(), IncludeRuntime = false, CreateZip = false });
+        // input の 1 つ上 (= バンドル直下) に置かれるので、スクリプトの相対参照がそのまま通る
+        Assert.True(File.Exists(Path.Combine(result.OutputDirectory, "vendor-master.csv")));
+    }
+
+    [Fact]
+    public async Task Export_RefusesToOverwriteAnExistingZip()
+    {
+        SaveProfile("gate");
+        SavePipeline("flow");
+        Directory.CreateDirectory(Path.Combine(_root, "exports"));
+        File.WriteAllText(OutDir("taken") + ".zip", "keep me");
+
+        await Assert.ThrowsAsync<PortableExportException>(() =>
+            _exporter.ExportAsync("flow", new PortableExportOptions { OutputDirectory = OutDir("taken"), IncludeRuntime = false }));
+        Assert.Equal("keep me", File.ReadAllText(OutDir("taken") + ".zip"));
+    }
+
+    [Fact]
+    public void ApplyAiEngineOverride_DropsTheModelOnlyWhenTheEngineChanges()
+    {
+        var pipeline = new PipelineDefinition
+        {
+            PostActions =
+            [
+                new PipelinePostActionDef { Id = "a", ActionType = "llm", Llm = new PipelineLlmConfig { Engine = "claude", Model = "haiku", Prompt = "p" } },
+                new PipelinePostActionDef { Id = "b", ActionType = "llm", Llm = new PipelineLlmConfig { Engine = "copilot", Model = "gpt-x", Prompt = "p" } }
+            ]
+        };
+
+        var copy = PipelineExecutionService.ApplyAiEngineOverride(pipeline, "copilot");
+
+        Assert.Equal("copilot", copy.PostActions[0].Llm!.Engine);
+        Assert.Null(copy.PostActions[0].Llm!.Model);          // Claude の別名は Copilot では使えない
+        Assert.Equal("gpt-x", copy.PostActions[1].Llm!.Model); // 元から copilot のステップはそのまま
+        Assert.Equal("haiku", pipeline.PostActions[0].Llm!.Model);
+    }
+
+    [Fact]
+    public void RunCmd_SkipsThePauseForAgentsAndKeepsItForDoubleClick()
+    {
+        var cmd = PortableTemplates.RunCmd();
+        Assert.Contains("if defined DECISION_NO_PAUSE goto :end", cmd);
+        Assert.Contains("/c:\"--no-pause\"", cmd);
+        Assert.Contains("if not errorlevel 1 pause", cmd);
+        Assert.Contains(":end", cmd);
+    }
+
+    [Fact]
     public void Analyze_WarnsWhenProfilesNeedApiKeys()
     {
         SaveProfile("gate", "openai:gpt-6-luna");

@@ -132,6 +132,16 @@ internal static class PortableCli
 
         Console.WriteLine($"{manifest.PipelineName} を実行します ({(mode == "mock" ? "モックモード: AI は呼びません" : "ライブモード")})");
 
+        // 同梱した参照ファイル (取引先マスタなど) は、スクリプトが「input フォルダの隣」として探す。
+        // 外部のフォルダやファイルを渡すとその隣を探すため見つからない
+        var bundleInput = Path.GetFullPath(Path.Combine(runner.BundleDirectory, PipelinePortableExporter.InputFolderName));
+        var external = inputs.Any(p => !Path.GetFullPath(p.Trim().Trim('"')).StartsWith(bundleInput, StringComparison.OrdinalIgnoreCase));
+        if (external && manifest.Warnings.Any(w => w.Code == "REFERENCED_FILES_INCLUDED"))
+        {
+            Console.WriteLine("[注意] このパイプラインのスクリプトは input フォルダの隣にある同梱ファイル (マスタ等) を参照します。");
+            Console.WriteLine("       外部のフォルダ・ファイルを指定すると見つからず、判定が変わることがあります。確実なのは input フォルダに入れて実行する方法です。");
+        }
+
         // 後続処理の AI (Claude Code / GitHub Copilot) は実行時に選ぶ。モックでは呼ばないので聞かない
         var aiEngine = string.IsNullOrWhiteSpace(aiEngineArg) ? null : aiEngineArg.Trim().ToLowerInvariant();
         if (aiEngine is null && manifest.AiSteps.Count > 0 && mode == "live")
