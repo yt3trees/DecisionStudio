@@ -1534,6 +1534,7 @@ output_records = rows`
       renderDetectedFieldChips(res.columns || []);
       renderPipelineResultsTable();
       renderPostResults();
+      if (pState.sel?.kind === 'action') renderPostActionsEditor();
       renderPipelineLogs();
       renderPipelineFlowDiagram();
       updateStepperBadges();
@@ -1579,6 +1580,7 @@ output_records = rows`
       renderDetectedFieldChips(run.columns || []);
       renderPipelineResultsTable();
       renderPostResults();
+      if (pState.sel?.kind === 'action') renderPostActionsEditor();
       renderPipelineLogs();
       renderPipelineFlowDiagram();
       updateStepperBadges();
@@ -3607,6 +3609,8 @@ output_records = rows`
         }
         renderPipelineResultsTable();
         renderPostResults();
+        renderPipelineCanvas();
+        if (pState.sel?.kind === 'action') renderPostActionsEditor();
       }
       if (!opts.silent) showToast(t('pipe.toastPostOk', { id: action.id, status: res.actionResult.status }));
       return res.actionResult?.status === 'ok';
@@ -3668,6 +3672,7 @@ output_records = rows`
         </div>
         ${(pr.actionType === 'llm' || pr.actionType === 'agent') && aiMeta ? `<div class="muted small mono">${esc(aiMeta)}</div>` : ''}
         ${pr.workDirectory ? `<div class="muted small mono">${esc(t('pipe.agentRunDir'))}: ${esc(pr.workDirectory)}</div>` : ''}
+        ${renderOutputPathsHtml(pr.outputText || pr.outputPreview)}
         ${pr.outputText || pr.outputPreview ? `<pre class="code-pre" style="max-height:${pr.outputText ? 320 : 140}px; white-space:pre-wrap;">${esc(pr.outputText || pr.outputPreview)}</pre>` : ''}
         ${pr.errorMessage ? `<div class="small" style="color:var(--danger-fg);">${esc(pr.errorMessage)}</div>` : ''}
         ${(pr.actionType === 'agent' || pr.actionType === 'llm') && pr.logs?.length ? `<details class="small"><summary class="muted">${esc(t('pipe.aiLogs'))} (${pr.logs.length})</summary><pre class="code-pre" style="max-height:200px; white-space:pre-wrap;">${esc(pr.logs.join('\n'))}</pre></details>` : ''}
@@ -3725,6 +3730,60 @@ output_records = rows`
     const bulkCount = document.getElementById('pipePostApproveAllCount');
     if (bulkCount) bulkCount.textContent = String(n);
     bulkBtn?.classList.toggle('hidden', n === 0);
+  }
+
+  function openPostActionResult(idx) {
+    if (idx == null || idx < 0) return;
+    switchPipelineSubTab('post');
+    requestAnimationFrame(() => {
+      const card = document.querySelector(`#pipePostResultsList .pipe-post-result-card[data-post-result-idx="${idx}"]`);
+      if (!card) return;
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (typeof flashElement === 'function') flashElement(card);
+    });
+  }
+
+  function extractFilePathsFromOutput(text) {
+    if (!text) return [];
+    const exts = 'xlsx|xls|xlsm|csv|tsv|json|jsonl|md|txt|pdf|docx|pptx|html|htm|zip|xml|log|png|jpg|jpeg|svg';
+    const re = new RegExp(`(?:[A-Za-z]:\\\\[^\\r\\n"'<>|*?\\t]+?\\.(?:${exts})|\\/(?:[^\\s"'<>|*?]+\\/)+[^\\s"'<>|*?]+?\\.(?:${exts}))(?=[\\s),。、;]|$)`, 'gi');
+    const seen = new Set();
+    const out = [];
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const p = m[0].trim();
+      const key = p.toLowerCase();
+      if (p && !seen.has(key)) {
+        seen.add(key);
+        out.push(p);
+        if (out.length >= 5) break;
+      }
+    }
+    return out;
+  }
+
+  function renderOutputPathsHtml(text) {
+    const paths = extractFilePathsFromOutput(text);
+    if (!paths.length) return '';
+    return `
+      <div class="pipe-output-paths">
+        <span class="pipe-output-paths-label">${esc(t('pipe.inspOutputPaths'))}</span>
+        ${paths.map(p => {
+          const base = p.split(/[\\/]/).pop() || p;
+          return `<div class="pipe-output-path-row">
+            <span class="pipe-output-path-text mono" title="${esc(p)}"><strong>${esc(base)}</strong> <span class="muted">${esc(p)}</span></span>
+            <button type="button" class="btn btn-default btn-xs" data-path="${esc(p)}" onclick="copyPostOutputPath(this)">${esc(t('pipe.copyPath'))}</button>
+          </div>`;
+        }).join('')}
+      </div>`;
+  }
+
+  function copyPostOutputPath(btn) {
+    const path = btn?.dataset?.path || '';
+    if (!path) return;
+    navigator.clipboard?.writeText(path).then(() => {
+      showToast(t('pipe.copiedPath'));
+    }).catch(() => {});
   }
 
   function openPendingApprovals() {
@@ -4040,14 +4099,18 @@ output_records = rows`
     return null;
   }
 
-  function postResultFor(actionId, branchId = null) {
+  function postResultEntryFor(actionId, branchId = null) {
     const list = pState.runResult?.postActionResults || [];
     for (let i = list.length - 1; i >= 0; i--) {
       if (list[i].actionId === actionId && (branchId == null || String(list[i].branchId || '').toLowerCase() === String(branchId || '').toLowerCase())) {
-        return list[i];
+        return { pr: list[i], idx: i };
       }
     }
     return null;
+  }
+
+  function postResultFor(actionId, branchId = null) {
+    return postResultEntryFor(actionId, branchId)?.pr || null;
   }
 
   function isCanvasBranchOpen(act, path) {
@@ -4828,6 +4891,45 @@ output_records = rows`
 
   /* ---------- inspector: post-action content ---------- */
 
+  function renderInspectorPostResultHtml(act, actionPath) {
+    const aid = ensureActionId(act, actionPath);
+    const entry = postResultEntryFor(aid, branchIdForPath(actionPath));
+    if (!entry) return '';
+    const { pr, idx } = entry;
+    const badgeCls = pr.status === 'ok' ? 'badge-pass' : pr.status === 'pending_approval' ? 'badge-warn' : pr.status === 'skipped' ? '' : 'badge-fail';
+    const statusTxt = pr.status === 'pending_approval' ? t('pipe.pendingApproval') : String(pr.status || '').toUpperCase();
+    const outText = pr.outputText || pr.outputPreview || '';
+    const pathsHtml = renderOutputPathsHtml(outText);
+    const aiMeta = [
+      pr.costUsd != null ? `$${Number(pr.costUsd).toFixed(4)}` : '',
+      pr.durationMs ? `${(pr.durationMs / 1000).toFixed(1)} s` : ''
+    ].filter(Boolean).join(' · ');
+    const noOutput = !outText && !pr.errorMessage && !pr.workDirectory && pr.status === 'ok';
+    return `
+      <div class="pipe-insp-result ${pr.status === 'pending_approval' ? 'is-pending' : pr.status === 'error' ? 'is-error' : ''}">
+        <div class="pipe-insp-result-head">
+          <div class="pipe-insp-result-meta">
+            <span class="pipe-insp-result-label">${esc(t('pipe.inspLastResult'))}</span>
+            <span class="badge ${badgeCls}">${esc(statusTxt)}</span>
+            <span class="muted small mono">${esc(t('pipe.recordsCountUnit', { n: pr.targetRecordCount }))}</span>
+          </div>
+          <div class="panel-head-actions">
+            ${pr.status === 'pending_approval'
+              ? `<button class="btn btn-primary btn-xs" type="button" onclick="approvePendingPostAction(${idx})">${esc(t('pipe.approveAndRun'))}</button>`
+              : ''}
+            <button class="btn btn-ghost btn-xs" type="button" onclick="openPostActionResult(${idx})">${esc(t('pipe.inspOpenPostTab'))}</button>
+          </div>
+        </div>
+        ${(pr.actionType === 'llm' || pr.actionType === 'agent') && aiMeta ? `<div class="muted small mono">${esc(aiMeta)}</div>` : ''}
+        ${pr.workDirectory ? `<div class="muted small mono">${esc(t('pipe.agentRunDir'))}: ${esc(pr.workDirectory)}</div>` : ''}
+        ${pathsHtml}
+        ${outText ? `<pre class="code-pre pipe-insp-result-pre">${esc(outText)}</pre>` : ''}
+        ${noOutput ? `<div class="muted small">${esc(t('pipe.inspNoOutput'))}</div>` : ''}
+        ${pr.errorMessage ? `<div class="small" style="color:var(--danger-fg);">${esc(pr.errorMessage)}</div>` : ''}
+        ${(pr.actionType === 'agent' || pr.actionType === 'llm') && pr.logs?.length ? `<details class="small"><summary class="muted">${esc(t('pipe.aiLogs'))} (${pr.logs.length})</summary><pre class="code-pre pipe-insp-result-pre">${esc(pr.logs.join('\n'))}</pre></details>` : ''}
+      </div>`;
+  }
+
   function renderInspectorPostHtml() {
     const sel = pState.sel || {};
     const profiles = getAllProfileItems();
@@ -4842,7 +4944,8 @@ output_records = rows`
       const routes = getProfileByKey(profileKeyForParent(parentPath))?.routes || [];
       const isRoute = (act.trigger || 'route') === 'route';
       const unmatched = !(parentBranch && !parentBranch.profileKey) && isRoute && routes.length && !routes.some(r => r.id.toLowerCase() === (act.routeId || '').toLowerCase());
-      return renderPostActionCardHtml(act, sel.path, routes, profiles, !!unmatched, pathDepth(parentPath), ancestorProfilesOf(parentPath), { inspector: true });
+      return renderInspectorPostResultHtml(act, sel.path)
+        + renderPostActionCardHtml(act, sel.path, routes, profiles, !!unmatched, pathDepth(parentPath), ancestorProfilesOf(parentPath), { inspector: true });
     }
     if (sel.kind === 'route' || sel.kind === 'complete') {
       const parentPath = sel.parentPath || '';
@@ -6078,11 +6181,12 @@ output_records = rows`
           steps.push({ kind: 'profile', depth, path, title: profileDisplayName(a.targetProfileKey) || c.targetProfileName, route: c.execution?.routeLabel || r, color: c.execution?.routeColor || 'info' });
           walk(a.postActions, path, r, depth + 1, false);
         } else if (['script', 'llm', 'agent'].includes(a.actionType)) {
-          const pr = postResultFor(a.id, branchIdForPath(path));
+          const entry = postResultEntryFor(a.id, branchIdForPath(path));
+          const pr = entry?.pr;
           const hit = pr && (!pr.targetRecordIds?.length || pr.targetRecordIds.includes(rec.recordId));
           if (!hit) return;
           paths.add(path);
-          steps.push({ kind: 'script', depth, path, title: a.description || nodeTitleFor(a), status: pr.status });
+          steps.push({ kind: 'script', depth, path, title: a.description || nodeTitleFor(a), status: pr.status, resultIdx: entry.idx });
         }
       });
     };
@@ -6104,11 +6208,12 @@ output_records = rows`
         if (a.trigger !== 'complete' || a.enabled === false || (a.actionType || 'none') === 'none') return;
         const path = String(i);
         if (['script', 'llm', 'agent'].includes(a.actionType)) {
-          const pr = postResultFor(a.id, '');
+          const entry = postResultEntryFor(a.id, '');
+          const pr = entry?.pr;
           const hit = pr && (!pr.targetRecordIds?.length || pr.targetRecordIds.includes(rec.recordId));
           if (hit) {
             paths.add(path);
-            steps.push({ kind: 'script', depth: 0, path, title: a.description || nodeTitleFor(a), status: pr.status });
+            steps.push({ kind: 'script', depth: 0, path, title: a.description || nodeTitleFor(a), status: pr.status, resultIdx: entry.idx });
           }
         }
       });
@@ -6133,7 +6238,10 @@ output_records = rows`
       if (s.kind === 'script') {
         const cls = s.status === 'ok' ? 'badge-pass' : s.status === 'pending_approval' ? 'badge-warn' : s.status === 'skipped' ? '' : 'badge-fail';
         const st = s.status === 'pending_approval' ? t('pipe.pendingApproval') : String(s.status || '').toUpperCase();
-        return `<button type="button" class="pipe-trail-step" onclick="showPipelineTrailNode('${jsAttr(esc(s.path))}')"><span class="muted small">⚙ ${esc(s.title)}</span> <span class="badge ${cls}">${esc(st)}</span></button>`;
+        const openBtn = s.resultIdx != null
+          ? `<button type="button" class="pipe-trail-result-btn" title="${esc(t('pipe.trailOpenResult'))}" onclick="openPostActionResult(${s.resultIdx})">${esc(t('pipe.trailOpenResult'))} ↗</button>`
+          : '';
+        return `<span class="pipe-trail-step-group"><button type="button" class="pipe-trail-step" onclick="showPipelineTrailNode('${jsAttr(esc(s.path))}')"><span class="muted small">⚙ ${esc(s.title)}</span> <span class="badge ${cls}">${esc(st)}</span></button>${openBtn}</span>`;
       }
       const click = s.path ? `onclick="showPipelineTrailNode('${jsAttr(esc(s.path))}')"` : `onclick="showPipelineTrailNode('')"`;
       return `<button type="button" class="pipe-trail-step" ${click}><span class="muted small">${s.kind === 'profile' ? '↗ ' : ''}${esc(s.title)}</span> <span class="badge badge-${esc(s.color)}">${esc(s.route)}</span></button>`;
@@ -9322,6 +9430,8 @@ output_records = rows`
     runConfiguredPostActionNow,
     executeConfirmedScriptAction,
     approvePendingPostAction,
+    openPostActionResult,
+    copyPostOutputPath,
     openBulkApproveModal,
     toggleBulkApproveAll,
     updateBulkApproveSummary,
