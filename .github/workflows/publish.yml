@@ -1,0 +1,87 @@
+name: Publish Decision Studio
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/') }}
+
+jobs:
+  publish-win-x64:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run unit tests
+        run: dotnet test src/Decision.Tests/Decision.Tests.csproj -c Release --verbosity minimal
+
+      - name: Publish self-contained zip (win-x64)
+        run: ./scripts/Publish-Desktop.ps1 -Runtime win-x64 -Configuration Release -Zip
+
+      - name: Upload to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+
+          $zipPath = 'dist/DecisionStudio-win-x64.zip'
+          if (-not (Test-Path $zipPath)) {
+            throw "Publish zip not found: $zipPath"
+          }
+
+          function Test-ReleaseExists([string]$Tag) {
+            $PSNativeCommandUseErrorActionPreference = $false
+            gh release view $Tag 2>$null | Out-Null
+            return ($LASTEXITCODE -eq 0)
+          }
+
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -like 'v*') {
+            $tag = $env:GITHUB_REF_NAME
+            if (Test-ReleaseExists $tag) {
+              gh release upload $tag $zipPath --clobber
+            } else {
+              gh release create $tag $zipPath --title $tag --generate-notes
+            }
+          } else {
+            $tag = 'latest'
+            $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+            $commitSubject = (git log -1 --pretty=%s).Trim()
+            $builtAtUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss UTC')
+            $notes = @(
+              "Automated build from ``main`` ($shortSha)."
+              ''
+              "- Commit: $env:GITHUB_SHA ($commitSubject)"
+              "- Built at: $builtAtUtc"
+              '- Runtime: `win-x64`'
+            ) -join "`n"
+
+            git tag -f $tag $env:GITHUB_SHA
+            git push -f origin "refs/tags/$tag"
+
+            if (Test-ReleaseExists $tag) {
+              gh release upload $tag $zipPath --clobber
+              gh release edit $tag --prerelease --title 'Latest Build' --notes $notes
+            } else {
+              gh release create $tag $zipPath --prerelease --title 'Latest Build' --notes $notes
+            }
+          }
