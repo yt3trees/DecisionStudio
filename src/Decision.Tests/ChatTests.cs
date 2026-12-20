@@ -1058,6 +1058,68 @@ public sealed class ChatTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task PreprocessLlmAndTriagePattern_SyncedInPromptGuideAndProposal()
+    {
+        var system = ChatService.BuildSystemPrompt();
+        Assert.Contains("preprocess.llm", system);
+        Assert.Contains("Triage -> Enrich -> Re-decide", system);
+
+        var host = CreateHost(chatMode: true);
+        var guide = await ToolAsync(host, "get_authoring_guide", new { });
+        Assert.False(guide.IsError);
+        var guideRaw = guide.Payload.GetRawText();
+        Assert.Contains("preprocessLlm", guideRaw);
+        Assert.Contains("triageEnrichRedecide", guideRaw);
+
+        // Save a dummy target profile so propose_decision_pipeline validates cleanly.
+        var profileStore = new DecisionProfileStore(ProfilesDir);
+        profileStore.SaveProfile("test/gate", new DecisionProfile
+        {
+            Id = "gate",
+            Name = "Gate",
+            PrimaryQuestion = "q",
+            Questions = [new DecisionQuestionDef { Kind = "boolean", Name = "q", Instructions = "ok?" }],
+            Routes = [new DecisionRouteDef { Id = "ok", Label = "OK", Condition = new DecisionRouteCondition { IsDefault = true } }]
+        });
+
+        var proposal = await ToolAsync(host, "propose_decision_pipeline", new
+        {
+            pipelineKey = "test/extract-pipe",
+            summary = "Add LLM extraction in Step 2",
+            pipeline = new
+            {
+                id = "extract-pipe",
+                name = "Extract Pipe",
+                profileKey = "test/gate",
+                input = new { sourceType = "files" },
+                preprocess = new
+                {
+                    enabled = false,
+                    contextKind = "text",
+                    contextTemplate = "{{summary}}",
+                    llm = new
+                    {
+                        enabled = true,
+                        engine = "claude",
+                        model = "haiku",
+                        prompt = "Extract from {{content}}",
+                        outputSchema = new
+                        {
+                            type = "object",
+                            required = new[] { "summary" },
+                            additionalProperties = false,
+                            properties = new { summary = new { type = "string" } }
+                        }
+                    }
+                }
+            }
+        });
+        Assert.False(proposal.IsError);
+        Assert.True(proposal.Payload.GetProperty("proposed").GetBoolean());
+        Assert.Empty(proposal.Payload.GetProperty("warnings").EnumerateArray().ToList());
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory)) Directory.Delete(_tempDirectory, recursive: true);

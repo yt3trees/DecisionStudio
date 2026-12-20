@@ -555,4 +555,172 @@ public sealed class PipelineAiStepTests : IDisposable
         Assert.Contains(warnings, w => w.Contains("llm.outputSchema") && w.Contains("objekt"));
         Assert.Contains(warnings, w => w.Contains("'_hidden'"));
     }
+
+    [Fact]
+    public async Task PreprocessLlm_MockAndLive_ExtractsStructuredFieldsBeforeTemplateAndBranches()
+    {
+        var (service, runner) = CreateService();
+        var extractSchema = Schema("""
+        {
+          "type": "object",
+          "required": ["topic", "priority"],
+          "additionalProperties": false,
+          "properties": {
+            "topic": { "type": "string", "enum": ["billing", "security"] },
+            "priority": { "type": "integer" }
+          }
+        }
+        """);
+
+        var pipe = new PipelineDefinition
+        {
+            Id = "pre-llm-test",
+            Name = "Preprocess LLM Test",
+            ProfileKey = "gate",
+            Input = new PipelineInputConfig { SourceType = "files" },
+            Preprocess = new PipelinePreprocessConfig
+            {
+                Enabled = false,
+                ContextKind = "text",
+                ContextTemplate = "Topic={{topic}} Priority={{priority}} Raw={{content}}",
+                Llm = new PipelinePreprocessLlmConfig
+                {
+                    Enabled = true,
+                    Engine = "claude",
+                    Model = "haiku",
+                    Prompt = "Extract from: {{content}}",
+                    OutputSchema = extractSchema
+                }
+            }
+        };
+
+        var files = new List<PipelineInlineFile>
+        {
+            new() { Name = "a.txt", Text = "Please delete production db" },
+            new() { Name = "b.txt", Text = "Select read-only status" }
+        };
+
+        // Mock mode: does not call runner, synthesizes fields from outputSchema.
+        var mockPre = await service.PreprocessAsync(pipe, files, mode: "mock");
+        Assert.True(mockPre.Success, mockPre.ErrorMessage);
+        Assert.Empty(runner.Calls);
+        Assert.Equal(2, mockPre.RecordCount);
+        Assert.All(mockPre.Records, r =>
+        {
+            Assert.Equal("billing", r.Fields["topic"]);
+            Assert.Equal(0L, r.Fields["priority"]);
+            Assert.Contains("Topic=billing Priority=0", r.ContextText);
+        });
+
+        // Live mode: calls runner per record, spreads JSON properties and records cost.
+        runner.Respond = req => new PipelineAiResult
+        {
+            Success = true,
+            Text = "ignored",
+            StructuredJson = req.Prompt.Contains("delete", StringComparison.OrdinalIgnoreCase)
+                ? """{"topic":"security","priority":5}"""
+                : """{"topic":"billing","priority":1}""",
+            CostUsd = 0.0005
+        };
+
+        var livePre = await service.PreprocessAsync(pipe, files, mode: "live");
+        Assert.True(livePre.Success, livePre.ErrorMessage);
+        Assert.Equal(2, runner.Calls.Count);
+        Assert.Equal(0.001, livePre.LlmCostUsd);
+        Assert.Equal("security", livePre.Records[0].Fields["topic"]);
+        Assert.Equal(5L, livePre.Records[0].Fields["priority"]);
+        Assert.Contains("Topic=security Priority=5", livePre.Records[0].ContextText);
+        Assert.Equal("billing", livePre.Records[1].Fields["topic"]);
+
+        // Engine override rewrites preprocess.llm as well.
+        var overridden = PipelineExecutionService.ApplyAiEngineOverride(pipe, "copilot");
+        Assert.Equal("copilot", overridden.Preprocess.Llm!.Engine);
+        Assert.Null(overridden.Preprocess.Llm.Model);
+    }
+
+    [Fact]
+    public void PreprocessLlm_ValidationAndPortablePlan()
+    {
+        var (service, _) = CreateService();
+        var pipe = new PipelineDefinition
+        {
+            Id = "pre-llm-warn",
+            ProfileKey = "gate",
+            Input = new PipelineInputConfig { SourceType = "files" },
+            Preprocess = new PipelinePreprocessConfig
+            {
+                Llm = new PipelinePreprocessLlmConfig
+                {
+                    Enabled = true,
+                    Engine = "unknown",
+                    Prompt = "extract {{content}}",
+                    OutputField = "_bad",
+                    OutputSchema = Schema("""{"type":"object","properties":{"_secret":{"type":"string"}}}""")
+                }
+            }
+        };
+
+        var warnings = service.ValidatePipeline(pipe);
+        Assert.Contains(warnings, w => w.Contains("preprocess.llm.engine"));
+        Assert.Contains(warnings, w => w.Contains("preprocess.llm.outputField"));
+        Assert.Contains(warnings, w => w.Contains("'_secret'"));
+
+        var emptyPrompt = new PipelineDefinition
+        {
+            Id = "pre-llm-empty",
+            ProfileKey = "gate",
+            Input = new PipelineInputConfig { SourceType = "files" },
+            Preprocess = new PipelinePreprocessConfig
+            {
+                Llm = new PipelinePreprocessLlmConfig { Enabled = true, Prompt = "" }
+            }
+        };
+        Assert.Contains(service.ValidatePipeline(emptyPrompt), w => w.Contains("preprocess.llm.prompt"));
+    }
+
+    [Theory]
+    [InlineData("llm-preprocess-extract-sample", 4)]
+    [InlineData("triage-agent-redecide-sample", 4)]
+    public async Task NewAiSamplePipelines_ValidateCleanlyAndRunInMockMode(string id, int expectedCount)
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        var profileStore = new DecisionProfileStore(Path.Combine(repoRoot, "profiles"));
+        var pipelineStore = new PipelineStore(Path.Combine(repoRoot, "pipelines"));
+        var mock = new MockDecisionBackend();
+        var runner = new FakeAiRunner();
+        var service = new PipelineExecutionService(
+            profileStore,
+            new DecisionExecutionService(profileStore, mock, mock),
+            pipelineStore,
+            new PipelineRunStore(Path.Combine(_tempDir, "new-sample-runs")),
+            new ScriptExecutionService(),
+            aiRunner: runner);
+
+        var doc = pipelineStore.GetPipeline($"Sample/ai/{id}");
+        Assert.NotNull(doc);
+        Assert.Empty(service.ValidatePipeline(doc!.Pipeline));
+
+        var run = await service.ExecutePipelineAsync(new PipelineRunRequest { PipelineKey = doc.PipelineKey, Mode = "mock", AutoRunPostActions = true });
+
+        Assert.Null(run.ErrorMessage);
+        Assert.Equal(expectedCount, run.TotalRecords);
+        Assert.Equal(0, run.ErrorCount);
+        Assert.Empty(runner.Calls);
+        Assert.All(run.PostActionResults, p => Assert.NotEqual("error", p.Status));
+
+        if (id == "llm-preprocess-extract-sample")
+        {
+            Assert.All(run.Records, r =>
+            {
+                Assert.True(r.Fields.ContainsKey("topic"));
+                Assert.True(r.Fields.ContainsKey("urgencyHint"));
+                Assert.True(r.Fields.ContainsKey("summary"));
+            });
+        }
+        else
+        {
+            var agentRes = run.PostActionResults.Single(p => p.ActionId == "enrich-review-with-agent");
+            Assert.True(agentRes.Status is "pending_approval" or "skipped", agentRes.Status);
+        }
+    }
 }

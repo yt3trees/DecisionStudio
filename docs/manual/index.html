@@ -1895,7 +1895,9 @@ dotnet test DecisionStudio.slnx</pre>
           <li><strong>プロンプト / タスクの編集</strong>: 拡大ボタンで大きなエディタが開きます。「クリックで挿入」の変数ボタンか、<code>{{</code> と入力したときの補完で変数を入れられます (レコードの項目、<code>_routeLabel</code> などの判定結果、<code>{{_json}}</code>、エージェントでは <code>{{_recordsFile}}</code>・<code>{{_resultsFile}}</code>・<code>{{_count}}</code> など)。</li>
           <li><strong>JSON で返させる (<code>outputSchema</code>)</strong>: 「JSON で返させる」をオンにして項目名・型・説明を並べると、その形の JSON で答えさせます。Claude Code は <code>--json-schema</code> で強制し、GitHub Copilot は回答を検証して合わなければ 1 回だけ再依頼します。各項目はレコードの項目になり、後続処理から <code>{{項目}}</code> や <code>$Record.項目</code> でそのまま使えます。選択肢 (<code>enum</code>) や入れ子は「JSON Schema で編集」から書けます。Mock モードで Mock 出力が空なら、項目に合わせた仮の JSON が入ります。</li>
           <li><strong>エージェントの結果の受け取り方</strong>: 最終回答は対象レコード全件の「最終回答を入れる項目」(<code>agent.outputField</code>、既定 <code>agentOutput</code>) に入ります。JSON で返させれば、その各項目も全件に入ります。レコードごとに違う結果がほしいときは、タスクで <code>{{_resultsFile}}</code> に <code>_recordId</code> 付きの JSON 配列を書かせると、実行後に該当レコードの項目へ取り込まれます。同じルートでエージェントの次に置いた処理は、承認して実行した後にこれらの項目を読めます。</li>
-          <li><strong>体験サンプル</strong>: <code>Sample/ai/llm-review-comment-sample</code> (LLM のコメントと JSON 出力) と <code>Sample/ai/agent-blocked-report-sample</code> (エージェントの報告書作成と結果の取り込み) を Mock で実行すると、エンジンを呼ばずに流れを確かめられます。Live では Claude Code または GitHub Copilot の利用枠を使います。</li>
+          <li><strong>STEP 2 の LLM 構造化抽出 (<code>preprocess.llm</code>)</strong>: 書式がバラバラなメールやメモなどの非構造化テキストから、正規表現の代わりに軽量 LLM (<code>claude</code> / <code>copilot</code>) と <code>outputSchema</code> で JSON 項目を 1 件ずつ抽出できます。抽出した項目はそのまま <code>contextTemplate</code>、<code>branches[]</code>、STEP 3 判定へ渡せます。Mock モードではエンジンを呼ばず <code>mockOutput</code> またはスキーマ由来の仮データで前処理プレビューを確認できます。</li>
+          <li><strong>迷った件だけエージェント調査して再判定 (Triage → Enrich → Re-decide)</strong>: 全件に重い前処理をかけず、まず STEP 3 で軽量に 1 次判定し、要確認 (<code>review</code>) になった件だけ STEP 4 の同じルートに <code>agent</code> (作業フォルダの資料を調べて <code>{{_resultsFile}}</code> に根拠を追記) と、その次の <code>profile</code> (2 次判定プロファイル) を並べる構成です。</li>
+          <li><strong>体験サンプル</strong>: <code>Sample/ai/llm-preprocess-extract-sample</code> (STEP 2 の LLM 構造化抽出)、<code>Sample/ai/triage-agent-redecide-sample</code> (要確認だけエージェント調査して再判定)、<code>Sample/ai/llm-review-comment-sample</code> (LLM のコメントと JSON 出力)、<code>Sample/ai/agent-blocked-report-sample</code> (エージェントの報告書作成と結果の取り込み) を Mock で実行すると、エンジンを呼ばずに流れを確かめられます。Live では Claude Code または GitHub Copilot の利用枠を使います。</li>
         </ul>
 
         <h3>結果ドロワー (ストリーミング実行・テーブル / ボード・ヒストグラム)</h3>
@@ -1914,6 +1916,68 @@ dotnet test DecisionStudio.slnx</pre>
 
         <h3>実行履歴 (Ctrl+H / Ctrl+Shift+H / <code>history\pipeline-runs\</code>)</h3>
         <p>プロファイルの「履歴」モード (Ctrl+H) ではそのプロファイルの履歴を、サイドバーの「実行履歴 (全体)」(Ctrl+Shift+H) では全プロファイルの履歴を表示します。単発実行・一括実行・パイプライン・API 呼び出しの履歴 (日時・ルート・確率・判定時間・入力) を一覧・検索・CSV 出力できます。履歴は保存先フォルダと同じ階層の <code>history\execution-history.jsonl</code> に最大 10,000 件保存されます。また、パイプラインの実行スナップショットは <code>history\pipeline-runs\</code> に最大 100 件保存され、結果ドロワーの「実行履歴」セレクタから再表示や「前回結果」入力として再利用できます。</p>
+
+        <h3 id="portable-export">パイプラインをポータブル版で配布する</h3>
+        <p>アプリをインストールしたくない人にパイプラインを渡すための機能です。1 つのパイプラインと、それに必要なものだけを 1 フォルダ (または zip) に書き出します。受け取った人は、zip を展開して <code>input/</code> にファイルを置き、<code>run.cmd</code> をダブルクリック (またはフォルダを <code>run.cmd</code> にドラッグ) するだけで実行できます。結果は <code>output/</code> に <code>.xlsx</code> と <code>.json</code> で出力されます。受け取る人は Claude Code または GitHub Copilot を使える前提です。</p>
+
+        <h4>書き出し方</h4>
+        <ul>
+          <li><strong>GUI</strong>: パイプライン画面の「ポータブル版を書き出す」ボタンを押すとダイアログが開きます。書き出す前に、含まれるプロファイル・追加ファイル・承認が必要なステップ・AI を使うステップ・必要なもの・警告がプレビューされ、書き出し中は進捗が表示されます。完了後は「フォルダを開く」と zip のダウンロードができます。</li>
+          <li><strong>CLI</strong>: <code>Decision.Cli.exe export-pipeline &lt;pipelineKey&gt; [--out &lt;dir&gt;] [--definitions-only] [--no-tests] [--include-input-samples] [--no-zip]</code></li>
+          <li><strong>AI チャット / MCP</strong>: 読み取り専用ツール <code>preview_pipeline_export</code> が GUI と同じプレビュー (含まれるプロファイル・警告) を返します。書き出す前に、チャットに「何が同梱されるか」や絶対パスなどの問題点を説明させられます。MCP クライアントは <code>export_pipeline_portable</code> で書き出しも実行できます。</li>
+        </ul>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ダイアログの項目</th><th>内容</th></tr></thead>
+            <tbody>
+              <tr><td>モード「実行ファイルも同梱」</td><td><code>Decision.Cli.exe</code> と GitHub Copilot ランタイムを同梱します (約 430 MB)。受け取る人は何もインストールしなくて済みます。<code>publish.cmd</code> で発行した版 (<code>dist/DecisionStudio</code>) が必要で、開発時の <code>dotnet run</code> では選べません。</td></tr>
+              <tr><td>モード「定義だけ」</td><td>数 KB の軽量版です。受け取る人はアプリまたは <code>Decision.Cli.exe</code> を用意します。<code>run.cmd</code> は <code>bin\</code>、環境変数 <code>DECISION_CLI_PATH</code>、<code>PATH</code> の順で探します。</td></tr>
+              <tr><td>単体テストを含める</td><td>既定はオンです。</td></tr>
+              <tr><td>入力フォルダのファイルをサンプルとして含める</td><td>既定はオフです。機密データが含まれることがあるため、必要なときだけオンにしてください。</td></tr>
+              <tr><td>zip を作成する</td><td>既定はオンです。</td></tr>
+              <tr><td>出力先フォルダ</td><td>既定は <code>pipelines</code> フォルダの隣の <code>exports/&lt;pipelineId&gt;-portable-&lt;日時&gt;</code> です。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h4>含まれるもの・含まれないもの</h4>
+        <ul>
+          <li><strong>含まれるもの</strong>: パイプライン本体、パイプラインが参照するすべてのプロファイル (メインの <code>profileKey</code>、<code>branches[].profileKey</code>、連鎖する <code>profile</code> 後続処理、入れ子の後続処理)、それらの <code>.tests.json</code>、エージェントの作業フォルダ (<code>.decision-agent</code> の実行フォルダは除く)。プロファイルは元の相対パスのままなので、キーがそのまま使えます。<code>scriptFile</code> の中身はコピー先のパイプラインに埋め込まれ、<code>input.folderPath</code> は <code>input</code> に書き換えられます。</li>
+          <li><strong>含まれないもの</strong>: アプリの設定 (API キー)、実行履歴、パイプラインの実行履歴、チャットのログ。</li>
+        </ul>
+
+        <pre><code>&lt;name&gt;-portable/
+  run.cmd, README.txt, CLAUDE.md, AGENTS.md, portable.json
+  pipelines/..., profiles/..., input/, output/
+  bin/Decision.Cli.exe, bin/runtimes/...   (実行ファイル同梱のときだけ)</code></pre>
+
+        <h4>書き出し時の警告</h4>
+        <p>次の内容は警告として表示されますが、書き出しは続行されます。内容を確認し、必要なら書き出す前にパイプラインを直してください。</p>
+        <ul>
+          <li>インラインスクリプト内の絶対パス (書き換えられません)。Excel サンプルの出力先などは、<code>input</code> / <code>output</code> からの相対パスやバンドルのルート基準に直してください。</li>
+          <li><code>openai:</code> / <code>foundry:</code> のモデルを使うプロファイル。受け取る人が API キーを設定する必要があります。</li>
+          <li><code>jev-</code> のモデルを使うプロファイル。</li>
+          <li>スケジュール設定は引き継がれません。</li>
+          <li>入力ソースがフォルダ以外のときは、<code>input</code> フォルダ入力に変換されます。</li>
+        </ul>
+
+        <h4>受け取った人の実行方法</h4>
+        <p><code>run.cmd [入力フォルダまたはファイル] [オプション]</code> で実行します。</p>
+        <ul>
+          <li>オプション: <code>--input &lt;dir&gt;</code> (入力フォルダ)、<code>--mode live|mock</code> (既定は <code>live</code>。<code>mock</code> は AI なしのオフライン動作確認)、<code>--ai-engine claude|copilot</code>、<code>--yes</code> (確認を省略)。</li>
+          <li><strong>AI の選択</strong>: パイプラインに LLM / エージェントの後続処理があると、<code>run.cmd</code> が Claude Code と GitHub Copilot のどちらを使うかを尋ねます (使える方が表示されます)。選べるのは後続処理の LLM / エージェントだけです。判定 (設問 → ルート) は常にプロファイルの判定エンジン (既定は GitHub Copilot) で行い、Claude は判定エンジンではないため、Live の判定には GitHub Copilot のログインが必要です。</li>
+          <li><strong>承認</strong>: 承認が必要なステップ (<code>requireConfirmation</code> 付きのスクリプト、エージェント) は一覧で表示され、まとめて 1 回だけ y/N で承認します。N を選ぶとそれらはスキップされ、承認待ちとして報告されます。スクリプトは受け取った人の PC で実行されるため、実行前に <code>README.txt</code> と <code>portable.json</code> を確認してもらってください。</li>
+          <li><strong>設定の分離</strong>: 設定はバンドル内の <code>settings.local.json</code> に閉じ、環境変数 <code>DECISION_PROFILES_DIR</code> は無視されます。バンドルは自分のプロファイルだけを使います。</li>
+          <li><strong>Claude Code / Copilot から使う</strong>: 展開したフォルダを開き、「input のファイルを判定して」のように頼みます。<code>CLAUDE.md</code> / <code>AGENTS.md</code> が、ユーザーに承認を確認したうえで <code>run.cmd --yes --ai-engine &lt;claude|copilot&gt; --input &lt;folder&gt;</code> を実行し、最新の <code>output/*.json</code> を要約するようエージェントに指示しています。</li>
+          <li><strong>関連コマンド</strong>: <code>pipeline-run</code> に <code>--input &lt;dir&gt;</code>、<code>--ai-engine claude|copilot</code>、<code>--approve &lt;id,...&gt;</code>、<code>--approve-all</code> が追加されました。<code>run.cmd</code> が内部で呼ぶのは <code>portable-run --bundle &lt;dir&gt;</code> です。</li>
+        </ul>
+
+        <h4>制限</h4>
+        <ul>
+          <li>Windows (win-x64) のみ対応します。</li>
+          <li>実行ファイル同梱は容量が大きくなります。zip はファイル共有や Teams などで配布してください。</li>
+        </ul>
       </section>
 
       <!-- 12 Desktop & Shortcuts -->

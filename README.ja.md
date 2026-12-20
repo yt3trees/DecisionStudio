@@ -137,6 +137,16 @@ STEP 2 前処理・AI 入力 (PowerShell / Python で検算・抽出 + テンプ
 | `Sample/design-review-sample` | 設計書・変更概要の一括レビュー判定 |
 | `Sample/excel/excel-to-excel-*` | Excel 入出力テンプレート 3 種 (`ImportExcel` / Excel COM / Python) |
 
+### ポータブル版として配布する
+
+アプリをインストールしたくない人には、1 つのパイプラインと必要なプロファイルだけを書き出して渡せます。受け取った人は zip を展開し、`input/` にファイルを置いて `run.cmd` を実行するだけです (結果は `output/` に `.xlsx` / `.json`)。受け取る人は Claude Code または GitHub Copilot を使える前提です。
+
+```powershell
+Decision.Cli.exe export-pipeline Sample/invoice-risk-batch [--out <dir>] [--definitions-only] [--no-tests] [--include-input-samples] [--no-zip]
+```
+
+GUI ではパイプライン画面の「ポータブル版を書き出す」から、同じ書き出しができます。「実行ファイルも同梱」(約 430 MB、何もインストール不要) と「定義だけ」(数 KB) を選べます。LLM / エージェントの後続処理があるパイプラインは、実行時に Claude Code か GitHub Copilot を選べます。詳細はマニュアルの「パイプラインをポータブル版で配布する」を参照してください。
+
 ## 呼び出し方
 
 ### CLI

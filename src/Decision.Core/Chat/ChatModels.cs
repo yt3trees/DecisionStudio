@@ -104,6 +104,7 @@ public static class ChatToolNames
         new("get_decision_pipeline", "pipeline", "read"),
         new("list_pipeline_runs", "pipeline", "read"),
         new("check_script_dependencies", "pipeline", "read"),
+        new("preview_pipeline_export", "pipeline", "read"),
         new("propose_decision_pipeline", "pipeline", "propose"),
         new("read_local_file", "file", "read"),
         new("propose_file_edit", "file", "propose"),

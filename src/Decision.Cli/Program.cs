@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Decision.Core.Copilot;
 using Decision.Core.Engine;
 using Decision.Core.Models;
+using Decision.Core.Portable;
 using Decision.Core.Storage;
 
 var jsonOptions = new JsonSerializerOptions
@@ -30,11 +31,56 @@ string? targetProfile = null;
 var dryRun = false;
 var allowScripts = false;
 string? outputArg = null;
+string? inputArg = null;
+string? aiEngineArg = null;
+string? bundleArg = null;
+string? exportOutArg = null;
+string? approveArg = null;
+var approveAll = false;
+var assumeYes = false;
+var definitionsOnly = false;
+var noTests = false;
+var includeInputSamples = false;
+var noZip = false;
+var positionals = new List<string>();
 
 for (var i = 1; i < args.Length; i++)
 {
     switch (args[i])
     {
+        case "--input" when i + 1 < args.Length:
+            inputArg = args[++i];
+            break;
+        case "--ai-engine" when i + 1 < args.Length:
+            aiEngineArg = args[++i];
+            break;
+        case "--bundle" when i + 1 < args.Length:
+            bundleArg = args[++i];
+            break;
+        case "--out" when i + 1 < args.Length:
+            exportOutArg = args[++i];
+            break;
+        case "--approve" when i + 1 < args.Length:
+            approveArg = args[++i];
+            break;
+        case "--approve-all":
+            approveAll = true;
+            break;
+        case "--yes" or "-y":
+            assumeYes = true;
+            break;
+        case "--definitions-only":
+            definitionsOnly = true;
+            break;
+        case "--no-tests":
+            noTests = true;
+            break;
+        case "--include-input-samples":
+            includeInputSamples = true;
+            break;
+        case "--no-zip":
+            noZip = true;
+            break;
         case "--profiles" or "-d" when i + 1 < args.Length:
             profilesDirArg = args[++i];
             break;
@@ -67,12 +113,23 @@ for (var i = 1; i < args.Length; i++)
             outputArg = args[++i];
             break;
         default:
-            if (!args[i].StartsWith('-') && targetProfile is null)
+            if (!args[i].StartsWith('-'))
             {
-                targetProfile = args[i];
+                positionals.Add(args[i]);
+                if (targetProfile is null)
+                {
+                    targetProfile = args[i];
+                }
             }
             break;
     }
+}
+
+// ポータブル版の実行は、インストール済みアプリの設定やプロファイルのフォルダを一切使わない。
+// そのため、設定ストアなどを作る前に、bundle 基準の別構成で処理する
+if (command == "portable-run")
+{
+    return await PortableCli.RunAsync(bundleArg, positionals, inputArg, aiEngineArg, assumeYes, modeArg ?? "live");
 }
 
 var profilesDir = ProfilesPathResolver.Resolve(profilesDirArg);
@@ -194,15 +251,66 @@ switch (command)
         }
 
         var mode = modeArg ?? Environment.GetEnvironmentVariable("DECISION_MODE") ?? "mock";
-        var result = await pipelineService.ExecutePipelineAsync(new PipelineRunRequest
+        if (!string.IsNullOrWhiteSpace(aiEngineArg) && !PipelineAiEngines.IsKnown(aiEngineArg))
+        {
+            Console.Error.WriteLine("Error: --ai-engine must be claude or copilot.");
+            return 2;
+        }
+
+        var runRequest = new PipelineRunRequest
         {
             PipelineKey = targetProfile,
             Mode = mode,
             ThresholdOverride = thresholdArg,
             DryRun = dryRun,
             AutoRunPostActions = !dryRun,
-            AllowAutoScripts = allowScripts
-        });
+            AllowAutoScripts = allowScripts,
+            AiEngineOverride = string.IsNullOrWhiteSpace(aiEngineArg) ? null : aiEngineArg.Trim().ToLowerInvariant()
+        };
+
+        var needsDefinition = !string.IsNullOrWhiteSpace(inputArg) || approveAll;
+        if (needsDefinition)
+        {
+            var doc = pipelineStore.GetPipeline(targetProfile);
+            if (doc is null)
+            {
+                Console.Error.WriteLine($"Error: Pipeline not found: {targetProfile}");
+                return 1;
+            }
+
+            // 保存済みの定義は変えず、複製に入力フォルダを反映して渡す (プロファイルはキーで引くので影響しない)
+            var clone = PipelineStore.CloneDefinition(doc.Pipeline);
+            if (!string.IsNullOrWhiteSpace(inputArg))
+            {
+                clone.Input.FolderPath = Path.GetFullPath(inputArg.Trim().Trim('"'));
+                clone.Input.FilePaths = [];
+                if (!string.Equals(clone.Input.SourceType, "script", StringComparison.OrdinalIgnoreCase))
+                {
+                    clone.Input.SourceType = "folder";
+                }
+            }
+
+            runRequest.Pipeline = clone;
+            var approved = new List<string>();
+            if (approveAll)
+            {
+                approved.AddRange(PortablePipelineWalker.AllActions(clone).Select(a => a.Id));
+            }
+            if (!string.IsNullOrWhiteSpace(approveArg))
+            {
+                approved.AddRange(approveArg.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            }
+            if (approved.Count > 0)
+            {
+                runRequest.ApprovedActionIds = approved.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(approveArg))
+        {
+            runRequest.ApprovedActionIds = approveArg.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        }
+
+        var result = await pipelineService.ExecutePipelineAsync(runRequest);
 
         if (!string.IsNullOrWhiteSpace(outputArg))
         {
@@ -245,6 +353,17 @@ Register-ScheduledTask -TaskName 'DecisionStudio-{targetProfile.Replace('/', '-'
 """;
         Console.WriteLine(psSnippet);
         return 0;
+    }
+
+    case "export-pipeline":
+    {
+        if (string.IsNullOrWhiteSpace(targetProfile))
+        {
+            Console.Error.WriteLine("Error: pipelineKey is required.");
+            return 2;
+        }
+
+        return await PortableCli.ExportAsync(store, pipelineStore, targetProfile, exportOutArg, definitionsOnly, noTests, includeInputSamples, noZip);
     }
 
     default:
@@ -299,7 +418,10 @@ Usage:
   decision-cli pipelines [--profiles <dir>] [--pipelines <dir>]
   decision-cli pipeline-preprocess <pipelineKey>
   decision-cli pipeline-run <pipelineKey> [--mode mock|live] [--dry-run] [--allow-scripts] [--output <file.json|.csv|.xlsx>]
+                           [--input <dir>] [--ai-engine claude|copilot] [--approve <id[,id...]>] [--approve-all]
   decision-cli pipeline-schedule <pipelineKey> [--mode mock|live] [--allow-scripts]
+  decision-cli export-pipeline <pipelineKey> [--out <dir>] [--definitions-only] [--no-tests] [--include-input-samples] [--no-zip]
+  decision-cli portable-run --bundle <dir> [<input folder|files...>] [--input <dir>] [--ai-engine claude|copilot] [--yes] [--mode live|mock]
 
 Commands:
   list                 Print the profile folder tree as JSON
@@ -310,6 +432,8 @@ Commands:
   pipeline-preprocess  Run only preprocessing for a pipeline and print extracted records
   pipeline-run         Execute a pipeline (preprocess -> decision -> post-actions)
   pipeline-schedule    Print a Windows Task Scheduler PowerShell command for a pipeline
+  export-pipeline      Export one pipeline and its profiles as a self-contained portable folder (+ zip)
+  portable-run         Run an exported portable folder (used by its run.cmd; asks which AI to use and for approvals)
 
 Options:
   --profiles, -d   Profiles directory (default: auto-detected 'profiles' folder)
@@ -321,5 +445,16 @@ Options:
   --dry-run        Preview targets without running AI decisions
   --allow-scripts  Allow configured post-action scripts to execute unattended
   --output, -o     Write pipeline-run output (.json, .csv, or .xlsx)
+  --input          pipeline-run / portable-run: read this folder instead of the pipeline's input folder
+  --ai-engine      Run every llm / agent post-action on claude or copilot (instead of each step's own engine)
+  --approve        pipeline-run: approve these post-action ids (comma separated) that require confirmation
+  --approve-all    pipeline-run: approve every post-action that requires confirmation (scripts and agents run)
+  --out            export-pipeline: output folder (default: <data folder>/exports/<id>-portable-<timestamp>)
+  --definitions-only  export-pipeline: do not bundle Decision.Cli.exe (the recipient needs the app or DECISION_CLI_PATH)
+  --no-tests       export-pipeline: leave out the profiles' unit tests
+  --include-input-samples  export-pipeline: copy the original input folder's files into input/ (may hold sensitive data)
+  --no-zip         export-pipeline: do not create the .zip
+  --bundle         portable-run: the exported folder (has portable.json)
+  --yes, -y        portable-run: approve every post-action that requires confirmation without asking
 """);
 }

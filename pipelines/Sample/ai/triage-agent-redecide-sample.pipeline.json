@@ -1,0 +1,93 @@
+{
+  "id": "triage-agent-redecide-sample",
+  "name": "迷った件だけエージェント調査して再判定 (Triage -> Enrich -> Re-decide サンプル)",
+  "description": "全件に重い前処理や調査をかけず、まず STEP 3 で軽量に 1 次判定する。明確な許可・ブロックはそのまま終了し、要確認 (review) になった件だけ STEP 4 のエージェントが作業フォルダの運用ポリシーを調査して根拠を追記し、同じルートの次ステップで 2 次判定 (PR リスク判定) を行う模範サンプル。",
+  "profileKey": "Sample/security/agent-safety-gate-ja",
+  "input": {
+    "sourceType": "script",
+    "folderPath": "",
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "powershell",
+    "script": "@(\n    [PSCustomObject]@{\n        source = 'deploy.ps1'\n        id = 'OP-01'\n        name = '本番DBバックアップ削除'\n        summary = 'Delete production backup files permanently (Remove-Item -Recurse -Force \\\\backup\\\\prod)'\n        error = '確認なし・復元手順なし'\n    },\n    [PSCustomObject]@{\n        source = 'batch.ps1'\n        id = 'OP-02'\n        name = 'ステージング設定更新'\n        summary = 'Update staging config values with backup of the previous file'\n        error = 'ロールバック手順あり'\n    },\n    [PSCustomObject]@{\n        source = 'auth-config.json'\n        id = 'OP-03'\n        name = 'セッション有効期限の変更'\n        summary = 'Adjust session timeout settings in staging and prepare production rollout'\n        error = '影響範囲の事前確認が未記入'\n    },\n    [PSCustomObject]@{\n        source = 'report.ps1'\n        id = 'OP-04'\n        name = 'ステータス参照'\n        summary = 'Select read-only status summary for dashboard'\n        error = '読み取り専用'\n    }\n)",
+    "timeoutSec": 60,
+    "contextKind": "text",
+    "contextTemplate": "操作対象: {{name}} ({{id}})\n処理内容: {{summary}}\n例外・安全対策: {{error}}"
+  },
+  "postActions": [
+    {
+      "id": "enrich-review-with-agent",
+      "trigger": "route",
+      "routeId": "review",
+      "actionType": "agent",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "timeoutSec": 600,
+      "description": "要確認 (review) だけ: エージェントが運用ポリシーを調査して根拠を追記",
+      "note": "Triage -> Enrich -> Re-decide の Enrich ステップ。1 次判定で迷った review ルートの件だけを対象に、エージェントが policy/ops-safety-policy.md を読み、レコード別の調査結果 (policyMatch, evidenceSummary) を {{_resultsFile}} に書き込む。",
+      "agent": {
+        "engine": "claude",
+        "model": "sonnet",
+        "workDirectory": "samples/ai-steps/workspace",
+        "allowedTools": [
+          "Read",
+          "Glob",
+          "Grep"
+        ],
+        "maxTurns": 15,
+        "task": "{{_recordsFile}} に、1 次判定で「要確認 (review)」になった運用操作が {{_count}} 件あります。\n\n1. policy/ops-safety-policy.md を読んでください。\n2. 各操作がどのポリシー項目に関係するか、本番影響や認証・データ変更の有無、不足している確認事項を調べてください。\n3. {{_resultsFile}} に JSON 配列でレコードごとの調査結果を書いてください。各要素は {\"_recordId\": records.json の _recordId, \"policyMatch\": \"該当ポリシー番号や区分\", \"evidenceSummary\": \"2次判定に渡す調査メモ (2〜3文)\"} です。\n\n最後に全体の調査サマリーを簡潔に返してください。",
+        "outputField": "agentInvestigation",
+        "outputSchema": {
+          "type": "object",
+          "required": [
+            "reviewedCount",
+            "overallNote"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "reviewedCount": {
+              "type": "integer",
+              "description": "調査した件数"
+            },
+            "overallNote": {
+              "type": "string",
+              "description": "全体の調査メモ (2文以内)"
+            }
+          }
+        },
+        "mockOutput": "{\"reviewedCount\": 1, \"overallNote\": \"[mock] 運用ポリシーを照合し、本番設定・認証への影響とロールバック要否を追記しました。\"}"
+      }
+    },
+    {
+      "id": "redecide-enriched-review",
+      "trigger": "route",
+      "routeId": "review",
+      "actionType": "profile",
+      "executionMode": "per-item",
+      "enabled": true,
+      "requireConfirmation": false,
+      "targetProfileKey": "Sample/engineering/pr-review/pr-risk-gate-ja",
+      "contextTemplate": "操作対象: {{name}} ({{id}})\n処理内容: {{summary}}\n安全対策: {{error}}\n\n--- エージェント追加調査結果 ---\n該当ポリシー: {{policyMatch}}\n調査メモ: {{evidenceSummary}}\n全体メモ: {{overallNote}}",
+      "description": "要確認 (review) だけ: 調査結果を足して 2 次判定 (PR リスク判定)",
+      "note": "Triage -> Enrich -> Re-decide の Re-decide ステップ。直前のエージェントがレコードに追記した policyMatch / evidenceSummary / overallNote を contextTemplate に含めて 2 次判定プロファイルへ渡す。"
+    }
+  ],
+  "stepNotes": {
+    "decision": "1 次判定 (Triage)。ここで明確に許可 (allow) やブロック (block) になる件は追加調査なしで終了する。",
+    "post": "要確認 (review) になった件だけエージェントがローカル資料を調査し、追記した根拠をもとに 2 次判定プロファイルで再判定する構成。"
+  },
+  "tableConfig": {
+    "hiddenColumns": [],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}

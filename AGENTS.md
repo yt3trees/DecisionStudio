@@ -232,6 +232,21 @@ Jev は日本語の品質が英語より低いため、テストで確かめて�
 
 STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定プロファイル) または AI スキップ (直接後続処理) へ振り分けたいときは、パイプライン最上位に `"branches": [ ... ]` を指定します。各ブランチは `condition` (`input` パス・数値/文字列比較・`contains`/`not_contains`・`all`/`any`・`isDefault`)、`profileKey` (空または `null` で AI スキップ)、任意の `contextKind`/`contextTemplate` 上書き、`note`、配下の `postActions` を持ちます。全体共通の `trigger: "complete"` アクションはトップレベル `postActions` に置きます (例: `pipelines/Sample/multi-branch-triage-sample.pipeline.json`)。
 
+### STEP 2 (前処理) で LLM 構造化抽出を使う (`preprocess.llm`)
+
+書式がバラバラな非構造化テキスト (メール本文・メモ・問い合わせ文など) から、スクリプトの正規表現ではなく軽量 LLM で JSON 項目を抜き出したいときは、`preprocess.llm` を使います (GUI では STEP 2 の「LLM 構造化抽出」)。
+
+- 実行順: 入力読み込み → (有効なら) 前処理スクリプト → `preprocess.llm` (レコードごとに並列実行、ツールなし) → `contextTemplate` 展開 → `branches[]` 評価 → STEP 3 判定
+- 主な項目: `enabled` (`true`), `engine` (`"claude"` | `"copilot"`), `model` (例 `"haiku"`), `prompt` (`{{field}}` テンプレート), `outputSchema` (JSON Schema。各トップレベルプロパティがレコードの項目になり、`contextTemplate` や `branches[]` からそのまま参照できる), `outputField` (任意), `concurrency` (1〜8、既定 2), `timeoutSec` (既定 90), `mockOutput` (任意。空なら `outputSchema` から仮の JSON を生成), `note` (編集者メモ)
+- Mock モードではエンジンを呼ばず、`mockOutput` または `outputSchema` 由来の仮データを使う。Live に切り替えて「前処理テスト」または本実行すると実際の LLM を呼ぶ
+- 例: `pipelines/Sample/ai/llm-preprocess-extract-sample.pipeline.json`
+
+### 迷った件だけエージェント調査して再判定する (Triage -> Enrich -> Re-decide)
+
+全件に重い前処理や外部調査をかけるのではなく、まず STEP 3 で軽量に 1 次判定し、明確な許可・ブロックはそのまま終了させます。要確認 (`review`) になった件だけ STEP 4 の同じルートに `actionType: "agent"` (作業フォルダのポリシーや資料を調べて `{{_resultsFile}}` に根拠を追記) を置き、その次の後続処理として同じルートに `actionType: "profile"` (2 次判定プロファイル。自己循環を避けるため別プロファイル) を並べることで、必要な件だけ調査してから再判定できます。
+
+- 例: `pipelines/Sample/ai/triage-agent-redecide-sample.pipeline.json`
+
 ### 後続処理で LLM やエージェントを使う (`actionType: "llm"` / `"agent"`)
 
 後続処理には、スクリプトとプロファイル連携のほかに、Claude Code または GitHub Copilot を使う 2 種類があります。どちらも文章やファイルを作るだけで、ルートは決めません。LLM の出力で分岐させたいときは、その項目を読むプロファイルを連携 (`actionType: "profile"`) で挟んでください。
@@ -266,6 +281,38 @@ STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定
   }
 }
 ```
+
+## パイプラインをポータブル版で配布する
+
+アプリをインストールしたくない人にパイプラインを渡すときは、1 つのパイプラインと必要なものだけを書き出します。受け取る人は zip を展開し、`input/` にファイルを置いて `run.cmd` を実行するだけで使えます (結果は `output/` に `.xlsx` と `.json`)。受け取る人は Claude Code または GitHub Copilot を使える前提です。
+
+- 書き出し: GUI のパイプライン画面「ポータブル版を書き出す」、CLI `Decision.Cli.exe export-pipeline <pipelineKey> [--out <dir>] [--definitions-only] [--no-tests] [--include-input-samples] [--no-zip]`、MCP ツール `export_pipeline_portable`
+- 事前確認: 読み取り専用の MCP ツール `preview_pipeline_export` で、同梱されるプロファイルと警告を書き出す前に確認する。AI チャットでは、これで内容を説明し問題点を指摘してから書き出す
+- モード: 「実行ファイルも同梱」 (`Decision.Cli.exe` と GitHub Copilot ランタイムを含む。約 430 MB。`publish.cmd` で発行した版が必要) と「定義だけ」 (数 KB。受け取る人がアプリまたは `Decision.Cli.exe` を用意する)
+- 含まれるもの: パイプライン、参照するすべてのプロファイル (`profileKey`、`branches[].profileKey`、連鎖する `profile` 後続処理、入れ子の後続処理)、その `.tests.json`、エージェントの作業フォルダ。`scriptFile` は中身が埋め込まれ、`input.folderPath` は `input` に書き換わる
+- 含まれないもの: アプリ設定 (API キー)、実行履歴、パイプラインの実行履歴、チャットログ
+
+```
+<name>-portable/
+  run.cmd, README.txt, CLAUDE.md, AGENTS.md, portable.json
+  pipelines/..., profiles/..., input/, output/
+  bin/Decision.Cli.exe, bin/runtimes/...   (実行ファイル同梱のときだけ)
+```
+
+書き出し前に直すべき警告 (警告が出ても書き出しは進む):
+
+- インラインスクリプト内の絶対パスは書き換わらない。`input/` / `output/` からの相対パスか、バンドルのルート基準で書く (例: Excel サンプルの出力先)
+- `openai:` / `foundry:` のモデルを使うプロファイルは、受け取る人が API キーを設定する必要がある
+- `jev-` のモデルを使うプロファイルは、受け取る人の環境で使えるか確認する
+- スケジュール設定は引き継がれない。フォルダ以外の入力ソースは `input` フォルダに変換される
+
+実行時の Claude / Copilot の選択:
+
+- `run.cmd [入力] [--input <dir>] [--mode live|mock] [--ai-engine claude|copilot] [--yes]`。LLM / エージェントの後続処理があるときだけ、実行時に Claude Code か GitHub Copilot を選ばせる
+- 選べるのは後続処理 (`actionType: "llm"` / `"agent"`) の `engine` だけ。判定 (設問 → ルート) は常にプロファイルの判定エンジン (既定は GitHub Copilot) で行い、Claude は判定エンジンではない
+- 承認が必要なステップ (`requireConfirmation` 付きスクリプト、エージェント) は実行前に一覧し、1 回だけ承認する。N ならスキップして承認待ちとして報告する
+- 関連 CLI: `pipeline-run` の `--input <dir>` / `--ai-engine claude|copilot` / `--approve <id,...>` / `--approve-all`、`run.cmd` が内部で呼ぶ `portable-run --bundle <dir>`
+- 制限: Windows (win-x64) のみ。実行ファイル同梱は大きい
 
 ## アプリ改修時の必須ルール (AI チャット編集対応の担保)
 

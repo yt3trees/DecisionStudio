@@ -99,6 +99,7 @@ namespace Decision.Web
                 sp.GetRequiredService<ExecutionHistoryStore>(),
                 new PipelineAiRunner(builder.Configuration["ClaudePath"])));
             builder.Services.AddHostedService<PipelineSchedulerService>();
+            PortableExportEndpoints.AddServices(builder.Services);
             ChatEndpoints.AddChat(builder.Services, builder.Configuration, profilesDir);
 
             builder.Services.ConfigureHttpJsonOptions(json =>
@@ -743,6 +744,8 @@ namespace Decision.Web
             });
 
             // Pipelines & Pipeline Runs
+            PortableExportEndpoints.Map(api);
+
             api.MapGet("/pipelines", (PipelineStore store) => Results.Ok(store.ListAllPipelines()));
 
             api.MapPost("/pipelines/duplicate", (PipelineTransferRequest req, PipelineStore store) =>
@@ -818,7 +821,7 @@ namespace Decision.Web
             {
                 try
                 {
-                    var result = await pipelineService.PreprocessAsync(req.Pipeline, req.InlineFiles, ct);
+                    var result = await pipelineService.PreprocessAsync(req.Pipeline, req.InlineFiles, ct, req.Mode ?? "mock");
                     return Results.Ok(result);
                 }
                 catch (Exception ex)

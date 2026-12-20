@@ -17,7 +17,7 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=tour8" />
+  <link rel="stylesheet" href="/styles.css?v=stickyhead4" />
   <link rel="stylesheet" href="/chat.css?v=uistacks12" />
   <link rel="stylesheet" href="/kit.css?v=uistacks7" />
 </head>
@@ -251,6 +251,7 @@
           </button>
         </header>
 
+        <div class="profile-body">
         <section class="canvas-card" aria-label="Decision flow" data-i18n-aria-label="flow.aria">
           <div class="card-head">
             <div class="card-title-row">
@@ -525,6 +526,7 @@
           </div>
         </section>
         </section>
+        </div>
       </div>
 
       <div id="pipelineWorkspace" class="pipeline-workspace hidden">
@@ -613,6 +615,10 @@
             <button id="pipelineSaveBtn" class="btn btn-default" type="button" onclick="saveCurrentPipeline()">
               <span class="save-dirty-dot" aria-hidden="true"></span>
               <span data-i18n="common.save">Save</span>
+            </button>
+            <button id="pipelinePortableBtn" class="btn btn-default" type="button" onclick="openPortableExport()" title="" data-i18n-title="pipe.portableHint" disabled>
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8"/><path d="m4.8 7.2L8 10.4l3.2-3.2"/><path d="M2.5 11.5v1.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1.5"/></svg>
+              <span data-i18n="pipe.portableBtn">Export portable version</span>
             </button>
             <span class="page-actions-sep" aria-hidden="true"></span>
             <button class="btn btn-default chat-head-trigger" type="button" data-chat-toggle title="AI chat (Ctrl+J)" aria-label="AI chat" data-i18n-aria-label="chat.title" onclick="toggleChat()">
@@ -859,6 +865,56 @@
                     <details class="pipe-vars-help">
                       <summary data-i18n="pipe.varsHelpToggle">Show available variables</summary>
                       <p class="step-hint" style="margin:6px 0 0;" data-i18n="pipe.preScriptHint"></p>
+                    </details>
+                  </div>
+                </div>
+
+                <div class="pipe-subblock">
+                  <div class="pipe-subblock-head">
+                    <div>
+                      <strong class="pipe-subblock-title" data-i18n="pipe.preLlmSection">LLM structured extraction</strong>
+                      <span class="muted small" data-i18n="pipe.preLlmDesc">Extract JSON fields from unstructured text per record before decision or branches</span>
+                    </div>
+                    <label class="checkbox-inline">
+                      <input id="pipePreLlmEnabled" type="checkbox" onchange="onPreprocessLlmEnabledChanged()" />
+                      <span data-i18n="pipe.preLlmEnable">Use LLM extraction</span>
+                    </label>
+                  </div>
+                  <div id="pipePreLlmBox" class="pipe-pre-script-box hidden">
+                    <div class="pipe-inline-toolbar" style="flex-wrap:wrap;gap:6px;">
+                      <select id="pipePreLlmEngine" class="input-sm mono" aria-label="LLM engine" onchange="syncPipelineFromForm()">
+                        <option value="claude">Claude Code</option>
+                        <option value="copilot">GitHub Copilot</option>
+                      </select>
+                      <input id="pipePreLlmModel" class="input-sm mono" style="width:140px;" placeholder="haiku / sonnet" data-i18n-placeholder="pipe.preLlmModelPh" oninput="syncPipelineFromForm()" />
+                      <label class="pipe-inline-field">
+                        <span class="muted small" data-i18n="pipe.preLlmConcurrency">Concurrency</span>
+                        <input id="pipePreLlmConcurrency" class="input-sm mono" type="number" min="1" max="8" value="2" style="width:56px;" oninput="syncPipelineFromForm()" />
+                      </label>
+                      <label class="pipe-inline-field">
+                        <span class="muted small" data-i18n="pipe.preLlmTimeout">Timeout (s)</span>
+                        <input id="pipePreLlmTimeout" class="input-sm mono" type="number" min="5" max="1800" value="90" style="width:68px;" oninput="syncPipelineFromForm()" />
+                      </label>
+                    </div>
+                    <label class="field-label" style="margin-top:8px;" data-i18n="pipe.preLlmPromptLabel">Extraction prompt ({{field}})</label>
+                    <textarea id="pipePreLlmPrompt" class="code-textarea" rows="4" spellcheck="false" placeholder="" data-i18n-placeholder="pipe.preLlmPromptPh" oninput="syncPipelineFromForm()"></textarea>
+                    <label class="field-label" style="margin-top:8px;" data-i18n="pipe.preLlmSchemaLabel">Output JSON Schema (properties become record fields)</label>
+                    <textarea id="pipePreLlmOutputSchema" class="code-textarea mono" rows="5" spellcheck="false" placeholder='{"type":"object","required":["category"],"additionalProperties":false,"properties":{"category":{"type":"string"}}}' oninput="syncPipelineFromForm()"></textarea>
+                    <div id="pipePreLlmSchemaErr" class="muted small hidden" style="color:var(--danger);margin-top:4px;"></div>
+                    <details class="pipe-vars-help" style="margin-top:8px;">
+                      <summary data-i18n="pipe.preLlmAdvanced">Advanced (output field, system prompt, mock output, note)</summary>
+                      <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
+                        <label class="pipe-inline-field">
+                          <span class="muted small" data-i18n="pipe.preLlmOutputField">Output field</span>
+                          <input id="pipePreLlmOutputField" class="input-sm mono" style="flex:1;" placeholder="llmOutput" oninput="syncPipelineFromForm()" />
+                        </label>
+                        <label class="field-label" data-i18n="pipe.preLlmSystemPrompt">System prompt (optional)</label>
+                        <textarea id="pipePreLlmSystemPrompt" class="code-textarea" rows="2" oninput="syncPipelineFromForm()"></textarea>
+                        <label class="field-label" data-i18n="pipe.preLlmMockOutput">Mock output (optional; leave blank to auto-generate from schema)</label>
+                        <textarea id="pipePreLlmMockOutput" class="code-textarea mono" rows="2" oninput="syncPipelineFromForm()"></textarea>
+                        <label class="field-label" data-i18n="pipe.preLlmNote">Editor note (never sent to model)</label>
+                        <input id="pipePreLlmNote" class="input-sm" oninput="syncPipelineFromForm()" />
+                      </div>
                     </details>
                   </div>
                 </div>
@@ -1811,12 +1867,12 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/i18n.js?v=pipe28"></script>
+  <script src="/i18n.js?v=portable1"></script>
   <script src="/chat-i18n.js?v=pipe24"></script>
   <script>applyI18n();</script>
-  <script src="/app.js?v=pipe22"></script>
+  <script src="/app.js?v=stickyhead2"></script>
   <script src="/code-format.js?v=fmt2"></script>
-  <script src="/pipeline.js?v=uistacks22"></script>
+  <script src="/pipeline.js?v=portable1"></script>
   <script src="/kit.js?v=uistacks6"></script>
   <script src="/chat.js?v=uistacks11"></script>
   <script src="/tour.js?v=tour4"></script>

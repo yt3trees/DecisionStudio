@@ -37,3 +37,6 @@ samples/erp-if-batch/output/
 
 samples/ai-steps/workspace/out/
 samples/ai-steps/workspace/.decision-agent/
+
+# Portable pipeline exports (Decision.Cli export-pipeline)
+exports/

@@ -344,6 +344,43 @@ public sealed partial class PipelineExecutionService
 
     public const string DefaultAgentOutputField = "agentOutput";
 
+    /// <summary>
+    /// engine が "claude" / "copilot" のとき、全 llm / agent 後続処理のエンジンをそれに差し替えた複製を返す。
+    /// 空なら定義をそのまま返す。未知のエンジンは ArgumentException。
+    /// </summary>
+    public static PipelineDefinition ApplyAiEngineOverride(PipelineDefinition pipeline, string? engine)
+    {
+        if (string.IsNullOrWhiteSpace(engine)) return pipeline;
+        var name = engine.Trim().ToLowerInvariant();
+        if (!PipelineAiEngines.IsKnown(name))
+        {
+            throw new ArgumentException($"Unknown AI engine '{engine}'. Use \"claude\" or \"copilot\".", nameof(engine));
+        }
+
+        var copy = Storage.PipelineStore.CloneDefinition(pipeline);
+        if (copy.Preprocess?.Llm is { } preLlm && !string.Equals(preLlm.Engine, name, StringComparison.OrdinalIgnoreCase))
+        {
+            preLlm.Engine = name;
+            preLlm.Model = null;
+        }
+        foreach (var action in Portable.PortablePipelineWalker.AllActions(copy))
+        {
+            // モデル名はエンジンごとに意味が違う (Claude の別名 haiku は Copilot では通らない) ため、
+            // エンジンを差し替えたステップはモデル指定を外し、差し替え先の既定モデルを使う
+            if (action.Llm is not null && !string.Equals(action.Llm.Engine, name, StringComparison.OrdinalIgnoreCase))
+            {
+                action.Llm.Engine = name;
+                action.Llm.Model = null;
+            }
+            if (action.Agent is not null && !string.Equals(action.Agent.Engine, name, StringComparison.OrdinalIgnoreCase))
+            {
+                action.Agent.Engine = name;
+                action.Agent.Model = null;
+            }
+        }
+        return copy;
+    }
+
     /// <summary>Checks a schema answer: Claude's structured_output, or the JSON found in the reply text.</summary>
     private static string? CheckAnswer(PipelineAiResult r, string schema, out string? json)
     {
@@ -360,7 +397,7 @@ public sealed partial class PipelineExecutionService
     private static string MockText(string? mockOutput, string fallback, JsonObject? schema, PipelineRecord tplRec)
     {
         if (!string.IsNullOrWhiteSpace(mockOutput)) return RecordTemplateRenderer.Render(mockOutput, tplRec).Trim();
-        if (schema is not null && schema.Count > 0) return MockFromSchema(schema).ToJsonString();
+        if (schema is not null && schema.Count > 0) return MockFromSchema(schema)?.ToJsonString() ?? "{}";
         return RecordTemplateRenderer.Render(fallback, tplRec).Trim();
     }
 
@@ -517,6 +554,142 @@ public sealed partial class PipelineExecutionService
             warnings.Add($"Post-action '{act.Id}' writes agent.outputField '{cfg.OutputField}'; names starting with '_' are reserved.");
         }
         ValidateOutputSchema(act.Id, "agent", cfg.OutputSchema, warnings);
+    }
+
+    private async Task<(bool Success, string? ErrorMessage, double? CostUsd, int ErrorCount)> RunPreprocessLlmAsync(
+        PipelinePreprocessLlmConfig cfg,
+        List<Dictionary<string, object?>> rawRecords,
+        string mode,
+        List<PipelineLogEntry> logs,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(cfg.Prompt))
+        {
+            return (false, "Preprocess LLM extraction is enabled, but prompt is empty.", null, 0);
+        }
+
+        if (rawRecords.Count == 0)
+        {
+            return (true, null, null, 0);
+        }
+
+        var isMock = !string.Equals(mode, "live", StringComparison.OrdinalIgnoreCase);
+        var workDir = Path.Combine(Path.GetTempPath(), "decision-studio", "llm");
+        var schema = PipelineJsonOutput.SchemaText(cfg.OutputSchema);
+        string? field = schema is not null && string.IsNullOrWhiteSpace(cfg.OutputField)
+            ? null
+            : string.IsNullOrWhiteSpace(cfg.OutputField) ? DefaultLlmOutputField : cfg.OutputField.Trim();
+        var concurrency = Math.Clamp(cfg.Concurrency ?? PipelineLlmConfig.DefaultConcurrency, 1, PipelineLlmConfig.MaxConcurrency);
+        var timeoutSec = Math.Clamp(cfg.TimeoutSec <= 0 ? 90 : cfg.TimeoutSec, 5, 1800);
+        var writtenCount = 0;
+        var errors = new List<string>();
+        var gate = new object();
+        double cost = 0;
+        var anyCost = false;
+
+        await ForEachBoundedAsync(rawRecords.Count, concurrency, async (i, token) =>
+        {
+            var fields = rawRecords[i];
+            var source = ExtractSourceLabel(fields, i);
+            var tplRec = new PipelineRecord
+            {
+                RecordId = ExtractRecordId(fields, i),
+                Index = i + 1,
+                Source = source,
+                Fields = fields
+            };
+            var prompt = RecordTemplateRenderer.Render(cfg.Prompt, tplRec);
+            string text;
+            string? json = null;
+            if (isMock)
+            {
+                text = MockText(cfg.MockOutput, "[mock] {{_source}}", cfg.OutputSchema, tplRec);
+                if (schema is not null) json = PipelineJsonOutput.Extract(text)?.ToJsonString();
+            }
+            else
+            {
+                var r = await _aiRunner.RunAsync(cfg.Engine, new PipelineAiRequest
+                {
+                    Prompt = prompt,
+                    SystemPrompt = cfg.SystemPrompt,
+                    Model = cfg.Model,
+                    Effort = cfg.Effort,
+                    WorkDirectory = workDir,
+                    MaxTurns = schema is null ? 1 : 3,
+                    TimeoutSec = timeoutSec,
+                    OutputSchema = schema
+                }, token);
+                string? problem = r.Success ? null : r.Error;
+                if (r.Success && schema is not null)
+                {
+                    problem = CheckAnswer(r, schema, out json);
+                }
+                lock (gate)
+                {
+                    if (r.CostUsd is { } c) { cost += c; anyCost = true; }
+                    if (problem is not null) errors.Add($"{source}: {problem}");
+                }
+                if (problem is not null) return;
+                text = json ?? r.Text;
+            }
+
+            if (json is not null) PipelineJsonOutput.SpreadInto(JsonNode.Parse(json), fields);
+            if (field is not null) fields[field] = text;
+            Interlocked.Increment(ref writtenCount);
+        }, cancellationToken);
+
+        var target = string.Join(", ", new[] { field }.Concat(PipelineJsonOutput.DeclaredFields(cfg.OutputSchema)).Where(f => !string.IsNullOrEmpty(f)));
+        var totalCost = anyCost ? Math.Round(cost, 6) : (double?)null;
+        if (errors.Count > 0)
+        {
+            foreach (var err in errors.Take(10))
+            {
+                logs.Add(Log("warn", "preprocess", $"Preprocess LLM error: {Clip(err, 400)}"));
+            }
+        }
+        logs.Add(Log(errors.Count > 0 ? "warn" : "info", "preprocess",
+            $"Preprocess LLM ({cfg.Engine}) extracted '{target}' on {writtenCount}/{rawRecords.Count} record(s){(isMock ? " (mock)" : string.Empty)}."));
+
+        if (writtenCount == 0 && errors.Count > 0)
+        {
+            return (false, $"Preprocess LLM failed on all {rawRecords.Count} record(s). {Clip(errors[0], 600)}", totalCost, errors.Count);
+        }
+
+        return (true, null, totalCost, errors.Count);
+    }
+
+    private static void ValidatePreprocessLlm(PipelinePreprocessLlmConfig? cfg, List<string> warnings)
+    {
+        if (cfg is null || !cfg.Enabled) return;
+        if (string.IsNullOrWhiteSpace(cfg.Prompt))
+        {
+            warnings.Add("Preprocess LLM extraction is enabled, but preprocess.llm.prompt is empty.");
+            return;
+        }
+        if (!PipelineAiEngines.IsKnown(cfg.Engine))
+        {
+            warnings.Add($"Preprocess LLM uses preprocess.llm.engine='{cfg.Engine}'; use \"claude\" or \"copilot\".");
+        }
+        if (cfg.OutputField?.TrimStart().StartsWith('_') == true)
+        {
+            warnings.Add($"Preprocess LLM writes preprocess.llm.outputField '{cfg.OutputField}'; names starting with '_' are reserved.");
+        }
+        if (cfg.OutputSchema is not null)
+        {
+            foreach (var p in InputSchemaValidator.CheckSchemaShape(cfg.OutputSchema))
+            {
+                warnings.Add($"Preprocess LLM outputSchema: {p.Replace("inputSchema", "outputSchema")}");
+            }
+            var type = cfg.OutputSchema["type"]?.ToString();
+            if (type is not null && type != "object")
+            {
+                warnings.Add("Preprocess LLM outputSchema is not an object; only an object's properties become record fields.");
+            }
+            foreach (var key in PipelineJsonOutput.DeclaredFields(cfg.OutputSchema).Where(k => k.StartsWith('_')))
+            {
+                warnings.Add($"Preprocess LLM outputSchema declares '{key}'; properties starting with '_' are not written to records.");
+            }
+        }
     }
 
     private static void ValidateOutputSchema(string actionId, string group, JsonObject? schema, List<string> warnings)

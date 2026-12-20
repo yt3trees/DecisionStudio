@@ -30,6 +30,10 @@ public sealed class ChatEditorContext
     [JsonPropertyName("foundryDefaultDeployment")] public string? FoundryDefaultDeployment { get; set; }
     /// <summary>Compact summary of the last test run on the Tests tab, including automation vs accuracy.</summary>
     [JsonPropertyName("testsSummary")] public string? TestsSummary { get; set; }
+    /// <summary>The "portable export" dialog on the Pipelines screen is open (null/false = closed).</summary>
+    [JsonPropertyName("portableExportOpen")] public bool PortableExportOpen { get; set; }
+    /// <summary>Compact description of the dialog's selections, e.g. "mode=definitions; includeTests=true; ...".</summary>
+    [JsonPropertyName("portableExportOptions")] public string? PortableExportOptions { get; set; }
 }
 
 /// <summary>A file the user attached in the chat; it is saved under the chat log folder's attachments/ first.</summary>
@@ -402,6 +406,12 @@ public sealed class ChatService
             {
                 sb.AppendLine($"Script editor libraries: {Truncate(editor!.PipelineScriptDependencies, 1000)}");
             }
+            if (editor?.PortableExportOpen == true)
+            {
+                sb.AppendLine("The \"Export portable version\" dialog is OPEN for this pipeline (the user is preparing to distribute it)."
+                    + (string.IsNullOrWhiteSpace(editor.PortableExportOptions) ? string.Empty : $" Dialog selections: {Truncate(editor.PortableExportOptions, 500)}."));
+                sb.AppendLine("Use preview_pipeline_export to explain what is included and any warnings. The export itself is done by the user with the dialog's button; you cannot write the bundle.");
+            }
             if (editor?.Pipeline is not null && (editor.PipelineDirty || string.IsNullOrWhiteSpace(editor.PipelineKey)))
             {
                 sb.AppendLine("The user has UNSAVED pipeline edits. Use this draft (not the saved file) as the base for any change:");
@@ -502,7 +512,8 @@ public sealed class ChatService
           (threshold / warnBand) to the primary question, picks the first matching route from top to bottom,
           manages unit tests (Tests tab), and lets users test single inputs (Try tab).
         - Pipelines screen: configures end-to-end batch workflows (input source, PowerShell/Python preprocessing
-          script & {{field}} contextTemplate, target profileKey OR deterministic conditional branches[] after Step 2
+          script, optional Step 2 LLM structured extraction `preprocess.llm`, {{field}} contextTemplate, target
+          profileKey OR deterministic conditional branches[] after Step 2
           that route records to multiple Step 3 profiles or AI-skip direct postActions without calling any model,
           concurrency (records judged at once), postActions, tableConfig, and schedule).
 
@@ -527,6 +538,16 @@ public sealed class ChatService
              into AI-skip direct post-actions (profileKey: null), use pipeline.branches[] (see pipelineBranches and
              pipelineSchema.sampleBranchedPipeline in get_authoring_guide) and keep top-level profileKey empty ("") and
              top-level postActions for trigger="complete" only.
+             When records start as messy unstructured text (emails, notes, raw exports) and deterministic scripts are
+             brittle, use Step 2 `preprocess.llm` (`enabled: true`, `engine` "claude"|"copilot", `model`, `prompt`,
+             `outputSchema`, optional `outputField` / `mockOutput`) to extract structured JSON fields per record
+             before `contextTemplate`, `branches[]`, and Step 3 judgement (see `pipelineSchema.preprocessConventions.preprocessLlm`).
+             When full up-front enrichment is expensive or records may lack context, prefer the Triage -> Enrich -> Re-decide
+             pattern: run a lightweight Step 3 decision first, and only for the uncertain/review route attach a Step 4
+             `agent` post-action that investigates local docs/policies and writes per-record findings to `{{_resultsFile}}`,
+             followed by a sibling `actionType: "profile"` post-action on the same route (pointing to a secondary
+             decision profile, avoiding self-cycle) to re-judge with the enriched fields
+             (see `pipelineSchema.preprocessConventions.triageEnrichRedecide`).
              For an LLM comment or summary step use actionType "llm" (llm.prompt, llm.outputField for per-item); for a
              Claude Code / GitHub Copilot agent step use actionType "agent" (agent.task, agent.workDirectory,
              agent.allowedTools, requireConfirmation true). Pick llm.engine / agent.engine "claude" or "copilot" as the
@@ -542,6 +563,16 @@ public sealed class ChatService
           check_script_dependencies (engine, script). You cannot install anything: when one is missing, tell the user to
           press "Install" on the libraries bar above the script in the script editor (Install-Module -Scope CurrentUser /
           pip install), or offer a variant that needs no extra library (e.g. Excel COM, or csv).
+        - To **distribute a pipeline** to other people (the "Export portable version" button on the Pipelines screen, ポータブル版を書き出す in Japanese):
+          1. Call preview_pipeline_export (pipelineKey) and explain in plain words what the bundle contains (the pipeline,
+             the profiles it references, optional unit tests / sample input, and the runtime when the full version is chosen),
+             what the recipient needs (GitHub Copilot sign-in when profiles judge with Copilot; Claude Code or Copilot for
+             llm / agent steps, chosen when they run it), and which post-actions need approval.
+          2. When warnings point at fixable problems in the pipeline (absolute paths such as C:\ or \\server in scripts or
+             folders, missing profiles), read the pipeline and hand a fix over with propose_decision_pipeline; then ask
+             the user to save it and run preview_pipeline_export again.
+          3. You cannot write the bundle. Tell the user to press the "Export portable version" button on the Pipelines
+             screen (the pipeline must be saved) and choose the options there. Never claim an export was created.
         - To populate or update the **Try tab input** (sample text/JSON to test a profile):
           Hand it over with propose_try_input (contextKind, contextText, summary).
         - To read or edit **local files** (attachments, a path the user wrote, sample data, scripts):

@@ -121,6 +121,16 @@ STEP 2 Preprocess & AI input (PowerShell / Python deterministic checks + templat
 | `Sample/design-review-sample` | Batch review of design documents and change summaries |
 | `Sample/excel/excel-to-excel-*` | Three Excel read/write templates (`ImportExcel`, Excel COM, Python) |
 
+### Distributing a pipeline as a portable bundle
+
+For people who do not want to install the app, export one pipeline with only the profiles it needs. The recipient unzips it, puts files in `input/`, and runs `run.cmd`; results go to `output/` as `.xlsx` / `.json`. Recipients are assumed to have Claude Code or GitHub Copilot.
+
+```powershell
+Decision.Cli.exe export-pipeline Sample/invoice-risk-batch [--out <dir>] [--definitions-only] [--no-tests] [--include-input-samples] [--no-zip]
+```
+
+The same export is available in the GUI via the pipeline screen's "Export portable bundle" button. Choose between bundling the executable (about 430 MB, nothing to install) or definitions only (a few KB). For pipelines with LLM / agent post-actions, the recipient picks Claude Code or GitHub Copilot at run time. See "Distributing a pipeline as a portable bundle" in the manual for details.
+
 ## Calling it
 
 ### CLI

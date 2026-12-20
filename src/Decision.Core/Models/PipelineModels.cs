@@ -155,6 +155,75 @@ public sealed class PipelinePreprocessConfig
 
     [JsonPropertyName("contextTemplate")]
     public string ContextTemplate { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional per-record LLM extraction step that runs after input loading (and any preprocess script),
+    /// writing structured fields before contextTemplate and branches are evaluated.
+    /// </summary>
+    [JsonPropertyName("llm")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PipelinePreprocessLlmConfig? Llm { get; set; }
+}
+
+/// <summary>
+/// Per-record LLM extraction step in Step 2 (preprocess). No tools; extracts structured fields
+/// via outputSchema (or writes text to outputField) before Step 3 decision and branches.
+/// </summary>
+public sealed class PipelinePreprocessLlmConfig
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    /// <summary>"claude" (Claude Code CLI) or "copilot" (GitHub Copilot SDK).</summary>
+    [JsonPropertyName("engine")]
+    public string Engine { get; set; } = "claude";
+
+    [JsonPropertyName("model")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; set; }
+
+    [JsonPropertyName("effort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Effort { get; set; }
+
+    /// <summary>{{field}} template rendered per record (e.g. {{content}}, {{_json}}).</summary>
+    [JsonPropertyName("prompt")]
+    public string Prompt { get; set; } = string.Empty;
+
+    [JsonPropertyName("systemPrompt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SystemPrompt { get; set; }
+
+    /// <summary>Optional record field that receives the raw reply text (default "llmOutput" when outputSchema is omitted).</summary>
+    [JsonPropertyName("outputField")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OutputField { get; set; }
+
+    /// <summary>Records sent to the model at the same time (1..8, default 2).</summary>
+    [JsonPropertyName("concurrency")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Concurrency { get; set; }
+
+    [JsonPropertyName("timeoutSec")]
+    public int TimeoutSec { get; set; } = 90;
+
+    /// <summary>
+    /// JSON Schema the answer must match. Each top-level property of an object answer becomes a record field
+    /// available to contextTemplate, branches, and Step 3 profiles.
+    /// </summary>
+    [JsonPropertyName("outputSchema")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.Nodes.JsonObject? OutputSchema { get; set; }
+
+    /// <summary>Text used instead of calling the model in mock mode. When empty and outputSchema is set, placeholder JSON is generated.</summary>
+    [JsonPropertyName("mockOutput")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MockOutput { get; set; }
+
+    /// <summary>Free-text memo for editors. Never sent to a model.</summary>
+    [JsonPropertyName("note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; set; }
 }
 
 public sealed class PipelinePostActionDef
@@ -520,6 +589,14 @@ public sealed class PipelinePreprocessResult
 
     [JsonPropertyName("skippedCount")]
     public int SkippedCount { get; set; }
+
+    [JsonPropertyName("llmCostUsd")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? LlmCostUsd { get; set; }
+
+    [JsonPropertyName("llmErrorCount")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int LlmErrorCount { get; set; }
 }
 
 public sealed class PipelineChainedResult
@@ -725,6 +802,14 @@ public sealed class PipelineRunRequest
 
     [JsonPropertyName("inlineFiles")]
     public List<PipelineInlineFile>? InlineFiles { get; set; }
+
+    /// <summary>
+    /// "claude" or "copilot". When set, every llm / agent post-action runs on this engine instead of the one in its own config
+    /// (the stored pipeline is not changed). Null or empty keeps each step's configured engine.
+    /// </summary>
+    [JsonPropertyName("aiEngineOverride")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AiEngineOverride { get; set; }
 }
 
 public sealed class PipelineQuestionColumn
@@ -982,6 +1067,9 @@ public sealed class PipelinePreprocessRequest
 
     [JsonPropertyName("inlineFiles")]
     public List<PipelineInlineFile>? InlineFiles { get; set; }
+
+    [JsonPropertyName("mode")]
+    public string? Mode { get; set; }
 }
 
 public sealed class PipelineXlsxExportRequest

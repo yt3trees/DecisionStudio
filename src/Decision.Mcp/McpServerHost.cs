@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Decision.Core.Chat;
 using Decision.Core.Engine;
 using Decision.Core.Models;
+using Decision.Core.Portable;
 using Decision.Core.Storage;
 
 namespace Decision.Mcp;
@@ -646,6 +647,42 @@ public sealed class McpServerHost
                         ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Check every script of this saved pipeline instead" }
                     }
                 }
+            },
+            new JsonObject
+            {
+                ["name"] = "preview_pipeline_export",
+                ["description"] = "Read-only preview of exporting a saved pipeline as a portable bundle for other people (the pipeline, the profiles it references, optional tests / sample input, optional runtime). Returns the profiles and files that would be included, warnings to fix first (e.g. absolute paths in scripts), post-actions that need approval, llm / agent steps, what the recipient needs, runtime availability and the default output folder. Writes nothing. The user exports from the GUI button 'Export portable version'.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("pipelineKey"),
+                    ["properties"] = new JsonObject
+                    {
+                        ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Saved pipeline key or ID" },
+                        ["includeRuntime"] = new JsonObject { ["type"] = "boolean", ["description"] = "Also report the runtime (Decision.Cli.exe) that the full version would bundle (default: true). Never fails when the runtime is missing: runtime.found is false." },
+                        ["includeTests"] = new JsonObject { ["type"] = "boolean", ["description"] = "Include the profiles' unit tests (default: true)" },
+                        ["includeSampleInput"] = new JsonObject { ["type"] = "boolean", ["description"] = "Include the files of the pipeline's input folder (default: false; may contain confidential data)" }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "export_pipeline_portable",
+                ["description"] = "WRITES a portable bundle (folder, optionally zip) of a saved pipeline and the profiles it references to disk, so it can be run on another PC with run.cmd. Not available in the in-app chat. The output folder must be new or empty and outside the profiles / pipelines folders. definitionsOnly=true leaves out the bundled runtime (the recipient needs Decision Studio's CLI separately). Call preview_pipeline_export first and fix its warnings.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["required"] = new JsonArray("pipelineKey"),
+                    ["properties"] = new JsonObject
+                    {
+                        ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Saved pipeline key or ID" },
+                        ["outputDirectory"] = new JsonObject { ["type"] = "string", ["description"] = "Output folder (default: exports/<pipelineId>-portable-<timestamp> beside the pipelines folder)" },
+                        ["definitionsOnly"] = new JsonObject { ["type"] = "boolean", ["description"] = "Leave out the runtime (default: false = full version with bin/)" },
+                        ["includeTests"] = new JsonObject { ["type"] = "boolean", ["description"] = "Include the profiles' unit tests (default: true)" },
+                        ["includeSampleInput"] = new JsonObject { ["type"] = "boolean", ["description"] = "Copy the input folder's files into input/ (default: false; may contain confidential data)" },
+                        ["createZip"] = new JsonObject { ["type"] = "boolean", ["description"] = "Also create <output folder>.zip (default: true)" }
+                    }
+                }
             }
         };
 
@@ -684,6 +721,9 @@ public sealed class McpServerHost
             "run_decision_pipeline" => await HandleRunPipelineAsync(id, args, cancellationToken),
             "list_pipeline_runs" => HandleListPipelineRuns(id, args),
             "check_script_dependencies" => await HandleCheckScriptDependenciesAsync(id, args, cancellationToken),
+            "preview_pipeline_export" => HandlePreviewPipelineExport(id, args),
+            // Writes to disk: never reachable from the in-app chat (also blocked by the ChatTools check above).
+            "export_pipeline_portable" when !_chatMode => await HandleExportPipelinePortableAsync(id, args, cancellationToken),
             _ => BuildError(id, -32602, $"Unknown tool: {toolName}")
         };
     }
@@ -1046,6 +1086,35 @@ public sealed class McpServerHost
                 {
                     variables = "$InputFolder, $InputFiles, $InputRecords (Python: InputFolder, InputFiles, InputRecords, assign output_records = [...])",
                     output = "Emit PSCustomObject / dict objects. Use {{fieldName}} placeholders in preprocess.contextTemplate so only minimal fields are sent to the AI.",
+                    preprocessLlm = new
+                    {
+                        rule = "Optional Step 2 per-record LLM extraction (preprocess.llm): runs after input loading (and any preprocess script) and before contextTemplate, branches[], and Step 3 decision. No tools. Ideal for turning messy unstructured text (emails, memos, varied layouts) into structured JSON fields via outputSchema without brittle regexes.",
+                        schema = "preprocess.llm { enabled: true, engine: 'claude'|'copilot', model?, effort?, prompt ({{field}} template), systemPrompt?, outputField?, outputSchema (JSON Schema object whose top-level properties become record fields), concurrency? (1..8, default 2), timeoutSec? (default 90), mockOutput?, note? }. In mock mode, mockOutput is rendered or placeholder JSON is generated from outputSchema.",
+                        example = new
+                        {
+                            enabled = true,
+                            engine = "claude",
+                            model = "haiku",
+                            prompt = "Extract structured fields from this inquiry:\n\n{{content}}",
+                            outputSchema = new
+                            {
+                                type = "object",
+                                required = new[] { "category", "urgency", "summary" },
+                                additionalProperties = false,
+                                properties = new
+                                {
+                                    category = new { type = "string", @enum = new[] { "billing", "bug", "security", "other" } },
+                                    urgency = new { type = "string", @enum = new[] { "low", "medium", "high" } },
+                                    summary = new { type = "string", description = "One-sentence summary" }
+                                }
+                            }
+                        }
+                    },
+                    triageEnrichRedecide = new
+                    {
+                        pattern = "Instead of running heavy enrichment or an agent on every record up front, run a fast Step 3 decision on the raw input first. Clear pass/block cases finish immediately; only records hitting the uncertain/review route trigger a Step 4 agent post-action that investigates policies or reference docs in workDirectory and writes per-record findings to {{_resultsFile}}, followed by a sibling actionType 'profile' post-action on the same route (targeting a secondary profile to avoid cycle) that re-judges with those enriched fields.",
+                        sample = "pipelines/Sample/ai/triage-agent-redecide-sample.pipeline.json"
+                    },
                     postActions = "trigger: 'route' | 'complete', actionType: 'none' | 'profile' | 'script' | 'llm' | 'agent', executionMode: 'batch' | 'per-item'. Scripts default to requireConfirmation=true. Optional note is a memo shown on the canvas (see memos). Script records also carry _branch, _branchLabel, _profileKey and _skippedAi when pipeline.branches[] is used.",
                     aiPostActions = new
                     {
@@ -1172,6 +1241,16 @@ public sealed class McpServerHost
                     "Attachments are read-only; place them in the workspace with copyFrom (e.g. samples/<name> or profiles/<folder>/<name>).",
                     "Overwriting needs the user's approval of the diff; the write is refused if the file changed after the review."
                 }
+            },
+            portableExport = new
+            {
+                summary = "A saved pipeline plus only the profiles it references can be exported as a self-contained folder (and zip) that another PC runs with run.cmd. The user exports from the GUI: Pipelines screen -> button 'Export portable version' (the pipeline must be saved). The in-app chat cannot write the bundle; it can only preview it with preview_pipeline_export. External MCP clients can also call export_pipeline_portable.",
+                included = "The pipeline (.pipeline.json), the profiles it references (directly, via branches and chained profile post-actions), optionally their unit tests, the agent work folders it needs, optionally the input folder's files (includeSampleInput, off by default), run.cmd, README.txt, CLAUDE.md / AGENTS.md for the recipient, portable.json, and in the full version bin/ (Decision.Cli.exe + runtimes/).",
+                excluded = "Settings (API keys), execution history, run results, chat logs, other pipelines and unrelated profiles.",
+                fixFirst = "Read the warnings from preview_pipeline_export before exporting. Typical: absolute paths (C:\\..., \\\\server\\share) inside preprocess / post-action scripts or folders that will not exist on the recipient's PC: change them to relative paths (input/, output/) with propose_decision_pipeline. Also missing referenced profiles and agent work folders outside the data folder.",
+                aiChoice = "The Claude / GitHub Copilot choice at run time applies only to llm / agent post-actions (engine in the pipeline is the default and can be overridden when running). Decisions (profiles) use their own engine: profiles that judge with GitHub Copilot need the recipient to be signed in to Copilot; Jev / OpenAI / Foundry profiles need their API keys on the recipient's PC.",
+                approvals = "Script / llm / agent post-actions that require confirmation are listed in approvalActions and still need approval when run.",
+                modes = "Full version (runtime bundled in bin/, about hundreds of MB) or definitions only (the recipient must provide Decision Studio's CLI). runtime.found=false means the full version cannot be exported on this machine."
             },
             templates = selectedTemplates
         };
@@ -1624,6 +1703,76 @@ public sealed class McpServerHost
             postActionCount = d.Pipeline.PostActions.Count + (d.Pipeline.Branches?.Sum(b => b.PostActions.Count) ?? 0)
         });
         return BuildToolTextSuccess(id, JsonSerializer.Serialize(payload, JsonOptions), isError: false);
+    }
+
+    private static bool BoolArg(JsonObject args, string name, bool fallback)
+        => args[name] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : fallback;
+
+    private string HandlePreviewPipelineExport(JsonNode? id, JsonObject args)
+    {
+        var key = (args["pipelineKey"] ?? args["id"])?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"pipelineKey is required\"}", isError: true);
+        }
+
+        try
+        {
+            var plan = new PipelinePortableExporter(_store, _pipelineStore).Analyze(key.Trim(), new PortableExportOptions
+            {
+                IncludeRuntime = BoolArg(args, "includeRuntime", true),
+                IncludeTests = BoolArg(args, "includeTests", true),
+                IncludeSampleInput = BoolArg(args, "includeSampleInput", false)
+            });
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(PortableAnalysisView.From(plan), JsonOptions), isError: false);
+        }
+        catch (PortableExportException ex)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+    }
+
+    private async Task<string> HandleExportPipelinePortableAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)
+    {
+        var key = (args["pipelineKey"] ?? args["id"])?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return BuildToolTextSuccess(id, "{\"error\":\"pipelineKey is required\"}", isError: true);
+        }
+
+        try
+        {
+            var outDir = args["outputDirectory"]?.GetValue<string>();
+            var options = new PortableExportOptions
+            {
+                OutputDirectory = string.IsNullOrWhiteSpace(outDir) ? null : outDir.Trim(),
+                IncludeRuntime = !BoolArg(args, "definitionsOnly", false),
+                IncludeTests = BoolArg(args, "includeTests", true),
+                IncludeSampleInput = BoolArg(args, "includeSampleInput", false),
+                CreateZip = BoolArg(args, "createZip", true)
+            };
+            var result = await new PipelinePortableExporter(_store, _pipelineStore).ExportAsync(key.Trim(), options, null, cancellationToken);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new
+            {
+                exported = true,
+                outputDirectory = result.OutputDirectory,
+                zipPath = result.ZipPath,
+                totalBytes = result.TotalBytes,
+                includesRuntime = options.IncludeRuntime,
+                profiles = result.Plan.Profiles.Select(p => p.Key),
+                warnings = result.Plan.Warnings,
+                approvalActions = result.Plan.ApprovalActions,
+                requirements = result.Plan.Requirements
+            }, JsonOptions), isError: false);
+        }
+        catch (PortableExportException ex)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
     }
 
     private string HandleGetPipeline(JsonNode? id, JsonObject args)

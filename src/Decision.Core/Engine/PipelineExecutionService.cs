@@ -46,7 +46,8 @@ public sealed partial class PipelineExecutionService
     public async Task<PipelinePreprocessResult> PreprocessAsync(
         PipelineDefinition pipeline,
         IReadOnlyList<PipelineInlineFile>? inlineFiles = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string mode = "mock")
     {
         var sw = Stopwatch.StartNew();
         var logs = new List<PipelineLogEntry>();
@@ -342,6 +343,19 @@ public sealed partial class PipelineExecutionService
                 rawRecords = rawRecords.Take(maxRecords).ToList();
             }
 
+            double? llmCostUsd = null;
+            var llmErrorCount = 0;
+            if (pre.Llm is { Enabled: true } preLlm)
+            {
+                var llmOut = await RunPreprocessLlmAsync(preLlm, rawRecords, mode, logs, cancellationToken);
+                llmCostUsd = llmOut.CostUsd;
+                llmErrorCount = llmOut.ErrorCount;
+                if (!llmOut.Success)
+                {
+                    return FailPreprocess(sw, logs, llmOut.ErrorMessage ?? "Preprocess LLM extraction failed.");
+                }
+            }
+
             var contextKind = string.Equals(pre.ContextKind, "json", StringComparison.OrdinalIgnoreCase) ? "json" : "text";
             var template = pre.ContextTemplate;
             var pipelineRecords = new List<PipelineRecord>(rawRecords.Count);
@@ -416,7 +430,9 @@ public sealed partial class PipelineExecutionService
                 Logs = logs,
                 DurationMs = sw.ElapsedMilliseconds,
                 FilteredOutCount = filteredOut,
-                SkippedCount = skipped
+                SkippedCount = skipped,
+                LlmCostUsd = llmCostUsd,
+                LlmErrorCount = llmErrorCount
             };
         }
         catch (Exception ex)
@@ -443,6 +459,9 @@ public sealed partial class PipelineExecutionService
         var pipelineKey = !string.IsNullOrWhiteSpace(request.PipelineKey)
             ? request.PipelineKey
             : (storedPipeline?.PipelineKey ?? pipeline.Id);
+
+        // 実行時の AI エンジン指定は、定義の複製に反映する (保存済みの定義や呼び出し元のオブジェクトは変えない)
+        pipeline = ApplyAiEngineOverride(pipeline, request.AiEngineOverride);
 
         if (pipeline.HasBranches)
         {
@@ -486,7 +505,7 @@ public sealed partial class PipelineExecutionService
         }
         else
         {
-            var preResult = await PreprocessAsync(pipeline, request.InlineFiles, cancellationToken);
+            var preResult = await PreprocessAsync(pipeline, request.InlineFiles, cancellationToken, mode);
             logs.AddRange(preResult.Logs);
             filteredOutCount = preResult.FilteredOutCount;
             skippedCount = preResult.SkippedCount;
@@ -785,7 +804,7 @@ public sealed partial class PipelineExecutionService
         }
         else
         {
-            var preResult = await PreprocessAsync(pipeline, request.InlineFiles, cancellationToken);
+            var preResult = await PreprocessAsync(pipeline, request.InlineFiles, cancellationToken, mode);
             logs.AddRange(preResult.Logs);
             filteredOutCount = preResult.FilteredOutCount;
             skippedCount = preResult.SkippedCount;
@@ -1482,6 +1501,8 @@ public sealed partial class PipelineExecutionService
                 warnings.Add("Preprocess script is enabled (or sourceType is 'script') but no script is provided.");
             }
         }
+
+        ValidatePreprocessLlm(pipeline.Preprocess?.Llm, warnings);
 
         if (sourceType == "folder" && string.IsNullOrWhiteSpace(pipeline.Input?.FolderPath))
         {

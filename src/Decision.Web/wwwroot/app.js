@@ -5388,27 +5388,39 @@ function renderBatchFilterChips() {
 }
 
 window.addEventListener('DOMContentLoaded', init);
-// Pinned STEP headings: each card tells its question / route headers how far down to stick,
-// and a heading gets a bottom rule once it is actually stuck to the top.
+// Sticky page header height & scrolled state, plus pinned STEP headings underneath it.
 window.addEventListener('DOMContentLoaded', () => {
-  const heads = document.querySelectorAll('.editor-grid > .panel-card > .panel-head');
-  const grid = document.querySelector('.editor-grid');
-  const syncPad = () => {
-    const ws = grid?.closest('.workspace');
-    if (ws) grid.style.setProperty('--ws-pad-top', getComputedStyle(ws).paddingTop);
+  const ws = document.querySelector('.workspace');
+  const pageHeads = document.querySelectorAll('.workspace > * > .page-head');
+  const syncPageHead = () => {
+    if (!ws) return;
+    let h = 0;
+    for (const head of pageHeads) {
+      if (head.offsetHeight > 0) { h = Math.floor(head.getBoundingClientRect().height); break; }
+    }
+    ws.style.setProperty('--page-head-h', `${h}px`);
   };
-  syncPad();
-  window.addEventListener('resize', syncPad);
+  const syncScrollState = () => {
+    if (ws) ws.classList.toggle('is-scrolled', ws.scrollTop > 4);
+  };
+  syncPageHead();
+  syncScrollState();
+  ws?.addEventListener('scroll', syncScrollState, { passive: true });
+  window.addEventListener('resize', syncPageHead);
+
+  const heads = document.querySelectorAll('.editor-grid > .panel-card > .panel-head');
   if (window.ResizeObserver) {
-    const ro = new ResizeObserver(entries => {
-      for (const e of entries) e.target.parentElement?.style.setProperty('--step-head-h', `${Math.ceil(e.target.getBoundingClientRect().height)}px`);
+    const headRo = new ResizeObserver(syncPageHead);
+    pageHeads.forEach(h => headRo.observe(h));
+    const stepRo = new ResizeObserver(entries => {
+      for (const e of entries) e.target.parentElement?.style.setProperty('--step-head-h', `${Math.floor(e.target.getBoundingClientRect().height)}px`);
     });
-    heads.forEach(h => ro.observe(h));
+    heads.forEach(h => stepRo.observe(h));
   }
   const markStuck = () => heads.forEach(h => {
     const card = h.parentElement.getBoundingClientRect();
     const top = h.getBoundingClientRect().top;
-    h.classList.toggle('is-stuck', top - card.top > 1 && card.bottom > top + h.offsetHeight);
+    h.classList.toggle('is-stuck', top - card.top > 2 && card.bottom > top + h.offsetHeight);
   });
   document.addEventListener('scroll', markStuck, { capture: true, passive: true });
 });

@@ -1875,7 +1875,9 @@ dotnet test DecisionStudio.slnx</pre>
           <li><strong>Editing prompts and tasks</strong>: the expand button opens the large editor. Insert variables with the chips or by typing <code>{{</code> (record fields, decision results such as <code>_routeLabel</code>, <code>{{_json}}</code>, and for agents <code>{{_recordsFile}}</code>, <code>{{_resultsFile}}</code>, <code>{{_count}}</code>).</li>
           <li><strong>Return JSON (<code>outputSchema</code>)</strong>: turn on "Return JSON" and list field names, types and descriptions. Claude Code enforces the shape with <code>--json-schema</code>; GitHub Copilot's reply is checked and corrected once. Each field becomes a record field that later steps read as <code>{{field}}</code> or <code>$Record.field</code>. Choices (<code>enum</code>) and nested objects go in "Edit as JSON Schema". In Mock mode an empty mock output becomes placeholder JSON of the declared fields.</li>
           <li><strong>Getting an agent's results</strong>: the final reply goes to "Field for the final reply" (<code>agent.outputField</code>, default <code>agentOutput</code>) on every matching record; with Return JSON its fields are written too. For different values per record, have the task write a JSON array with <code>_recordId</code> to <code>{{_resultsFile}}</code>; it is merged into the matching records after the run. A step placed after the agent in the same lane reads these fields once the agent has been approved and run.</li>
-          <li><strong>Samples</strong>: run <code>Sample/ai/llm-review-comment-sample</code> (LLM comments and JSON output) and <code>Sample/ai/agent-blocked-report-sample</code> (an agent report and per-record results) in Mock mode to see the flow without calling an engine. Live runs use your Claude Code or GitHub Copilot quota.</li>
+          <li><strong>Step 2 LLM structured extraction (<code>preprocess.llm</code>)</strong>: turn messy unstructured text (emails, memos, varied layouts) into structured JSON fields per record using a lightweight LLM (<code>claude</code> / <code>copilot</code>) and <code>outputSchema</code> instead of brittle regexes. Extracted properties become record fields available to <code>contextTemplate</code>, <code>branches[]</code>, and Step 3 judgement. Mock mode uses <code>mockOutput</code> or schema placeholders so you can preview without calling an engine.</li>
+          <li><strong>Triage → Enrich → Re-decide</strong>: instead of running heavy enrichment on every record up front, run a lightweight Step 3 decision first; only records hitting the uncertain/<code>review</code> route run a Step 4 <code>agent</code> (which investigates reference docs and writes per-record findings to <code>{{_resultsFile}}</code>) followed by a sibling <code>profile</code> action on the same route for secondary judgement.</li>
+          <li><strong>Samples</strong>: run <code>Sample/ai/llm-preprocess-extract-sample</code> (Step 2 LLM structured extraction), <code>Sample/ai/triage-agent-redecide-sample</code> (investigate only review cases and re-decide), <code>Sample/ai/llm-review-comment-sample</code> (LLM comments and JSON output), and <code>Sample/ai/agent-blocked-report-sample</code> (an agent report and per-record results) in Mock mode to see the flow without calling an engine. Live runs use your Claude Code or GitHub Copilot quota.</li>
         </ul>
 
         <h3>Results drawer (streaming runs, table / board views, histogram)</h3>
@@ -1889,6 +1891,68 @@ dotnet test DecisionStudio.slnx</pre>
 
         <h3>Execution history (Ctrl+H / Ctrl+Shift+H / <code>history\pipeline-runs\</code>)</h3>
         <p>A profile's History mode (Ctrl+H) shows that profile's runs, and "Run history (all)" in the Sidebar (Ctrl+Shift+H) shows every profile. Both list, search, and export to CSV the history of single runs, batch runs, pipeline runs, and API calls (up to 10,000 entries in <code>history\execution-history.jsonl</code> alongside your configured storage folder). Full pipeline run snapshots (up to 100) are stored in <code>history\pipeline-runs\</code> and can be reloaded from the "Runs" dropdown or fed into another pipeline as a "Previous result" source.</p>
+
+        <h3 id="portable-export">Distributing a pipeline as a portable bundle</h3>
+        <p>This feature lets you hand a pipeline to people who do not want to install the app. It exports one pipeline with only what it needs into a single folder (or zip). The recipient unzips it, puts files in <code>input/</code>, and double-clicks <code>run.cmd</code> (or drags a folder onto <code>run.cmd</code>). Results are written to <code>output/</code> as <code>.xlsx</code> and <code>.json</code>. Recipients are assumed to have Claude Code or GitHub Copilot.</p>
+
+        <h4>How to export</h4>
+        <ul>
+          <li><strong>GUI</strong>: Click "Export portable bundle" (ポータブル版を書き出す) on the pipeline screen to open the dialog. Before writing, it previews the included profiles, extra files, steps that need approval, AI steps, requirements, and warnings. It then shows progress, with buttons to open the folder and download the zip.</li>
+          <li><strong>CLI</strong>: <code>Decision.Cli.exe export-pipeline &lt;pipelineKey&gt; [--out &lt;dir&gt;] [--definitions-only] [--no-tests] [--include-input-samples] [--no-zip]</code></li>
+          <li><strong>AI chat / MCP</strong>: The read-only tool <code>preview_pipeline_export</code> returns the same preview (included profiles, warnings). The chat can explain what will be bundled and point out problems such as absolute paths before you export. MCP clients can also call <code>export_pipeline_portable</code> to write the bundle.</li>
+        </ul>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Dialog item</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td>Mode: bundle the executable</td><td>Bundles <code>Decision.Cli.exe</code> and the GitHub Copilot runtime (about 430 MB). The recipient installs nothing. It requires the app to have been published with <code>publish.cmd</code> (<code>dist/DecisionStudio</code>); it is not available under a development <code>dotnet run</code>.</td></tr>
+              <tr><td>Mode: definitions only</td><td>A few KB. The recipient needs the app or <code>Decision.Cli.exe</code>. <code>run.cmd</code> looks in <code>bin\</code>, then the <code>DECISION_CLI_PATH</code> environment variable, then <code>PATH</code>.</td></tr>
+              <tr><td>Include unit tests</td><td>On by default.</td></tr>
+              <tr><td>Include input-folder files as samples</td><td>Off by default. They may contain sensitive data, so turn it on only when needed.</td></tr>
+              <tr><td>Create zip</td><td>On by default.</td></tr>
+              <tr><td>Output folder</td><td>Defaults to <code>exports/&lt;pipelineId&gt;-portable-&lt;timestamp&gt;</code> next to the <code>pipelines</code> folder.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h4>What is and is not included</h4>
+        <ul>
+          <li><strong>Included</strong>: the pipeline; every profile it references (the main <code>profileKey</code>, <code>branches[].profileKey</code>, chained <code>profile</code> post-actions, and nested post-actions) with their relative paths kept so keys still work; their <code>.tests.json</code> files; and agent <code>workDirectory</code> folders (excluding <code>.decision-agent</code> run folders). The contents of <code>scriptFile</code> are inlined into the copied pipeline, and <code>input.folderPath</code> is rewritten to <code>input</code>.</li>
+          <li><strong>Never included</strong>: app settings (API keys), execution history, pipeline run history, and chat logs.</li>
+        </ul>
+
+        <pre><code>&lt;name&gt;-portable/
+  run.cmd, README.txt, CLAUDE.md, AGENTS.md, portable.json
+  pipelines/..., profiles/..., input/, output/
+  bin/Decision.Cli.exe, bin/runtimes/...   (full mode only)</code></pre>
+
+        <h4>Warnings at export</h4>
+        <p>These are shown as warnings, and the export still proceeds. Review them and fix the pipeline before exporting if needed.</p>
+        <ul>
+          <li>Absolute paths inside inline scripts (they are not rewritten). Fix them, for example Excel sample output paths, to be relative to <code>input</code> / <code>output</code> or the bundle root.</li>
+          <li>Profiles using <code>openai:</code> / <code>foundry:</code> models. The recipient must configure API keys.</li>
+          <li>Profiles using <code>jev-</code> models.</li>
+          <li>Schedule settings are not carried over.</li>
+          <li>Input source types other than a folder are converted to the <code>input</code> folder.</li>
+        </ul>
+
+        <h4>How the recipient runs it</h4>
+        <p>Run <code>run.cmd [input folder or files] [options]</code>.</p>
+        <ul>
+          <li>Options: <code>--input &lt;dir&gt;</code>, <code>--mode live|mock</code> (default <code>live</code>; <code>mock</code> runs offline without AI as a dry check), <code>--ai-engine claude|copilot</code>, <code>--yes</code> (skip prompts).</li>
+          <li><strong>Choosing the AI</strong>: If the pipeline has LLM / agent post-actions, <code>run.cmd</code> asks whether to use Claude Code or GitHub Copilot (it shows which is available). This choice covers only the LLM / agent post-actions. Decisions (questions → routes) always use the profile's decision engine (GitHub Copilot by default); Claude is not a decision engine, so Live decisions need a GitHub Copilot login.</li>
+          <li><strong>Approvals</strong>: Steps that need approval (scripts with <code>requireConfirmation</code>, agent steps) are listed and approved once with y/N. With N they are skipped and reported as pending. Scripts run on the recipient's PC, so ask them to check <code>README.txt</code> and <code>portable.json</code> first.</li>
+          <li><strong>Isolated settings</strong>: Settings stay in <code>settings.local.json</code> inside the bundle, and <code>DECISION_PROFILES_DIR</code> is ignored, so the bundle uses only its own profiles.</li>
+          <li><strong>Using it from Claude Code / Copilot</strong>: Open the folder and ask, for example, "judge the files in input". <code>CLAUDE.md</code> / <code>AGENTS.md</code> tell the agent to run <code>run.cmd --yes --ai-engine &lt;claude|copilot&gt; --input &lt;folder&gt;</code> (after confirming approvals with the user) and to summarize the newest <code>output/*.json</code>.</li>
+          <li><strong>Related commands</strong>: <code>pipeline-run</code> gains <code>--input &lt;dir&gt;</code>, <code>--ai-engine claude|copilot</code>, <code>--approve &lt;id,...&gt;</code>, and <code>--approve-all</code>. <code>run.cmd</code> calls <code>portable-run --bundle &lt;dir&gt;</code> internally.</li>
+        </ul>
+
+        <h4>Limitations</h4>
+        <ul>
+          <li>Windows only (win-x64).</li>
+          <li>The bundle is large in full mode. Distribute the zip through a file share, Teams, or similar.</li>
+        </ul>
       </section>
 
       <!-- 12 Desktop & Shortcuts -->

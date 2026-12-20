@@ -931,6 +931,7 @@ output_records = rows`
     if (saveBtn) {
       saveBtn.classList.toggle('is-dirty', dirty);
     }
+    updatePortableButton();
     recordPipelineHistory();
   }
   function markPipelineClean() {
@@ -1128,6 +1129,22 @@ output_records = rows`
     setVal('pipeContextTemplate', pre.contextTemplate || '');
     onPreprocessEnabledChanged(false);
 
+    const preLlm = pre.llm || {};
+    setChecked('pipePreLlmEnabled', !!preLlm.enabled);
+    setVal('pipePreLlmEngine', preLlm.engine || 'claude');
+    setVal('pipePreLlmModel', preLlm.model || '');
+    setVal('pipePreLlmConcurrency', String(preLlm.concurrency ?? 2));
+    setVal('pipePreLlmTimeout', String(preLlm.timeoutSec ?? 90));
+    setVal('pipePreLlmPrompt', preLlm.prompt || '');
+    setVal('pipePreLlmOutputSchema', preLlm.outputSchema ? JSON.stringify(preLlm.outputSchema, null, 2) : '');
+    setVal('pipePreLlmOutputField', preLlm.outputField || '');
+    setVal('pipePreLlmSystemPrompt', preLlm.systemPrompt || '');
+    setVal('pipePreLlmMockOutput', preLlm.mockOutput || '');
+    setVal('pipePreLlmNote', preLlm.note || '');
+    const schemaErrEl = document.getElementById('pipePreLlmSchemaErr');
+    if (schemaErrEl) { schemaErrEl.textContent = ''; schemaErrEl.classList.add('hidden'); }
+    onPreprocessLlmEnabledChanged(false);
+
     const sched = p.schedule || {};
     setChecked('pipeSchedEnabled', !!sched.enabled);
     setChecked('pipeSchedAllowScripts', !!sched.allowAutoScripts);
@@ -1201,6 +1218,55 @@ output_records = rows`
     p.preprocess.contextKind = document.getElementById('pipeContextKind')?.value || 'text';
     p.preprocess.contextTemplate = document.getElementById('pipeContextTemplate')?.value || '';
 
+    const preLlmEnabled = !!document.getElementById('pipePreLlmEnabled')?.checked;
+    const preLlmPrompt = document.getElementById('pipePreLlmPrompt')?.value || '';
+    const preLlmSchemaRaw = (document.getElementById('pipePreLlmOutputSchema')?.value || '').trim();
+    const preLlmErrEl = document.getElementById('pipePreLlmSchemaErr');
+    let preLlmSchema = null;
+    let preLlmSchemaInvalid = false;
+    if (preLlmSchemaRaw) {
+      try {
+        const parsed = JSON.parse(preLlmSchemaRaw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          preLlmSchema = parsed;
+        } else {
+          preLlmSchemaInvalid = true;
+        }
+      } catch {
+        preLlmSchemaInvalid = true;
+      }
+    }
+    pState.preLlmSchemaInvalid = preLlmEnabled && preLlmSchemaInvalid;
+    if (preLlmErrEl) {
+      preLlmErrEl.textContent = preLlmSchemaInvalid ? t('pipe.chkBadPreLlmSchema') : '';
+      preLlmErrEl.classList.toggle('hidden', !preLlmSchemaInvalid);
+    }
+    if (preLlmEnabled || preLlmPrompt.trim() || preLlmSchemaRaw) {
+      const nextLlm = {
+        enabled: preLlmEnabled,
+        engine: document.getElementById('pipePreLlmEngine')?.value || 'claude',
+        prompt: preLlmPrompt,
+        timeoutSec: Math.min(1800, Math.max(5, Number(document.getElementById('pipePreLlmTimeout')?.value || 90)))
+      };
+      const mdl = (document.getElementById('pipePreLlmModel')?.value || '').trim();
+      if (mdl) nextLlm.model = mdl;
+      const conc = Number(document.getElementById('pipePreLlmConcurrency')?.value || 2);
+      if (Number.isFinite(conc) && conc >= 1 && conc <= 8) nextLlm.concurrency = Math.round(conc);
+      const outF = (document.getElementById('pipePreLlmOutputField')?.value || '').trim();
+      if (outF) nextLlm.outputField = outF;
+      const sysP = (document.getElementById('pipePreLlmSystemPrompt')?.value || '').trim();
+      if (sysP) nextLlm.systemPrompt = sysP;
+      const mockO = (document.getElementById('pipePreLlmMockOutput')?.value || '').trim();
+      if (mockO) nextLlm.mockOutput = mockO;
+      const note = (document.getElementById('pipePreLlmNote')?.value || '').trim();
+      if (note) nextLlm.note = note;
+      if (preLlmSchema) nextLlm.outputSchema = preLlmSchema;
+      else if (preLlmSchemaInvalid && p.preprocess.llm?.outputSchema) nextLlm.outputSchema = p.preprocess.llm.outputSchema;
+      p.preprocess.llm = nextLlm;
+    } else {
+      delete p.preprocess.llm;
+    }
+
     p.tableConfig = p.tableConfig || {};
     p.tableConfig.hiddenColumns = Array.from(pState.hiddenColumns);
 
@@ -1244,6 +1310,15 @@ output_records = rows`
   function onPreprocessEnabledChanged(sync = true) {
     const enabled = !!document.getElementById('pipePreEnabled')?.checked || pState.pipeline.input?.sourceType === 'script';
     document.getElementById('pipePreScriptBox')?.classList.toggle('hidden', !enabled);
+    if (sync) {
+      syncPipelineFromForm();
+      renderPipelineFlowDiagram();
+    }
+  }
+
+  function onPreprocessLlmEnabledChanged(sync = true) {
+    const enabled = !!document.getElementById('pipePreLlmEnabled')?.checked;
+    document.getElementById('pipePreLlmBox')?.classList.toggle('hidden', !enabled);
     if (sync) {
       syncPipelineFromForm();
       renderPipelineFlowDiagram();
@@ -1453,14 +1528,17 @@ output_records = rows`
     setBusy(btn, true);
     setBusy(headBtn, true);
     try {
+      const preMode = state?.mode || 'mock';
       const res = await api('/api/pipelines/preprocess', {
         method: 'POST',
         body: JSON.stringify({
           pipeline: pState.pipeline,
-          inlineFiles: pState.inlineFiles.length ? pState.inlineFiles : null
+          inlineFiles: pState.inlineFiles.length ? pState.inlineFiles : null,
+          mode: preMode
         })
       });
       pState.previewResult = res;
+      pState.previewMode = preMode;
       pState.previewBranchesStale = false;
       if (!res.success) {
         showToast(t('pipe.toastPreErr', { msg: res.errorMessage || 'Error' }), true);
@@ -1502,7 +1580,9 @@ output_records = rows`
     try {
       /* Live runs show the estimate first (kit.js); Cancel stops here. */
       if (typeof window.kitGateLiveRun === 'function' && !(await window.kitGateLiveRun())) return;
-      const canUsePreloaded = pState.previewResult?.success && !(branched && pState.previewBranchesStale);
+      const canUsePreloaded = pState.previewResult?.success
+        && !(branched && pState.previewBranchesStale)
+        && !(pState.pipeline?.preprocess?.llm?.enabled && (pState.previewMode || 'mock') !== (state?.mode || 'mock'));
       const runBody = {
           pipelineKey: pState.currentKey || pState.pipeline.id,
           pipeline: pState.pipeline,
@@ -5556,9 +5636,13 @@ output_records = rows`
       else if (srcType === 'previous-run') inSub = p.input?.previousRunId || '-';
       else inSub = t('pipe.scriptSourceShort');
       const preOn = !!p.preprocess?.enabled || srcType === 'script';
-      const preSub = preOn
-        ? `${p.preprocess?.engine || 'powershell'}${p.preprocess?.contextTemplate ? ' + template' : ''}`
-        : (p.preprocess?.contextTemplate ? 'template' : t('pipe.step2Direct'));
+      const preLlmOn = !!p.preprocess?.llm?.enabled;
+      const preParts = [];
+      if (preOn) preParts.push(p.preprocess?.engine || 'powershell');
+      if (preLlmOn) preParts.push(`LLM (${p.preprocess?.llm?.engine || 'claude'})`);
+      if (p.preprocess?.contextTemplate) preParts.push('template');
+      const preSub = preParts.length ? preParts.join(' + ') : t('pipe.step2Direct');
+      const preActive = preOn || preLlmOn;
       const recCount = run?.totalRecords ?? pState.previewResult?.recordCount ?? null;
 
       if (isBranchedPipeline(p)) {
@@ -5568,7 +5652,7 @@ output_records = rows`
         html += `<div class="pc-trunk">
           ${stepNodeHtml('input', inSub, srcName, `1 · ${t('pipe.cvInput')}`, { issue: ctx.issues.get('step:input') })}
           ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
-          ${stepNodeHtml('preprocess', preSub, preOn ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `2 · ${t('pipe.cvPre')}`, { issue: ctx.issues.get('step:preprocess') })}
+          ${stepNodeHtml('preprocess', preSub, preActive ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `${preLlmOn ? '✦ ' : ''}2 · ${t('pipe.cvPre')}`, { ai: preLlmOn, issue: ctx.issues.get('step:preprocess') })}
           ${wireHtml()}
           <button type="button" class="pc-node pc-step is-router ${hubSel ? 'is-selected' : ''} ${bCount === 0 ? 'is-warn' : ''}" data-node="${hubKey}" onclick="selectPipelineNode('step', 'decision')">
             <span class="pc-node-kicker">${esc(t('pipe.branchHubKicker'))}</span>
@@ -5591,7 +5675,7 @@ output_records = rows`
         html += `<div class="pc-trunk">
           ${stepNodeHtml('input', inSub, srcName, `1 · ${t('pipe.cvInput')}`, { issue: ctx.issues.get('step:input') })}
           ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
-          ${stepNodeHtml('preprocess', preSub, preOn ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `2 · ${t('pipe.cvPre')}`, { issue: ctx.issues.get('step:preprocess') })}
+          ${stepNodeHtml('preprocess', preSub, preActive ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `${preLlmOn ? '✦ ' : ''}2 · ${t('pipe.cvPre')}`, { ai: preLlmOn, issue: ctx.issues.get('step:preprocess') })}
           ${wireHtml()}
           ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || '-', `✦ 3 · ${t('pipe.cvDecision')}`, { ai: true, warn: !p.profileKey, meta: decMeta, issue: ctx.issues.get('step:decision') })}
           ${wireHtml('', 'is-fan-in')}
@@ -5906,6 +5990,12 @@ output_records = rows`
     }
     if ((srcType === 'script' || p.preprocess?.enabled) && !(p.preprocess?.script || '').trim()) {
       push('error', t('pipe.chkNoPreScript'), { kind: 'step', step: 'preprocess' }, 'input');
+    }
+    if (p.preprocess?.llm?.enabled && !(p.preprocess?.llm?.prompt || '').trim()) {
+      push('error', t('pipe.chkNoPreLlmPrompt'), { kind: 'step', step: 'preprocess' }, 'input');
+    }
+    if (pState.preLlmSchemaInvalid) {
+      push('error', t('pipe.chkBadPreLlmSchema'), { kind: 'step', step: 'preprocess' }, 'input');
     }
     const items = getAllProfileItems();
     const walk = (list, profKey, prefix, ancestors, isSkip = false) => {
@@ -6671,10 +6761,13 @@ output_records = rows`
     }
 
     const preEnabled = !!p.preprocess?.enabled || srcType === 'script';
-    const preSummary = preEnabled
-      ? `${p.preprocess?.engine || 'powershell'}${p.preprocess?.contextTemplate ? ' + template' : ''}`
-      : t('pipe.step2Direct');
-    const preDot = preEnabled ? 'is-ok' : 'is-idle';
+    const preLlmEnabled = !!p.preprocess?.llm?.enabled;
+    const preSumParts = [];
+    if (preEnabled) preSumParts.push(p.preprocess?.engine || 'powershell');
+    if (preLlmEnabled) preSumParts.push(`LLM (${p.preprocess?.llm?.engine || 'claude'})`);
+    if (p.preprocess?.contextTemplate) preSumParts.push('template');
+    const preSummary = preSumParts.length ? preSumParts.join(' + ') : t('pipe.step2Direct');
+    const preDot = (preEnabled || preLlmEnabled) ? 'is-ok' : 'is-idle';
 
     const targetProf = getProfileByKey(p.profileKey);
     const decSummary = isBranchedPipeline(p)
@@ -9438,6 +9531,367 @@ output_records = rows`
     }
   };
 
+  /* ===== Portable export (pipeline + needed profiles -> self-contained folder / zip) ===== */
+  const portable = {
+    el: null, mode: 'full', includeTests: true, includeSample: false, createZip: true,
+    outputDir: '', outputEdited: false, analysis: null, runtime: null, analyzeError: '',
+    analyzing: false, seq: 0, debounce: null, pollTimer: null, pollToken: 0,
+    key: '', wasDirty: false, job: null, jobId: null, exporting: false, observer: null, lastFocus: null
+  };
+
+  function portableSavedKey() {
+    return pState.savedSnapshot && pState.currentKey ? pState.currentKey : '';
+  }
+
+  function updatePortableButton() {
+    const btn = document.getElementById('pipelinePortableBtn');
+    if (!btn) return;
+    const ok = !!portableSavedKey();
+    btn.disabled = !ok;
+    btn.title = ok ? t('pipe.portableHint') : t('pipe.portableNeedSave');
+  }
+
+  function portableMb(bytes) {
+    const mb = (Number(bytes) || 0) / 1048576;
+    return mb >= 100 ? mb.toFixed(0) : mb.toFixed(1);
+  }
+
+  function portableBody(extra) {
+    return JSON.stringify({
+      pipelineKey: portable.key,
+      includeRuntime: portable.mode === 'full',
+      includeTests: portable.includeTests,
+      includeSampleInput: portable.includeSample,
+      ...(extra || {})
+    });
+  }
+
+  function stopPortablePolling() {
+    portable.pollToken++;
+    clearTimeout(portable.pollTimer);
+    portable.pollTimer = null;
+  }
+
+  function closePortableModal() {
+    clearTimeout(portable.debounce);
+    stopPortablePolling();
+    portable.seq++;
+    if (portable.el && !portable.el.classList.contains('hidden')) portable.el.classList.add('hidden');
+    document.removeEventListener('keydown', onPortableKeydown, true);
+    const f = portable.lastFocus;
+    portable.lastFocus = null;
+    if (f && document.contains(f)) f.focus();
+  }
+
+  function onPortableKeydown(e) {
+    if (e.key === 'Escape' && !e.isComposing) {
+      e.stopPropagation();
+      closePortableModal();
+      return;
+    }
+    if (e.key === 'Tab' && portable.el) {
+      const items = [...portable.el.querySelectorAll('button:not([disabled]), input:not([disabled]), a[href]')]
+        .filter(x => x.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0], last = items[items.length - 1];
+      if (!portable.el.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  }
+
+  function ensurePortableModal() {
+    if (portable.el) return portable.el;
+    const el = document.createElement('div');
+    el.id = 'pipelinePortableModal';
+    el.className = 'modal-backdrop hidden';
+    el.addEventListener('mousedown', e => { if (e.target === el) closePortableModal(); });
+    el.innerHTML = `
+      <div class="modal-dialog modal-lg portable-dialog" role="dialog" aria-modal="true" aria-labelledby="portableTitle">
+        <div class="modal-head">
+          <h3 id="portableTitle"></h3>
+          <button class="icon-btn" type="button" id="portableCloseX" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" id="portableBody"></div>
+      </div>`;
+    document.body.appendChild(el);
+    el.querySelector('#portableCloseX').addEventListener('click', closePortableModal);
+    // Backdrop clicks handled by app.js (closeModalOnBackdrop) or other code hide the modal without calling close:
+    // watch the class so polling never outlives the dialog.
+    portable.observer = new MutationObserver(() => {
+      if (el.classList.contains('hidden')) {
+        clearTimeout(portable.debounce);
+        stopPortablePolling();
+        portable.seq++;
+        document.removeEventListener('keydown', onPortableKeydown, true);
+      }
+    });
+    portable.observer.observe(el, { attributes: true, attributeFilter: ['class'] });
+    portable.el = el;
+    return el;
+  }
+
+  async function openPortableExport() {
+    const key = portableSavedKey();
+    if (!key) { showToast(t('pipe.portableNeedSave'), true); return; }
+    if (!(await ensureSavedForPortable())) return;
+    const el = ensurePortableModal();
+    Object.assign(portable, {
+      mode: 'full', includeTests: true, includeSample: false, createZip: true, outputDir: '', outputEdited: false,
+      analysis: null, runtime: null, analyzeError: '', key, job: null, jobId: null, exporting: false
+    });
+    portable.wasDirty = isPipelineDirty();
+    portable.lastFocus = document.activeElement;
+    el.classList.remove('hidden');
+    document.addEventListener('keydown', onPortableKeydown, true);
+    renderPortableModal();
+    runPortableAnalyze();
+    el.querySelector('.portable-dialog')?.focus?.();
+    setTimeout(() => el.querySelector('input, button.btn')?.focus(), 0);
+  }
+
+  // Unsaved edits are not exported: the server reads the saved file. Tell the user once, keep going.
+  async function ensureSavedForPortable() { return true; }
+
+  async function runPortableAnalyze() {
+    clearTimeout(portable.debounce);
+    const mySeq = ++portable.seq;
+    portable.analyzing = true;
+    portable.analyzeError = '';
+    renderPortablePreview();
+    try {
+      // Always ask with includeRuntime so the runtime size is known even while "definitions only" is selected.
+      const res = await api('/api/pipelines/portable/analyze', { method: 'POST', body: portableBody({ includeRuntime: true }) });
+      if (mySeq !== portable.seq) return;
+      portable.analysis = res;
+      portable.runtime = res?.runtime || portable.runtime;
+      if (res?.runtime && res.runtime.found === false && portable.mode === 'full') portable.mode = 'definitions';
+      if (!portable.outputEdited) portable.outputDir = res?.defaultOutputDirectory || portable.outputDir;
+    } catch (err) {
+      if (mySeq !== portable.seq) return;
+      portable.analysis = null;
+      portable.analyzeError = err.message || String(err);
+    } finally {
+      if (mySeq === portable.seq) {
+        portable.analyzing = false;
+        renderPortableModal(true);
+      }
+    }
+  }
+
+  function schedulePortableAnalyze() {
+    clearTimeout(portable.debounce);
+    portable.debounce = setTimeout(runPortableAnalyze, 350);
+  }
+
+  function portableWarningHtml(list) {
+    if (!list?.length) return '';
+    return `<ul class="portable-list portable-warn-list">${list.map(w =>
+      `<li>${esc(w.message || w.code || '')}${w.actionId ? ` <span class="portable-tag">${esc(w.actionId)}</span>` : ''}</li>`).join('')}</ul>`;
+  }
+
+  function renderPortableModal(keepFocus) {
+    const root = portable.el?.querySelector('#portableBody');
+    if (!root) return;
+    portable.el.querySelector('#portableTitle').textContent = t('pipe.portableTitle');
+    portable.el.querySelector('#portableCloseX').setAttribute('aria-label', t('pipe.portableClose'));
+    const focusId = keepFocus ? document.activeElement?.id : null;
+    const sel = focusId === 'portableOutDir' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    const rt = portable.runtime;
+    const rtFound = !rt || rt.found !== false;
+    const busy = portable.exporting || portable.job?.status === 'completed';
+    const sizeTxt = rt?.sizeBytes ? t('pipe.portableSizeMb', { n: portableMb(rt.sizeBytes) }) : '';
+    const dis = busy ? ' disabled' : '';
+    root.innerHTML = `
+      <p class="portable-intro">${esc(t('pipe.portableIntro'))}</p>
+      ${portable.wasDirty ? `<div class="portable-note is-warn" role="alert">${esc(t('pipe.portableDirtyWarn'))}</div>` : ''}
+      <fieldset class="portable-group"${dis}>
+        <legend>${esc(t('pipe.portableModeLegend'))}</legend>
+        <label class="portable-radio${rtFound ? '' : ' is-disabled'}">
+          <input type="radio" name="portableMode" value="full" ${portable.mode === 'full' ? 'checked' : ''} ${rtFound ? '' : 'disabled'} />
+          <span><strong>${esc(t('pipe.portableModeFull'))}</strong>${sizeTxt ? ` <span class="muted">${esc(sizeTxt)}</span>` : ''}
+            <small>${esc(t('pipe.portableModeFullDesc'))}</small>
+            ${rtFound ? '' : `<small class="portable-inline-warn">${esc(t('pipe.portableNoRuntime'))}</small>`}</span>
+        </label>
+        <label class="portable-radio">
+          <input type="radio" name="portableMode" value="definitions" ${portable.mode === 'definitions' ? 'checked' : ''} />
+          <span><strong>${esc(t('pipe.portableModeDefs'))}</strong>
+            <small>${esc(t('pipe.portableModeDefsDesc'))}</small></span>
+        </label>
+      </fieldset>
+      <fieldset class="portable-group"${dis}>
+        <legend>${esc(t('pipe.portableOptLegend'))}</legend>
+        <label class="portable-check"><input type="checkbox" id="portableTests" ${portable.includeTests ? 'checked' : ''} /> <span>${esc(t('pipe.portableTests'))}</span></label>
+        <label class="portable-check"><input type="checkbox" id="portableSample" ${portable.includeSample ? 'checked' : ''} /> <span>${esc(t('pipe.portableSample'))}
+          <small class="portable-inline-warn">${esc(t('pipe.portableSampleNote'))}</small></span></label>
+        <label class="portable-check"><input type="checkbox" id="portableZip" ${portable.createZip ? 'checked' : ''} /> <span>${esc(t('pipe.portableZip'))}</span></label>
+        <label class="field portable-out"><span>${esc(t('pipe.portableOutDir'))}</span>
+          <input id="portableOutDir" class="input mono" type="text" spellcheck="false" value="${esc(portable.outputDir)}" /></label>
+      </fieldset>
+      <section class="portable-preview" aria-live="polite">
+        <h4>${esc(t('pipe.portablePreview'))}</h4>
+        <div id="portablePreview"></div>
+      </section>
+      <div id="portableProgress"></div>
+      <div class="modal-footer" id="portableFooter"></div>`;
+    root.querySelectorAll('input[name="portableMode"]').forEach(r => r.addEventListener('change', () => { portable.mode = r.value; renderPortablePreview(); }));
+    root.querySelector('#portableTests')?.addEventListener('change', e => { portable.includeTests = e.target.checked; schedulePortableAnalyze(); });
+    root.querySelector('#portableSample')?.addEventListener('change', e => { portable.includeSample = e.target.checked; schedulePortableAnalyze(); });
+    root.querySelector('#portableZip')?.addEventListener('change', e => { portable.createZip = e.target.checked; });
+    root.querySelector('#portableOutDir')?.addEventListener('input', e => { portable.outputDir = e.target.value; portable.outputEdited = true; });
+    renderPortablePreview();
+    renderPortableProgress();
+    if (focusId) {
+      const f = root.querySelector('#' + focusId);
+      if (f) { f.focus(); if (sel && f.setSelectionRange) f.setSelectionRange(sel[0], sel[1]); }
+    }
+  }
+
+  function portableSection(titleKey, count, bodyHtml, cls) {
+    return `<div class="portable-sec ${cls || ''}"><div class="portable-sec-title">${esc(t(titleKey))}${count != null ? ` <span class="portable-count">${count}</span>` : ''}</div>${bodyHtml}</div>`;
+  }
+
+  function renderPortablePreview() {
+    const host = portable.el?.querySelector('#portablePreview');
+    if (!host) return;
+    if (portable.analyzing && !portable.analysis) { host.innerHTML = `<p class="muted">${esc(t('pipe.portableAnalyzing'))}</p>`; return; }
+    if (portable.analyzeError) { host.innerHTML = `<div class="portable-note is-err" role="alert">${esc(portable.analyzeError)}</div>`; return; }
+    const a = portable.analysis;
+    if (!a) { host.innerHTML = ''; return; }
+    const parts = [];
+    const profiles = a.profiles || [];
+    parts.push(portableSection('pipe.portableProfiles', profiles.length, profiles.length
+      ? `<ul class="portable-list">${profiles.map(p => `<li class="mono">${esc(p.key)}${p.hasTests ? '' : ` <span class="portable-tag">${esc(t('pipe.portableNoTests'))}</span>`}</li>`).join('')}</ul>`
+      : `<p class="muted">${esc(t('pipe.portableNone'))}</p>`));
+    const files = a.files || [];
+    if (files.length) parts.push(portableSection('pipe.portableFiles', files.length,
+      `<ul class="portable-list">${files.map(f => `<li class="mono" title="${esc(f.source)}">${esc(f.destination)}</li>`).join('')}</ul>`));
+    const appr = a.approvalActions || [];
+    if (appr.length) parts.push(portableSection('pipe.portableApproval', appr.length,
+      `<p class="portable-hint">${esc(t('pipe.portableApprovalDesc'))}</p><ul class="portable-list">${appr.map(x =>
+        `<li><span class="mono">${esc(x.id)}</span> <span class="portable-tag">${esc(x.actionType || '')}</span>${x.routeId ? ` <span class="portable-tag">${esc(x.routeId)}</span>` : ''}${x.description ? ` <span class="muted">${esc(x.description)}</span>` : ''}</li>`).join('')}</ul>`));
+    const ai = a.aiSteps || [];
+    if (ai.length) parts.push(portableSection('pipe.portableAi', ai.length,
+      `<p class="portable-hint">${esc(t('pipe.portableAiDesc'))}</p><ul class="portable-list">${ai.map(x =>
+        `<li><span class="mono">${esc(x.id)}</span> <span class="portable-tag">${esc(x.actionType || '')}</span>${x.engine ? ` <span class="muted">${esc(t('pipe.portableAiDefault', { engine: x.engine }))}</span>` : ''}</li>`).join('')}</ul>`));
+    const req = a.requirements || {};
+    if (req.needsCopilotLogin || req.aiStepsPresent) {
+      const items = [];
+      if (req.needsCopilotLogin) items.push(t('pipe.portableReqCopilot'));
+      if (req.aiStepsPresent) items.push(t('pipe.portableReqAi'));
+      parts.push(portableSection('pipe.portableReq', null, `<ul class="portable-list">${items.map(s => `<li>${esc(s)}</li>`).join('')}</ul>`));
+    }
+    // Analyze always asks with includeRuntime (to learn the size), so runtime warnings only matter in "full" mode;
+    // a missing runtime is already explained next to the disabled radio.
+    const warns = (a.warnings || []).filter(w => w.code !== 'RUNTIME_NOT_FOUND' && (portable.mode === 'full' || !String(w.code || '').startsWith('RUNTIME_')));
+    if (warns.length) parts.push(portableSection('pipe.portableWarnings', warns.length, portableWarningHtml(warns), 'is-warn'));
+    host.innerHTML = parts.join('') + (portable.analyzing ? `<p class="muted">${esc(t('pipe.portableAnalyzing'))}</p>` : '');
+  }
+
+  function renderPortableProgress() {
+    const host = portable.el?.querySelector('#portableProgress');
+    const foot = portable.el?.querySelector('#portableFooter');
+    if (!host || !foot) return;
+    const j = portable.job;
+    const status = j?.status;
+    let html = '';
+    if (portable.exporting && (!j || status === 'running')) {
+      const total = Number(j?.totalBytes) || 0, done = Number(j?.bytesCopied) || 0;
+      const pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : null;
+      const phaseKey = j?.phase ? 'pipe.portablePhase.' + j.phase : '';
+      const phase = !j?.phase ? t('pipe.portableStarting') : (t(phaseKey) === phaseKey ? j.phase : t(phaseKey));
+      html = `<div class="portable-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" ${pct != null ? `aria-valuenow="${pct}"` : ''}>
+        <div class="portable-bar${pct == null ? ' is-indeterminate' : ''}"><span style="width:${pct == null ? 40 : pct}%"></span></div>
+        <div class="portable-progress-meta"><span>${esc(phase)}</span><span>${total > 0 ? esc(t('pipe.portableCopied', { done: portableMb(done), total: portableMb(total) })) : ''}</span></div></div>`;
+    } else if (status === 'failed') {
+      html = `<div class="portable-note is-err" role="alert"><strong>${esc(t('pipe.portableFailed'))}</strong> ${esc(j.error || '')}</div>`;
+    } else if (status === 'completed') {
+      html = `<div class="portable-note is-ok" role="status"><strong>${esc(t('pipe.portableDone'))}</strong>
+        <div class="mono portable-path">${esc(j.outputDirectory || '')}</div>
+        ${j.zipPath ? `<div class="mono portable-path">${esc(j.zipPath)}</div>` : ''}
+        <small>${esc(t('pipe.portableDoneHint'))}</small></div>
+        ${j.warnings?.length ? portableSection('pipe.portableWarnings', j.warnings.length, portableWarningHtml(j.warnings), 'is-warn') : ''}`;
+    }
+    host.innerHTML = html;
+    const btns = [];
+    if (status === 'completed') {
+      btns.push(`<button type="button" class="btn btn-default" id="portableReveal">${esc(t('pipe.portableReveal'))}</button>`);
+      if (j.zipPath) btns.push(`<button type="button" class="btn btn-default" id="portableDownload">${esc(t('pipe.portableDownload'))}</button>`);
+      btns.push(`<button type="button" class="btn btn-primary" id="portableCloseBtn">${esc(t('pipe.portableClose'))}</button>`);
+    } else {
+      btns.push(`<button type="button" class="btn btn-default" id="portableCloseBtn">${esc(t('pipe.portableCancel'))}</button>`);
+      const cantExport = portable.exporting || portable.analyzing || !!portable.analyzeError || !portable.analysis;
+      btns.push(`<button type="button" class="btn btn-primary" id="portableExport" ${cantExport ? 'disabled' : ''}>${esc(t(status === 'failed' ? 'pipe.portableRetry' : 'pipe.portableExportBtn'))}</button>`);
+    }
+    foot.innerHTML = btns.join('');
+    foot.querySelector('#portableCloseBtn')?.addEventListener('click', closePortableModal);
+    foot.querySelector('#portableExport')?.addEventListener('click', startPortableExport);
+    foot.querySelector('#portableReveal')?.addEventListener('click', revealPortableOutput);
+    foot.querySelector('#portableDownload')?.addEventListener('click', downloadPortableZip);
+  }
+
+  async function startPortableExport() {
+    if (portable.exporting) return;
+    portable.exporting = true;
+    portable.job = null;
+    renderPortableModal();
+    try {
+      const out = (portable.outputDir || '').trim();
+      const res = await api('/api/pipelines/portable/export', {
+        method: 'POST',
+        body: portableBody({ ...(out ? { outputDirectory: out } : {}), createZip: portable.createZip })
+      });
+      portable.jobId = res.jobId;
+      pollPortableJob();
+    } catch (err) {
+      portable.exporting = false;
+      portable.job = { status: 'failed', error: err.message || String(err) };
+      renderPortableModal();
+    }
+  }
+
+  function pollPortableJob() {
+    stopPortablePolling();
+    const token = portable.pollToken;
+    const id = portable.jobId;
+    const tick = async () => {
+      if (token !== portable.pollToken) return;
+      try {
+        const j = await api(`/api/pipelines/portable/export/${encodeURIComponent(id)}`);
+        if (token !== portable.pollToken) return;
+        portable.job = j;
+        if (j.status === 'running') {
+          renderPortableProgress();
+          portable.pollTimer = setTimeout(tick, 500);
+          return;
+        }
+        portable.exporting = false;
+        renderPortableModal();
+      } catch (err) {
+        if (token !== portable.pollToken) return;
+        portable.exporting = false;
+        portable.job = { status: 'failed', error: err.message || String(err) };
+        renderPortableModal();
+      }
+    };
+    portable.pollTimer = setTimeout(tick, 300);
+  }
+
+  async function revealPortableOutput() {
+    try {
+      await api(`/api/pipelines/portable/export/${encodeURIComponent(portable.jobId)}/reveal`, { method: 'POST', body: '{}' });
+    } catch (err) { showToast(err.message || String(err), true); }
+  }
+
+  function downloadPortableZip() {
+    const a = document.createElement('a');
+    a.href = `/api/pipelines/portable/export/${encodeURIComponent(portable.jobId)}/download`;
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
   // Expose hooks globally for inline HTML handlers & app.js
   Object.assign(window, {
     undoPipelineEdit,
@@ -9511,6 +9965,7 @@ output_records = rows`
     onPipelineBrowserFilesPicked,
     clearPipelineBrowserFiles,
     onPreprocessEnabledChanged,
+    onPreprocessLlmEnabledChanged,
     applyPreprocessScriptTemplate,
     insertTemplateField,
     insertPreprocessVar,
@@ -9607,6 +10062,8 @@ output_records = rows`
     exportPipelineXlsx,
     exportPipelineJson,
     openPipelineAiModal,
+    openPortableExport,
+    closePortableModal,
     onPipelineProfileContextChanged: () => {
       pState.profileCache.clear();
       if (pState.initialized) {
@@ -9632,6 +10089,7 @@ output_records = rows`
       renderRecordTrail();
       updateStepSummaries();
       updateScheduleButton();
+      updatePortableButton();
       applyRunScopeUi();
     }
   });

@@ -382,6 +382,12 @@ public sealed class PipelineStore
         File.Move(tempPath, path, overwrite: true);
     }
 
+    /// <summary>保存時と同じ書式でパイプライン定義を JSON にする (ポータブル出力など、別の場所へ書き出す用途)。</summary>
+    public static string SerializeDefinition(PipelineDefinition pipeline) => JsonSerializer.Serialize(pipeline, JsonOptions);
+
+    /// <summary>パイプライン定義の独立した複製を返す。元のオブジェクトは変更しない。</summary>
+    public static PipelineDefinition CloneDefinition(PipelineDefinition pipeline) => DeepClone(pipeline);
+
     private static T DeepClone<T>(T value)
     {
         var json = JsonSerializer.Serialize(value, JsonOptions);

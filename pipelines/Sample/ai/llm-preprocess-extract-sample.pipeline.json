@@ -1,0 +1,83 @@
+{
+  "id": "llm-preprocess-extract-sample",
+  "name": "LLM 前処理で非構造化テキストを構造化抽出して判定 (サンプル)",
+  "description": "書式がバラバラな問い合わせメール本文から、STEP 2 の LLM 構造化抽出 (preprocess.llm + outputSchema) で区分・緊急度・要約を JSON 項目として抜き出し、STEP 3 の問い合わせ振り分けプロファイルへ渡すサンプル。Mock モードではエンジンを呼ばず mockOutput / outputSchema から仮データを作る。",
+  "profileKey": "Sample/customer-ops/inquiry-routing-ja",
+  "input": {
+    "sourceType": "script",
+    "folderPath": "",
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "powershell",
+    "script": "@(\n    [PSCustomObject]@{\n        source = 'mail-01.txt'\n        id = 'INQ-101'\n        content = 'お世話になっております。株式会社テストの佐藤です。今朝9時頃から本番環境のログイン画面が500エラーになり、全社50名が業務停止しています。至急復旧状況をご連絡ください。'\n    },\n    [PSCustomObject]@{\n        source = 'mail-02.txt'\n        id = 'INQ-102'\n        content = '経理部の高橋です。先月分のご請求書(INV-2026-08)の金額が契約書と2万円ほどずれているように見えます。月末の振込締切が来週金曜なので、それまでに内訳を確認したいです。'\n    },\n    [PSCustomObject]@{\n        source = 'mail-03.txt'\n        id = 'INQ-103'\n        content = 'いつも利用しています。土日のサポート窓口の営業時間を教えていただけますか？急ぎではありません。'\n    },\n    [PSCustomObject]@{\n        source = 'mail-04.txt'\n        id = 'INQ-104'\n        content = '新入社員が2名入社したため、管理画面のアカウント追加と閲覧権限の付与をお願いしたいです。来月1日から使えれば問題ありません。'\n    }\n)",
+    "timeoutSec": 60,
+    "llm": {
+      "enabled": true,
+      "engine": "claude",
+      "model": "haiku",
+      "concurrency": 2,
+      "timeoutSec": 90,
+      "prompt": "次の問い合わせメール本文から、判定に必要な項目を抽出して JSON で返してください。本文に書かれていない推測は入れないでください。\n\n件名/ID: {{id}}\n本文:\n{{content}}",
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "topic",
+          "urgencyHint",
+          "impactScope",
+          "summary"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "topic": {
+            "type": "string",
+            "enum": [
+              "billing",
+              "technical",
+              "account",
+              "general"
+            ],
+            "description": "問い合わせの主テーマ"
+          },
+          "urgencyHint": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "description": "本文から読み取れる緊急度"
+          },
+          "impactScope": {
+            "type": "string",
+            "description": "業務影響や期限の要点 (なければ「特になし」)"
+          },
+          "summary": {
+            "type": "string",
+            "description": "問い合わせ内容の 1 文要約 (日本語)"
+          }
+        }
+      },
+      "mockOutput": "{\"topic\": \"technical\", \"urgencyHint\": \"medium\", \"impactScope\": \"{{id}} の本文を確認\", \"summary\": \"[mock] {{id}} の問い合わせ要約\"}",
+      "note": "STEP 2 で非構造化テキストを構造化 JSON に変換する例。outputSchema の各プロパティ (topic, urgencyHint, impactScope, summary) がレコードの項目になり、下の contextTemplate や branches[] からそのまま参照できる。"
+    },
+    "contextKind": "text",
+    "contextTemplate": "問い合わせID: {{id}}\n抽出テーマ: {{topic}}\n緊急度ヒント: {{urgencyHint}}\n影響・期限: {{impactScope}}\n要約: {{summary}}\n\n原文:\n{{content}}"
+  },
+  "postActions": [],
+  "stepNotes": {
+    "preprocess": "スクリプトでメール本文を読み込んだあと、LLM 構造化抽出で topic / urgencyHint / impactScope / summary を抜き出し、原文と合わせて STEP 3 に渡す。Mock モードでもそのままプレビュー確認できる。"
+  },
+  "tableConfig": {
+    "hiddenColumns": [],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}
