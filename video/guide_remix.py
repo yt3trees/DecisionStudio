@@ -142,7 +142,7 @@ out vec4 frag;
 uniform int mode;
 uniform sampler2D img;
 uniform vec4 box, tint, crop, focus, params;
-uniform vec3 clock;
+uniform vec4 clock;
 uniform vec3 accent;
 float sd(vec2 p,vec2 h,float r){
  vec2 v=abs(p)-h+r;
@@ -166,7 +166,10 @@ void main(){
      float y=q.y-.5-.41*cos(q.x*3.7+t*.45+j*.052)-.12*sin(q.x*7.-t*.83+j*.13)-j*.015;
      float ray=exp(-abs(y)*300.)+.34*exp(-abs(y)*37.);
      float a=fract(.45*t-q.x*.86+j*.074);
-     col+=mix(vec3(.08,.27,.97),accent,.44)*ray*(.028+.25*hero)*(.4+.9*pow(a,6.));
+     float highlight=pow(a,6.);
+     // Feather each travelling highlight before its phase wraps behind the end title.
+     highlight*=1.-clock.w*smoothstep(.91,1.,a);
+     col+=mix(vec3(.08,.27,.97),accent,.44)*ray*(.028+.25*hero)*(.4+.9*highlight);
    }
    float row=floor(p.y/6.);
    float seed=hash(vec2(row,2.5));
@@ -632,10 +635,6 @@ class Stage:
         self.b=b=float(np.interp(t,times,beats))
         # Let the final attack decay once, without rolling over to a new beat.
         self.kick=math.exp(-6*(b%1 if b<FINAL_HIT else b-FINAL_HIT))
-        # Ease the travelling lights and ribbons to rest as the logo settles.
-        stop=seconds(FINAL_HIT)
-        remaining=clamp(stop-t)
-        background_time=t if t<stop-1 else stop-.5-.5*remaining**2
         j=max(i for i,(st,_) in enumerate(CH) if st<=b)
         c=P if j in (3,4,6) else C
         if 56<=b<64 or 140<=b<156:c=R
@@ -644,7 +643,8 @@ class Stage:
         if 240<=b<248:c=P
         self.color=c
         self.prog['accent']=rgb(c)
-        self.prog['clock']=(background_time,self.kick,float(b<16 or b>=308))
+        # Ribbon motion follows elapsed time even after the last kick has decayed.
+        self.prog['clock']=(t,self.kick,float(b<16 or b>=308),float(b>=308))
         self.draw(0,960,540,1920,1080)
         if 0<j<10:self.header(j,c)
         if b<16:self.opening()
