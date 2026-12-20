@@ -25,6 +25,7 @@ const state = {
   playAbort: null,
   meta: null,
   view: 'profile',        // profile | pipeline | history
+  sidebarSearch: { profile: '', pipeline: '' },
   sidebarList: 'profile', // which list the sidebar shows: profile | pipeline
   profileEmpty: false,
   profileMode: 'try',     // try | editor | tests | history | json
@@ -1186,7 +1187,12 @@ function syncHash(replace = false) {
 function showView(view) {
   const changed = state.view !== view;
   state.view = view;
-  if (view !== 'history') state.sidebarList = view;
+  if (view !== 'history' && view !== state.sidebarList) {
+    const search = document.getElementById('treeFilterInput');
+    state.sidebarSearch[state.sidebarList] = search.value;
+    state.sidebarList = view;
+    search.value = state.sidebarSearch[view];
+  }
   showEmptyState(state.profileEmpty);
   document.getElementById('pipelineWorkspace')?.classList.toggle('hidden', view !== 'pipeline');
   document.getElementById('historyWorkspace')?.classList.toggle('hidden', view !== 'history');
@@ -1208,6 +1214,7 @@ function showView(view) {
 
 function renderSidebarChrome() {
   const list = state.sidebarList;
+  document.getElementById('profileUsage').classList.toggle('hidden', list !== 'profile');
   document.querySelectorAll('[data-view-tab]').forEach(btn => {
     const on = btn.dataset.viewTab === list;
     btn.classList.toggle('active', on);
@@ -1283,11 +1290,26 @@ window.onPipelineSelectionChanged = () => {
   window.renderChatContext?.();
 };
 
+async function openProfileFromPipeline(profileKey, pipelineKey) {
+  if (!await navigateTo('profile', profileKey)) return;
+  state.pipelineOrigin = { key: pipelineKey, profileKey: state.selectedKey };
+  renderProfilePipelines();
+  switchMode('editor');
+  window.renderChatContext?.();
+}
+
 function renderProfilePipelines() {
   const el = document.getElementById('profilePipelinesList');
   if (!el) return;
   const docs = state.selectedKey ? (window.pipelinesUsingProfile?.(state.selectedKey) || []) : [];
-  el.innerHTML = docs.length
+  const back = document.getElementById('pipelineOrigin');
+  const origin = state.pipelineOrigin;
+  const source = origin?.profileKey === state.selectedKey && docs.find(d => d.pipelineKey === origin?.key);
+  if (!source) state.pipelineOrigin = null;
+  back.classList.toggle('hidden', !source);
+  back.textContent = source ? '← ' + (source.pipeline.name || source.pipelineKey) : '';
+  back.title = source ? source.pipelineKey : '';
+  el.innerHTML = !window.pipelineUsageKnown?.() ? esc(t('usage.unknown')) : docs.length
     ? docs.map(doc => `<button class="link-btn" type="button" onclick="navigateTo('pipeline', '${jsAttr(esc(doc.pipelineKey))}')">${esc(doc.pipeline?.name || doc.pipelineKey)} ↗</button>`).join('')
     : `<span class="muted small">${esc(t('meta.pipelinesNone'))}</span>`;
 }
@@ -1331,7 +1353,18 @@ function recordSuiteStatus(key, res) {
 function renderTree() {
   const filter = (document.getElementById('treeFilterInput').value || '').trim().toLowerCase();
   const container = document.getElementById('folderTree');
-  container.innerHTML = renderTreeNodes(state.tree, 0, filter) ||
+  const usage = document.getElementById('profileUsage');
+  usage.disabled = !window.pipelineUsageKnown?.();
+  const mode = usage.disabled ? 'all' : usage.value;
+  function filterUsage(nodes) {
+    return nodes.flatMap(node => {
+      if (node.kind !== 'folder') return Boolean(pipelinesUsingProfile(node.path).length) === (mode === 'used') ? [node] : [];
+      const children = filterUsage(node.children || []);
+      return children.length ? [{ ...node, children }] : [];
+    });
+  }
+  const nodes = mode === 'all' ? state.tree : filterUsage(state.tree);
+  container.innerHTML = renderTreeNodes(nodes, 0, filter) ||
     `<div class="muted small" style="padding:14px;">${esc(t('tree.noMatch'))}</div>`;
 }
 
@@ -1342,6 +1375,13 @@ function nodeMatchesFilter(node, filter) {
     return (node.children || []).some(c => nodeMatchesFilter(c, filter));
   }
   return false;
+}
+
+function usageBadge(key) {
+  if (!window.pipelineUsageKnown?.()) return '';
+  const docs = pipelinesUsingProfile(key);
+  const label = docs.length ? t('usage.count', { count: docs.length }) : t('usage.unused');
+  return `<span class="tree-meta tree-usage" title="${esc(docs.map(d => d.pipelineKey).join('\n') || label)}">${docs.length ? esc(label) : esc(t('usage.shortUnused'))}</span>`;
 }
 
 function renderTreeNodes(nodes, depth, filter) {
@@ -1378,6 +1418,7 @@ function renderTreeNodes(nodes, depth, filter) {
              onclick="selectProfile('${jsAttr(safePath)}')">
           <span class="tree-icon tree-icon-profile" aria-hidden="true">${TREE_ICONS.profile}</span>
           <span class="tree-label" title="${esc(node.name)}&#10;${esc(node.path)}">${esc(node.name)}</span>
+          ${usageBadge(node.path)}
           ${renderTreeTestBadge(node)}
           <span class="tree-row-actions" onclick="event.stopPropagation()">
             <button class="tree-mini-btn" title="${esc(t('common.duplicate'))}" aria-label="${esc(t('common.duplicate'))}" onclick="openDuplicateProfileModal('${jsAttr(safePath)}')">${TREE_ICONS.copy}</button>
@@ -1799,7 +1840,6 @@ async function selectProfile(key, opts = {}) {
     renderFlowDiagram();
     renderExecutionSummary();
     window.onPipelineProfileContextChanged?.();
-    renderProfilePipelines();
     if (state.view === 'profile' && state.profileMode === 'history') mountHistory('profile');
     if (!opts.keepView) showView('profile');
     if (state.view === 'profile') syncHash(Boolean(opts.keepView));
@@ -1812,6 +1852,7 @@ async function selectProfile(key, opts = {}) {
 }
 
 function renderProfileHeader() {
+  renderProfilePipelines();
   if (!state.doc) return;
   const p = state.doc.profile;
   document.getElementById('profileTitle').textContent = p.name || p.id;

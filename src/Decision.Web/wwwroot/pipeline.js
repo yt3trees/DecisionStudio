@@ -154,6 +154,7 @@ output_records = rows`
     expandedPostActions: new Set(),
     folders: [],
     expandedFolders: loadExpandedPipelineFolders(),
+    expandedPipelines: loadExpandedPipelines(),
     newDraftFolder: '',
     runScope: localStorage.getItem('ds.pipeRunScope') || 'post',
     view: localStorage.getItem('ds.pipeView') === 'outline' ? 'outline' : 'canvas',
@@ -191,6 +192,21 @@ output_records = rows`
   function saveExpandedPipelineFolders() {
     try {
       localStorage.setItem('ds.pipeExpandedFolders', JSON.stringify([...(pState.expandedFolders || [])]));
+    } catch { /* ignore */ }
+  }
+
+  function loadExpandedPipelines() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('ds.pipeExpandedPipelines') || '[]');
+      return new Set(Array.isArray(raw) ? raw : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function saveExpandedPipelines() {
+    try {
+      localStorage.setItem('ds.pipeExpandedPipelines', JSON.stringify([...(pState.expandedPipelines || [])]));
     } catch { /* ignore */ }
   }
 
@@ -273,12 +289,12 @@ output_records = rows`
 
   async function loadPipelinesList() {
     const [pipelines, folders] = await Promise.all([
-      api('/api/pipelines').catch(() => []),
+      api('/api/pipelines').catch(() => null),
       api('/api/pipeline-folders').catch(() => [])
     ]);
     pState.pipelines = pipelines || [];
     pState.folders = folders || [];
-    pState.listLoaded = true;
+    pState.listLoaded = pipelines !== null;
     renderPipelineSelect();
   }
 
@@ -323,7 +339,12 @@ output_records = rows`
 
   function openPipelineProfile(explicitKey = '') {
     const key = explicitKey || document.getElementById('pipeProfileSelect')?.value || pState.pipeline.profileKey;
-    if (key && typeof navigateTo === 'function') navigateTo('profile', key);
+    if (!key) return;
+    if (pState.currentKey) {
+      openProfileFromPipeline(key, pState.currentKey);
+    } else if (typeof navigateTo === 'function') {
+      navigateTo('profile', key);
+    }
   }
 
   function walkAllPostActions(actions, fn, parent = null) {
@@ -415,22 +436,85 @@ output_records = rows`
     return list && idx >= 0 ? list[idx] || null : null;
   }
 
-  function pipelinesUsingProfile(profileKey) {
-    return pState.pipelines.filter(doc => {
-      const p = doc.pipeline || {};
-      if (p.profileKey === profileKey) return true;
-      let used = false;
-      for (const b of p.branches || []) {
-        if (b.profileKey === profileKey) used = true;
-        walkAllPostActions(b.postActions || [], a => {
-          if (a.targetProfileKey === profileKey) used = true;
+  function extractPipelineProfiles(doc) {
+    const p = doc?.pipeline || {};
+    const byKey = new Map();
+    const add = (key, role, detail = '') => {
+      if (!key) return;
+      const resolved = profileNodes.get(key.toLowerCase())?.path || key;
+      if (!byKey.has(resolved)) byKey.set(resolved, { key: resolved, role, detail });
+    };
+    const hasBranches = Array.isArray(p.branches) && p.branches.length > 0;
+    if (hasBranches) {
+      for (const b of p.branches) {
+        if (b?.profileKey) add(b.profileKey, 'branch', b.label || b.id || '');
+        walkAllPostActions(b?.postActions || [], a => {
+          if (a?.actionType?.toLowerCase() === 'profile' && a.targetProfileKey) add(a.targetProfileKey, 'chain', a.label || a.id || '');
         });
       }
-      walkAllPostActions(p.postActions || [], a => {
-        if (a.targetProfileKey === profileKey) used = true;
-      });
-      return used;
+    } else if (p.profileKey) {
+      add(p.profileKey, 'main', '');
+    }
+    walkAllPostActions(p.postActions || [], a => {
+      if (a?.actionType?.toLowerCase() === 'profile' && a.targetProfileKey) add(a.targetProfileKey, 'chain', a.label || a.id || '');
     });
+    return [...byKey.values()];
+  }
+
+  // API updates replace the array. Build both directions once per saved snapshot.
+  let indexedPipelines, indexedTree;
+  const profileNodes = new Map();
+  const profileUsers = new Map();
+  const pipelineProfiles = new Map();
+  function indexReferences() {
+    if (indexedPipelines === pState.pipelines && indexedTree === state.tree) return;
+    indexedTree = state.tree;
+    profileNodes.clear();
+    const aliases = new Map();
+    function visit(nodes) {
+      for (const node of nodes) {
+        if (node.kind === 'folder') visit(node.children || []);
+        else {
+          profileNodes.set(node.path.toLowerCase(), node);
+          // The engine also accepts a short profile id or file name.
+          for (const id of [node.profileId, node.path.split('/').pop()]) {
+            if (id && !aliases.has(id.toLowerCase())) aliases.set(id.toLowerCase(), node);
+          }
+        }
+      }
+    }
+    visit(indexedTree);
+    for (const [id, node] of aliases) if (!profileNodes.has(id)) profileNodes.set(id, node);
+    indexedPipelines = pState.pipelines;
+    profileUsers.clear();
+    pipelineProfiles.clear();
+    for (const doc of indexedPipelines) {
+      const refs = extractPipelineProfiles(doc);
+      pipelineProfiles.set(doc, refs);
+      for (const { key } of refs) {
+        if (!profileUsers.has(key)) profileUsers.set(key, []);
+        profileUsers.get(key).push(doc);
+      }
+    }
+  }
+
+  function pipelinesUsingProfile(profileKey) {
+    indexReferences();
+    return profileUsers.get(profileKey) || [];
+  }
+
+  function profileRefMatches(ref, filter) {
+    if (!filter) return true;
+    if (ref.key.toLowerCase().includes(filter)) return true;
+    const prof = profileNodes.get(ref.key.toLowerCase());
+    return !!(prof?.name && prof.name.toLowerCase().includes(filter));
+  }
+
+  function togglePipelineProfiles(path) {
+    if (pState.expandedPipelines.has(path)) pState.expandedPipelines.delete(path);
+    else pState.expandedPipelines.add(path);
+    saveExpandedPipelines();
+    renderPipelineTree();
   }
 
   const PIPELINE_TREE_ICON = '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="4.5" height="4" rx="1"></rect><rect x="8" y="8" width="4.5" height="4" rx="1"></rect><rect x="13" y="12" width="4.5" height="4" rx="1"></rect><path d="M7 6h2.5v2M12.5 10H15v2"></path></svg>';
@@ -464,7 +548,8 @@ output_records = rows`
   function pipelineNodeMatches(node, filter) {
     if (!filter) return true;
     if (node.name.toLowerCase().includes(filter) || node.path.toLowerCase().includes(filter)) return true;
-    return node.kind === 'folder' && node.children.some(c => pipelineNodeMatches(c, filter));
+    if (node.kind === 'folder') return node.children.some(c => pipelineNodeMatches(c, filter));
+    return pipelineProfiles.get(node.doc).some(r => profileRefMatches(r, filter));
   }
 
   function isPipelineFolderExpanded(path) {
@@ -512,22 +597,62 @@ output_records = rows`
       } else {
         const selected = onView && node.path === pState.currentKey;
         const sched = node.doc?.pipeline?.schedule?.enabled;
-        html += `<div class="tree-item ${selected ? 'selected' : ''}" role="treeitem" style="padding-left:${indent + 12}px;" onclick="navigateTo('pipeline', '${jsAttr(safePath)}')">
+        const refs = pipelineProfiles.get(node.doc);
+        const hasRefs = refs.length > 0;
+        const refFilterHit = filter && refs.some(r => profileRefMatches(r, filter));
+        const expanded = hasRefs && (refFilterHit || pState.expandedPipelines.has(node.path));
+        const caretHtml = hasRefs
+          ? `<button type="button" class="tree-caret tree-caret-btn ${expanded ? 'is-open' : ''}" title="${esc(t('pipe.toggleProfiles'))}" aria-label="${esc(t('pipe.toggleProfiles'))}" aria-expanded="${expanded}" onclick="event.stopPropagation(); togglePipelineProfiles('${jsAttr(safePath)}')">${icons.chevron || ''}</button>`
+          : `<span class="tree-caret-spacer" aria-hidden="true"></span>`;
+        const refBadge = hasRefs
+          ? `<span class="tree-meta tree-ref-count" title="${esc(t('pipe.refProfilesCount', { count: refs.length }))}">${icons.profile || ''}${refs.length}</span>`
+          : '';
+        html += `<div class="tree-item ${selected ? 'selected' : ''}" role="treeitem" style="padding-left:${indent}px;" onclick="navigateTo('pipeline', '${jsAttr(safePath)}')">
+            ${caretHtml}
             <span class="tree-icon" aria-hidden="true">${PIPELINE_TREE_ICON}</span>
             <span class="tree-label" title="${esc(node.name)}&#10;${safePath}">${esc(node.name)}</span>
             ${sched ? `<span class="tree-meta" title="${esc(t('pipe.schedOnTitle'))}">⏱</span>` : ''}
+            ${refBadge}
             <span class="tree-row-actions" onclick="event.stopPropagation()">
               <button class="tree-mini-btn" title="${esc(t('common.duplicate'))}" aria-label="${esc(t('common.duplicate'))}" onclick="openTransferProfileModal('duplicate', '${jsAttr(safePath)}', 'pipeline')">${icons.copy || ''}</button>
               <button class="tree-mini-btn" title="${esc(t('tree.move'))}" aria-label="${esc(t('tree.move'))}" onclick="openTransferProfileModal('move', '${jsAttr(safePath)}', 'pipeline')">${icons.move || ''}</button>
               <button class="tree-mini-btn" title="${esc(t('common.delete'))}" aria-label="${esc(t('common.delete'))}" onclick="confirmDeletePipelineKey('${jsAttr(safePath)}')">${icons.trash || ''}</button>
             </span>
           </div>`;
+        if (expanded) {
+          const childIndent = indent + 24;
+          for (const ref of refs) {
+            if (refFilterHit && !profileRefMatches(ref, filter)) continue;
+            const profNode = profileNodes.get(ref.key.toLowerCase());
+            const profName = profNode?.name || ref.key;
+            const missing = !profNode;
+            const profSelected = state?.view === 'profile' && state?.selectedKey === ref.key && state?.pipelineOrigin?.key === node.path;
+            const roleKey = ref.role === 'branch' ? 'pipe.roleBranch' : ref.role === 'chain' ? 'pipe.roleChain' : 'pipe.roleMain';
+            const showRole = refs.length > 1 || ref.role !== 'main';
+            const roleTag = missing
+              ? `<span class="tree-meta tree-ref-missing">${esc(t('pipe.profileMissing'))}</span>`
+              : (showRole ? `<span class="tree-meta tree-ref-role">${esc(t(roleKey))}</span>` : '');
+            const safeProfKey = esc(ref.key);
+            const clickAttr = missing
+              ? ''
+              : `onclick="openProfileFromPipeline('${jsAttr(safeProfKey)}', '${jsAttr(safePath)}')"`;
+            const titleText = missing
+              ? `${ref.key}\n${t('pipe.profileMissing')}`
+              : `${profName}\n${ref.key}${ref.detail ? `\n(${ref.detail})` : ''}`;
+            html += `<div class="tree-item tree-child-profile ${profSelected ? 'selected' : ''} ${missing ? 'is-missing' : ''}" role="treeitem" style="padding-left:${childIndent}px;" ${clickAttr}>
+                <span class="tree-icon tree-icon-profile" aria-hidden="true">${icons.profile || ''}</span>
+                <span class="tree-label" title="${esc(titleText)}">${esc(profName)}</span>
+                ${roleTag}
+              </div>`;
+          }
+        }
       }
     }
     return html;
   }
 
   function renderPipelineTree() {
+    indexReferences();
     const el = document.getElementById('pipelineTree');
     if (!el) return;
     const filter = (document.getElementById('treeFilterInput')?.value || '').trim().toLowerCase();
@@ -9937,6 +10062,8 @@ output_records = rows`
     renderPipelineTree,
     newPipelineFromSidebar,
     togglePipelineFolder,
+    togglePipelineProfiles,
+    pipelineUsageKnown: () => pState.listLoaded,
     collectPipelineFolderPaths,
     submitPipelineFolderChange,
     deletePipelineFolder,

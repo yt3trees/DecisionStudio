@@ -1788,6 +1788,44 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 @media (max-width: 960px) { .sidebar-resizer { display: none; } }
 
 .tree-caret { width: 12px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+#profileUsage {
+  appearance: none;
+  flex: none;
+  width: 100%;
+  padding: 5px 28px 5px 31px;
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='%23888888' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M3 5h14M6 10h8M9 15h2'/%3E%3C/svg%3E") 8px center / 16px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23888888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") right 8px center / 14px no-repeat
+    var(--bg-subtle);
+  cursor: pointer;
+}
+#profileUsage:enabled:hover, #profileUsage:has(option:checked:not([value="all"])) {
+  border-color: var(--border-strong);
+  color: var(--fg-default);
+}
+#profileUsage:focus-visible {
+  outline: 2px solid var(--fg-muted);
+  outline-offset: 1px;
+}
+#profileUsage:disabled { cursor: default; opacity: 0.6; }
+@media (forced-colors: active) {
+  #profileUsage { appearance: auto; background: none; padding-inline: 8px; }
+}
+#pipelineOrigin { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-caret-btn { padding: 0; height: 24px; border: 0; background: transparent; cursor: pointer; }
+.tree-caret-btn:hover { color: var(--fg-default); }
+.tree-caret-spacer { flex: 0 0 12px; }
+.tree-ref-count, .tree-usage, .tree-ref-role, .tree-ref-missing { flex: none; display: inline-flex; align-items: center; gap: 3px; }
+.tree-ref-count svg { width: 11px; height: 11px; }
+.tree-item.tree-child-profile:hover .tree-meta { display: inline-flex; }
+.tree-child-profile.is-missing { cursor: default; }
+.tree-child-profile .tree-ref-missing { color: var(--danger, #c45842); }
 .tree-caret svg { display: block; transition: transform 0.15s; }
 .tree-caret.is-open svg { transform: rotate(90deg); }
 .tree-icon { display: inline-flex; align-items: center; color: var(--fg-subtle); }
@@ -2589,7 +2627,6 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
 /* History panel: shared by the profile's History mode and the full-width history view */
 .history-host .history-panel { display: flex; flex-direction: column; gap: 8px; }
 .history-host .history-body { padding: 0; max-height: none; overflow: visible; }
-.history-host .history-table th { top: calc(var(--page-head-h, 0px) - 1px); }
 #historyHostProfile .history-panel { background: var(--bg-elevated); border: 1px solid var(--border-muted); border-radius: var(--radius-panel); padding: 12px; }
 .history-panel.is-profile-scope #historyProfileFilter { display: none; }
 .history-workspace .history-host { padding: 12px; }

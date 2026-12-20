@@ -12,6 +12,8 @@ public sealed class ChatEditorContext
     [JsonPropertyName("view")] public string? View { get; set; }
     [JsonPropertyName("profileTab")] public string? ProfileTab { get; set; }
     [JsonPropertyName("selectedKey")] public string? SelectedKey { get; set; }
+    [JsonPropertyName("originPipelineKey")] public string? OriginPipelineKey { get; set; }
+    [JsonPropertyName("referencingPipelines")] public string[]? ReferencingPipelines { get; set; }
     [JsonPropertyName("dirty")] public bool Dirty { get; set; }
     [JsonPropertyName("profile")] public JsonElement? Profile { get; set; }
     [JsonPropertyName("testSuite")] public JsonElement? TestSuite { get; set; }
@@ -433,6 +435,10 @@ public sealed class ChatService
             if (editor?.SelectedKey is { Length: > 0 } key)
             {
                 sb.AppendLine($"Selected profile: {key}");
+                if (editor.OriginPipelineKey is { Length: > 0 } origin)
+                    sb.AppendLine($"Opened from pipeline: {origin}");
+                if (editor.ReferencingPipelines is { } refs)
+                    sb.AppendLine($"Saved pipelines referencing this profile ({refs.Length}): {JsonSerializer.Serialize(refs)}");
                 if (editor.Dirty && editor.Profile is not null)
                 {
                     sb.AppendLine("The user has UNSAVED edits. Use this draft (not the saved file) as the base for any change:");
@@ -518,6 +524,9 @@ public sealed class ChatService
           concurrency (records judged at once), postActions, tableConfig, and schedule).
 
         # How the app works with you
+        - When editing a profile opened from a pipeline, use get_decision_pipeline for its context.
+          Check list_decision_pipelines (referencedProfileKeys) for shared impact. Use propose_decision_profile
+          for profile edits and propose_decision_pipeline for reference changes. Unused means no saved pipeline references.
         - Each user message starts with a [Screen] block showing the active screen, open tab/node, selected
           profile or pipeline, and any unsaved draft. "this" / "current" refers to what is active on screen.
           When an unsaved draft is present, always base your changes on it.

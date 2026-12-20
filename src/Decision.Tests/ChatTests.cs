@@ -160,6 +160,9 @@ public sealed class ChatTests : IDisposable
 
         // Chat proposals accept drafts with memos (the GUI applies the draft as sent).
         var host = CreateHost(chatMode: true);
+        var list = await SendAsync(host, Call("list_decision_pipelines", new { }));
+        var listed = JsonDocument.Parse(list.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!).RootElement;
+        Assert.Equal("memo/memo", Assert.Single(listed[0].GetProperty("referencedProfileKeys").EnumerateArray()).GetString());
         var draft = JsonSerializer.SerializeToNode(DraftProfile())!.AsObject();
         draft["questions"]![0]!["note"] = "memo for people";
         var propose = await SendAsync(host, Call("propose_decision_profile", new { profileKey = "risk/memo-draft", profile = draft, testSuite = DraftSuite(), summary = "memo" }));
@@ -592,12 +595,26 @@ public sealed class ChatTests : IDisposable
         var guide = await SendAsync(host, Call("get_authoring_guide", new { }));
         var text = guide.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
 
+        Assert.Contains("referencedProfileKeys", text);
         Assert.Contains("uncertainty", text);
         Assert.Contains("inputValue", text);
         Assert.Contains("deterministicFirst", text);
         Assert.Contains("escalation", text);
         Assert.Contains("mockEscalationAnswers", text);
         Assert.Contains("decisionEngines", text);
+    }
+
+    [Fact]
+    public void Prompt_IncludesPipelineOriginAndSharedUsage()
+    {
+        var prompt = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "impact?",
+            Editor = new ChatEditorContext { SelectedKey = "x", OriginPipelineKey = "a", ReferencingPipelines = ["a", "b"] }
+        });
+        Assert.Contains("Opened from pipeline: a", prompt);
+        Assert.Contains("referencing this profile (2): [\"a\",\"b\"]", prompt);
+        Assert.Contains("referencedProfileKeys", ChatService.BuildSystemPrompt());
     }
 
     [Fact]

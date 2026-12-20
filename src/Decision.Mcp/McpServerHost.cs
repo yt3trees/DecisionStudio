@@ -1133,6 +1133,7 @@ public sealed class McpServerHost
                     libraries = "A script that needs a PowerShell module (ImportExcel for Import-Excel / Open-ExcelPackage) or a Python package (openpyxl, pandas) only runs where it is installed. check_script_dependencies reports what is missing; the GUI script editor shows a libraries bar with an Install button (Install-Module -Scope CurrentUser / python -m pip install). Excel COM needs Excel itself but no module.",
                     concurrency = $"Optional top-level integer: how many records the decision step (and chained profiles) judge at the same time. Omit for the default ({PipelineConcurrency.Default}); clamped to 1..{PipelineConcurrency.Max}. Raise it for large batches on fast decision models such as Jev; lower it when the decision API returns rateLimited errors. Records stay in input order in the saved run."
                 },
+                referencedProfileKeys = "list_decision_pipelines returns distinct saved profile references from the main decision or branches and nested profile post-actions. Unused in the sidebar means no saved pipeline references, regardless of CLI or MCP use.",
                 samplePipeline = new
                 {
                     id = "design-review",
@@ -1687,6 +1688,29 @@ public sealed class McpServerHost
         return BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: false);
     }
 
+    private static IEnumerable<string> ProfileReferences(PipelineDefinition pipeline)
+    {
+        static IEnumerable<string> Chained(IEnumerable<PipelinePostActionDef> actions)
+        {
+            foreach (var action in actions)
+            {
+                if (string.Equals(action.ActionType, "profile", StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(action.TargetProfileKey))
+                    yield return action.TargetProfileKey;
+                foreach (var key in Chained(action.PostActions ?? [])) yield return key;
+            }
+        }
+
+        if (!pipeline.HasBranches && !string.IsNullOrWhiteSpace(pipeline.ProfileKey))
+            yield return pipeline.ProfileKey;
+        foreach (var branch in pipeline.Branches ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(branch.ProfileKey)) yield return branch.ProfileKey;
+            foreach (var key in Chained(branch.PostActions)) yield return key;
+        }
+        foreach (var key in Chained(pipeline.PostActions)) yield return key;
+    }
+
     private string HandleListPipelines(JsonNode? id)
     {
         var payload = _pipelineStore.ListAllPipelines().Select(d => new
@@ -1696,6 +1720,7 @@ public sealed class McpServerHost
             name = d.Pipeline.Name,
             description = d.Pipeline.Description,
             profileKey = d.Pipeline.ProfileKey,
+            referencedProfileKeys = ProfileReferences(d.Pipeline).Distinct(),
             hasBranches = d.Pipeline.HasBranches,
             branchCount = d.Pipeline.Branches?.Count ?? 0,
             sourceType = d.Pipeline.Input.SourceType,

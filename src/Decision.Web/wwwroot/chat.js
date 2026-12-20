@@ -164,6 +164,7 @@ function renderChatContext() {
   const el = chatEl('chatContext');
   if (!el) return;
   renderChatContextBase(el);
+  if (state.view === 'profile' && state.pipelineOrigin) el.textContent += ' ← ' + state.pipelineOrigin.key;
   const n = chat.attachments.filter(a => a.path).length;
   if (n) el.textContent += ' · ' + t('chat.contextAttachments', { count: n });
 }
@@ -532,6 +533,9 @@ function editorContext() {
     view: state.view || 'profile',
     profileTab: state.profileMode || 'try',
     selectedKey: state.doc ? state.selectedKey : null,
+    originPipelineKey: state.view === 'profile' ? state.pipelineOrigin?.key : undefined,
+    referencingPipelines: state.view === 'profile' && state.doc && window.pipelineUsageKnown?.()
+      ? pipelinesUsingProfile(state.selectedKey).map(d => d.pipelineKey) : undefined,
     dirty: !!(state.doc && state.dirty),
     profile: state.doc && state.dirty ? state.doc.profile : undefined,
     testSuite: state.doc && state.dirty ? state.doc.testSuite : undefined,

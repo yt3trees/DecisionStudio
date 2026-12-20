@@ -35,6 +35,32 @@ public sealed class PipelineTests(BrowserFixture fixture)
             .ToArray();
 
     [UiFact]
+    public async Task ChainedProfile_OpensInEditorAndReturnsToSource()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        const string key = "Sample/pr-to-security-chain-sample";
+        const string profile = "Sample/security/agent-safety-gate-ja";
+        var usage = s.Page.Locator("#profileUsage");
+        await usage.SelectOptionAsync("unused");
+        var row = s.Page.Locator($"#folderTree .tree-label[title$='{profile}']");
+        await Expect(row).ToHaveCountAsync(0);
+        await usage.SelectOptionAsync("used");
+        await Expect(row).ToBeVisibleAsync();
+        await OpenPipelineViewAsync(s);
+        await s.Page.Locator("#treeFilterInput").FillAsync(key);
+        await TreePipeline(s.Page, key).Locator(".tree-caret-btn").ClickAsync();
+        await Expect(s.Page.Locator(".tree-child-profile")).ToHaveCountAsync(3);
+        await s.Page.Locator($".tree-child-profile .tree-label[title*='{profile}']").ClickAsync();
+        await Expect(s.Page.Locator("#pipelineOrigin")).ToBeVisibleAsync();
+        Assert.Equal("editor", await s.EvalAsync<string>("state.profileMode"));
+        Assert.Equal(key, await s.EvalAsync<string>("editorContext().originPipelineKey"));
+        await s.Page.Locator("#pipelineOrigin").ClickAsync();
+        await s.Page.WaitForFunctionAsync("k => window.kitPipeline.state.currentKey === k", key);
+        await Expect(TreePipeline(s.Page, key)).ToHaveClassAsync(new Regex("selected"));
+    }
+
+    [UiFact]
     public async Task EverySamplePipeline_OpensWithoutErrorsAndStaysClean()
     {
         await using var s = await AppSession.StartAsync(fixture);
