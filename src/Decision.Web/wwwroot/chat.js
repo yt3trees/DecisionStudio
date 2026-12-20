@@ -31,6 +31,8 @@ const CHAT_PREF = {
 const chatEl = id => document.getElementById(id);
 
 function toggleChat(force) {
+  const modal = getTopOpenModal();
+  if (modal && !modal.hasAttribute('data-chat-modal') && force !== false) return;
   chat.open = typeof force === 'boolean' ? force : !chat.open;
   chatEl('chatDrawer').classList.toggle('hidden', !chat.open);
   chatEl('chatNavBtn')?.classList.toggle('active', chat.open);
@@ -39,6 +41,12 @@ function toggleChat(force) {
     el.setAttribute('aria-pressed', String(chat.open));
   });
   document.documentElement.classList.toggle('chat-open', chat.open);
+  if (modal?.hasAttribute('data-chat-modal')) {
+    modal.querySelector('.modal-dialog').setAttribute('aria-modal', String(!chat.open));
+    if (!chat.open && chatEl('chatDrawer').contains(document.activeElement)) {
+      modal.querySelector('[data-chat-toggle]')?.focus();
+    }
+  }
   if (chat.open) {
     if (!chat.backends.length) loadChatBackends();
     renderChatContext();
@@ -179,6 +187,7 @@ function renderChatContextBase(el) {
       el.textContent = t('chat.contextPipelineNew');
       el.classList.add('is-dirty');
     }
+    if (pCtx?.editorTitle) el.textContent = pCtx.editorTitle + ' · ' + el.textContent;
     if (pCtx?.selection?.startsWith('schedule')) el.textContent += ' · ' + t('pipe.scheduleModalTitle');
     if (portableDialogContext()) el.textContent += ' · ' + t('pipe.portableTitle');
     return;
@@ -735,6 +744,12 @@ async function reviewChatProposal(toolId) {
   const p = chat.proposals.get(toolId);
   if (!p) return;
   const kind = proposalKindOf(p);
+  const popup = getTopOpenModal();
+  if (popup?.hasAttribute('data-chat-modal') && kind !== 'file'
+      && (kind !== 'pipeline' || p.pipelineKey !== window.chatPipelineBridge?.getContext()?.pipelineKey)) {
+    // A different target must not inherit an open editor's action path.
+    closeModal(popup.id);
+  }
 
   if (kind === 'pipeline') {
     await reviewPipelineProposal(p);
@@ -1384,7 +1399,7 @@ document.addEventListener('keydown', e => {
   if (ctrl && !e.shiftKey && e.key.toLowerCase() === 'j') {
     e.preventDefault();
     toggleChat();
-  } else if (e.key === 'Escape' && chat.open && !getTopOpenModal() && document.activeElement?.closest('#chatDrawer')) {
+  } else if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented && chat.open && document.activeElement?.closest('#chatDrawer')) {
     if (chatSlashState.open) { closeChatSlashMenu(); return; }
     toggleChat(false);
   }

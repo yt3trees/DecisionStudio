@@ -18,7 +18,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/styles.css?v=stickyhead4" />
-  <link rel="stylesheet" href="/chat.css?v=uistacks12" />
+  <link rel="stylesheet" href="/chat.css?v=modal1" />
   <link rel="stylesheet" href="/kit.css?v=uistacks7" />
 </head>
 <body>
@@ -1614,7 +1614,7 @@
   </div>
 
   <!-- Expanded Script / Template Editor Modal -->
-  <div id="pipeCodeEditorModal" class="modal-backdrop pipe-editor-modal hidden" onclick="closeModalOnBackdrop(event, 'pipeCodeEditorModal')">
+  <div id="pipeCodeEditorModal" data-chat-modal class="modal-backdrop pipe-editor-modal hidden" onclick="closeModalOnBackdrop(event, 'pipeCodeEditorModal')">
     <div class="modal-dialog modal-xl pipe-editor-dialog">
       <div class="modal-head">
         <div class="pipe-editor-head-title">
@@ -1726,7 +1726,7 @@
   </div>
 
   <!-- Scheduled Execution Modal -->
-  <div id="pipelineScheduleModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'pipelineScheduleModal')">
+  <div id="pipelineScheduleModal" data-chat-modal class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'pipelineScheduleModal')">
     <div class="modal-dialog modal-lg">
       <div class="modal-head">
         <h3 data-i18n="pipe.scheduleModalTitle">Scheduled execution</h3>
@@ -1902,14 +1902,14 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/i18n.js?v=portable1"></script>
+  <script src="/i18n.js?v=modal1"></script>
   <script src="/chat-i18n.js?v=pipe24"></script>
   <script>applyI18n();</script>
-  <script src="/app.js?v=stickyhead2"></script>
+  <script src="/app.js?v=modal1"></script>
   <script src="/code-format.js?v=fmt2"></script>
-  <script src="/pipeline.js?v=portable1"></script>
+  <script src="/pipeline.js?v=modal1"></script>
   <script src="/kit.js?v=uistacks6"></script>
-  <script src="/chat.js?v=uistacks11"></script>
+  <script src="/chat.js?v=modal1"></script>
   <script src="/tour.js?v=tour4"></script>
 </body>
 </html>

@@ -327,6 +327,24 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public void Prompt_IdentifiesOpenNestedScriptAndUnsavedText()
+    {
+        const string path = "branches[0].postActions[0].postActions[0].script";
+        var prompt = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "Explain this script",
+            Editor = new ChatEditorContext
+            {
+                View = "pipeline", PipelineKey = "ops/p1", PipelineDirty = true,
+                PipelineSelection = "editor: " + path,
+                Pipeline = JsonDocument.Parse("""{"branches":[{"postActions":[{"postActions":[{"script":"draft-text"}]}]}]}""").RootElement
+            }
+        });
+        Assert.Contains("Focused pipeline node: editor: " + path, prompt);
+        Assert.Contains("draft-text", prompt);
+    }
+
+    [Fact]
     public void Prompt_IncludesPipelineDraftAndTryInput()
     {
         var pipeDraft = JsonDocument.Parse("""{"id":"p1","name":"My Pipe","schedule":{"intervalMinutes":37}}""").RootElement;

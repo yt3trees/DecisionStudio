@@ -1023,7 +1023,9 @@ async function init() {
         if (state.flowSelection) clearFlowSelection(true);
         else if (state.flowFocused) toggleFlowFocus(false);
       }
-      document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(m => m.classList.add('hidden'));
+      if (e.target.closest?.('#chatDrawer')) return;
+      const top = getTopOpenModal();
+      if (top) closeModal(top.id);
       document.getElementById('appShell').classList.remove('sidebar-open');
     }
   });
@@ -5120,6 +5122,7 @@ function openMcpModal() {
 }
 
 function closeModal(id) {
+  if (id === 'pipeCodeEditorModal') return window.closeCodeEditorModal();
   document.getElementById(id).classList.add('hidden');
   if (id === 'pipelineScheduleModal') window.renderChatContext?.();
 }
@@ -5434,10 +5437,14 @@ function getModalFocusables(backdrop) {
 
 function getTopOpenModal() {
   const open = Array.from(document.querySelectorAll('.modal-backdrop:not(.hidden)'));
-  return open[open.length - 1] || null;
+  // Confirmations can precede their opener in the DOM.
+  return open.sort((a, b) => (Number(getComputedStyle(a).zIndex) || 0) - (Number(getComputedStyle(b).zIndex) || 0)).at(-1) || null;
 }
 
 function onModalOpened(backdrop) {
+  if (backdrop.hasAttribute('data-chat-modal')) {
+    backdrop.querySelector('.modal-dialog').setAttribute('aria-modal', String(!document.documentElement.classList.contains('chat-open')));
+  }
   const active = document.activeElement;
   const opener = active && active !== document.body && !active.closest('.modal-backdrop') ? active : lastFocusOutsideModal;
   modalOpeners.set(backdrop.id, opener);
@@ -5461,11 +5468,20 @@ function onModalClosed(backdrop) {
   }
 }
 
+function setupModalChat(backdrop) {
+  const button = document.querySelector('.app-shell [data-chat-toggle]').cloneNode(true);
+  button.dataset.i18nTitle = 'pipe.modalChat';
+  button.title = t('pipe.modalChat');
+  button.setAttribute('aria-controls', 'chatDrawer');
+  backdrop.querySelector('.modal-head .icon-btn, .modal-head .pipe-help-btn').before(button);
+}
+
 function setupModalA11y() {
   document.addEventListener('focusin', e => {
     if (e.target instanceof Element && !e.target.closest('.modal-backdrop')) lastFocusOutsideModal = e.target;
   });
   document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
+    if (backdrop.hasAttribute('data-chat-modal')) setupModalChat(backdrop);
     const dialog = backdrop.querySelector('.modal-dialog');
     if (dialog) {
       dialog.setAttribute('role', 'dialog');
@@ -5497,10 +5513,25 @@ function setupModalA11y() {
     }).observe(backdrop, { attributes: true, attributeFilter: ['class'] });
   });
   document.addEventListener('keydown', e => {
-    if (e.key !== 'Tab') return;
+    if (e.key !== 'Tab' || e.defaultPrevented) return;
     const modal = getTopOpenModal();
     if (!modal) return;
     const focusables = getModalFocusables(modal);
+    const drawer = modal.hasAttribute('data-chat-modal') && document.querySelector('#chatDrawer:not(.hidden)');
+    if (drawer) {
+      // The drawer is a sibling. Cross both boundaries explicitly.
+      const items = getModalFocusables(drawer);
+      const active = document.activeElement;
+      if (items.length && focusables.length) {
+        const from = drawer.contains(active) ? items : focusables;
+        const to = from === items ? focusables : items;
+        if (active === from.at(e.shiftKey ? 0 : -1)) {
+          e.preventDefault();
+          to.at(e.shiftKey ? -1 : 0).focus();
+        }
+        if (from === items || e.defaultPrevented) return;
+      }
+    }
     if (!focusables.length) {
       e.preventDefault();
       return;

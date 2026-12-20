@@ -6516,7 +6516,7 @@ output_records = rows`
           return;
         }
       }
-      if (isCodeEditorModalOpen()) {
+      if (isCodeEditorModalOpen() && ev.target.closest?.('#pipeCodeEditorModal')) {
         const keyLow = (ev.key || '').toLowerCase();
         if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && keyLow === 'f') {
           ev.preventDefault();
@@ -9203,6 +9203,7 @@ output_records = rows`
     if (isScript) refreshCodeEditorDeps();
 
     modal.classList.remove('hidden');
+    window.renderChatContext?.();
     requestAnimationFrame(() => {
       ta.scrollTop = 0;
       ta.scrollLeft = 0;
@@ -9223,6 +9224,7 @@ output_records = rows`
     clearCodeEditorDeps();
     document.getElementById('pipeCodeEditorModal')?.classList.add('hidden');
     pState.editorModal = null;
+    window.renderChatContext?.();
   }
 
   function revertCodeEditorModal() {
@@ -9824,17 +9826,31 @@ output_records = rows`
     return `${where} script (${d.engine}): ${list.join(', ')}`;
   }
 
+  function editorFieldPath({ kind, actionPath }) {
+    if (kind === 'preprocess') return 'preprocess.script';
+    if (kind === 'template') return 'preprocess.contextTemplate';
+    const branch = parseBranchPath(actionPath);
+    const prefix = branch ? 'branches[' + branch.branchIdx + '].' : '';
+    const indexes = (branch?.rest ?? actionPath).split('.');
+    const field = { 'post-script': 'script', 'post-template': 'contextTemplate',
+      'llm-prompt': 'llm.prompt', 'agent-task': 'agent.task' }[kind];
+    return prefix + indexes.map(i => 'postActions[' + i + ']').join('.') + '.' + field;
+  }
+
   window.chatPipelineBridge = {
     getContext() {
       if (!pState.initialized) {
         return { pipelineKey: pState.currentKey || '', dirty: false, pipeline: null, selection: '' };
       }
       syncPipelineFromForm();
+      const editor = isCodeEditorModalOpen() ? pState.editorModal : null;
       return {
         pipelineKey: pipelineSaveKey(),
+        editorTitle: editor ? document.getElementById('pipeCodeEditorTitle').textContent : '',
         dirty: !pState.currentKey || isPipelineDirty(),
         pipeline: cloneJson(pState.pipeline),
-        selection: document.getElementById('pipelineScheduleModal')?.classList.contains('hidden') === false
+        selection: editor ? 'editor: ' + editorFieldPath(editor)
+          : document.getElementById('pipelineScheduleModal')?.classList.contains('hidden') === false
           ? 'schedule / Windows: ' + taskSummary(winTask) : formatPipelineSelection(pState.sel),
         scriptDependencies: scriptDependenciesForChat()
       };
@@ -9878,6 +9894,8 @@ output_records = rows`
       next.tableConfig = Object.assign({}, blank.tableConfig, next.tableConfig || {});
       next.schedule = Object.assign({}, blank.schedule, next.schedule || {});
 
+      const editor = isCodeEditorModalOpen() ? pState.editorModal : null;
+      const previous = editor?.actionPath ? getActionByPath(editor.actionPath) : null;
       withFormSyncSuspended(() => {
         pState.currentKey = cleanKey;
         pState.pipeline = next;
@@ -9890,6 +9908,18 @@ output_records = rows`
       });
       applyPipelineSelection();
       updatePipelineDirtyUi();
+      if (editor) {
+        const action = editor.actionPath ? getActionByPath(editor.actionPath) : null;
+        // Never leave a stale textarea pointing at a removed or reordered action.
+        if (isNew || (editor.actionPath && (!action || action.id !== previous?.id || action.actionType !== previous?.actionType))) {
+          closeCodeEditorModal();
+        } else {
+          openCodeEditorModal(editor.kind, editor.actionPath);
+          pState.editorModal.initialValue = editor.initialValue;
+          updateCodeEditorStats();
+        }
+      }
+      if (!document.getElementById('pipelineScheduleModal').classList.contains('hidden')) renderScheduleCommands();
       // A new pipeline starts its own history, as a new draft does: undoing into the previous pipeline's
       // content under the new key would mix the two.
       if (isNew) resetPipelineHistory();
@@ -9961,26 +9991,19 @@ output_records = rows`
   }
 
   function onPortableKeydown(e) {
-    if (e.key === 'Escape' && !e.isComposing) {
+    if (e.key === 'Escape' && !e.isComposing && getTopOpenModal() === portable.el && !e.target.closest?.('#chatDrawer')) {
       e.stopPropagation();
       closePortableModal();
       return;
     }
-    if (e.key === 'Tab' && portable.el) {
-      const items = [...portable.el.querySelectorAll('button:not([disabled]), input:not([disabled]), a[href]')]
-        .filter(x => x.offsetParent !== null);
-      if (!items.length) return;
-      const first = items[0], last = items[items.length - 1];
-      if (!portable.el.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
-      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    }
+    // Tab is handled together with the shared drawer by setupModalA11y.
   }
 
   function ensurePortableModal() {
     if (portable.el) return portable.el;
     const el = document.createElement('div');
     el.id = 'pipelinePortableModal';
+    el.dataset.chatModal = '';
     el.className = 'modal-backdrop hidden';
     el.addEventListener('mousedown', e => { if (e.target === el) closePortableModal(); });
     el.innerHTML = `
@@ -9991,11 +10014,13 @@ output_records = rows`
         </div>
         <div class="modal-body" id="portableBody"></div>
       </div>`;
+    setupModalChat(el);
     document.body.appendChild(el);
     el.querySelector('#portableCloseX').addEventListener('click', closePortableModal);
     // Backdrop clicks handled by app.js (closeModalOnBackdrop) or other code hide the modal without calling close:
     // watch the class so polling never outlives the dialog.
     portable.observer = new MutationObserver(() => {
+      window.renderChatContext?.();
       if (el.classList.contains('hidden')) {
         cancelPortableJob();
         clearTimeout(portable.debounce);
@@ -10021,6 +10046,7 @@ output_records = rows`
     });
     portable.wasDirty = isPipelineDirty();
     portable.lastFocus = document.activeElement;
+    el.querySelector('.modal-dialog').setAttribute('aria-modal', String(!document.documentElement.classList.contains('chat-open')));
     el.classList.remove('hidden');
     document.addEventListener('keydown', onPortableKeydown, true);
     renderPortableModal();
