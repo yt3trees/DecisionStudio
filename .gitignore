@@ -31,6 +31,9 @@ samples/invoice-risk/output/
 samples/expense-claim/output/
 
 samples/bug-triage-excel/output/
+samples/erp-field-mapping/output/
+samples/erp-fitgap/output/
+samples/erp-if-batch/output/
 
 samples/ai-steps/workspace/out/
 samples/ai-steps/workspace/.decision-agent/

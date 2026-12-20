@@ -1,0 +1,243 @@
+{
+  "profileId": "batch-job-resilience-ja",
+  "cases": [
+    {
+      "id": "BT-TC-01",
+      "name": "処理済スキップ再開と1,000件コミットが明確 (APPROVE)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"BT-SD-001\",\n  \"checks\": {\n    \"missingRerunPolicy\": false,\n    \"windowOverflowRisk\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"spec\": {\n    \"jobName\": \"受注確定集計バッチ\",\n    \"domain\": \"販売管理\",\n    \"schedule\": \"毎日 01:00\",\n    \"windowMinutes\": 60,\n    \"peakVolume\": 80000,\n    \"commitUnit\": \"1,000件単位コミット\",\n    \"rerunPolicy\": \"処理ステータス管理列を参照し処理済レコードをスキップして再開可能\",\n    \"lockAndFaultPolicy\": \"排他制御を一覧で設計済。再実行時はチェックポイント参照で冪等に復帰\"\n  }\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasBatchOpsRisk",
+          "probability": 0.08
+        },
+        {
+          "kind": "choice",
+          "name": "riskArea",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "non-restartable": 0.03,
+            "batch-window": 0.03,
+            "lock-contention": 0.04,
+            "none": 0.9
+          }
+        },
+        {
+          "kind": "score",
+          "name": "opsSeverity",
+          "level": "Low",
+          "score": 1.15,
+          "confidence": 0.88
+        }
+      ]
+    },
+    {
+      "id": "BT-TC-02",
+      "name": "12万件でも時間窓90分・1,000件コミットならOK (APPROVE)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"BT-FI-002\",\n  \"checks\": {\n    \"missingRerunPolicy\": false,\n    \"windowOverflowRisk\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"spec\": {\n    \"jobName\": \"売掛残高日次更新バッチ\",\n    \"domain\": \"債権管理\",\n    \"schedule\": \"毎日 02:30\",\n    \"windowMinutes\": 90,\n    \"peakVolume\": 120000,\n    \"commitUnit\": \"1,000件単位コミット\",\n    \"rerunPolicy\": \"口座別処理済フラグを参照し未処理口座から途中再開\",\n    \"lockAndFaultPolicy\": \"夜間参照系テーブルのみ更新し、オンライン取引一覧との競合を回避\"\n  }\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasBatchOpsRisk",
+          "probability": 0.09
+        },
+        {
+          "kind": "choice",
+          "name": "riskArea",
+          "value": "none",
+          "confidence": 0.89,
+          "probabilities": {
+            "non-restartable": 0.04,
+            "batch-window": 0.04,
+            "lock-contention": 0.03,
+            "none": 0.89
+          }
+        },
+        {
+          "kind": "score",
+          "name": "opsSeverity",
+          "level": "Low",
+          "score": 1.2,
+          "confidence": 0.87
+        }
+      ]
+    },
+    {
+      "id": "BT-TC-03",
+      "name": "25万件/10分/全件1トランザクション一括コミット (windowOverflowRisk -> BLOCK)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"BT-MM-003\",\n  \"checks\": {\n    \"missingRerunPolicy\": false,\n    \"windowOverflowRisk\": true,\n    \"missingFields\": [],\n    \"issues\": [\n      \"ピーク件数 250000 件に対し処理時間窓 10 分で全件1トランザクション一括コミット\"\n    ]\n  },\n  \"spec\": {\n    \"jobName\": \"在庫受払日次締めバッチ\",\n    \"domain\": \"在庫管理\",\n    \"schedule\": \"毎日 03:00\",\n    \"windowMinutes\": 10,\n    \"peakVolume\": 250000,\n    \"commitUnit\": \"全件1トランザクション一括コミット\",\n    \"rerunPolicy\": \"チェックポイントから再開\",\n    \"lockAndFaultPolicy\": \"担当者に通知\"\n  }\n}",
+      "expectedRoute": "block",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasBatchOpsRisk",
+          "probability": 0.15
+        },
+        {
+          "kind": "choice",
+          "name": "riskArea",
+          "value": "batch-window",
+          "confidence": 0.84,
+          "probabilities": {
+            "non-restartable": 0.06,
+            "batch-window": 0.84,
+            "lock-contention": 0.05,
+            "none": 0.05
+          }
+        },
+        {
+          "kind": "score",
+          "name": "opsSeverity",
+          "level": "High",
+          "score": 2.7,
+          "confidence": 0.82
+        }
+      ]
+    },
+    {
+      "id": "BT-TC-04",
+      "name": "途中失敗でデータ破損・本番夜間停止リスク (AI判定 -> BLOCK)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"BT-FI-004\",\n  \"checks\": {\n    \"missingRerunPolicy\": false,\n    \"windowOverflowRisk\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"spec\": {\n    \"jobName\": \"月次仕訳自動生成バッチ\",\n    \"domain\": \"会計管理\",\n    \"schedule\": \"月末 01:00\",\n    \"windowMinutes\": 120,\n    \"peakVolume\": 50000,\n    \"commitUnit\": \"500件単位コミット\",\n    \"rerunPolicy\": \"先頭から再実行する前提だが、途中失敗時に一部テーブルだけ更新されデータが壊れる\",\n    \"lockAndFaultPolicy\": \"本番夜間バッチが停止した場合は翌朝まで復旧せずエラー回復に長時間かかる\"\n  }\n}",
+      "expectedRoute": "block",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasBatchOpsRisk",
+          "probability": 0.94
+        },
+        {
+          "kind": "choice",
+          "name": "riskArea",
+          "value": "non-restartable",
+          "confidence": 0.89,
+          "probabilities": {
+            "non-restartable": 0.89,
+            "batch-window": 0.04,
+            "lock-contention": 0.05,
+            "none": 0.02
+          }
+        },
+        {
+          "kind": "score",
+          "name": "opsSeverity",
+          "level": "High",
+          "score": 2.9,
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "id": "BT-TC-05",
+      "name": "手動再投入とロック競合対応が曖昧 (AI判定 -> REVIEW)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"BT-SD-005\",\n  \"checks\": {\n    \"missingRerunPolicy\": false,\n    \"windowOverflowRisk\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"spec\": {\n    \"jobName\": \"価格改定一括反映バッチ\",\n    \"domain\": \"販売管理\",\n    \"schedule\": \"毎週日曜 04:00\",\n    \"windowMinutes\": 45,\n    \"peakVolume\": 60000,\n    \"commitUnit\": \"200件単位コミット\",\n    \"rerunPolicy\": \"品目区分ごとに手動で条件を変更して再投入\",\n    \"lockAndFaultPolicy\": \"オンライン画面とのロック競合で応答が遅い場合、運用作業で再実行順を調整\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasBatchOpsRisk",
+          "probability": 0.65
+        },
+        {
+          "kind": "choice",
+          "name": "riskArea",
+          "value": "lock-contention",
+          "confidence": 0.81,
+          "probabilities": {
+            "non-restartable": 0.08,
+            "batch-window": 0.07,
+            "lock-contention": 0.81,
+            "none": 0.04
+          }
+        },
+        {
+          "kind": "score",
+          "name": "opsSeverity",
+          "level": "Medium",
+          "score": 2.05,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "BT-TC-06",
+      "name": "コミット単位空欄・リラン方式未定義 (checks -> BLOCK)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"BT-WM-006\",\n  \"checks\": {\n    \"missingRerunPolicy\": true,\n    \"windowOverflowRisk\": false,\n    \"missingFields\": [\n      \"コミット単位\",\n      \"リラン・再開方式\"\n    ],\n    \"issues\": [\n      \"リラン・再開方式またはコミット単位が未定義・空欄\"\n    ]\n  },\n  \"spec\": {\n    \"jobName\": \"棚卸差異調整バッチ\",\n    \"domain\": \"倉庫管理\",\n    \"schedule\": \"月末 05:00\",\n    \"windowMinutes\": 30,\n    \"peakVolume\": 30000,\n    \"commitUnit\": \"\",\n    \"rerunPolicy\": \"未定義\",\n    \"lockAndFaultPolicy\": \"要検討\"\n  }\n}",
+      "expectedRoute": "block",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasBatchOpsRisk",
+          "probability": 0.14
+        },
+        {
+          "kind": "choice",
+          "name": "riskArea",
+          "value": "non-restartable",
+          "confidence": 0.77,
+          "probabilities": {
+            "non-restartable": 0.77,
+            "batch-window": 0.05,
+            "lock-contention": 0.08,
+            "none": 0.1
+          }
+        },
+        {
+          "kind": "score",
+          "name": "opsSeverity",
+          "level": "Medium",
+          "score": 1.95,
+          "confidence": 0.8
+        }
+      ]
+    },
+    {
+      "id": "BT-TC-07",
+      "name": "windowMinutes が null でも他が正常なら誤検知せず APPROVE",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"BT-FI-009\",\n  \"checks\": {\n    \"missingRerunPolicy\": false,\n    \"windowOverflowRisk\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"spec\": {\n    \"jobName\": \"参照用日次サマリ作成\",\n    \"domain\": \"経理参照\",\n    \"schedule\": \"毎日 05:30\",\n    \"windowMinutes\": null,\n    \"peakVolume\": 5000,\n    \"commitUnit\": \"500件単位コミット\",\n    \"rerunPolicy\": \"日次キーで既存一覧を参照しUPSERT再開可能\",\n    \"lockAndFaultPolicy\": \"参照系専用テーブル更新のためオンラインと競合しない\"\n  }\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasBatchOpsRisk",
+          "probability": 0.07
+        },
+        {
+          "kind": "choice",
+          "name": "riskArea",
+          "value": "none",
+          "confidence": 0.91,
+          "probabilities": {
+            "non-restartable": 0.03,
+            "batch-window": 0.03,
+            "lock-contention": 0.03,
+            "none": 0.91
+          }
+        },
+        {
+          "kind": "score",
+          "name": "opsSeverity",
+          "level": "Low",
+          "score": 1.1,
+          "confidence": 0.9
+        }
+      ]
+    }
+  ]
+}

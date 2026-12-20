@@ -1,0 +1,271 @@
+{
+  "id": "field-mapping-check-ja",
+  "name": "ERP項目定義・IFマッピング品質チェック",
+  "description": "前処理で計算済みの機械チェック結果 (checks: 桁落ちリスク・必須逆転・型変換未確認・必須記述欄欠落) と項目マッピング仕様から、設計差し戻し (rework)・要確認 (review)・設計承認 (approve) を判定します。決定的に分かる不備は入力値条件で分岐し、AI には曖昧表現や端数・境界値・異常時処置の具体性不足など意味の判断だけを任せます。",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.field-mapping-check-ja",
+  "contextKind": "json",
+  "onErrorAction": "stop",
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "checks",
+      "mapping"
+    ],
+    "properties": {
+      "file": {
+        "type": "string",
+        "description": "元のExcelファイル名"
+      },
+      "itemId": {
+        "type": "string",
+        "description": "マッピング項目ID (例: MAP-001)"
+      },
+      "checks": {
+        "type": "object",
+        "description": "前処理で決定的に計算した機械チェック結果。null は判定不能",
+        "required": [
+          "truncationRisk",
+          "requiredMismatch",
+          "typeConversionUnchecked",
+          "missingFields",
+          "issues"
+        ],
+        "properties": {
+          "truncationRisk": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "転送元桁数が転送先桁数を超えているのに切り詰め・分割ルールが明記されていない場合は true"
+          },
+          "requiredMismatch": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "転送元が任意かつ転送先が必須なのに初期値・補完値が空欄の場合は true"
+          },
+          "typeConversionUnchecked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "VARCHAR等の文字列型から数値型・日付型への変換なのにフォーマット検証や変換書式が明記されていない場合は true"
+          },
+          "missingFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "必須記述欄のうち空欄になっている列名の一覧"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "前処理で検出した機械チェック指摘の一覧"
+          }
+        }
+      },
+      "mapping": {
+        "type": "object",
+        "description": "対象項目のマッピング定義詳細",
+        "required": [
+          "interfaceName",
+          "sourceField",
+          "targetField",
+          "transformRule",
+          "exceptionHandling"
+        ],
+        "properties": {
+          "interfaceName": {
+            "type": "string",
+            "description": "IF名または画面名"
+          },
+          "sourceField": {
+            "type": "string",
+            "description": "転送元項目名"
+          },
+          "sourceType": {
+            "type": "string",
+            "description": "転送元のデータ型"
+          },
+          "sourceLength": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "description": "転送元の桁数"
+          },
+          "sourceRequired": {
+            "type": "string",
+            "description": "転送元の必須区分 (必須 / 任意)"
+          },
+          "targetField": {
+            "type": "string",
+            "description": "転送先ERP項目名"
+          },
+          "targetType": {
+            "type": "string",
+            "description": "転送先のデータ型"
+          },
+          "targetLength": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "description": "転送先の桁数"
+          },
+          "targetRequired": {
+            "type": "string",
+            "description": "転送先の必須区分 (必須 / 任意)"
+          },
+          "defaultValue": {
+            "type": "string",
+            "description": "初期値・補完値"
+          },
+          "transformRule": {
+            "type": "string",
+            "description": "変換・編集ルールの記述"
+          },
+          "exceptionHandling": {
+            "type": "string",
+            "description": "異常時・境界値処置の記述"
+          }
+        }
+      }
+    }
+  },
+  "primaryQuestion": "hasAmbiguityOrDefect",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "hasAmbiguityOrDefect",
+      "instructions": "入力 JSON の mapping を読み、機械チェック (checks) とは別に、製造着手すると認識齟齬や不具合につながる意味的な仕様不備・曖昧記述がありますか？桁数比較・必須逆転・空欄チェックは前処理で判定済みなので、checks の値はそのまま信頼し再計算しないでください。mapping.transformRule や mapping.exceptionHandling に「適宜」「原則」「よしなに」等の実装者任せな表現、消費税・外貨換算の端数処理 (切捨/四捨五入) やマイナス値・NULL・未登録コード時の具体的な振舞い不足、「エラーログを出して継続」等の危険な処置がある場合は true としてください。",
+      "whenTrue": "適宜・原則・よしなに等の曖昧な変換記述、端数処理やマイナス符号・NULL・境界値の考慮漏れ、未登録コードやエラー時の具体性不足・本番停止を招く記述がある",
+      "whenFalse": "マスタ参照による1対1変換、初期値補完、切り詰め文字数、未登録コード時の隔離テーブル退避と一覧確認が具体的に明記されている"
+    },
+    {
+      "kind": "choice",
+      "name": "defectCategory",
+      "instructions": "mapping から読み取れる意味上の不備区分を1つ選んでください。複数該当する場合は上にある区分を優先してください。機械チェックの値は対象外です。",
+      "options": [
+        {
+          "value": "ambiguous-rule",
+          "description": "変換・編集ルールに適宜・原則・よしなに等の実装不能な曖昧表現がある"
+        },
+        {
+          "value": "missing-edge-case",
+          "description": "端数処理・マイナス値・NULL・権限チェック・境界値の考慮や具体定義が漏れている"
+        },
+        {
+          "value": "error-handling-gap",
+          "description": "異常時や未登録コード時の退避先・通知方法・継続可否の処置が具体性に欠ける"
+        },
+        {
+          "value": "none",
+          "description": "変換ルール・境界値・異常時処置が具体的で意味上の不備がない"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "implementationRisk",
+      "instructions": "このまま製造 (実装) に引き渡した場合の手戻り・障害リスクを3段階で評価してください。",
+      "levels": [
+        {
+          "label": "Low",
+          "description": "仕様が明確でそのまま実装して問題ない"
+        },
+        {
+          "label": "Medium",
+          "description": "実装前に設計リーダーが端数や例外方針を確認すべき"
+        },
+        {
+          "label": "High",
+          "description": "このまま実装するとデータ不整合や手戻りが発生するため差し戻すべき"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "rework",
+      "label": "REWORK (設計差し戻し)",
+      "color": "danger",
+      "agentAction": "stop",
+      "description": "製造着手不可: 桁落ち・必須逆転・必須欄欠落、または変換ルールの重大な曖昧表現があるため設計を修正して再提出してください",
+      "condition": {
+        "any": [
+          {
+            "input": "checks.truncationRisk",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.requiredMismatch",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.missingFields",
+            "operator": "gte",
+            "value": 1
+          },
+          {
+            "all": [
+              {
+                "question": "hasAmbiguityOrDefect",
+                "operator": "gte",
+                "useProfileThreshold": true
+              },
+              {
+                "question": "defectCategory",
+                "operator": "eq",
+                "stringValue": "ambiguous-rule"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "review",
+      "label": "REVIEW (設計リーダー要確認)",
+      "color": "warn",
+      "agentAction": "ask_human",
+      "description": "要確認: 文字列から数値/日付への型変換書式の未確認、または端数・境界値・異常時処置の曖昧さがあるため設計リーダーが確認してください",
+      "condition": {
+        "any": [
+          {
+            "input": "checks.typeConversionUnchecked",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "question": "hasAmbiguityOrDefect",
+            "operator": "gte",
+            "useProfileWarnThreshold": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "approve",
+      "label": "APPROVE (設計承認)",
+      "color": "success",
+      "agentAction": "proceed",
+      "description": "設計OK: 機械チェック・意味的な仕様記述ともに明確であり、製造工程へ引き渡し可能です",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

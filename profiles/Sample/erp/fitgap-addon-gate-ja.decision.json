@@ -1,0 +1,237 @@
+{
+  "id": "fitgap-addon-gate-ja",
+  "name": "ERP Fit&Gap アドオン抑制・記述品質ゲート",
+  "description": "ERP導入要件定義のFit&Gap一覧に対して、前処理で決定的に計算した機械チェック (checks: 理由・代替検討の未記載、低頻度アドオン、必須項目欠落) と要件本文の意味判断から、アドオン差し戻し (pushback)・PMO再ヒアリング (review)・審査通過 (accept) を判定します。",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.fitgap-addon-gate-ja",
+  "contextKind": "json",
+  "onErrorAction": "stop",
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "file",
+      "reqId",
+      "checks",
+      "requirement"
+    ],
+    "properties": {
+      "file": {
+        "type": "string",
+        "description": "元Excelファイル名"
+      },
+      "reqId": {
+        "type": "string",
+        "description": "Fit&Gapの要件ID"
+      },
+      "checks": {
+        "type": "object",
+        "description": "前処理スクリプトで決定的に計算した機械チェック結果",
+        "required": [
+          "isAddonRequest",
+          "missingJustification",
+          "lowFrequencyAddon",
+          "missingFields",
+          "issues"
+        ],
+        "properties": {
+          "isAddonRequest": {
+            "type": "boolean",
+            "description": "FitGap区分がGapかつ希望対応方式がアドオン開発であればtrue"
+          },
+          "missingJustification": {
+            "type": "boolean",
+            "description": "アドオン希望なのにGap理由・業務上の必要性または標準代替の検討結果が空欄または15文字未満であればtrue"
+          },
+          "lowFrequencyAddon": {
+            "type": "boolean",
+            "description": "発生頻度が年1回・月1〜2回レベルの低頻度でアドオン希望かつ法制度・監査要件がない場合にtrue"
+          },
+          "missingFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "欠落している基本必須列の名称配列"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "前処理で検出した機械チェック指摘の一覧"
+          }
+        }
+      },
+      "requirement": {
+        "type": "object",
+        "description": "Fit&Gap一覧の各行から抽出した要件情報",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "業務領域 (販売・購買・在庫・会計など)"
+          },
+          "process": {
+            "type": "string",
+            "description": "業務プロセス名"
+          },
+          "summary": {
+            "type": "string",
+            "description": "要件・要望の内容"
+          },
+          "fitGapType": {
+            "type": "string",
+            "description": "FitGap区分 (標準Fit / 運用対応 / Gap)"
+          },
+          "requestedHandling": {
+            "type": "string",
+            "description": "希望対応方式 (標準設定 / 運用工夫・BI / アドオン開発)"
+          },
+          "frequency": {
+            "type": "string",
+            "description": "業務の発生頻度 (日次 / 週次 / 月次 / 年1回など)"
+          },
+          "legalRequirement": {
+            "type": "string",
+            "description": "法制度・監査要件の有無と内容"
+          },
+          "justification": {
+            "type": "string",
+            "description": "Gap理由・業務上の必要性"
+          },
+          "alternativeCheck": {
+            "type": "string",
+            "description": "標準代替の検討結果"
+          }
+        }
+      }
+    }
+  },
+  "primaryQuestion": "hasLegacyBiasOrWeakRationale",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "hasLegacyBiasOrWeakRationale",
+      "instructions": "入力JSONの requirement を読み、アドオン要望の根拠が現行踏襲バイアス (画面の見た目・操作感・社内帳票レイアウトへの固執) に偏っている、または標準機能・運用回避で吸収できる可能性が高いのに安易にアドオン化しようとしているかを判断してください。checks の機械判定はそのまま信頼し、再計算しないでください。",
+      "whenTrue": "現行画面・Fキー・画面色・1画面全項目・帳票罫線・慣れへの固執・代替不可・理由が抽象的",
+      "whenFalse": "法制度要件・監査要件・高頻度業務・標準代替検証済み・標準Fit・運用対応で整理済み"
+    },
+    {
+      "kind": "choice",
+      "name": "recommendedHandling",
+      "instructions": "この要件に最も適切な対処区分を1つ選んでください。",
+      "options": [
+        {
+          "value": "standard-fit",
+          "description": "標準機能・パラメータ設定で吸収"
+        },
+        {
+          "value": "operation-workaround",
+          "description": "運用工夫・手作業・Excel/BI切り出しで回避"
+        },
+        {
+          "value": "need-deep-dive",
+          "description": "定量効果と業務制約の再ヒアリングが必要"
+        },
+        {
+          "value": "valid-addon",
+          "description": "法制度・競争優位・高頻度のためアドオン妥当"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "addonNecessity",
+      "instructions": "アドオン開発の妥当性・必要度を3段階で評価してください。",
+      "levels": [
+        {
+          "label": "Low",
+          "description": "アドオン不要"
+        },
+        {
+          "label": "Medium",
+          "description": "代替案比較が必要"
+        },
+        {
+          "label": "High",
+          "description": "アドオン妥当性が高い"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "pushback",
+      "label": "PUSHBACK (アドオン差し戻し・標準代替へ)",
+      "color": "danger",
+      "agentAction": "stop",
+      "description": "機械チェック不備 (理由/代替検討未記載・低頻度アドオン・必須欠落)、または現行踏襲バイアスが濃厚なアドオン要望: アドオン化を差し戻し標準機能・運用代替案を提示してください",
+      "condition": {
+        "any": [
+          {
+            "input": "checks.missingJustification",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.lowFrequencyAddon",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.missingFields",
+            "operator": "gte",
+            "value": 1
+          },
+          {
+            "all": [
+              {
+                "input": "checks.isAddonRequest",
+                "operator": "eq",
+                "stringValue": "true"
+              },
+              {
+                "question": "hasLegacyBiasOrWeakRationale",
+                "operator": "gte",
+                "useProfileThreshold": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "review",
+      "label": "REVIEW (PMO・業務再ヒアリング)",
+      "color": "warn",
+      "agentAction": "ask_human",
+      "description": "アドオン要否の判断材料が境界線上: PMOと業務部門で定量効果・マスタ設定や運用回避の可否を再ヒアリングしてください",
+      "condition": {
+        "all": [
+          {
+            "input": "checks.isAddonRequest",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "question": "hasLegacyBiasOrWeakRationale",
+            "operator": "gte",
+            "useProfileWarnThreshold": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "accept",
+      "label": "ACCEPT (審査通過)",
+      "color": "success",
+      "agentAction": "proceed",
+      "description": "標準Fit・運用対応、または論拠と代替検討が十分なGapとして次工程の設計へ進んで問題ありません",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

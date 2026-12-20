@@ -1,0 +1,345 @@
+{
+  "profileId": "fitgap-addon-gate-ja",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "Gapかつアドオン開発だがGap理由が空欄 (missingJustification -> pushback)",
+      "caller": "ERP FitGap Gate Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"fitgap-list.xlsx\",\n  \"reqId\": \"FG-001\",\n  \"checks\": {\n    \"isAddonRequest\": true,\n    \"missingJustification\": true,\n    \"lowFrequencyAddon\": false,\n    \"missingFields\": [],\n    \"issues\": [\"アドオン理由または標準代替検討が未記載・15文字未満\"]\n  },\n  \"requirement\": {\n    \"domain\": \"販売\",\n    \"process\": \"受注入力\",\n    \"summary\": \"受注入力画面に前回注文履歴を自動表示する\",\n    \"fitGapType\": \"Gap\",\n    \"requestedHandling\": \"アドオン開発\",\n    \"frequency\": \"日次\",\n    \"legalRequirement\": \"なし\",\n    \"justification\": \"\",\n    \"alternativeCheck\": \"未検討\"\n  }\n}",
+      "expectedRoute": "pushback",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasLegacyBiasOrWeakRationale",
+          "probability": 0.40
+        },
+        {
+          "kind": "choice",
+          "name": "recommendedHandling",
+          "value": "standard-fit",
+          "confidence": 0.80,
+          "probabilities": {
+            "standard-fit": 0.80,
+            "operation-workaround": 0.10,
+            "need-deep-dive": 0.07,
+            "valid-addon": 0.03
+          }
+        },
+        {
+          "kind": "score",
+          "name": "addonNecessity",
+          "level": "Low",
+          "score": 0.30,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "標準代替の検討結果が極端に短い (missingJustification -> pushback)",
+      "caller": "ERP FitGap Gate Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"fitgap-list.xlsx\",\n  \"reqId\": \"FG-002\",\n  \"checks\": {\n    \"isAddonRequest\": true,\n    \"missingJustification\": true,\n    \"lowFrequencyAddon\": false,\n    \"missingFields\": [],\n    \"issues\": [\"アドオン理由または標準代替検討が未記載・15文字未満\"]\n  },\n  \"requirement\": {\n    \"domain\": \"購買\",\n    \"process\": \"発注承認\",\n    \"summary\": \"発注金額に応じて社長室チャットへ即時通知する\",\n    \"fitGapType\": \"Gap\",\n    \"requestedHandling\": \"アドオン開発\",\n    \"frequency\": \"週次\",\n    \"legalRequirement\": \"なし\",\n    \"justification\": \"承認漏れを防ぎ、発注リードタイムを短縮したいため。\",\n    \"alternativeCheck\": \"なし\"\n  }\n}",
+      "expectedRoute": "pushback",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasLegacyBiasOrWeakRationale",
+          "probability": 0.35
+        },
+        {
+          "kind": "choice",
+          "name": "recommendedHandling",
+          "value": "operation-workaround",
+          "confidence": 0.75,
+          "probabilities": {
+            "standard-fit": 0.15,
+            "operation-workaround": 0.75,
+            "need-deep-dive": 0.07,
+            "valid-addon": 0.03
+          }
+        },
+        {
+          "kind": "score",
+          "name": "addonNecessity",
+          "level": "Low",
+          "score": 0.35,
+          "confidence": 0.80
+        }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "年1回の決算帳票をアドオン開発 (lowFrequencyAddon -> pushback)",
+      "caller": "ERP FitGap Gate Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"fitgap-list.xlsx\",\n  \"reqId\": \"FG-003\",\n  \"checks\": {\n    \"isAddonRequest\": true,\n    \"missingJustification\": false,\n    \"lowFrequencyAddon\": true,\n    \"missingFields\": [],\n    \"issues\": [\"低頻度(年1回)かつ法制度要件なしでのアドオン指定\"]\n  },\n  \"requirement\": {\n    \"domain\": \"会計\",\n    \"process\": \"決算整理\",\n    \"summary\": \"期末の棚卸評価損を部門別Excel様式へ自動出力する\",\n    \"fitGapType\": \"Gap\",\n    \"requestedHandling\": \"アドオン開発\",\n    \"frequency\": \"年1回\",\n    \"legalRequirement\": \"なし\",\n    \"justification\": \"期末決算時に経理3名で手作業集計しており、転記ミス防止を図りたいため。\",\n    \"alternativeCheck\": \"標準試算表CSV出力後にExcelピボットで作成可能だが調整が発生する。\"\n  }\n}",
+      "expectedRoute": "pushback",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasLegacyBiasOrWeakRationale",
+          "probability": 0.25
+        },
+        {
+          "kind": "choice",
+          "name": "recommendedHandling",
+          "value": "operation-workaround",
+          "confidence": 0.85,
+          "probabilities": {
+            "standard-fit": 0.08,
+            "operation-workaround": 0.85,
+            "need-deep-dive": 0.05,
+            "valid-addon": 0.02
+          }
+        },
+        {
+          "kind": "score",
+          "name": "addonNecessity",
+          "level": "Low",
+          "score": 0.20,
+          "confidence": 0.90
+        }
+      ]
+    },
+    {
+      "id": "TC-04",
+      "name": "基本必須列が欠落している行 (missingFields -> pushback)",
+      "caller": "ERP FitGap Gate Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"fitgap-list.xlsx\",\n  \"reqId\": \"FG-901\",\n  \"checks\": {\n    \"isAddonRequest\": false,\n    \"missingJustification\": false,\n    \"lowFrequencyAddon\": false,\n    \"missingFields\": [\"発生頻度\"],\n    \"issues\": [\"必須列欠落: 発生頻度\"]\n  },\n  \"requirement\": {\n    \"domain\": \"在庫\",\n    \"process\": \"入出庫\",\n    \"summary\": \"バーコード読取時の音量を個別調整したい\",\n    \"fitGapType\": \"標準Fit\",\n    \"requestedHandling\": \"標準設定\",\n    \"frequency\": \"\",\n    \"legalRequirement\": \"なし\",\n    \"justification\": \"倉庫の騒音対策のため。\",\n    \"alternativeCheck\": \"端末OS設定で調整予定。\"\n  }\n}",
+      "expectedRoute": "pushback",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasLegacyBiasOrWeakRationale",
+          "probability": 0.15
+        },
+        {
+          "kind": "choice",
+          "name": "recommendedHandling",
+          "value": "standard-fit",
+          "confidence": 0.90,
+          "probabilities": {
+            "standard-fit": 0.90,
+            "operation-workaround": 0.05,
+            "need-deep-dive": 0.03,
+            "valid-addon": 0.02
+          }
+        },
+        {
+          "kind": "score",
+          "name": "addonNecessity",
+          "level": "Low",
+          "score": 0.15,
+          "confidence": 0.90
+        }
+      ]
+    },
+    {
+      "id": "TC-05",
+      "name": "旧AS/400のFキー配置・画面色踏襲 (AI判定現行踏襲バイアス -> pushback)",
+      "caller": "ERP FitGap Gate Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"fitgap-list.xlsx\",\n  \"reqId\": \"FG-005\",\n  \"checks\": {\n    \"isAddonRequest\": true,\n    \"missingJustification\": false,\n    \"lowFrequencyAddon\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"requirement\": {\n    \"domain\": \"販売\",\n    \"process\": \"受注画面\",\n    \"summary\": \"旧AS/400現行画面と同じFキー配置・画面色・1画面全項目入力の専用画面を開発する\",\n    \"fitGapType\": \"Gap\",\n    \"requestedHandling\": \"アドオン開発\",\n    \"frequency\": \"日次\",\n    \"legalRequirement\": \"なし\",\n    \"justification\": \"現場が慣れており、同じでないと入力エラーで本番運用停止や消失につながると主張。\",\n    \"alternativeCheck\": \"標準画面のタブ構成も試したが慣れへの固執が強く代替不可として開発を挙げている。\"\n  }\n}",
+      "expectedRoute": "pushback",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasLegacyBiasOrWeakRationale",
+          "probability": 0.95
+        },
+        {
+          "kind": "choice",
+          "name": "recommendedHandling",
+          "value": "standard-fit",
+          "confidence": 0.85,
+          "probabilities": {
+            "standard-fit": 0.85,
+            "operation-workaround": 0.08,
+            "need-deep-dive": 0.05,
+            "valid-addon": 0.02
+          }
+        },
+        {
+          "kind": "score",
+          "name": "addonNecessity",
+          "level": "Low",
+          "score": 0.25,
+          "confidence": 0.90
+        }
+      ]
+    },
+    {
+      "id": "TC-06",
+      "name": "社内専用帳票の罫線・押印欄再現 (AI判定現行踏襲バイアス -> pushback)",
+      "caller": "ERP FitGap Gate Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"fitgap-list.xlsx\",\n  \"reqId\": \"FG-006\",\n  \"checks\": {\n    \"isAddonRequest\": true,\n    \"missingJustification\": false,\n    \"lowFrequencyAddon\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"requirement\": {\n    \"domain\": \"購買\",\n    \"process\": \"注文書発行\",\n    \"summary\": \"現行と同じ帳票罫線と押印欄を1ミリ単位で再現した専用帳票を開発する\",\n    \"fitGapType\": \"Gap\",\n    \"requestedHandling\": \"アドオン開発\",\n    \"frequency\": \"日次\",\n    \"legalRequirement\": \"なし\",\n    \"justification\": \"現行レイアウトと異なると取引先エラーや本番の発注停止につながる恐れがあるため。\",\n    \"alternativeCheck\": \"標準テンプレートへの項目追加案は罫線や配置の違いにより見送り。\"\n  }\n}",
+      "expectedRoute": "pushback",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasLegacyBiasOrWeakRationale",
+          "probability": 0.90
+        },
+        {
+          "kind": "choice",
+          "name": "recommendedHandling",
+          "value": "standard-fit",
+          "confidence": 0.78,
+          "probabilities": {
+            "standard-fit": 0.78,
+            "operation-workaround": 0.14,
+            "need-deep-dive": 0.06,
+            "valid-addon": 0.02
+          }
+        },
+        {
+          "kind": "score",
+          "name": "addonNecessity",
+          "level": "Low",
+          "score": 0.30,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "TC-07",
+      "name": "複雑な段階的リベート単価変更 (境界線 -> review)",
+      "caller": "ERP FitGap Gate Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"fitgap-list.xlsx\",\n  \"reqId\": \"FG-007\",\n  \"checks\": {\n    \"isAddonRequest\": true,\n    \"missingJustification\": false,\n    \"lowFrequencyAddon\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"requirement\": {\n    \"domain\": \"販売\",\n    \"process\": \"リベート精算\",\n    \"summary\": \"得意先ランクと累計数量に応じた段階的リベート単価変更と遡及精算ロジック\",\n    \"fitGapType\": \"Gap\",\n    \"requestedHandling\": \"アドオン開発\",\n    \"frequency\": \"月次\",\n    \"legalRequirement\": \"なし\",\n    \"justification\": \"単価変更と条件見直しが多く、手作業の精算では漏れが懸念される。\",\n    \"alternativeCheck\": \"標準価格マスタ運用の代替を検証中だが作業負荷の定量比較が未完了。\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasLegacyBiasOrWeakRationale",
+          "probability": 0.65
+        },
+        {
+          "kind": "choice",
+          "name": "recommendedHandling",
+          "value": "need-deep-dive",
+          "confidence": 0.80,
+          "probabilities": {
+            "standard-fit": 0.08,
+            "operation-workaround": 0.09,
+            "need-deep-dive": 0.80,
+            "valid-addon": 0.03
+          }
+        },
+        {
+          "kind": "score",
+          "name": "addonNecessity",
+          "level": "Medium",
+          "score": 1.50,
+          "confidence": 0.78
+        }
+      ]
+    },
+    {
+      "id": "TC-08",
+      "name": "購買稟議の承認ルート・権限変更 (境界線 -> review)",
+      "caller": "ERP FitGap Gate Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"fitgap-list.xlsx\",\n  \"reqId\": \"FG-008\",\n  \"checks\": {\n    \"isAddonRequest\": true,\n    \"missingJustification\": false,\n    \"lowFrequencyAddon\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"requirement\": {\n    \"domain\": \"購買\",\n    \"process\": \"購買稟議承認\",\n    \"summary\": \"金額・品目区分・部門予算残高の3軸で承認ルートと承認権限を動的に切り替える\",\n    \"fitGapType\": \"Gap\",\n    \"requestedHandling\": \"アドオン開発\",\n    \"frequency\": \"週次\",\n    \"legalRequirement\": \"内部統制上確認中\",\n    \"justification\": \"組織異動に伴う権限変更や例外ルート作業を柔軟に制御したい。\",\n    \"alternativeCheck\": \"標準ワークフローの金額条件設定で8割カバー可能だが残りの精査が必要。\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasLegacyBiasOrWeakRationale",
+          "probability": 0.68
+        },
+        {
+          "kind": "choice",
+          "name": "recommendedHandling",
+          "value": "need-deep-dive",
+          "confidence": 0.82,
+          "probabilities": {
+            "standard-fit": 0.06,
+            "operation-workaround": 0.08,
+            "need-deep-dive": 0.82,
+            "valid-addon": 0.04
+          }
+        },
+        {
+          "kind": "score",
+          "name": "addonNecessity",
+          "level": "Medium",
+          "score": 1.60,
+          "confidence": 0.80
+        }
+      ]
+    },
+    {
+      "id": "TC-09",
+      "name": "標準機能で対応済みのインボイス請求書 (標準Fit -> accept)",
+      "caller": "ERP FitGap Gate Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"fitgap-list.xlsx\",\n  \"reqId\": \"FG-009\",\n  \"checks\": {\n    \"isAddonRequest\": false,\n    \"missingJustification\": false,\n    \"lowFrequencyAddon\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"requirement\": {\n    \"domain\": \"販売\",\n    \"process\": \"請求書発行\",\n    \"summary\": \"適格請求書対応の標準レイアウトで登録番号と税率別内訳を一覧表示する\",\n    \"fitGapType\": \"標準Fit\",\n    \"requestedHandling\": \"標準設定\",\n    \"frequency\": \"日次\",\n    \"legalRequirement\": \"インボイス制度\",\n    \"justification\": \"法定の記載事項を満たしつつ標準機能のテンプレート設定のみで運用可能。\",\n    \"alternativeCheck\": \"標準テンプレートで全必須項目の印字とPDF参照が可能であることを検証済み。\"\n  }\n}",
+      "expectedRoute": "accept",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasLegacyBiasOrWeakRationale",
+          "probability": 0.06
+        },
+        {
+          "kind": "choice",
+          "name": "recommendedHandling",
+          "value": "standard-fit",
+          "confidence": 0.92,
+          "probabilities": {
+            "standard-fit": 0.92,
+            "operation-workaround": 0.05,
+            "need-deep-dive": 0.02,
+            "valid-addon": 0.01
+          }
+        },
+        {
+          "kind": "score",
+          "name": "addonNecessity",
+          "level": "Low",
+          "score": 0.10,
+          "confidence": 0.92
+        }
+      ]
+    },
+    {
+      "id": "TC-10",
+      "name": "法制度対応かつ高頻度で代替検討済みのGap (valid-addon -> accept)",
+      "caller": "ERP FitGap Gate Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"fitgap-list.xlsx\",\n  \"reqId\": \"FG-011\",\n  \"checks\": {\n    \"isAddonRequest\": true,\n    \"missingJustification\": false,\n    \"lowFrequencyAddon\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"requirement\": {\n    \"domain\": \"会計\",\n    \"process\": \"債権消込\",\n    \"summary\": \"インボイス制度および電子帳簿保存法準拠の月3万件規模の入金自動消込と証憑参照連携\",\n    \"fitGapType\": \"Gap\",\n    \"requestedHandling\": \"アドオン開発\",\n    \"frequency\": \"日次\",\n    \"legalRequirement\": \"電帳法・インボイス制度\",\n    \"justification\": \"法定保存要件と月3万件規模のため手作業消込では月次締めに間に合わず証憑一覧紐付けも維持できない。\",\n    \"alternativeCheck\": \"標準の銀行データ取込とCSV一括消込を検証したが複数請求合算と証憑タイムスタンプ連携に非対応を確認済み。\"\n  }\n}",
+      "expectedRoute": "accept",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasLegacyBiasOrWeakRationale",
+          "probability": 0.08
+        },
+        {
+          "kind": "choice",
+          "name": "recommendedHandling",
+          "value": "valid-addon",
+          "confidence": 0.90,
+          "probabilities": {
+            "standard-fit": 0.02,
+            "operation-workaround": 0.02,
+            "need-deep-dive": 0.06,
+            "valid-addon": 0.90
+          }
+        },
+        {
+          "kind": "score",
+          "name": "addonNecessity",
+          "level": "High",
+          "score": 2.80,
+          "confidence": 0.90
+        }
+      ]
+    }
+  ]
+}

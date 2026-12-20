@@ -1,0 +1,212 @@
+{
+  "id": "external-if-resilience-ja",
+  "name": "ERP基本設計: 外部IF障害耐性・冪等性チェック",
+  "description": "外部IF一覧の設計仕様と前処理の機械チェック結果 (checks) から、冪等性・リトライ順序制御・異常時処置の設計漏れを判定します。未定義・空欄などの決定的な不備は input 条件で即時 block とし、AI には二重計上や追い越し、未登録コード受信時の意味的なリスク判定だけを任せます。",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.external-if-resilience-ja",
+  "contextKind": "json",
+  "onErrorAction": "stop",
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "checks",
+      "spec"
+    ],
+    "properties": {
+      "file": {
+        "type": "string",
+        "description": "元ファイル名"
+      },
+      "funcId": {
+        "type": "string",
+        "description": "外部IFの機能ID"
+      },
+      "checks": {
+        "type": "object",
+        "description": "前処理スクリプトで計算した決定的チェック結果",
+        "required": [
+          "missingIdempotency",
+          "missingErrorPolicy",
+          "missingFields",
+          "issues"
+        ],
+        "properties": {
+          "missingIdempotency": {
+            "type": "boolean",
+            "description": "冪等性・二重取込防止が空欄または未定・検討中なら true"
+          },
+          "missingErrorPolicy": {
+            "type": "boolean",
+            "description": "異常時・未登録コード処置が空欄または未定・検討中なら true"
+          },
+          "missingFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "未記入の必須項目名の一覧"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "前処理で検出した不備の説明文一覧"
+          }
+        }
+      },
+      "spec": {
+        "type": "object",
+        "description": "外部IF一覧の1行分の設計内容",
+        "properties": {
+          "ifName": {
+            "type": "string",
+            "description": "IF名称"
+          },
+          "partnerSystem": {
+            "type": "string",
+            "description": "連携先システム"
+          },
+          "direction": {
+            "type": "string",
+            "description": "連携方向 (受信/送信)"
+          },
+          "protocol": {
+            "type": "string",
+            "description": "連携方式 (REST API/SFTP/Webhook 等)"
+          },
+          "frequency": {
+            "type": "string",
+            "description": "実行頻度"
+          },
+          "expectedVolume": {
+            "type": "string",
+            "description": "想定件数"
+          },
+          "idempotency": {
+            "type": "string",
+            "description": "冪等性・二重取込防止の設計内容"
+          },
+          "retryAndOrdering": {
+            "type": "string",
+            "description": "リトライ・順序制御の設計内容"
+          },
+          "faultHandling": {
+            "type": "string",
+            "description": "異常時・未登録コード処置の設計内容"
+          }
+        }
+      }
+    }
+  },
+  "primaryQuestion": "hasResilienceGap",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "hasResilienceGap",
+      "instructions": "入力 JSON の spec を読み、この外部IFをそのまま実装すると再送時の二重計上リスク、片系障害時の追い越し・データ欠損、マスタ未登録コード受信時の運用破綻リスクがありますか？checks の値はそのまま信頼し、再計算しないでください。",
+      "whenTrue": "無条件INSERTによる二重請求や重複登録、順序逆転による上書き欠損、未登録コード受信時の処理停止、またはリトライ間隔や退避運用が曖昧",
+      "whenFalse": "取込キーによるUPSERTと処理済確認、リトライ・順序制御、隔離キュー退避と通知手順が具体的に定義されている"
+    },
+    {
+      "kind": "choice",
+      "name": "weakPoint",
+      "instructions": "外部IF設計における最も重大な弱点を1つ選んでください。特段の問題がなければ none を選んでください。",
+      "options": [
+        {
+          "value": "double-posting",
+          "description": "二重取込・冪等性不備 (再送時に二重計上・二重請求になる)"
+        },
+        {
+          "value": "retry-ordering",
+          "description": "リトライ・追い越し・タイムアウト不備 (間隔や順序保持が曖昧)"
+        },
+        {
+          "value": "unmapped-master",
+          "description": "未登録マスタ・異常データ退避不備 (隔離キューや通知手順が不足)"
+        },
+        {
+          "value": "none",
+          "description": "十分な耐性設計が記載されている"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "outageImpact",
+      "instructions": "障害発生時の業務・本番運用への影響度を3段階で評価してください。",
+      "levels": [
+        {
+          "label": "Low",
+          "description": "影響は局所的で標準手順により即復旧できる"
+        },
+        {
+          "label": "Medium",
+          "description": "一部業務に遅延や手動確認が発生する"
+        },
+        {
+          "label": "High",
+          "description": "二重請求やデータ欠損、本番停止など重大な影響が生じる"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "block",
+      "label": "BLOCK (設計差し戻し)",
+      "color": "danger",
+      "agentAction": "stop",
+      "description": "冪等性・異常時処置の未定義、必須項目の欠落、または重大な障害耐性リスクがあります。開発着手前にIF設計書を差し戻して修正してください。",
+      "condition": {
+        "any": [
+          {
+            "input": "checks.missingIdempotency",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.missingErrorPolicy",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.missingFields",
+            "operator": "gte",
+            "value": 1
+          },
+          {
+            "question": "hasResilienceGap",
+            "operator": "gte",
+            "useProfileThreshold": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "review",
+      "label": "REVIEW (設計レビュー要確認)",
+      "color": "warn",
+      "agentAction": "ask_human",
+      "description": "リトライ間隔・一時退避・運用手順の記述に曖昧さが残ります。アーキテクトと運用担当でレビューして確定してください。",
+      "condition": {
+        "question": "hasResilienceGap",
+        "operator": "gte",
+        "useProfileWarnThreshold": true
+      }
+    },
+    {
+      "id": "approve",
+      "label": "APPROVE (設計OK)",
+      "color": "success",
+      "agentAction": "proceed",
+      "description": "冪等性・リトライ順序制御・異常時退避の設計が明確です。詳細設計・実装へ進めて問題ありません。",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

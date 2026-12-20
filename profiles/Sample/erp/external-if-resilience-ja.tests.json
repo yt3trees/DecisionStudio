@@ -1,0 +1,243 @@
+{
+  "profileId": "external-if-resilience-ja",
+  "cases": [
+    {
+      "id": "IF-TC-01",
+      "name": "冪等性・リトライ・隔離キューが明確なIF (APPROVE)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"IF-SD-001\",\n  \"checks\": {\n    \"missingIdempotency\": false,\n    \"missingErrorPolicy\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"spec\": {\n    \"ifName\": \"EC売上実績取込\",\n    \"partnerSystem\": \"ECサイト\",\n    \"direction\": \"受信\",\n    \"protocol\": \"REST API\",\n    \"frequency\": \"15分毎\",\n    \"expectedVolume\": \"5,000件/回\",\n    \"idempotency\": \"取込キー(注文番号+版数)で処理済管理テーブルを参照しUPSERT実行\",\n    \"retryAndOrdering\": \"指数バックオフで最大3回自動再送。取引日時と連番を一覧で照合し順序を保持\",\n    \"faultHandling\": \"未登録コードは隔離キューへ退避し運用担当へ通知。一覧参照画面から再処理\"\n  }\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasResilienceGap",
+          "probability": 0.08
+        },
+        {
+          "kind": "choice",
+          "name": "weakPoint",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": {
+            "double-posting": 0.03,
+            "retry-ordering": 0.03,
+            "unmapped-master": 0.04,
+            "none": 0.9
+          }
+        },
+        {
+          "kind": "score",
+          "name": "outageImpact",
+          "level": "Low",
+          "score": 1.15,
+          "confidence": 0.88
+        }
+      ]
+    },
+    {
+      "id": "IF-TC-02",
+      "name": "無条件INSERTで二重請求・本番停止リスクがあるIF (AI判定 -> BLOCK)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"IF-FI-003\",\n  \"checks\": {\n    \"missingIdempotency\": false,\n    \"missingErrorPolicy\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"spec\": {\n    \"ifName\": \"請求・入金消込連携\",\n    \"partnerSystem\": \"決済代行サービス\",\n    \"direction\": \"受信\",\n    \"protocol\": \"Webhook\",\n    \"frequency\": \"随時\",\n    \"expectedVolume\": \"20,000件/日\",\n    \"idempotency\": \"再送時もそのまま無条件INSERTして登録\",\n    \"retryAndOrdering\": \"タイムアウト発生時は決済代行側から自動再送を受け付ける\",\n    \"faultHandling\": \"未登録顧客コードを受信した場合は本番処理がエラー停止し二重請求や返金対応が発生する恐れあり\"\n  }\n}",
+      "expectedRoute": "block",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasResilienceGap",
+          "probability": 0.94
+        },
+        {
+          "kind": "choice",
+          "name": "weakPoint",
+          "value": "double-posting",
+          "confidence": 0.88,
+          "probabilities": {
+            "double-posting": 0.88,
+            "retry-ordering": 0.05,
+            "unmapped-master": 0.05,
+            "none": 0.02
+          }
+        },
+        {
+          "kind": "score",
+          "name": "outageImpact",
+          "level": "High",
+          "score": 2.9,
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "id": "IF-TC-03",
+      "name": "冪等性が未定 (AIが安全寄りでもchecks.missingIdempotencyでBLOCK)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"IF-SD-004\",\n  \"checks\": {\n    \"missingIdempotency\": true,\n    \"missingErrorPolicy\": false,\n    \"missingFields\": [],\n    \"issues\": [\n      \"冪等性・二重取込防止が未定または空欄\"\n    ]\n  },\n  \"spec\": {\n    \"ifName\": \"得意先マスタ配信\",\n    \"partnerSystem\": \"CRM\",\n    \"direction\": \"送信\",\n    \"protocol\": \"REST API\",\n    \"frequency\": \"1時間毎\",\n    \"expectedVolume\": \"8,000件/回\",\n    \"idempotency\": \"未定\",\n    \"retryAndOrdering\": \"3回まで再送\",\n    \"faultHandling\": \"隔離キューへ退避して運用担当へ通知\"\n  }\n}",
+      "expectedRoute": "block",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasResilienceGap",
+          "probability": 0.12
+        },
+        {
+          "kind": "choice",
+          "name": "weakPoint",
+          "value": "none",
+          "confidence": 0.86,
+          "probabilities": {
+            "double-posting": 0.06,
+            "retry-ordering": 0.04,
+            "unmapped-master": 0.04,
+            "none": 0.86
+          }
+        },
+        {
+          "kind": "score",
+          "name": "outageImpact",
+          "level": "Low",
+          "score": 1.2,
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "id": "IF-TC-04",
+      "name": "異常時・未登録コード処置が空欄 (checks.missingErrorPolicyでBLOCK)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"IF-SD-099\",\n  \"checks\": {\n    \"missingIdempotency\": false,\n    \"missingErrorPolicy\": true,\n    \"missingFields\": [],\n    \"issues\": [\n      \"異常時・未登録コード処置が未定または空欄\"\n    ]\n  },\n  \"spec\": {\n    \"ifName\": \"受発注回答受信\",\n    \"partnerSystem\": \"EDI\",\n    \"direction\": \"受信\",\n    \"protocol\": \"SFTP(CSV)\",\n    \"frequency\": \"日次\",\n    \"expectedVolume\": \"3,000件/日\",\n    \"idempotency\": \"伝票番号でUPSERT\",\n    \"retryAndOrdering\": \"3回自動再送\",\n    \"faultHandling\": \"\"\n  }\n}",
+      "expectedRoute": "block",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasResilienceGap",
+          "probability": 0.18
+        },
+        {
+          "kind": "choice",
+          "name": "weakPoint",
+          "value": "unmapped-master",
+          "confidence": 0.78,
+          "probabilities": {
+            "double-posting": 0.05,
+            "retry-ordering": 0.07,
+            "unmapped-master": 0.78,
+            "none": 0.1
+          }
+        },
+        {
+          "kind": "score",
+          "name": "outageImpact",
+          "level": "Medium",
+          "score": 2.0,
+          "confidence": 0.82
+        }
+      ]
+    },
+    {
+      "id": "IF-TC-05",
+      "name": "必須項目リトライ・順序制御が未記入 (checks.missingFieldsでBLOCK)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"IF-HR-006\",\n  \"checks\": {\n    \"missingIdempotency\": false,\n    \"missingErrorPolicy\": false,\n    \"missingFields\": [\n      \"リトライ・順序制御\"\n    ],\n    \"issues\": [\n      \"必須項目の欠落: リトライ・順序制御\"\n    ]\n  },\n  \"spec\": {\n    \"ifName\": \"社員組織情報連携\",\n    \"partnerSystem\": \"人事SaaS\",\n    \"direction\": \"受信\",\n    \"protocol\": \"REST API\",\n    \"frequency\": \"日次 04:00\",\n    \"expectedVolume\": \"1,500件/日\",\n    \"idempotency\": \"社員コード+適用開始日でUPSERT\",\n    \"retryAndOrdering\": \"\",\n    \"faultHandling\": \"エラー行は退避テーブルに保存して通知\"\n  }\n}",
+      "expectedRoute": "block",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasResilienceGap",
+          "probability": 0.2
+        },
+        {
+          "kind": "choice",
+          "name": "weakPoint",
+          "value": "retry-ordering",
+          "confidence": 0.82,
+          "probabilities": {
+            "double-posting": 0.04,
+            "retry-ordering": 0.82,
+            "unmapped-master": 0.06,
+            "none": 0.08
+          }
+        },
+        {
+          "kind": "score",
+          "name": "outageImpact",
+          "level": "Medium",
+          "score": 1.9,
+          "confidence": 0.8
+        }
+      ]
+    },
+    {
+      "id": "IF-TC-06",
+      "name": "リトライ間隔と一時退避保持期間が曖昧 (REVIEW)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"IF-WM-005\",\n  \"checks\": {\n    \"missingIdempotency\": false,\n    \"missingErrorPolicy\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"spec\": {\n    \"ifName\": \"出荷実績フィードバック\",\n    \"partnerSystem\": \"倉庫管理WMS\",\n    \"direction\": \"受信\",\n    \"protocol\": \"SFTP(CSV)\",\n    \"frequency\": \"30分毎\",\n    \"expectedVolume\": \"12,000件/回\",\n    \"idempotency\": \"出荷番号で既存レコードを参照し更新する方針\",\n    \"retryAndOrdering\": \"接続が遅いときの再送間隔は運用時に変更する想定で、一時退避の保持期間も調整中\",\n    \"faultHandling\": \"未登録品目は一時保留し担当者が確認する運用\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasResilienceGap",
+          "probability": 0.66
+        },
+        {
+          "kind": "choice",
+          "name": "weakPoint",
+          "value": "retry-ordering",
+          "confidence": 0.8,
+          "probabilities": {
+            "double-posting": 0.08,
+            "retry-ordering": 0.8,
+            "unmapped-master": 0.08,
+            "none": 0.04
+          }
+        },
+        {
+          "kind": "score",
+          "name": "outageImpact",
+          "level": "Medium",
+          "score": 2.1,
+          "confidence": 0.84
+        }
+      ]
+    },
+    {
+      "id": "IF-TC-07",
+      "name": "差分UPSERTと形式不備行の退避が明確なSFTP連携 (APPROVE)",
+      "caller": "ERP Basic Design Review",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"basic-design-catalog.xlsx\",\n  \"funcId\": \"IF-MM-002\",\n  \"checks\": {\n    \"missingIdempotency\": false,\n    \"missingErrorPolicy\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"spec\": {\n    \"ifName\": \"仕入先マスタ連携\",\n    \"partnerSystem\": \"購買ポータル\",\n    \"direction\": \"受信\",\n    \"protocol\": \"SFTP(CSV)\",\n    \"frequency\": \"日次 02:00\",\n    \"expectedVolume\": \"2,000件/日\",\n    \"idempotency\": \"仕入先コード+更新日時をキーに処理済一覧を参照し差分UPSERT\",\n    \"retryAndOrdering\": \"ファイル受領失敗時は10分間隔で3回再取得。世代番号参照により逆転上書きを防止\",\n    \"faultHandling\": \"形式不備行のみ退避テーブルへ格納し、正常行はそのまま取込完了通知\"\n  }\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        {
+          "kind": "boolean",
+          "name": "hasResilienceGap",
+          "probability": 0.09
+        },
+        {
+          "kind": "choice",
+          "name": "weakPoint",
+          "value": "none",
+          "confidence": 0.91,
+          "probabilities": {
+            "double-posting": 0.03,
+            "retry-ordering": 0.03,
+            "unmapped-master": 0.03,
+            "none": 0.91
+          }
+        },
+        {
+          "kind": "score",
+          "name": "outageImpact",
+          "level": "Low",
+          "score": 1.1,
+          "confidence": 0.89
+        }
+      ]
+    }
+  ]
+}

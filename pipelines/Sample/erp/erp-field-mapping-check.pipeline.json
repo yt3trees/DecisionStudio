@@ -1,0 +1,93 @@
+{
+  "id": "erp-field-mapping-check",
+  "name": "ERP詳細設計: 項目定義・IFマッピング品質チェック",
+  "description": "ERP詳細設計の項目マッピングExcel (項目マッピングシート) を前処理で1行=1レコードに展開し、桁落ち・必須逆転・型変換未確認・必須欄欠落を決定的に計算したうえで、AIが曖昧表現・端数・異常時処置の不備を判定します。差し戻し・要確認行にはLLMが修正指示・確認観点を作成し、元のExcelのコピーに判定列と色を書き戻して出力します。",
+  "profileKey": "Sample/erp/field-mapping-check-ja",
+  "input": {
+    "sourceType": "folder",
+    "folderPath": "C:\\work\\GenAI\\tool\\Decision\\DecisionStudio\\samples\\erp-field-mapping\\inbox",
+    "searchPattern": "*.xlsx",
+    "excludePattern": "~$*",
+    "includeSubdirectories": false,
+    "expandStructuredFiles": false,
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "python",
+    "script": "# inbox の *.xlsx の「項目マッピング」シートを 1 行 = 1 レコードにする (要 openpyxl)。\n# 桁落ち・必須逆転・型変換未確認・必須欄欠落は決定的に計算し checks に格納する。\nimport glob, json, os, re\nfrom openpyxl import load_workbook\n\nSHEET_NAME = \"項目マッピング\"\nSTR_TYPES = {\"VARCHAR\", \"NVARCHAR\", \"CHAR\", \"NCHAR\", \"TEXT\", \"STRING\"}\nNUM_DATE_TYPES = {\"DECIMAL\", \"NUMERIC\", \"INT\", \"INTEGER\", \"BIGINT\", \"SMALLINT\", \"FLOAT\", \"DOUBLE\", \"NUMBER\", \"DATE\", \"DATETIME\", \"TIMESTAMP\"}\nTRUNC_KEYWORDS = (\"切詰\", \"切り詰\", \"切捨\", \"切り捨\", \"分割\", \"先頭\", \"トランケート\", \"truncate\")\nFMT_KEYWORDS = (\"数値変換\", \"日付変換\", \"フォーマット\", \"書式\", \"yyyy\", \"parse\", \"cast\", \"convert\", \"桁区切\", \"カンマ除去\", \"検証\")\n\n\ndef to_text(val):\n    if val is None:\n        return \"\"\n    return str(val).strip()\n\n\ndef to_length(val):\n    s = to_text(val)\n    if not s:\n        return None\n    m = re.search(r\"\\d+\", s)\n    return int(m.group(0)) if m else None\n\n\ndef normalize_type(val):\n    s = to_text(val).upper()\n    if not s:\n        return \"\"\n    return re.split(r\"[\\s\\(]\", s)[0]\n\n\noutput_records = []\nfor path in sorted(glob.glob(os.path.join(InputFolder, \"*.xlsx\"))):\n    if os.path.basename(path).startswith(\"~$\"):\n        continue\n    wb = load_workbook(path, read_only=True, data_only=True)\n    try:\n        if SHEET_NAME not in wb.sheetnames:\n            continue\n        ws = wb[SHEET_NAME]\n        for r, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):\n            vals = (list(row) + [None] * 13)[:13]\n            item_id = to_text(vals[0])\n            if_name = to_text(vals[1])\n            if not item_id and not if_name:\n                continue\n\n            src_field = to_text(vals[2])\n            src_type = to_text(vals[3])\n            src_len = to_length(vals[4])\n            src_req = to_text(vals[5])\n            tgt_field = to_text(vals[6])\n            tgt_type = to_text(vals[7])\n            tgt_len = to_length(vals[8])\n            tgt_req = to_text(vals[9])\n            default_val = to_text(vals[10])\n            transform_rule = to_text(vals[11])\n            exc_handling = to_text(vals[12])\n\n            missing_fields = []\n            for label, val in [\n                (\"転送元項目\", src_field),\n                (\"転送先項目(ERP)\", tgt_field),\n                (\"変換・編集ルール\", transform_rule),\n                (\"異常時・境界値処置\", exc_handling),\n            ]:\n                if not val:\n                    missing_fields.append(label)\n\n            rule_lower = transform_rule.lower()\n            if src_len is not None and tgt_len is not None:\n                truncation_risk = (src_len > tgt_len) and not any(k in rule_lower for k in TRUNC_KEYWORDS)\n            else:\n                truncation_risk = None\n\n            if src_req and tgt_req:\n                required_mismatch = (src_req == \"任意\" and tgt_req == \"必須\" and not default_val)\n            else:\n                required_mismatch = None\n\n            src_t = normalize_type(src_type)\n            tgt_t = normalize_type(tgt_type)\n            if src_t and tgt_t:\n                type_conv_unchecked = (src_t in STR_TYPES and tgt_t in NUM_DATE_TYPES) and not any(k in rule_lower for k in FMT_KEYWORDS)\n            else:\n                type_conv_unchecked = None\n\n            issues = []\n            if truncation_risk is True:\n                issues.append(f\"桁数超過({src_len}->{tgt_len})かつ切詰/分割記載なし\")\n            if required_mismatch is True:\n                issues.append(\"必須不整合(任意->必須かつ初期値空欄)\")\n            if type_conv_unchecked is True:\n                issues.append(f\"型変換未確認({src_t}->{tgt_t}かつ書式記載なし)\")\n            for mf in missing_fields:\n                issues.append(f\"必須欄欠落({mf})\")\n\n            checks = {\n                \"truncationRisk\": truncation_risk,\n                \"requiredMismatch\": required_mismatch,\n                \"typeConversionUnchecked\": type_conv_unchecked,\n                \"missingFields\": missing_fields,\n                \"issues\": issues,\n            }\n            mapping = {\n                \"interfaceName\": if_name,\n                \"sourceField\": src_field,\n                \"sourceType\": src_type,\n                \"sourceLength\": src_len,\n                \"sourceRequired\": src_req,\n                \"targetField\": tgt_field,\n                \"targetType\": tgt_type,\n                \"targetLength\": tgt_len,\n                \"targetRequired\": tgt_req,\n                \"defaultValue\": default_val,\n                \"transformRule\": transform_rule,\n                \"exceptionHandling\": exc_handling,\n            }\n            payload = {\n                \"file\": os.path.basename(path),\n                \"itemId\": item_id,\n                \"checks\": checks,\n                \"mapping\": mapping,\n            }\n\n            output_records.append({\n                \"source\": os.path.basename(path),\n                \"path\": path,\n                \"sheet\": ws.title,\n                \"row\": r,\n                \"itemId\": item_id,\n                \"interfaceName\": if_name,\n                \"sourceField\": src_field,\n                \"targetField\": tgt_field,\n                \"issuesText\": \"; \".join(issues) if issues else \"なし\",\n                \"payloadJson\": json.dumps(payload, ensure_ascii=False),\n            })\n    finally:\n        wb.close()\n",
+    "timeoutSec": 120,
+    "contextKind": "json",
+    "contextTemplate": "{{payloadJson}}"
+  },
+  "stepNotes": {
+    "preprocess": "桁落ち・必須逆転・型変換未確認・必須欄欠落を Python で決定的に計算し payloadJson を生成する。path / sheet / row は Excel 書き戻し用なので消さない。",
+    "decision": "checks の値は機械チェックとしてそのままルート分岐に使い、AI は曖昧表現・端数・異常時処置の意味判断のみ行う。",
+    "post": "rework / review に LLM で修正指示・確認観点を作成し、出力: samples/erp-field-mapping/output/<元の名前>_判定済.xlsx"
+  },
+  "postActions": [
+    {
+      "id": "draft-fix-instruction",
+      "trigger": "route",
+      "routeId": "rework",
+      "actionType": "llm",
+      "executionMode": "per-item",
+      "enabled": true,
+      "requireConfirmation": false,
+      "timeoutSec": 90,
+      "description": "差し戻し行: 製造トラブルを防ぐ具体的な修正指示を reviewNote に出力",
+      "llm": {
+        "engine": "claude",
+        "model": "haiku",
+        "prompt": "あなたはERP詳細設計のレビュアーです。次の項目マッピングは品質チェックで「設計差し戻し (rework)」になりました。\n製造着手前に設計者が修正すべき具体事項を、日本語で2〜3文にまとめてください。前置きや見出しは不要です。\n\n項目ID: {{itemId}} ({{interfaceName}})\n転送元: {{sourceField}} -> 転送先: {{targetField}}\n機械チェック指摘: {{issuesText}}\n入力JSON: {{payloadJson}}",
+        "outputField": "reviewNote",
+        "mockOutput": "[mock修正指示] {{itemId}} ({{targetField}}): 機械チェック [{{issuesText}}] および変換・異常時ルールの曖昧箇所を具体値で定義してください。"
+      }
+    },
+    {
+      "id": "draft-review-point",
+      "trigger": "route",
+      "routeId": "review",
+      "actionType": "llm",
+      "executionMode": "per-item",
+      "enabled": true,
+      "requireConfirmation": false,
+      "timeoutSec": 90,
+      "description": "要確認行: 設計リーダー向けの確認観点を reviewNote に出力",
+      "llm": {
+        "engine": "claude",
+        "model": "haiku",
+        "prompt": "あなたはERP詳細設計のレビュアーです。次の項目マッピングは品質チェックで「要確認 (review)」になりました。\n設計リーダーが確認すべき観点 (型変換書式・端数処理・マイナス符号・境界値・異常時方針) を、日本語で2〜3文にまとめてください。前置きや見出しは不要です。\n\n項目ID: {{itemId}} ({{interfaceName}})\n転送元: {{sourceField}} -> 転送先: {{targetField}}\n機械チェック指摘: {{issuesText}}\n入力JSON: {{payloadJson}}",
+        "outputField": "reviewNote",
+        "mockOutput": "[mock確認観点] {{itemId}} ({{targetField}}): 機械チェック [{{issuesText}}] を踏まえ、変換書式・端数処理・符号・境界値・異常時の方針を確認してください。"
+      }
+    },
+    {
+      "id": "write-checked-excel",
+      "trigger": "complete",
+      "actionType": "script",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "scriptEngine": "python",
+      "script": "# 元のブックを output フォルダにコピーし、右端に判定列を追加して判定色で塗る (元のブックは変更しない)。\nimport datetime, os, shutil\nfrom collections import defaultdict\nfrom openpyxl import load_workbook\nfrom openpyxl.styles import Alignment, Border, Font, PatternFill, Side\nfrom openpyxl.utils import get_column_letter\n\nHEADERS = [\n    \"判定\",\n    \"不備リスク確率\",\n    \"不備区分\",\n    \"重大度\",\n    \"機械チェック結果\",\n    \"レビュー指摘・修正案\",\n    \"判定日時\",\n]\nFILLS = {\n    \"rework\": \"F8CBAD\",\n    \"review\": \"FFE699\",\n    \"approve\": \"C6E0B4\",\n}\nCOL_WIDTHS = [22, 14, 18, 10, 34, 48, 17]\nnow = datetime.datetime.now().strftime(\"%Y-%m-%d %H:%M\")\n\n\ndef answer(rec, name):\n    for a in rec.get(\"_answers\") or []:\n        if a.get(\"name\") == name:\n            return a\n    return {}\n\n\nby_file = defaultdict(list)\nfor rec in Records:\n    by_file[rec[\"path\"]].append(rec)\n\nthin = Side(style=\"thin\", color=\"BFBFBF\")\nborder = Border(left=thin, right=thin, top=thin, bottom=thin)\nheader_fill = PatternFill(\"solid\", fgColor=\"2F5597\")\nheader_font = Font(name=\"Yu Gothic UI\", size=10, bold=True, color=\"FFFFFF\")\nbody_font = Font(name=\"Yu Gothic UI\", size=9.5, color=\"000000\")\n\nfor src, recs in by_file.items():\n    out_dir = os.path.join(os.path.dirname(os.path.dirname(src)), \"output\")\n    os.makedirs(out_dir, exist_ok=True)\n    dst = os.path.join(out_dir, os.path.splitext(os.path.basename(src))[0] + \"_判定済.xlsx\")\n    shutil.copyfile(src, dst)\n\n    wb = load_workbook(dst)\n    ws = wb[recs[0][\"sheet\"]]\n    c0 = ws.max_column + 1\n    for i, h in enumerate(HEADERS):\n        cell = ws.cell(row=1, column=c0 + i, value=h)\n        cell.fill = header_fill\n        cell.font = header_font\n        cell.border = border\n        cell.alignment = Alignment(horizontal=\"center\", vertical=\"center\", wrap_text=True)\n        ws.column_dimensions[get_column_letter(c0 + i)].width = COL_WIDTHS[i]\n\n    for rec in recs:\n        r = int(rec[\"row\"])\n        route = rec.get(\"_route\") or \"\"\n        row_fill = PatternFill(\"solid\", fgColor=FILLS[route]) if route in FILLS else None\n        values = [\n            rec.get(\"_routeLabel\"),\n            rec.get(\"_primaryProbability\"),\n            answer(rec, \"defectCategory\").get(\"value\"),\n            answer(rec, \"implementationRisk\").get(\"level\"),\n            rec.get(\"issuesText\") or \"なし\",\n            rec.get(\"reviewNote\") or \"\",\n            now,\n        ]\n        for i, val in enumerate(values):\n            cell = ws.cell(row=r, column=c0 + i, value=val)\n            cell.font = body_font\n            cell.border = border\n            if i == 1:\n                cell.number_format = \"0%\"\n                cell.alignment = Alignment(horizontal=\"center\", vertical=\"center\")\n            elif i in (0, 2, 3, 6):\n                cell.alignment = Alignment(horizontal=\"center\", vertical=\"center\", wrap_text=True)\n            else:\n                cell.alignment = Alignment(horizontal=\"left\", vertical=\"center\", wrap_text=True)\n            if row_fill is not None and i == 0:\n                cell.fill = row_fill\n\n    ws.auto_filter.ref = f\"A1:{get_column_letter(c0 + len(HEADERS) - 1)}{ws.max_row}\"\n    wb.save(dst)\n    print(f\"Wrote {dst} ({len(recs)} rows)\")\n",
+      "timeoutSec": 120,
+      "description": "元のブックのコピーに判定列と色を追加して samples/erp-field-mapping/output に保存する"
+    }
+  ],
+  "tableConfig": {
+    "hiddenColumns": [
+      "path",
+      "sheet",
+      "payloadJson"
+    ],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}

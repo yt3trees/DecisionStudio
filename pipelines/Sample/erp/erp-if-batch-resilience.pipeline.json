@@ -1,0 +1,131 @@
+{
+  "id": "erp-if-batch-resilience",
+  "name": "ERP基本設計: 外部IF・バッチ一覧 障害耐性＆リラン設計チェック",
+  "description": "2シート構成のERP基本設計ブック (外部IF一覧・バッチジョブ一覧) を前処理で1行=1レコードに展開し、STEP 2 直後の機械分岐 (branches) でシート種別ごとに専用AIプロファイルへ振り分けます。BLOCK 判定行には LLM でアーキテクト指摘を付与し、最後に元ブックのコピーへ両シート同時に判定列と色分けを書き戻します。",
+  "profileKey": "",
+  "concurrency": 4,
+  "stepNotes": {
+    "input": "samples/erp-if-batch/inbox 配下の 2 シート構成 Excel (*.xlsx) を読み込みます。",
+    "preprocess": "外部IF一覧 (catalogType=if) とバッチジョブ一覧 (catalogType=batch) を走査し、未定義・時間窓超過などの決定的チェック (checks) を計算します。",
+    "decision": "AI を使わず catalogType で 2 つの専用プロファイルへ機械分岐します。",
+    "post": "各ブランチの BLOCK 判定に LLM 指摘を付与したあと、完了時 Python スクリプトで両シート同時に判定列を書き戻します。"
+  },
+  "input": {
+    "sourceType": "folder",
+    "folderPath": "C:\\work\\GenAI\\tool\\Decision\\DecisionStudio\\samples\\erp-if-batch\\inbox",
+    "searchPattern": "*.xlsx",
+    "excludePattern": "~$*",
+    "includeSubdirectories": false,
+    "expandStructuredFiles": false,
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": true,
+    "engine": "python",
+    "script": "# 2シート構成のERP基本設計Excel (外部IF一覧 / バッチジョブ一覧) を走査して機械チェックとJSONペイロードを生成する。\nimport glob, json, os, re\nfrom openpyxl import load_workbook\n\nUNSET_TOKENS = (\"未定\", \"未定義\", \"未記入\", \"検討\", \"tbd\")\n\n\ndef text_of(val):\n    if val is None:\n        return \"\"\n    return str(val).strip()\n\n\ndef is_unset(val):\n    t = text_of(val)\n    if not t:\n        return True\n    lower = t.lower()\n    return any(tok in lower for tok in UNSET_TOKENS)\n\n\ndef to_int(val):\n    if val is None:\n        return None\n    if isinstance(val, bool):\n        return None\n    if isinstance(val, (int, float)):\n        return int(val)\n    m = re.search(r\"[0-9]+\", str(val).replace(\",\", \"\"))\n    return int(m.group(0)) if m else None\n\n\noutput_records = []\nfor path in sorted(glob.glob(os.path.join(InputFolder, \"*.xlsx\"))):\n    base = os.path.basename(path)\n    if base.startswith(\"~$\"):\n        continue\n    wb = load_workbook(path, read_only=True, data_only=True)\n    try:\n        if \"外部IF一覧\" in wb.sheetnames:\n            ws = wb[\"外部IF一覧\"]\n            for r, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):\n                cols = (list(row) + [None] * 10)[:10]\n                func_id = text_of(cols[0])\n                if_name = text_of(cols[1])\n                if not (func_id or if_name):\n                    continue\n                partner = text_of(cols[2])\n                direction = text_of(cols[3])\n                protocol = text_of(cols[4])\n                frequency = text_of(cols[5])\n                expected_vol = text_of(cols[6])\n                idempotency = text_of(cols[7])\n                retry_ordering = text_of(cols[8])\n                error_handling = text_of(cols[9])\n\n                missing_idempotency = is_unset(idempotency)\n                missing_error_policy = is_unset(error_handling)\n                missing_fields = []\n                if not idempotency:\n                    missing_fields.append(\"冪等性・二重取込防止\")\n                if not retry_ordering:\n                    missing_fields.append(\"リトライ・順序制御\")\n                if not error_handling:\n                    missing_fields.append(\"異常時・未登録コード処置\")\n\n                issues = []\n                if missing_idempotency:\n                    issues.append(\"冪等性・二重取込防止が未定または空欄\")\n                if missing_error_policy:\n                    issues.append(\"異常時・未登録コード処置が未定・検討中または空欄\")\n                if missing_fields:\n                    issues.append(\"必須項目空欄: \" + \", \".join(missing_fields))\n\n                checks = {\n                    \"missingIdempotency\": missing_idempotency,\n                    \"missingErrorPolicy\": missing_error_policy,\n                    \"missingFields\": missing_fields,\n                    \"issues\": issues,\n                }\n                payload = {\n                    \"file\": base,\n                    \"funcId\": func_id,\n                    \"checks\": checks,\n                    \"spec\": {\n                        \"ifName\": if_name,\n                        \"partnerSystem\": partner,\n                        \"direction\": direction,\n                        \"protocol\": protocol,\n                        \"frequency\": frequency,\n                        \"expectedVolume\": expected_vol,\n                        \"idempotency\": idempotency,\n                        \"retryAndOrdering\": retry_ordering,\n                        \"faultHandling\": error_handling,\n                    },\n                }\n                output_records.append({\n                    \"source\": base,\n                    \"path\": path,\n                    \"sheet\": ws.title,\n                    \"row\": r,\n                    \"catalogType\": \"if\",\n                    \"funcId\": func_id,\n                    \"title\": if_name,\n                    \"checks\": checks,\n                    \"issuesText\": \" / \".join(issues) if issues else \"OK\",\n                    \"payloadJson\": json.dumps(payload, ensure_ascii=False),\n                })\n\n        if \"バッチジョブ一覧\" in wb.sheetnames:\n            ws = wb[\"バッチジョブ一覧\"]\n            for r, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):\n                cols = (list(row) + [None] * 9)[:9]\n                func_id = text_of(cols[0])\n                job_name = text_of(cols[1])\n                if not (func_id or job_name):\n                    continue\n                domain = text_of(cols[2])\n                schedule = text_of(cols[3])\n                window_min = to_int(cols[4])\n                peak_vol = to_int(cols[5])\n                commit_unit = text_of(cols[6])\n                rerun_policy = text_of(cols[7])\n                lock_policy = text_of(cols[8])\n\n                missing_rerun = is_unset(rerun_policy) or is_unset(commit_unit)\n                single_tx = (\"全件\" in commit_unit and \"一括\" in commit_unit) or (\"1トランザクション\" in commit_unit)\n                window_overflow = (\n                    peak_vol is not None\n                    and window_min is not None\n                    and peak_vol > 100000\n                    and window_min <= 15\n                    and single_tx\n                )\n                missing_fields = []\n                if not commit_unit:\n                    missing_fields.append(\"コミット単位\")\n                if not rerun_policy:\n                    missing_fields.append(\"リラン・再開方式\")\n                if not lock_policy:\n                    missing_fields.append(\"異常終了・ロック競合対策\")\n\n                issues = []\n                if missing_rerun:\n                    issues.append(\"リラン・再開方式またはコミット単位が未定義・空欄\")\n                if window_overflow:\n                    issues.append(f\"時間窓超過リスク (ピーク{peak_vol}件 / 窓{window_min}分 / 一括コミット)\")\n                if missing_fields:\n                    issues.append(\"必須項目空欄: \" + \", \".join(missing_fields))\n\n                checks = {\n                    \"missingRerunPolicy\": missing_rerun,\n                    \"windowOverflowRisk\": window_overflow,\n                    \"missingFields\": missing_fields,\n                    \"issues\": issues,\n                }\n                payload = {\n                    \"file\": base,\n                    \"funcId\": func_id,\n                    \"checks\": checks,\n                    \"spec\": {\n                        \"jobName\": job_name,\n                        \"domain\": domain,\n                        \"schedule\": schedule,\n                        \"windowMinutes\": window_min,\n                        \"peakVolume\": peak_vol,\n                        \"commitUnit\": commit_unit,\n                        \"rerunPolicy\": rerun_policy,\n                        \"lockAndFaultPolicy\": lock_policy,\n                    },\n                }\n                output_records.append({\n                    \"source\": base,\n                    \"path\": path,\n                    \"sheet\": ws.title,\n                    \"row\": r,\n                    \"catalogType\": \"batch\",\n                    \"funcId\": func_id,\n                    \"title\": job_name,\n                    \"checks\": checks,\n                    \"issuesText\": \" / \".join(issues) if issues else \"OK\",\n                    \"payloadJson\": json.dumps(payload, ensure_ascii=False),\n                })\n    finally:\n        wb.close()\n",
+    "timeoutSec": 120,
+    "contextKind": "json",
+    "contextTemplate": "{{payloadJson}}"
+  },
+  "branches": [
+    {
+      "id": "external-if-branch",
+      "label": "外部IF 障害耐性チェック (AI)",
+      "color": "info",
+      "description": "外部IF一覧シートの行を external-if-resilience-ja プロファイルへ振り分ける",
+      "note": "catalogType == if のレコードのみ",
+      "enabled": true,
+      "condition": {
+        "input": "catalogType",
+        "operator": "eq",
+        "stringValue": "if"
+      },
+      "profileKey": "Sample/erp/external-if-resilience-ja",
+      "contextKind": "json",
+      "contextTemplate": "{{payloadJson}}",
+      "postActions": [
+        {
+          "id": "if-block-comment",
+          "trigger": "route",
+          "routeId": "block",
+          "actionType": "llm",
+          "executionMode": "per-item",
+          "enabled": true,
+          "requireConfirmation": false,
+          "timeoutSec": 90,
+          "description": "外部IF BLOCK 判定に対するアーキテクト指摘コメントを生成",
+          "llm": {
+            "engine": "claude",
+            "model": "haiku",
+            "prompt": "あなたはERPソリューションアーキテクトです。次の外部IF設計が差し戻し (BLOCK) になりました。\n開発着手前に修正すべき点を日本語2文で簡潔に指摘してください。\n\n機能ID: {{funcId}} / IF名称: {{title}}\n機械チェック: {{issuesText}}\n入力JSON: {{payloadJson}}",
+            "outputField": "architectComment",
+            "mockOutput": "[mock][IF] {{funcId}} {{title}}: 機械チェック({{issuesText}})を解消し、取込キーUPSERT・リトライ間隔・隔離キュー退避手順を明記してください。"
+          }
+        }
+      ]
+    },
+    {
+      "id": "batch-job-branch",
+      "label": "バッチジョブ リラン耐性チェック (AI)",
+      "color": "purple",
+      "description": "バッチジョブ一覧シートの行を batch-job-resilience-ja プロファイルへ振り分ける",
+      "note": "残りのレコード (catalogType == batch)",
+      "enabled": true,
+      "condition": {
+        "isDefault": true
+      },
+      "profileKey": "Sample/erp/batch-job-resilience-ja",
+      "contextKind": "json",
+      "contextTemplate": "{{payloadJson}}",
+      "postActions": [
+        {
+          "id": "batch-block-comment",
+          "trigger": "route",
+          "routeId": "block",
+          "actionType": "llm",
+          "executionMode": "per-item",
+          "enabled": true,
+          "requireConfirmation": false,
+          "timeoutSec": 90,
+          "description": "バッチジョブ BLOCK 判定に対するアーキテクト指摘コメントを生成",
+          "llm": {
+            "engine": "claude",
+            "model": "haiku",
+            "prompt": "あなたはERPソリューションアーキテクトです。次のバッチジョブ設計が差し戻し (BLOCK) になりました。\n開発着手前に修正すべき点を日本語2文で簡潔に指摘してください。\n\n機能ID: {{funcId}} / ジョブ名称: {{title}}\n機械チェック: {{issuesText}}\n入力JSON: {{payloadJson}}",
+            "outputField": "architectComment",
+            "mockOutput": "[mock][BATCH] {{funcId}} {{title}}: 機械チェック({{issuesText}})を解消し、処理済スキップ再開と分割コミット単位・排他制御を明記してください。"
+          }
+        }
+      ]
+    }
+  ],
+  "postActions": [
+    {
+      "id": "write-judged-catalog",
+      "trigger": "complete",
+      "actionType": "script",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "scriptEngine": "python",
+      "script": "# 元のブックを output フォルダにコピーし、外部IF一覧・バッチジョブ一覧の両シートに判定列を書き戻す。\nimport datetime, os, shutil\nfrom collections import defaultdict\nfrom openpyxl import load_workbook\nfrom openpyxl.styles import Alignment, Font, PatternFill\nfrom openpyxl.utils import get_column_letter\n\nHEADERS = [\"判定\", \"リスク確率\", \"弱点領域\", \"影響度\", \"機械チェック結果\", \"アーキテクト指摘\", \"判定日時\"]\nWIDTHS = [24, 12, 18, 10, 34, 48, 18]\nFILLS = {\"block\": \"F8CBAD\", \"review\": \"FFE699\", \"approve\": \"C6E0B4\"}\nnow = datetime.datetime.now().strftime(\"%Y-%m-%d %H:%M\")\n\n\ndef answer(rec, name):\n    for a in rec.get(\"_answers\") or []:\n        if a.get(\"name\") == name:\n            return a\n    return {}\n\n\nby_file = defaultdict(list)\nfor rec in Records:\n    by_file[rec[\"path\"]].append(rec)\n\nfor src, recs in by_file.items():\n    out_dir = os.path.join(os.path.dirname(os.path.dirname(src)), \"output\")\n    os.makedirs(out_dir, exist_ok=True)\n    dst = os.path.join(out_dir, os.path.splitext(os.path.basename(src))[0] + \"_判定済.xlsx\")\n    shutil.copyfile(src, dst)\n\n    by_sheet = defaultdict(list)\n    for rec in recs:\n        by_sheet[(rec[\"path\"], rec[\"sheet\"])].append(rec)\n\n    wb = load_workbook(dst)\n    for (_, sheet_name), sheet_recs in by_sheet.items():\n        ws = wb[sheet_name]\n        c0 = ws.max_column + 1\n        header_fill = PatternFill(\"solid\", fgColor=\"404040\")\n        header_font = Font(name=\"Meiryo UI\", size=10, bold=True, color=\"FFFFFF\")\n        for i, h in enumerate(HEADERS):\n            cell = ws.cell(row=1, column=c0 + i, value=h)\n            cell.font = header_font\n            cell.fill = header_fill\n            cell.alignment = Alignment(horizontal=\"center\", vertical=\"center\", wrap_text=True)\n            ws.column_dimensions[get_column_letter(c0 + i)].width = WIDTHS[i]\n\n        body_font = Font(name=\"Meiryo UI\", size=9)\n        for rec in sheet_recs:\n            r = int(rec[\"row\"])\n            weak = answer(rec, \"weakPoint\").get(\"value\") or answer(rec, \"riskArea\").get(\"value\") or \"\"\n            impact = answer(rec, \"outageImpact\").get(\"level\") or answer(rec, \"opsSeverity\").get(\"level\") or \"\"\n            vals = [\n                rec.get(\"_routeLabel\"),\n                rec.get(\"_primaryProbability\"),\n                weak,\n                impact,\n                rec.get(\"issuesText\") or \"OK\",\n                rec.get(\"architectComment\") or \"\",\n                now,\n            ]\n            for i, v in enumerate(vals):\n                cell = ws.cell(row=r, column=c0 + i, value=v)\n                cell.font = body_font\n                cell.alignment = Alignment(vertical=\"top\", wrap_text=True)\n            ws.cell(row=r, column=c0 + 1).number_format = \"0%\"\n            color = FILLS.get(rec.get(\"_route\"))\n            if color:\n                ws.cell(row=r, column=c0).fill = PatternFill(\"solid\", fgColor=color)\n        print(f\"Updated sheet {sheet_name}: {len(sheet_recs)} rows\")\n\n    wb.save(dst)\n    print(f\"Wrote {dst} (total {len(recs)} rows)\")\n",
+      "timeoutSec": 120,
+      "description": "元ブックのコピーの両シートに判定列・機械チェック結果・アーキテクト指摘を書き戻して output フォルダに保存する"
+    }
+  ],
+  "tableConfig": {
+    "hiddenColumns": [
+      "path",
+      "sheet",
+      "payloadJson"
+    ],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}

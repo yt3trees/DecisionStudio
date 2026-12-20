@@ -1,0 +1,214 @@
+{
+  "id": "batch-job-resilience-ja",
+  "name": "ERP基本設計: バッチ運用・リラン耐性チェック",
+  "description": "バッチジョブ一覧の設計仕様と前処理の機械チェック結果 (checks) から、リラン不能・処理時間窓超過・ロック競合の設計漏れを判定します。リラン方式未定義やピーク時の時間窓超過リスクなどの決定的な不備は input 条件で即時 block とし、AI にはデータ破損やオンライン競合など意味的な運用リスク判定だけを任せます。",
+  "model": null,
+  "timeoutMs": 5000,
+  "purpose": "decision-studio.batch-job-resilience-ja",
+  "contextKind": "json",
+  "onErrorAction": "stop",
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "checks",
+      "spec"
+    ],
+    "properties": {
+      "file": {
+        "type": "string",
+        "description": "元ファイル名"
+      },
+      "funcId": {
+        "type": "string",
+        "description": "バッチジョブの機能ID"
+      },
+      "checks": {
+        "type": "object",
+        "description": "前処理スクリプトで計算した決定的チェック結果",
+        "required": [
+          "missingRerunPolicy",
+          "windowOverflowRisk",
+          "missingFields",
+          "issues"
+        ],
+        "properties": {
+          "missingRerunPolicy": {
+            "type": "boolean",
+            "description": "リラン・再開方式またはコミット単位が空欄・未定義なら true"
+          },
+          "windowOverflowRisk": {
+            "type": "boolean",
+            "description": "ピーク想定件数が10万件超かつ処理時間窓15分以下かつ全件1トランザクション一括コミットなら true"
+          },
+          "missingFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "未記入の必須項目名の一覧"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "前処理で検出した不備の説明文一覧"
+          }
+        }
+      },
+      "spec": {
+        "type": "object",
+        "description": "バッチジョブ一覧の1行分の設計内容",
+        "properties": {
+          "jobName": {
+            "type": "string",
+            "description": "ジョブ名称"
+          },
+          "domain": {
+            "type": "string",
+            "description": "対象業務"
+          },
+          "schedule": {
+            "type": "string",
+            "description": "実行タイミング"
+          },
+          "windowMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "処理時間窓 (分)"
+          },
+          "peakVolume": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "ピーク想定件数"
+          },
+          "commitUnit": {
+            "type": "string",
+            "description": "コミット単位"
+          },
+          "rerunPolicy": {
+            "type": "string",
+            "description": "リラン・再開方式"
+          },
+          "lockAndFaultPolicy": {
+            "type": "string",
+            "description": "異常終了・ロック競合対策"
+          }
+        }
+      }
+    }
+  },
+  "primaryQuestion": "hasBatchOpsRisk",
+  "threshold": 0.75,
+  "warnBand": 0.15,
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "hasBatchOpsRisk",
+      "instructions": "入力 JSON の spec を読み、異常終了時の途中再開不能・データ不整合リスク、夜間バッチ窓突き抜け、オンライン画面とのロック競合リスクがありますか？checks の値はそのまま信頼し、再計算しないでください。",
+      "whenTrue": "途中失敗で一部テーブルのみ更新されデータ破損、夜間バッチ停止で復旧困難、手動手順やオンライン競合対策が曖昧",
+      "whenFalse": "処理済スキップによる途中再開と適切なコミット単位、排他制御方針が明確に定義されている"
+    },
+    {
+      "kind": "choice",
+      "name": "riskArea",
+      "instructions": "バッチ設計における最も重大なリスク領域を1つ選んでください。特段の問題がなければ none を選んでください。",
+      "options": [
+        {
+          "value": "non-restartable",
+          "description": "リラン不能・ロールバック不整合 (途中失敗でデータ破損や二重更新になる)"
+        },
+        {
+          "value": "batch-window",
+          "description": "ピーク時性能・夜間窓超過 (処理時間窓に収まらない懸念)"
+        },
+        {
+          "value": "lock-contention",
+          "description": "排他制御・後続ジョブ影響 (オンライン画面競合や遅延対策が不足)"
+        },
+        {
+          "value": "none",
+          "description": "十分な運用設計が記載されている"
+        }
+      ]
+    },
+    {
+      "kind": "score",
+      "name": "opsSeverity",
+      "instructions": "夜間運用・翌朝オンライン業務への影響度を3段階で評価してください。",
+      "levels": [
+        {
+          "label": "Low",
+          "description": "影響は軽微で標準リカバリ手順で収束する"
+        },
+        {
+          "label": "Medium",
+          "description": "遅延や手動調整が発生し運用負荷が高まる"
+        },
+        {
+          "label": "High",
+          "description": "データ破損や夜間停止により翌朝業務に重大影響が出る"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "block",
+      "label": "BLOCK (設計差し戻し)",
+      "color": "danger",
+      "agentAction": "stop",
+      "description": "リラン方式・コミット単位の未定義、ピーク時時間窓超過リスク、または重大なデータ不整合・停止リスクがあります。開発着手前にバッチ設計書を差し戻して修正してください。",
+      "condition": {
+        "any": [
+          {
+            "input": "checks.missingRerunPolicy",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.windowOverflowRisk",
+            "operator": "eq",
+            "stringValue": "true"
+          },
+          {
+            "input": "checks.missingFields",
+            "operator": "gte",
+            "value": 1
+          },
+          {
+            "question": "hasBatchOpsRisk",
+            "operator": "gte",
+            "useProfileThreshold": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "review",
+      "label": "REVIEW (設計レビュー要確認)",
+      "color": "warn",
+      "agentAction": "ask_human",
+      "description": "オンライン競合時の制御や手動リラン手順に曖昧さが残ります。運用担当・DBAとレビューして確定してください。",
+      "condition": {
+        "question": "hasBatchOpsRisk",
+        "operator": "gte",
+        "useProfileWarnThreshold": true
+      }
+    },
+    {
+      "id": "approve",
+      "label": "APPROVE (設計OK)",
+      "color": "success",
+      "agentAction": "proceed",
+      "description": "途中再開方式・コミット単位・排他制御の設計が明確です。詳細設計・実装へ進めて問題ありません。",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,195 @@
+{
+  "profileId": "field-mapping-check-ja",
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "桁落ちリスク (20桁->10桁・切り詰め記載なし -> AIが安全寄りでも checks で REWORK)",
+      "caller": "ERP Field Mapping Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"if-field-mapping.xlsx\",\n  \"itemId\": \"MAP-001\",\n  \"checks\": {\n    \"truncationRisk\": true,\n    \"requiredMismatch\": false,\n    \"typeConversionUnchecked\": false,\n    \"missingFields\": [],\n    \"issues\": [\"桁数超過(20->10)かつ切詰/分割記載なし\"]\n  },\n  \"mapping\": {\n    \"interfaceName\": \"販売受注IF\",\n    \"sourceField\": \"得意先名(漢字)\",\n    \"sourceType\": \"NVARCHAR\",\n    \"sourceLength\": 20,\n    \"sourceRequired\": \"必須\",\n    \"targetField\": \"CUSTOMER_SHORT_NAME\",\n    \"targetType\": \"NVARCHAR\",\n    \"targetLength\": 10,\n    \"targetRequired\": \"必須\",\n    \"defaultValue\": \"\",\n    \"transformRule\": \"そのまま転送する\",\n    \"exceptionHandling\": \"未登録得意先は隔離テーブルへ退避する\"\n  }\n}",
+      "expectedRoute": "rework",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasAmbiguityOrDefect", "probability": 0.12 },
+        {
+          "kind": "choice",
+          "name": "defectCategory",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": { "ambiguous-rule": 0.03, "missing-edge-case": 0.03, "error-handling-gap": 0.04, "none": 0.9 }
+        },
+        { "kind": "score", "name": "implementationRisk", "level": "Low", "score": 0.4, "confidence": 0.85 }
+      ]
+    },
+    {
+      "id": "TC-02",
+      "name": "必須逆転かつ初期値空欄 (任意->必須 -> checks で REWORK)",
+      "caller": "ERP Field Mapping Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"if-field-mapping.xlsx\",\n  \"itemId\": \"MAP-002\",\n  \"checks\": {\n    \"truncationRisk\": false,\n    \"requiredMismatch\": true,\n    \"typeConversionUnchecked\": false,\n    \"missingFields\": [],\n    \"issues\": [\"必須不整合(任意->必須かつ初期値空欄)\"]\n  },\n  \"mapping\": {\n    \"interfaceName\": \"販売受注IF\",\n    \"sourceField\": \"出荷希望時間帯\",\n    \"sourceType\": \"VARCHAR\",\n    \"sourceLength\": 10,\n    \"sourceRequired\": \"任意\",\n    \"targetField\": \"DELIVERY_SLOT_CD\",\n    \"targetType\": \"VARCHAR\",\n    \"targetLength\": 10,\n    \"targetRequired\": \"必須\",\n    \"defaultValue\": \"\",\n    \"transformRule\": \"時間帯コード一覧を参照して1対1で変換する\",\n    \"exceptionHandling\": \"未登録コードは隔離テーブルへ退避する\"\n  }\n}",
+      "expectedRoute": "rework",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasAmbiguityOrDefect", "probability": 0.15 },
+        {
+          "kind": "choice",
+          "name": "defectCategory",
+          "value": "none",
+          "confidence": 0.88,
+          "probabilities": { "ambiguous-rule": 0.04, "missing-edge-case": 0.04, "error-handling-gap": 0.04, "none": 0.88 }
+        },
+        { "kind": "score", "name": "implementationRisk", "level": "Low", "score": 0.5, "confidence": 0.8 }
+      ]
+    },
+    {
+      "id": "TC-03",
+      "name": "必須記述欄の欠落 (変換・編集ルール空欄 -> checks で REWORK)",
+      "caller": "ERP Field Mapping Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"if-field-mapping.xlsx\",\n  \"itemId\": \"MAP-004\",\n  \"checks\": {\n    \"truncationRisk\": false,\n    \"requiredMismatch\": false,\n    \"typeConversionUnchecked\": false,\n    \"missingFields\": [\"変換・編集ルール\"],\n    \"issues\": [\"必須欄欠落(変換・編集ルール)\"]\n  },\n  \"mapping\": {\n    \"interfaceName\": \"購買発注画面\",\n    \"sourceField\": \"納品先倉庫コード\",\n    \"sourceType\": \"CHAR\",\n    \"sourceLength\": 6,\n    \"sourceRequired\": \"必須\",\n    \"targetField\": \"PLANT_CD\",\n    \"targetType\": \"CHAR\",\n    \"targetLength\": 6,\n    \"targetRequired\": \"必須\",\n    \"defaultValue\": \"\",\n    \"transformRule\": \"\",\n    \"exceptionHandling\": \"未登録コードは画面メッセージで入力を促す\"\n  }\n}",
+      "expectedRoute": "rework",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasAmbiguityOrDefect", "probability": 0.2 },
+        {
+          "kind": "choice",
+          "name": "defectCategory",
+          "value": "none",
+          "confidence": 0.85,
+          "probabilities": { "ambiguous-rule": 0.05, "missing-edge-case": 0.05, "error-handling-gap": 0.05, "none": 0.85 }
+        },
+        { "kind": "score", "name": "implementationRisk", "level": "Low", "score": 0.6, "confidence": 0.8 }
+      ]
+    },
+    {
+      "id": "TC-04",
+      "name": "型変換未確認 (VARCHAR->DECIMAL 書式記載なし -> checks で REVIEW)",
+      "caller": "ERP Field Mapping Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"if-field-mapping.xlsx\",\n  \"itemId\": \"MAP-003\",\n  \"checks\": {\n    \"truncationRisk\": false,\n    \"requiredMismatch\": false,\n    \"typeConversionUnchecked\": true,\n    \"missingFields\": [],\n    \"issues\": [\"型変換未確認(VARCHAR->DECIMALかつ書式記載なし)\"]\n  },\n  \"mapping\": {\n    \"interfaceName\": \"会計仕訳IF\",\n    \"sourceField\": \"伝票金額(文字)\",\n    \"sourceType\": \"VARCHAR\",\n    \"sourceLength\": 18,\n    \"sourceRequired\": \"必須\",\n    \"targetField\": \"DOC_AMOUNT\",\n    \"targetType\": \"DECIMAL\",\n    \"targetLength\": 18,\n    \"targetRequired\": \"必須\",\n    \"defaultValue\": \"0\",\n    \"transformRule\": \"金額項目へそのまま格納する\",\n    \"exceptionHandling\": \"桁超過時は取込対象から除外し一覧出力する\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasAmbiguityOrDefect", "probability": 0.25 },
+        {
+          "kind": "choice",
+          "name": "defectCategory",
+          "value": "none",
+          "confidence": 0.82,
+          "probabilities": { "ambiguous-rule": 0.06, "missing-edge-case": 0.06, "error-handling-gap": 0.06, "none": 0.82 }
+        },
+        { "kind": "score", "name": "implementationRisk", "level": "Medium", "score": 1.3, "confidence": 0.78 }
+      ]
+    },
+    {
+      "id": "TC-05",
+      "name": "機械チェックOKだが曖昧記述あり (AIが ambiguous-rule 高確率 -> REWORK)",
+      "caller": "ERP Field Mapping Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"if-field-mapping.xlsx\",\n  \"itemId\": \"MAP-005\",\n  \"checks\": {\n    \"truncationRisk\": false,\n    \"requiredMismatch\": false,\n    \"typeConversionUnchecked\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"mapping\": {\n    \"interfaceName\": \"会計仕訳IF\",\n    \"sourceField\": \"勘定科目コード\",\n    \"sourceType\": \"VARCHAR\",\n    \"sourceLength\": 10,\n    \"sourceRequired\": \"必須\",\n    \"targetField\": \"GL_ACCOUNT\",\n    \"targetType\": \"VARCHAR\",\n    \"targetLength\": 10,\n    \"targetRequired\": \"必須\",\n    \"defaultValue\": \"\",\n    \"transformRule\": \"旧科目コードを適宜変換して新科目へマッピングする。\",\n    \"exceptionHandling\": \"異常時はエラーログを出力して本番停止させない。\"\n  }\n}",
+      "expectedRoute": "rework",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasAmbiguityOrDefect", "probability": 0.92 },
+        {
+          "kind": "choice",
+          "name": "defectCategory",
+          "value": "ambiguous-rule",
+          "confidence": 0.91,
+          "probabilities": { "ambiguous-rule": 0.91, "missing-edge-case": 0.03, "error-handling-gap": 0.04, "none": 0.02 }
+        },
+        { "kind": "score", "name": "implementationRisk", "level": "High", "score": 2.8, "confidence": 0.88 }
+      ]
+    },
+    {
+      "id": "TC-06",
+      "name": "機械チェックOKだが端数・マイナス符号・権限が曖昧 (AIが境界付近 -> REVIEW)",
+      "caller": "ERP Field Mapping Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"if-field-mapping.xlsx\",\n  \"itemId\": \"MAP-006\",\n  \"checks\": {\n    \"truncationRisk\": false,\n    \"requiredMismatch\": false,\n    \"typeConversionUnchecked\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"mapping\": {\n    \"interfaceName\": \"販売受注IF\",\n    \"sourceField\": \"税抜単価\",\n    \"sourceType\": \"DECIMAL\",\n    \"sourceLength\": 15,\n    \"sourceRequired\": \"必須\",\n    \"targetField\": \"UNIT_PRICE\",\n    \"targetType\": \"DECIMAL\",\n    \"targetLength\": 15,\n    \"targetRequired\": \"必須\",\n    \"defaultValue\": \"0\",\n    \"transformRule\": \"外貨換算および消費税の端数計算、マイナス金額時の符号変更を実施する。\",\n    \"exceptionHandling\": \"権限不足時は一時保留とする。\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasAmbiguityOrDefect", "probability": 0.68 },
+        {
+          "kind": "choice",
+          "name": "defectCategory",
+          "value": "missing-edge-case",
+          "confidence": 0.82,
+          "probabilities": { "ambiguous-rule": 0.08, "missing-edge-case": 0.82, "error-handling-gap": 0.06, "none": 0.04 }
+        },
+        { "kind": "score", "name": "implementationRisk", "level": "Medium", "score": 1.8, "confidence": 0.8 }
+      ]
+    },
+    {
+      "id": "TC-07",
+      "name": "高リスクだが defectCategory が error-handling-gap のみ -> REVIEW",
+      "caller": "ERP Field Mapping Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"if-field-mapping.xlsx\",\n  \"itemId\": \"MAP-X07\",\n  \"checks\": {\n    \"truncationRisk\": false,\n    \"requiredMismatch\": false,\n    \"typeConversionUnchecked\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"mapping\": {\n    \"interfaceName\": \"在庫移動IF\",\n    \"sourceField\": \"保管場所コード\",\n    \"sourceType\": \"CHAR\",\n    \"sourceLength\": 4,\n    \"sourceRequired\": \"必須\",\n    \"targetField\": \"STORAGE_LOC\",\n    \"targetType\": \"CHAR\",\n    \"targetLength\": 4,\n    \"targetRequired\": \"必須\",\n    \"defaultValue\": \"\",\n    \"transformRule\": \"保管場所マスタを参照して1対1変換する。\",\n    \"exceptionHandling\": \"異常時は関係者に連絡する。\"\n  }\n}",
+      "expectedRoute": "review",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasAmbiguityOrDefect", "probability": 0.82 },
+        {
+          "kind": "choice",
+          "name": "defectCategory",
+          "value": "error-handling-gap",
+          "confidence": 0.86,
+          "probabilities": { "ambiguous-rule": 0.06, "missing-edge-case": 0.05, "error-handling-gap": 0.86, "none": 0.03 }
+        },
+        { "kind": "score", "name": "implementationRisk", "level": "Medium", "score": 2.0, "confidence": 0.8 }
+      ]
+    },
+    {
+      "id": "TC-08",
+      "name": "正常系: マスタ1対1参照・隔離テーブル退避が具体的 -> APPROVE",
+      "caller": "ERP Field Mapping Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"if-field-mapping.xlsx\",\n  \"itemId\": \"MAP-007\",\n  \"checks\": {\n    \"truncationRisk\": false,\n    \"requiredMismatch\": false,\n    \"typeConversionUnchecked\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"mapping\": {\n    \"interfaceName\": \"購買発注画面\",\n    \"sourceField\": \"通貨コード\",\n    \"sourceType\": \"CHAR\",\n    \"sourceLength\": 3,\n    \"sourceRequired\": \"必須\",\n    \"targetField\": \"CURRENCY_CD\",\n    \"targetType\": \"CHAR\",\n    \"targetLength\": 3,\n    \"targetRequired\": \"必須\",\n    \"defaultValue\": \"JPY\",\n    \"transformRule\": \"通貨コードマスタ一覧を参照し、ISO 4217形式の3桁コードで1対1変換する。\",\n    \"exceptionHandling\": \"未登録コードの場合は隔離テーブルZ_IF_QUARANTINEへ退避し、日次確認一覧へ件数を出力する。\"\n  }\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasAmbiguityOrDefect", "probability": 0.06 },
+        {
+          "kind": "choice",
+          "name": "defectCategory",
+          "value": "none",
+          "confidence": 0.94,
+          "probabilities": { "ambiguous-rule": 0.02, "missing-edge-case": 0.02, "error-handling-gap": 0.02, "none": 0.94 }
+        },
+        { "kind": "score", "name": "implementationRisk", "level": "Low", "score": 0.2, "confidence": 0.92 }
+      ]
+    },
+    {
+      "id": "TC-09",
+      "name": "checks に null (判定不能) を含むが意味上の不備なし -> APPROVE",
+      "caller": "ERP Field Mapping Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"if-field-mapping.xlsx\",\n  \"itemId\": \"MAP-009\",\n  \"checks\": {\n    \"truncationRisk\": null,\n    \"requiredMismatch\": null,\n    \"typeConversionUnchecked\": null,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"mapping\": {\n    \"interfaceName\": \"会計仕訳IF\",\n    \"sourceField\": \"原価センタコード\",\n    \"sourceType\": \"VARCHAR\",\n    \"sourceLength\": null,\n    \"sourceRequired\": \"必須\",\n    \"targetField\": \"COST_CENTER\",\n    \"targetType\": \"VARCHAR\",\n    \"targetLength\": null,\n    \"targetRequired\": \"必須\",\n    \"defaultValue\": \"\",\n    \"transformRule\": \"旧部門コードと新原価センタ対応表の一覧を参照し、有効期間内の1対1変換を行う。\",\n    \"exceptionHandling\": \"有効期間外または未登録コードの場合は隔離テーブルZ_IF_QUARANTINEへ退避し、確認一覧に出力する。\"\n  }\n}",
+      "expectedRoute": "approve",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasAmbiguityOrDefect", "probability": 0.09 },
+        {
+          "kind": "choice",
+          "name": "defectCategory",
+          "value": "none",
+          "confidence": 0.9,
+          "probabilities": { "ambiguous-rule": 0.03, "missing-edge-case": 0.03, "error-handling-gap": 0.04, "none": 0.9 }
+        },
+        { "kind": "score", "name": "implementationRisk", "level": "Low", "score": 0.3, "confidence": 0.88 }
+      ]
+    },
+    {
+      "id": "TC-10",
+      "name": "checks に null を含むが AI が重大な曖昧表現と判定 -> REWORK",
+      "caller": "ERP Field Mapping Pipeline",
+      "contextKind": "json",
+      "contextText": "{\n  \"file\": \"if-field-mapping.xlsx\",\n  \"itemId\": \"MAP-X10\",\n  \"checks\": {\n    \"truncationRisk\": null,\n    \"requiredMismatch\": null,\n    \"typeConversionUnchecked\": false,\n    \"missingFields\": [],\n    \"issues\": []\n  },\n  \"mapping\": {\n    \"interfaceName\": \"販売受注IF\",\n    \"sourceField\": \"受注区分\",\n    \"sourceType\": \"CHAR\",\n    \"sourceLength\": null,\n    \"sourceRequired\": \"必須\",\n    \"targetField\": \"ORDER_TYPE\",\n    \"targetType\": \"CHAR\",\n    \"targetLength\": null,\n    \"targetRequired\": \"必須\",\n    \"defaultValue\": \"\",\n    \"transformRule\": \"原則そのまま設定し、例外区分は適宜変換する。\",\n    \"exceptionHandling\": \"エラー時はログ出力して継続する。\"\n  }\n}",
+      "expectedRoute": "rework",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasAmbiguityOrDefect", "probability": 0.89 },
+        {
+          "kind": "choice",
+          "name": "defectCategory",
+          "value": "ambiguous-rule",
+          "confidence": 0.88,
+          "probabilities": { "ambiguous-rule": 0.88, "missing-edge-case": 0.04, "error-handling-gap": 0.05, "none": 0.03 }
+        },
+        { "kind": "score", "name": "implementationRisk", "level": "High", "score": 2.6, "confidence": 0.86 }
+      ]
+    }
+  ]
+}
