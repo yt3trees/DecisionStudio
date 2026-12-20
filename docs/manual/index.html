@@ -1339,6 +1339,8 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <h2>アプリ内 AI チャット (プロファイル・パイプラインの対話編集)</h2>
         </div>
         <p>ヘッダー右上の <strong><code>AI</code> ボタン</strong> (または <code>Ctrl+J</code>) を押すと、画面右側に AI チャットドロワーが開きます。Claude Code CLI または GitHub Copilot SDK をバックエンドとして呼び出し、現在開いているプロファイルやパイプラインを見ながら対話で作成・改善できます。</p>
+        <p><strong>MCP なし</strong>は Claude Code と GitHub Copilot で共通です。編集対象を開き、チャット上部のチェックをオンにして依頼します。開いている定義（未保存の内容を含む）、保存済みのキー（各種最大200件）、添付の読み取り結果を AI に渡します。AI は別のファイルの検索や実行ツールの呼び出しはできません。AI または MCP 設定を変えると新しい AI セッションになります。</p>
+        <p><strong>差分を見て反映</strong>を押すと、既存の設問・ルート・テスト・パイプラインのノードなどに枠が付き、チャット欄に変更前後が表示されます。矢印や一覧で移動し、必要に応じて「全体の差分」を開きます。「全件を反映」でまとめて編集画面に取り込み、確認後に保存してください。「チャットに戻る」で反映せずに閉じられます。新規作成時は読み取り専用の項目一覧から提案内容を確認できます。ファイルの変更は差分ダイアログで確認します。</p>
         <p>パイプラインの拡大エディター、定期実行、ポータブル版の書き出し画面でも、右上の AI または Ctrl+J で同じチャットを開けます。拡大エディターでは、編集中のスクリプト、テンプレート、LLM プロンプト、エージェントの指示文のどれを開いているかが AI に伝わります。例えば「このスクリプトにエラー処理を追加して」と依頼し、差分を確認して適用すると、開いている欄に変更が反映されます。保存はパイプライン画面で行います。</p>
 
         <div class="grid-2">
@@ -1348,7 +1350,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           </div>
           <div class="card">
             <h4>安全な差分プレビュー提案 (ディスク非書き込み)</h4>
-            <p>AI チャットは専用ツール (<code>propose_decision_profile</code> / <code>propose_decision_pipeline</code> / <code>propose_try_input</code> / <code>test_draft_profile</code>) を使い、ファイルを直接上書きせず<strong>提案カード</strong>を返します。差分モーダルで変更内容を確認してから未保存ドラフトへ反映でき、保存するかどうかは最後にユーザーが判断します。</p>
+            <p>MCP 使用時は専用ツール (<code>propose_decision_profile</code> / <code>propose_decision_pipeline</code> / <code>propose_try_input</code> / <code>test_draft_profile</code>) を使い、ファイルを直接上書きせず<strong>提案カード</strong>を返します。変更内容を確認してから未保存ドラフトへ反映でき、保存するかどうかは最後にユーザーが判断します。</p>
           </div>
           <div class="card">
             <h4>バックエンド・モデル・Effort 切替</h4>

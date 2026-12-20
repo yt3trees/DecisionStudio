@@ -46,6 +46,7 @@ public sealed class ChatTurnRequest
 {
     public required string Prompt { get; init; }
     public required string SystemPrompt { get; init; }
+    public bool Direct { get; init; }
     public required McpLaunchSpec Mcp { get; init; }
     public required string WorkDirectory { get; init; }
     /// <summary>The backend's own session id from an earlier turn; null starts a new conversation.</summary>

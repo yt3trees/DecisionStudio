@@ -3551,7 +3551,7 @@ function renderTestCasesTable() {
     ].join('');
 
     return `
-      <tr class="test-case-row ${expanded ? 'is-expanded' : ''} ${failed ? 'is-failed' : ''}">
+      <tr data-chat-case="${i}" class="test-case-row ${expanded ? 'is-expanded' : ''} ${failed ? 'is-failed' : ''}">
         <td class="mono"><div class="truncate" title="${esc(tc.id)}">${esc(tc.id)}</div></td>
         <td class="test-context-cell">
           <input class="input-sm test-name" aria-label="${esc(t('tests.colName'))}" title="${esc(tc.name)}" value="${esc(tc.name)}" onchange="this.title = this.value; updateTestCase(${i}, 'name', this.value)" />

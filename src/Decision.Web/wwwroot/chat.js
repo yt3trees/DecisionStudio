@@ -34,6 +34,7 @@ function toggleChat(force) {
   const modal = getTopOpenModal();
   if (modal && !modal.hasAttribute('data-chat-modal') && force !== false) return;
   chat.open = typeof force === 'boolean' ? force : !chat.open;
+  if (!chat.open) closeChatReview();
   chatEl('chatDrawer').classList.toggle('hidden', !chat.open);
   chatEl('chatNavBtn')?.classList.toggle('active', chat.open);
   document.querySelectorAll('[data-chat-toggle]').forEach(el => {
@@ -56,6 +57,7 @@ function toggleChat(force) {
 
 /* ---------- Backends, models, effort ---------- */
 async function loadChatBackends() {
+  chatEl('chatDirect').checked = localStorage.getItem('decision.chat.direct') === 'true';
   const select = chatEl('chatBackend');
   chatEl('chatStatus').textContent = t('chat.checking');
   try {
@@ -154,6 +156,7 @@ function renderChatStatus() {
   const el = chatEl('chatStatus');
   if (!b) { el.textContent = ''; return; }
   const parts = [];
+  if (chatEl('chatDirect').checked) parts.push(t('chat.directHint'));
   if (!b.available) parts.push(t('chat.unavailable', { detail: b.detail || '' }));
   if (chat.lastModel) parts.push(t('chat.usedModel', { model: chat.lastModel }));
   if (chat.totalCost > 0) {
@@ -335,6 +338,21 @@ function renderChatMarkdown(text) {
   }).join('');
 }
 
+function updateChatToolResult(seg, event) {
+  if (!seg) return;
+  seg.ok = !!event.ok;
+  if (!seg.ok) { seg.error = event.text || ''; return; }
+  if (!['test_draft_profile', 'propose_decision_profile'].includes(seg.name)) return;
+  try {
+    const data = JSON.parse(event.text);
+    const result = seg.name === 'test_draft_profile' ? data.result : data.mockTests;
+    if (!result) return;
+    const { passed, warned, failed, errors } = result;
+    if (![passed, warned, failed, errors].every(Number.isInteger)) return;
+    seg.tests = { mode: result.mode || 'mock', passed, warned, failed, errors };
+  } catch { /* Older logs may contain truncated results. */ }
+}
+
 function toolLabel(name) {
   const key = `chat.tool.${name}`;
   const label = t(key);
@@ -391,6 +409,10 @@ function renderChatMessages() {
         const st = seg.ok === undefined ? 'is-running' : seg.ok ? 'is-ok' : 'is-failed';
         const target = seg.target ? ` <span class="mono">${esc(seg.target)}</span>` : '';
         toolBuf.push(`<div class="chat-tool ${st}" title="${esc(seg.error || '')}"><span class="chat-tool-dot"></span><span>${esc(toolLabel(seg.name))}</span>${target}${seg.ok === false ? ` · ${esc(t('chat.toolFailed'))}` : ''}</div>`);
+        if (seg.tests) {
+          const warn = seg.tests.failed || seg.tests.errors || seg.tests.warned;
+          toolBuf.push(`<div class="chat-test-result${warn ? ' has-warning' : ''}">${esc(t('chat.testResult', seg.tests))}</div>`);
+        }
         continue;
       }
       flushTools();
@@ -499,7 +521,7 @@ function renderProposalCard(p) {
   const exists = !!findProfileInTree(state.tree, p.profileKey);
   const q = p.profile?.questions?.length ?? 0;
   const r = p.profile?.routes?.length ?? 0;
-  const c = p.testSuite?.cases?.length ?? 0;
+  const c = p.testSuite?.cases?.length ?? (exists ? null : 0);
   return `<div class="chat-proposal${applied ? ' is-applied' : ''}">
     <div class="chat-proposal-head">
       <div class="chat-proposal-title">
@@ -510,7 +532,7 @@ function renderProposalCard(p) {
     </div>
     <div class="chat-proposal-body">
       ${p.text ? `<div class="chat-proposal-summary">${esc(p.text)}</div>` : ''}
-      <div class="chat-proposal-meta">questions ${q} · routes ${r} · tests ${c}</div>
+      <div class="chat-proposal-meta">questions ${q} · routes ${r}${c == null ? '' : ' · tests ' + c}</div>
     </div>
     <div class="chat-proposal-actions">
       ${applied
@@ -546,6 +568,7 @@ function portableDialogContext() {
 }
 
 function editorContext() {
+  const direct = chatEl('chatDirect').checked;
   const pCtx = window.chatPipelineBridge?.getContext?.() || null;
   const tryKindEl = document.getElementById('playContextKind');
   const tryTextEl = document.getElementById('playContextText');
@@ -557,13 +580,13 @@ function editorContext() {
     referencingPipelines: state.view === 'profile' && state.doc && window.pipelineUsageKnown?.()
       ? pipelinesUsingProfile(state.selectedKey).map(d => d.pipelineKey) : undefined,
     dirty: !!(state.doc && state.dirty),
-    profile: state.doc && state.dirty ? state.doc.profile : undefined,
-    testSuite: state.doc && state.dirty ? state.doc.testSuite : undefined,
+    profile: state.doc && (state.dirty || (direct && state.view !== 'pipeline')) ? state.doc.profile : undefined,
+    testSuite: state.doc && (state.dirty || (direct && state.view !== 'pipeline')) ? state.doc.testSuite : undefined,
     tryContextKind: tryKindEl?.value || 'text',
     tryContextText: tryTextEl?.value ?? '',
     pipelineKey: pCtx?.pipelineKey || null,
     pipelineDirty: !!pCtx?.dirty,
-    pipeline: pCtx?.pipeline && (pCtx.dirty || !pCtx.pipelineKey) ? pCtx.pipeline : undefined,
+    pipeline: pCtx?.pipeline && (pCtx.dirty || !pCtx.pipelineKey || (direct && state.view === 'pipeline')) ? pCtx.pipeline : undefined,
     pipelineSelection: pCtx?.selection || null,
     pipelineScriptDependencies: pCtx?.scriptDependencies || null,
     portableExportOpen: !!portableDialogContext(),
@@ -602,6 +625,7 @@ async function sendChatMessage(textOverride) {
   const body = {
     chatId: chat.chatId,
     backend: b.id,
+    direct: chatEl('chatDirect').checked,
     model: selectedModel() || null,
     effort: chatEl('chatEffort').value || null,
     message: text,
@@ -679,7 +703,7 @@ function handleChatEvent(assistant, ev) {
       break;
     case 'toolResult': {
       const seg = assistant.segments.find(s => s.type === 'tool' && s.id === ev.toolId);
-      if (seg) { seg.ok = !!ev.ok; if (!ev.ok) seg.error = ev.text || ''; }
+      updateChatToolResult(seg, ev);
       break;
     }
     case 'proposal':
@@ -724,6 +748,7 @@ function stopChat() {
 function setChatRunning(running) {
   chatEl('chatSendBtn').classList.toggle('hidden', running);
   chatEl('chatStopBtn').classList.toggle('hidden', !running);
+  chatEl('chatDirect').disabled = running;
   chatEl('chatBackend').disabled = running;
   chatEl('chatModel').disabled = running;
   chatEl('chatEffort').disabled = running;
@@ -732,6 +757,7 @@ function setChatRunning(running) {
 function newChat() {
   if (chat.running) { showToast(t('chat.busy'), true); return; }
   chat.chatId = null;
+  chatEl('chatDirect').checked = localStorage.getItem('decision.chat.direct') === 'true';
   chat.messages = [];
   chat.proposals.clear();
   chat.lastModel = null;
@@ -800,12 +826,23 @@ async function reviewChatProposal(toolId) {
   const after = JSON.stringify({ profile: p.profile, testSuite: proposedSuite }, null, 2);
   if (before === after) { showToast(t('chat.proposalNoChange')); return; }
 
-  openConfirmModal(t('chat.proposalTitle', { key }), '', () => applyChatProposal(p, proposedSuite, isNewDoc), {
+  const fullDiff = () => openConfirmModal(t('chat.proposalTitle', { key }), '', () => { closeChatReview(); applyChatProposal(p, proposedSuite, isNewDoc); }, {
     html: `<div class="json-diff-intro">${esc(t('chat.proposalIntro'))}</div><div class="json-diff">${buildLineDiff(before, after)}</div>`,
     wide: true,
     okLabel: t('chat.proposalApply'),
     okVariant: 'primary'
   });
+  if (isNewDoc) {
+    const original = state.doc;
+    const snapshot = JSON.stringify(original);
+    return showChatReview(p, null, JSON.parse(after),
+      () => state.view === 'profile' && state.doc === original && JSON.stringify(state.doc) === snapshot,
+      () => applyChatProposal(p, proposedSuite, true), fullDiff);
+  }
+  showChatReview(p, JSON.parse(before), JSON.parse(after),
+      () => state.view === 'profile' && state.selectedKey === key && !!state.doc
+        && JSON.stringify({ profile: state.doc.profile, testSuite: state.doc.testSuite ?? null }, null, 2) === before,
+      () => applyChatProposal(p, proposedSuite, isNewDoc), fullDiff);
 }
 
 async function reviewPipelineProposal(p) {
@@ -832,12 +869,24 @@ async function reviewPipelineProposal(p) {
   const after = JSON.stringify(p.pipeline, null, 2);
   if (before === after) { showToast(t('chat.proposalNoChange')); return; }
 
-  openConfirmModal(t('chat.proposalPipelineTitle', { key }), '', () => applyPipelineProposal(p, isNew), {
+  const fullDiff = () => openConfirmModal(t('chat.proposalPipelineTitle', { key }), '', () => { closeChatReview(); applyPipelineProposal(p, isNew); }, {
     html: `<div class="json-diff-intro">${esc(t('chat.proposalPipelineIntro'))}</div><div class="json-diff">${buildLineDiff(before, after)}</div>`,
     wide: true,
     okLabel: t('chat.proposalApply'),
     okVariant: 'primary'
   });
+  if (isNew) {
+    const snapshot = JSON.stringify(curCtx?.pipeline);
+    return showChatReview(p, null, JSON.parse(after),
+      () => state.view === 'pipeline' && JSON.stringify(window.chatPipelineBridge?.getContext?.()?.pipeline) === snapshot,
+      () => applyPipelineProposal(p, true), fullDiff);
+  }
+  showChatReview(p, JSON.parse(before), JSON.parse(after),
+      () => {
+        const current = window.chatPipelineBridge?.getContext?.();
+        return state.view === 'pipeline' && current?.pipelineKey === key && JSON.stringify(current.pipeline, null, 2) === before;
+      },
+      () => applyPipelineProposal(p, isNew), fullDiff);
 }
 
 function applyPipelineProposal(p, isNew) {
@@ -863,12 +912,17 @@ async function reviewTryInputProposal(p) {
   const after = `[${nextKind}]\n${nextText}`;
   if (before === after) { showToast(t('chat.proposalNoChange')); return; }
 
-  openConfirmModal(t('chat.proposalTryTitle'), '', () => applyTryInputProposal(p, nextKind, nextText), {
+  const fullDiff = () => openConfirmModal(t('chat.proposalTryTitle'), '', () => { closeChatReview(); applyTryInputProposal(p, nextKind, nextText); }, {
     html: `<div class="json-diff-intro">${esc(t('chat.proposalTryIntro'))}</div><div class="json-diff">${buildLineDiff(before, after)}</div>`,
     wide: true,
     okLabel: t('chat.proposalApplyTry'),
     okVariant: 'primary'
   });
+  const reviewedKey = state.selectedKey;
+  showChatReview(p, { contextKind: curKind, contextText: curText }, { contextKind: nextKind, contextText: nextText },
+      () => state.view === 'profile' && state.selectedKey === reviewedKey
+        && chatEl('playContextKind').value === curKind && chatEl('playContextText').value === curText,
+      () => applyTryInputProposal(p, nextKind, nextText), fullDiff);
 }
 
 function applyTryInputProposal(p, nextKind, nextText) {
@@ -1050,6 +1104,7 @@ window.onChatFilesPicked = onChatFilesPicked;
 
 /* ---------- Past chats ---------- */
 function renderChatView() {
+  closeChatReview();
   chatEl('chatMain').classList.toggle('hidden', chat.view !== 'chat');
   chatEl('chatSessions').classList.toggle('hidden', chat.view !== 'sessions');
   chatEl('chatLogView').classList.toggle('hidden', chat.view !== 'log');
@@ -1088,6 +1143,7 @@ async function openChatSession(chatId) {
     chat.proposals.clear();
     chat.lastModel = null;
     chat.turnCost = null;
+    chatEl('chatDirect').checked = !!res.summary.direct;
     chat.totalCost = res.summary.costUsd || 0;
     let assistant = null;
     const tools = new Map();
@@ -1110,7 +1166,7 @@ async function openChatSession(chatId) {
         }
         case 'toolResult': {
           const seg = tools.get(e.toolId);
-          if (seg) { seg.ok = !!e.ok; if (!e.ok) seg.error = e.text; }
+          updateChatToolResult(seg, e);
           break;
         }
         case 'proposal': {
@@ -1241,7 +1297,10 @@ function renderChatToolsModal() {
   if (!listEl || !Array.isArray(chat.toolsCatalog)) return;
   const q = (chatEl('chatToolsFilter')?.value || '').trim().toLowerCase();
 
-  const filtered = chat.toolsCatalog.filter(tool => {
+  const direct = chatEl('chatDirect').checked;
+  const catalog = direct ? chat.toolsCatalog.filter(tool => tool.access === 'propose') : chat.toolsCatalog;
+  chatEl('chatToolsModal').querySelector('.chat-tools-intro').textContent = t(direct ? 'chat.directTools' : 'chat.toolsSubtitle');
+  const filtered = catalog.filter(tool => {
     if (!q) return true;
     const desc = chatToolDescription(tool.name).toLowerCase();
     const catKey = `chat.toolsCat.${tool.category}`;
@@ -1254,8 +1313,8 @@ function renderChatToolsModal() {
   const countEl = chatEl('chatToolsCount');
   if (countEl) {
     countEl.textContent = q
-      ? t('chat.toolsCountFiltered', { shown: filtered.length, total: chat.toolsCatalog.length })
-      : t('chat.toolsCount', { count: chat.toolsCatalog.length });
+      ? t('chat.toolsCountFiltered', { shown: filtered.length, total: catalog.length })
+      : t('chat.toolsCount', { count: catalog.length });
   }
 
   if (!filtered.length) {

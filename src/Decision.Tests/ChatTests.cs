@@ -385,6 +385,49 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public async Task DirectChat_StreamsCheckedDraftsWithoutMcpAndIsolatesSessions()
+    {
+        Directory.CreateDirectory(ProfilesDir);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
+            .UseSetting("ProfilesDir", ProfilesDir)
+            .UseSetting("ChatDir", ChatDir)
+            .UseSetting("Chat:EnableMock", "true"));
+        using var client = factory.CreateClient();
+        static string Block(string tool, object input) =>
+            "\n```decision-proposal\n" + JsonSerializer.Serialize(new { tool, input }) + "\n```\n";
+        var message = "Drafts" +
+            Block("propose_decision_profile", new { profileKey = "demo/chat-draft", profile = DraftProfile(), testSuite = DraftSuite() }) +
+            Block("propose_decision_pipeline", new { pipelineKey = "demo/flow", pipeline = new { id = "flow", profileKey = "demo/chat-draft" } }) +
+            Block("propose_try_input", new { contextText = "hello" }) +
+            Block("propose_file_edit", new { path = "samples/draft.txt", content = "sample", summary = "new" });
+        var events = await SendChatAsync(client, new
+        {
+            backend = "mock", direct = true, message,
+            editor = new { view = "profile", selectedKey = "demo/chat-draft", profile = DraftProfile(), testSuite = DraftSuite() }
+        });
+        var chatId = events[0].GetProperty("chatId").GetString()!;
+        var proposals = events.Where(x => x.GetProperty("type").GetString() == "proposal").ToList();
+        Assert.Equal(new[] { "profile", "pipeline", "tryInput", "file" }, proposals.Select(x => x.GetProperty("proposalKind").GetString()));
+        Assert.DoesNotContain(events, x => x.GetProperty("type").GetString() == "text" && x.GetProperty("text").GetString()!.Contains("decision-proposal"));
+        Assert.False(File.Exists(Path.Combine(_tempDirectory, "samples", "draft.txt")));
+        Assert.False(Directory.Exists(Path.Combine(ProfilesDir, "demo")));
+        var session = await client.GetFromJsonAsync<JsonElement>($"/api/chat/sessions/{chatId}");
+        Assert.True(session.GetProperty("summary").GetProperty("direct").GetBoolean());
+        Assert.Equal(4, session.GetProperty("entries").EnumerateArray().Count(x => x.GetProperty("kind").GetString() == "proposal"));
+        var bad = await SendChatAsync(client, new
+        {
+            backend = "mock", direct = true, chatId,
+            message = "Invalid" + Block("save_decision_profile", new { }) + Block("propose_try_input", new { contextKind = "bad", contextText = "x" })
+                + "\n```decision-proposal\n{"
+        });
+        Assert.DoesNotContain(bad, x => x.GetProperty("type").GetString() == "proposal");
+        Assert.Contains(bad, x => x.GetProperty("type").GetString() == "error");
+        Assert.Equal(events[^1].GetProperty("sessionId").GetString(), bad[^1].GetProperty("sessionId").GetString());
+        var switched = await SendChatAsync(client, new { backend = "mock", chatId, message = "hi" });
+        Assert.NotEqual(events[^1].GetProperty("sessionId").GetString(), switched[^1].GetProperty("sessionId").GetString());
+    }
+
+    [Fact]
     public async Task SendEndpoint_StreamsProposalAndKeepsLogs()
     {
         Directory.CreateDirectory(ProfilesDir);
@@ -942,7 +985,7 @@ public sealed class ChatTests : IDisposable
         Assert.Contains("propose_file_edit", system);
     }
 
-    private sealed class CapturingBackend : IChatAgentBackend
+    private sealed class CapturingBackend(string? output = null, bool ok = true) : IChatAgentBackend
     {
         public ChatTurnRequest? Last { get; private set; }
         public string Id => "fake";
@@ -954,8 +997,41 @@ public sealed class ChatTests : IDisposable
         {
             Last = request;
             await Task.Yield();
-            yield return new ChatEvent { Type = "done", Ok = true };
+            foreach (var ch in output ?? "") yield return ChatEvent.TextDelta(ch.ToString());
+            yield return new ChatEvent { Type = "done", Ok = ok };
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DirectChat_SplitMarkerRequiresSuccessfulCompletion(bool ok)
+    {
+        var backend = new CapturingBackend("Review\r\n```decision-proposal\r\n" +
+            """{"tool":"propose_try_input","input":{"contextText":"sample"}}""" + "\r\n```", ok);
+        var profiles = new DecisionProfileStore(ProfilesDir);
+        var mock = new MockDecisionBackend();
+        var execution = new DecisionExecutionService(profiles, mock, mock);
+        var pipelines = new PipelineStore(Path.Combine(_tempDirectory, "pipelines"));
+        var authoring = new ChatAuthoring(profiles, execution, pipelines, new PipelineExecutionService(
+            profiles, execution, pipelines, new PipelineRunStore(Path.Combine(_tempDirectory, "runs")), new ScriptExecutionService()));
+        var service = new ChatService([backend], new ChatLogStore(ChatDir),
+            () => throw new InvalidOperationException("MCP must not be resolved"), ChatDir, authoring);
+        var request = new ChatSendRequest
+        {
+            Backend = backend.Id, Direct = true, Message = "Sample",
+            Editor = new ChatEditorContext { View = "pipeline", PipelineKey = "existing",
+                Pipeline = JsonSerializer.SerializeToElement(new { name = "active-snapshot" }) }
+        };
+        var events = new List<ChatEvent>();
+        await foreach (var ev in service.SendAsync(request)) events.Add(ev);
+        Assert.True(backend.Last!.Direct);
+        Assert.Contains("active-snapshot", backend.Last.Prompt);
+        Assert.Contains("pipelineSchema", backend.Last.SystemPrompt);
+        Assert.DoesNotContain("recommendedWorkflow", backend.Last.SystemPrompt);
+        Assert.Equal("Review\r\n", string.Concat(events.Where(e => e.Type == "text").Select(e => e.Text)));
+        Assert.Equal(ok ? 1 : 0, events.Count(e => e.Type == "proposal"));
+        Assert.Equal(ok, events.Last().Ok);
     }
 
     [Fact]

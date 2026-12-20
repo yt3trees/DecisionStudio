@@ -99,26 +99,29 @@ public sealed class CopilotChatBackend : IChatAgentBackend, IAsyncDisposable
         {
             options.Inference = new SessionInferenceOptions { ReasoningEffort = request.Effort };
         }
-        options.Mcp = new SessionMcpOptions
+        if (!request.Direct)
         {
-            Servers = new Dictionary<string, McpServerConfig>
+            options.Mcp = new SessionMcpOptions
             {
-                [ChatToolNames.ServerKey] = new McpStdioServerConfig
+                Servers = new Dictionary<string, McpServerConfig>
                 {
-                    Command = request.Mcp.Command,
-                    Args = request.Mcp.Args.ToList(),
-                    Tools = ["*"]
+                    [ChatToolNames.ServerKey] = new McpStdioServerConfig
+                    {
+                        Command = request.Mcp.Command,
+                        Args = request.Mcp.Args.ToList(),
+                        Tools = ["*"]
+                    }
                 }
-            }
-        };
+            };
+        }
         options.Tools = new SessionToolOptions
         {
-            AvailableTools = ChatTools.Select(t => $"mcp:{ChatToolNames.ServerKey}-{t}").ToList()
+            AvailableTools = request.Direct ? [] : ChatTools.Select(t => $"mcp:{ChatToolNames.ServerKey}-{t}").ToList()
         };
         options.Permissions = new SessionPermissionOptions
         {
             OnRequest = (permission, _) => Task.FromResult(
-                permission is PermissionRequestMcp mcp && mcp.ServerName == ChatToolNames.ServerKey && ChatTools.Contains(ChatToolNames.Normalize(mcp.ToolName))
+                !request.Direct && permission is PermissionRequestMcp mcp && mcp.ServerName == ChatToolNames.ServerKey && ChatTools.Contains(ChatToolNames.Normalize(mcp.ToolName))
                     ? PermissionDecision.ApproveOnce()
                     : PermissionDecision.Reject("Only the Decision Studio chat tools are allowed in this app."))
         };

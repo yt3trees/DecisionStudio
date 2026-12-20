@@ -1340,6 +1340,8 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <h2>In-app AI chat (interactive editing with diff review)</h2>
         </div>
         <p>Click the <strong><code>AI</code> button</strong> in the top-right header (or press <code>Ctrl+J</code>) to open the AI chat drawer on the right. Using either the Claude Code CLI or GitHub Copilot SDK as the backend, you can create and refine profiles, pipelines, and sample inputs conversationally.</p>
+        <p><strong>No MCP</strong> works with both Claude Code and GitHub Copilot. Open the item to edit and select the checkbox above the chat. The app shares the current definition including unsaved edits, up to 200 saved keys per type, and attachment previews. The assistant cannot search other files or run tools. Changing the AI or MCP setting starts a new AI session.</p>
+        <p>Select <strong>Review diff and apply</strong> to highlight the affected question, route, test or pipeline node and see the previous and proposed values in chat. Use the arrows or list to move between changes. Choose <strong>Full diff</strong> for the text comparison, <strong>Back to chat</strong> to leave the draft untouched, or <strong>Apply all</strong> to update the editor. Save separately. New definitions have a read-only outline. File changes use a diff dialog.</p>
         <p>Use AI or Ctrl+J in the expanded pipeline editor, Scheduled execution or Export portable version dialog to open the same chat. The AI knows which script, template, LLM prompt or agent task you are editing. For example, ask “Add error handling to this script”, review the diff and apply it to update the open field. Save the changes from the pipeline screen.</p>
 
         <div class="grid-2">
@@ -1349,7 +1351,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           </div>
           <div class="card">
             <h4>Safe diff-preview proposals (no direct disk writes)</h4>
-            <p>Chat uses dedicated proposal tools (<code>propose_decision_profile</code>, <code>propose_decision_pipeline</code>, <code>propose_try_input</code>, <code>test_draft_profile</code>) that return a <strong>proposal card</strong> without writing to disk. Review the diff modal and apply it to your unsaved draft—you decide when to save.</p>
+            <p>With MCP enabled, chat uses dedicated proposal tools (<code>propose_decision_profile</code>, <code>propose_decision_pipeline</code>, <code>propose_try_input</code>, <code>test_draft_profile</code>) that return a <strong>proposal card</strong> without writing to disk. Review the diff and apply it to your unsaved draft—you decide when to save.</p>
           </div>
           <div class="card">
             <h4>Backend, model &amp; effort controls</h4>

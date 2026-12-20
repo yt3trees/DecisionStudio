@@ -49,6 +49,7 @@ public sealed class ChatAttachment
 public sealed class ChatSendRequest
 {
     [JsonPropertyName("chatId")] public string? ChatId { get; set; }
+    [JsonPropertyName("direct")] public bool Direct { get; set; }
     [JsonPropertyName("backend")] public string Backend { get; set; } = ClaudeCliChatBackend.BackendId;
     [JsonPropertyName("model")] public string? Model { get; set; }
     [JsonPropertyName("effort")] public string? Effort { get; set; }
@@ -63,14 +64,16 @@ public sealed class ChatService
     private readonly IReadOnlyDictionary<string, IChatAgentBackend> _backends;
     private readonly ChatLogStore _logs;
     private readonly Func<McpLaunchSpec> _mcp;
+    private readonly ChatAuthoring? _authoring;
     private readonly string _workRoot;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _turnLocks = new();
 
-    public ChatService(IEnumerable<IChatAgentBackend> backends, ChatLogStore logs, Func<McpLaunchSpec> mcp, string workRoot)
+    public ChatService(IEnumerable<IChatAgentBackend> backends, ChatLogStore logs, Func<McpLaunchSpec> mcp, string workRoot, ChatAuthoring? authoring = null)
     {
         _backends = backends.ToDictionary(b => b.Id, StringComparer.OrdinalIgnoreCase);
         _logs = logs;
         _mcp = mcp;
+        _authoring = authoring;
         _workRoot = workRoot;
     }
 
@@ -123,6 +126,12 @@ public sealed class ChatService
             yield break;
         }
 
+        if (request.Direct && _authoring is null)
+        {
+            yield return new ChatEvent { Type = "done", Ok = false, Text = "Direct editing is unavailable." };
+            yield break;
+        }
+
         var isNew = !ChatLogStore.IsValidChatId(request.ChatId) || _logs.GetSummary(request.ChatId!) is null;
         var chatId = isNew ? $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}" : request.ChatId!;
         var summary = isNew ? null : _logs.GetSummary(chatId);
@@ -145,7 +154,7 @@ public sealed class ChatService
             yield return new ChatEvent { Type = "chat", ChatId = chatId, Title = title };
 
             // The backend's own session only continues on the same backend; switching backends starts a fresh conversation there.
-            var backendSessionId = summary is not null && string.Equals(summary.Backend, backend.Id, StringComparison.OrdinalIgnoreCase)
+            var backendSessionId = summary is not null && summary.Direct == request.Direct && string.Equals(summary.Backend, backend.Id, StringComparison.OrdinalIgnoreCase)
                 ? summary.BackendSessionId
                 : null;
             if (summary is not null && backendSessionId is null && summary.Turns > 0)
@@ -154,6 +163,7 @@ public sealed class ChatService
             }
 
             request.Attachments = ValidAttachments(request.Attachments);
+            var direct = request.Direct;
             var prompt = BuildPrompt(request);
             _logs.Append(chatId, new
             {
@@ -167,12 +177,15 @@ public sealed class ChatService
                 pipelineDirty = request.Editor?.PipelineDirty
             });
 
+            var files = direct ? _authoring!.Files(AttachmentsDirectory, MentionedPaths(chatId)) : null;
+            if (direct) prompt = DirectChat.WithContext(prompt, request, _authoring!, files!, _logs.Read(chatId));
             var turn = new ChatTurnRequest
             {
+                Direct = direct,
                 Prompt = prompt,
-                SystemPrompt = BuildSystemPrompt(),
-                Mcp = WithFileAccess(_mcp(), chatId),
-                WorkDirectory = Path.Combine(_workRoot, backend.Id),
+                SystemPrompt = direct ? DirectChat.SystemPrompt(_authoring!) : BuildSystemPrompt(),
+                Mcp = direct ? new McpLaunchSpec("", []) : WithFileAccess(_mcp(), chatId),
+                WorkDirectory = Path.Combine(_workRoot, direct ? backend.Id + "-direct" : backend.Id),
                 BackendSessionId = backendSessionId,
                 Model = string.IsNullOrWhiteSpace(request.Model) ? null : request.Model.Trim(),
                 Effort = string.IsNullOrWhiteSpace(request.Effort) ? null : request.Effort.Trim(),
@@ -189,11 +202,12 @@ public sealed class ChatService
             string? actualModel = null;
             ChatEvent? done = null;
 
-            var mcpProblem = McpLaunchProblem(turn.Mcp);
+            var mcpProblem = direct ? null : McpLaunchProblem(turn.Mcp);
             if (mcpProblem is not null) _logs.AppendRaw(chatId, "diag", "mcp unavailable: " + mcpProblem);
             var source = mcpProblem is null
                 ? backend.RunTurnAsync(turn, cancellationToken)
                 : FailedTurn(mcpProblem);
+            if (direct) source = DirectChat.ReadAsync(source, _authoring!, files!, cancellationToken);
             await using var e = source.GetAsyncEnumerator(CancellationToken.None);
             while (true)
             {
@@ -275,6 +289,7 @@ public sealed class ChatService
             _logs.Append(chatId, new
             {
                 kind = "turn",
+                direct,
                 backend = backend.Id,
                 model = turn.Model,
                 actualModel,
@@ -417,6 +432,7 @@ public sealed class ChatService
     public static string BuildPrompt(ChatSendRequest request)
     {
         var sb = new StringBuilder();
+        var direct = request.Direct;
         var editor = request.Editor;
         var view = string.IsNullOrWhiteSpace(editor?.View) ? "profile" : editor!.View!;
         sb.AppendLine("[Screen]");
@@ -444,18 +460,18 @@ public sealed class ChatService
             {
                 sb.AppendLine("The \"Export portable version\" dialog is OPEN for this pipeline (the user is preparing to distribute it)."
                     + (string.IsNullOrWhiteSpace(editor.PortableExportOptions) ? string.Empty : $" Dialog selections: {Truncate(editor.PortableExportOptions, 500)}."));
-                sb.AppendLine("Use preview_pipeline_export to explain what is included and any warnings. The export itself is done by the user with the dialog's button; you cannot write the bundle.");
+                if (!direct) sb.AppendLine("Use preview_pipeline_export to explain what is included and any warnings. The export itself is done by the user with the dialog's button; you cannot write the bundle.");
             }
-            if (editor?.Pipeline is not null && (editor.PipelineDirty || string.IsNullOrWhiteSpace(editor.PipelineKey)))
+            if (editor?.Pipeline is not null && (direct || editor.PipelineDirty || string.IsNullOrWhiteSpace(editor.PipelineKey)))
             {
-                sb.AppendLine("The user has UNSAVED pipeline edits. Use this draft (not the saved file) as the base for any change:");
+                sb.AppendLine(direct ? "Current pipeline (use as the edit base):" : "The user has UNSAVED pipeline edits. Use this draft (not the saved file) as the base for any change:");
                 sb.AppendLine("```json");
                 sb.AppendLine(JsonSerializer.Serialize(editor.Pipeline));
                 sb.AppendLine("```");
             }
             else if (editor?.PipelineKey is { Length: > 0 })
             {
-                sb.AppendLine("No unsaved pipeline edits. Read it with get_decision_pipeline when you need its contents.");
+                sb.AppendLine(direct ? "Pipeline unavailable. Ask the user to open it." : "No unsaved pipeline edits. Read it with get_decision_pipeline when you need its contents.");
             }
             if (editor?.SelectedKey is { Length: > 0 } bgProf)
             {
@@ -471,21 +487,23 @@ public sealed class ChatService
                     sb.AppendLine($"Opened from pipeline: {origin}");
                 if (editor.ReferencingPipelines is { } refs)
                     sb.AppendLine($"Saved pipelines referencing this profile ({refs.Length}): {JsonSerializer.Serialize(refs)}");
-                if (editor.Dirty && editor.Profile is not null)
+                if ((direct || editor.Dirty) && editor.Profile is not null)
                 {
-                    sb.AppendLine("The user has UNSAVED edits. Use this draft (not the saved file) as the base for any change:");
+                    sb.AppendLine(direct ? "Current profile and tests (use as the edit base):" : "The user has UNSAVED edits. Use this draft (not the saved file) as the base for any change:");
                     sb.AppendLine("```json");
                     sb.AppendLine(JsonSerializer.Serialize(new { profile = editor.Profile, testSuite = editor.TestSuite }));
                     sb.AppendLine("```");
                 }
                 else
                 {
-                    sb.AppendLine("No unsaved edits. Read it with get_decision_profile when you need its contents.");
+                    sb.AppendLine(direct ? "Profile unavailable. Ask the user to open it." : "No unsaved edits. Read it with get_decision_profile when you need its contents.");
                 }
             }
             else
             {
-                sb.AppendLine("No profile is selected.");
+                if (direct && editor?.Profile is not null)
+                    sb.AppendLine(JsonSerializer.Serialize(new { profile = editor.Profile, testSuite = editor.TestSuite }));
+                else sb.AppendLine("No profile is selected.");
             }
 
             if (view == "profile" && editor?.ProfileTab == "tests" && !string.IsNullOrWhiteSpace(editor.TestsSummary))
@@ -527,7 +545,7 @@ public sealed class ChatService
         {
             sb.AppendLine();
             sb.AppendLine("[Attachments]");
-            sb.AppendLine("The user attached these files (read-only copies). Read them with read_local_file; to place one in the workspace use propose_file_edit with copyFrom.");
+            sb.AppendLine(direct ? "Read-only attachments are included in the context." : "The user attached these files (read-only copies). Read them with read_local_file; to place one in the workspace use propose_file_edit with copyFrom.");
             foreach (var a in attachments)
             {
                 sb.AppendLine($"- {a.Name} ({FormatSize(a.Size)}): {a.Path}");

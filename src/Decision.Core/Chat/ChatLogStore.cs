@@ -9,6 +9,7 @@ public sealed class ChatSessionSummary
 {
     [JsonPropertyName("chatId")] public string ChatId { get; set; } = string.Empty;
     [JsonPropertyName("title")] public string Title { get; set; } = string.Empty;
+    [JsonPropertyName("direct")] public bool Direct { get; set; }
     [JsonPropertyName("backend")] public string Backend { get; set; } = string.Empty;
     [JsonPropertyName("model")] public string? Model { get; set; }
     [JsonPropertyName("effort")] public string? Effort { get; set; }
@@ -158,7 +159,8 @@ public sealed class ChatLogStore
                     summary.Backend = Str(e["backend"]) ?? summary.Backend;
                     summary.Model = Str(e["model"]) ?? summary.Model;
                     summary.Effort = Str(e["effort"]);
-                    summary.BackendSessionId = Str(e["backendSessionId"]) ?? summary.BackendSessionId;
+                    summary.Direct = e["direct"] is JsonValue flag && flag.TryGetValue<bool>(out var direct) && direct;
+                    summary.BackendSessionId = Str(e["backendSessionId"]);
                     summary.CostUsd += Num(e["costUsd"]) ?? 0;
                     break;
             }

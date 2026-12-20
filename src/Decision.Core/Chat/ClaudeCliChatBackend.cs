@@ -93,19 +93,24 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
         var stamp = Guid.NewGuid().ToString("N");
         var mcpFile = Path.Combine(request.WorkDirectory, $"turn-{stamp}.mcp.json");
         var promptFile = Path.Combine(request.WorkDirectory, $"turn-{stamp}.system.md");
-        var mcpConfig = new JsonObject
+        if (!request.Direct)
         {
-            ["mcpServers"] = new JsonObject
+            var mcpConfig = new JsonObject
             {
-                [ChatToolNames.ServerKey] = new JsonObject
+                ["mcpServers"] = new JsonObject
                 {
-                    ["type"] = "stdio",
-                    ["command"] = request.Mcp.Command,
-                    ["args"] = new JsonArray(request.Mcp.Args.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray())
+                    [ChatToolNames.ServerKey] = new JsonObject
+                    {
+                        ["type"] = "stdio",
+                        ["command"] = request.Mcp.Command,
+                        ["args"] = new JsonArray(request.Mcp.Args.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray())
+                    }
                 }
-            }
-        };
-        await File.WriteAllTextAsync(mcpFile, mcpConfig.ToJsonString(), new UTF8Encoding(false), cancellationToken);
+            };
+            await File.WriteAllTextAsync(mcpFile, mcpConfig.ToJsonString(), new UTF8Encoding(false), cancellationToken);
+            request.Raw?.Invoke("diag", $"mcp: {request.Mcp.Command} {string.Join(" ", request.Mcp.Args)} (commandExists={(Path.IsPathRooted(request.Mcp.Command) ? File.Exists(request.Mcp.Command).ToString() : "n/a")}); resume={(string.IsNullOrWhiteSpace(request.BackendSessionId) ? "no" : request.BackendSessionId)}; mcpConfig={mcpConfig.ToJsonString()}; allowedTools={string.Join(",", AllowedTools)}");
+        }
+        else request.Raw?.Invoke("diag", $"direct: MCP disabled; resume={request.BackendSessionId ?? "no"}");
         await File.WriteAllTextAsync(promptFile, request.SystemPrompt, new UTF8Encoding(false), cancellationToken);
 
         var psi = new ProcessStartInfo(exe)
@@ -123,14 +128,19 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
         foreach (var a in new[]
                  {
                      "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                     "--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config", mcpFile,
+                     "--restricted", "--tools", "", "--strict-mcp-config",
                      "--permission-mode", "dontAsk", "--append-system-prompt-file", promptFile
                  })
         {
             psi.ArgumentList.Add(a);
         }
-        psi.ArgumentList.Add("--allowedTools");
-        psi.ArgumentList.Add(string.Join(",", AllowedTools.Select(t => $"mcp__{ChatToolNames.ServerKey}__{t}")));
+        if (!request.Direct)
+        {
+            psi.ArgumentList.Add("--mcp-config");
+            psi.ArgumentList.Add(mcpFile);
+            psi.ArgumentList.Add("--allowedTools");
+            psi.ArgumentList.Add(string.Join(",", AllowedTools.Select(t => $"mcp__{ChatToolNames.ServerKey}__{t}")));
+        }
         if (!string.IsNullOrWhiteSpace(request.Model)) { psi.ArgumentList.Add("--model"); psi.ArgumentList.Add(request.Model.Trim()); }
         if (!string.IsNullOrWhiteSpace(request.Effort) && Efforts.Contains(request.Effort)) { psi.ArgumentList.Add("--effort"); psi.ArgumentList.Add(request.Effort); }
         if (!string.IsNullOrWhiteSpace(request.BackendSessionId)) { psi.ArgumentList.Add("--resume"); psi.ArgumentList.Add(request.BackendSessionId); }
@@ -139,7 +149,6 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
         psi.Environment.Remove("CLAUDE_CODE_ENTRYPOINT");
         psi.Environment["CLAUDE_AGENT_SDK_CLIENT_APP"] = "decision-studio";
 
-        request.Raw?.Invoke("diag", $"mcp: {request.Mcp.Command} {string.Join(" ", request.Mcp.Args)} (commandExists={(Path.IsPathRooted(request.Mcp.Command) ? File.Exists(request.Mcp.Command).ToString() : "n/a")}); resume={(string.IsNullOrWhiteSpace(request.BackendSessionId) ? "no" : request.BackendSessionId)}; mcpConfig={mcpConfig.ToJsonString()}; allowedTools={string.Join(",", AllowedTools)}");
         request.Raw?.Invoke("command", exe + " " + string.Join(" ", psi.ArgumentList.Select(a => a.Contains(' ') || a.Length == 0 ? $"\"{a}\"" : a)));
 
         var channel = Channel.CreateUnbounded<ChatEvent>();
@@ -163,8 +172,6 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
         }
 
         using var killOnCancel = cancellationToken.Register(() => { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { } });
-        await process.StandardInput.WriteAsync(request.Prompt);
-        process.StandardInput.Close();
 
         var errTask = Task.Run(async () =>
         {
@@ -186,7 +193,7 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
                 {
                     if (line.Length == 0) continue;
                     request.Raw?.Invoke("stdout", line);
-                    if (line.Contains("\"subtype\":\"init\"")) request.Raw?.Invoke("diag", SummarizeInit(line));
+                    if (!request.Direct && line.Contains("\"subtype\":\"init\"")) request.Raw?.Invoke("diag", SummarizeInit(line));
                     foreach (var ev in parser.Parse(line)) await channel.Writer.WriteAsync(ev);
                 }
                 await process.WaitForExitAsync();
@@ -213,6 +220,10 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
 
         try
         {
+            // Drain stdout/stderr concurrently with large editor snapshots on stdin.
+            try { await process.StandardInput.WriteAsync(request.Prompt); }
+            catch (IOException) { /* readTask reports early exit and stderr */ }
+            finally { process.StandardInput.Close(); }
             await foreach (var ev in channel.Reader.ReadAllAsync(CancellationToken.None))
             {
                 yield return ev;

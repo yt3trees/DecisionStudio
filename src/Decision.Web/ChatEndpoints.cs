@@ -20,6 +20,7 @@ public static class ChatEndpoints
         var chatDir = configuration["ChatDir"] ?? ChatLogStore.DefaultDirectoryFor(profilesDir);
         services.AddSingleton(_ => new ChatLogStore(chatDir));
         services.AddSingleton(_ => new ClaudeCliChatBackend(configuration["ClaudePath"]));
+        services.AddSingleton<ChatAuthoring>();
         services.AddSingleton<CopilotChatBackend>();
         services.AddSingleton(sp =>
         {
@@ -35,7 +36,7 @@ public static class ChatEndpoints
             }
 
             var store = sp.GetRequiredService<DecisionProfileStore>();
-            return new ChatService(backends, sp.GetRequiredService<ChatLogStore>(), () => ResolveMcpLaunch(store.RootDirectory), Path.Combine(chatDir, "work"));
+            return new ChatService(backends, sp.GetRequiredService<ChatLogStore>(), () => ResolveMcpLaunch(store.RootDirectory), Path.Combine(chatDir, "work"), sp.GetRequiredService<ChatAuthoring>());
         });
     }
 
