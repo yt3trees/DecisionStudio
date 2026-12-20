@@ -144,25 +144,32 @@ public sealed class ChatLogStore
         var summary = new ChatSessionSummary { ChatId = chatId };
         foreach (var e in entries)
         {
-            var at = e["at"]?.GetValue<DateTimeOffset>() ?? default;
+            var at = Date(e["at"]) ?? default;
             if (summary.CreatedAt == default) summary.CreatedAt = at;
             summary.UpdatedAt = at;
             switch (e["kind"]?.GetValue<string>())
             {
                 case "meta":
-                    summary.Title = e["title"]?.GetValue<string>() ?? summary.Title;
-                    summary.Backend = e["backend"]?.GetValue<string>() ?? summary.Backend;
+                    summary.Title = Str(e["title"]) ?? summary.Title;
+                    summary.Backend = Str(e["backend"]) ?? summary.Backend;
                     break;
                 case "turn":
                     summary.Turns++;
-                    summary.Backend = e["backend"]?.GetValue<string>() ?? summary.Backend;
-                    summary.Model = e["model"]?.GetValue<string>() ?? summary.Model;
-                    summary.Effort = e["effort"]?.GetValue<string>();
-                    summary.BackendSessionId = e["backendSessionId"]?.GetValue<string>() ?? summary.BackendSessionId;
-                    summary.CostUsd += e["costUsd"]?.GetValue<double>() ?? 0;
+                    summary.Backend = Str(e["backend"]) ?? summary.Backend;
+                    summary.Model = Str(e["model"]) ?? summary.Model;
+                    summary.Effort = Str(e["effort"]);
+                    summary.BackendSessionId = Str(e["backendSessionId"]) ?? summary.BackendSessionId;
+                    summary.CostUsd += Num(e["costUsd"]) ?? 0;
                     break;
             }
         }
         return summary;
     }
+
+    // A value of an unexpected type (hand edits, another app version) is ignored instead of failing the whole chat list.
+    private static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+
+    private static double? Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
+
+    private static DateTimeOffset? Date(JsonNode? n) => n is JsonValue v && v.TryGetValue<DateTimeOffset>(out var d) ? d : null;
 }

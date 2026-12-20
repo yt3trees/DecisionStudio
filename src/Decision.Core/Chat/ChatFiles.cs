@@ -101,6 +101,11 @@ public sealed class ChatFileScope
     {
         var name = Path.GetFileName(fullPath);
         if (string.IsNullOrEmpty(name)) return ("A file name is required.", false);
+        // "x.decision.json::$DATA" or "note.txt:hidden" name an NTFS stream: the first writes the file itself under a
+        // name the checks below do not recognise, the second hides data the diff review never shows.
+        var root = Path.GetPathRoot(fullPath) ?? string.Empty;
+        if (fullPath.AsSpan(root.Length).Contains(':'))
+            return ("File names cannot contain ':' (alternate data streams are not writable from the chat).", false);
         if (ReservedSuffixes.Any(s => name.EndsWith(s, StringComparison.OrdinalIgnoreCase)))
             return ("Profiles, unit tests and pipelines are edited with propose_decision_profile / propose_decision_pipeline, not as files.", false);
         if (BlockedWriteExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase))

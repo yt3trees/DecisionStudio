@@ -48,6 +48,13 @@ namespace Decision.Web
         public static WebApplication Create(string[] args, DecisionWebAppOptions? options = null)
         {
             var builder = WebApplication.CreateBuilder(BuildWebOptions(args, options));
+            // The API reads and writes local files and runs scripts, so by default only this PC may call it. A web page
+            // that re-points its own domain at 127.0.0.1 (DNS rebinding) arrives with its own Host header and gets 400.
+            // To serve other hosts on purpose, set AllowedHosts (e.g. --AllowedHosts "localhost;myhost").
+            if (string.IsNullOrWhiteSpace(builder.Configuration["AllowedHosts"]))
+            {
+                builder.Configuration["AllowedHosts"] = "localhost;*.localhost;127.0.0.1;[::1]";
+            }
             if (options?.Urls is { Count: > 0 } urls)
             {
                 builder.WebHost.UseUrls(urls.ToArray());
@@ -174,7 +181,7 @@ namespace Decision.Web
 
         private static byte[] BuildRunCsvBytes(PipelineRunResult run)
         {
-            static string CsvEsc(object? v) => $"\"{Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture)?.Replace("\"", "\"\"")}\"";
+            static string CsvEsc(object? v) => CsvCell.Escape(v);
             var cols = run.Columns.Where(c => !string.Equals(c, "content", StringComparison.OrdinalIgnoreCase) || run.Columns.Count == 1).ToList();
             var headers = new List<string> { "index", "source" };
             headers.AddRange(cols);

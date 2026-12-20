@@ -125,6 +125,11 @@ public sealed class PipelineSchedulerService : BackgroundService
             registered.SetResult();
         }
 
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return; // an interrupted pass did not see every pipeline: keep the baselines of the ones it skipped
+        }
+
         foreach (var key in _lastRuns.Keys.Where(k => !seen.Contains(k)).ToList())
         {
             _lastRuns.TryRemove(key, out _);

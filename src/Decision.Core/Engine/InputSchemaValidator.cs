@@ -89,6 +89,10 @@ public static class InputSchemaValidator
             if (current["items"] is JsonObject items && current["properties"] is null)
             {
                 current = items;
+                if (int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                {
+                    continue; // "lines.0.amount": an array index selects an item
+                }
             }
 
             if (current["properties"] is not JsonObject props)
@@ -182,11 +186,7 @@ public static class InputSchemaValidator
 
     private static void Check(JsonObject schema, JsonNode? value, string at, List<string> warnings)
     {
-        if (warnings.Count > MaxWarnings)
-        {
-            return;
-        }
-
+        // Every problem is collected so the "...and N more" count is exact; Validate keeps the first MaxWarnings.
         if (schema["type"] is JsonNode typeNode)
         {
             var allowed = TypeNames(typeNode).ToList();

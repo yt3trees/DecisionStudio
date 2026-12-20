@@ -181,6 +181,18 @@ public static partial class RecordTemplateRenderer
 
                 current = UnwrapJsonElement(found.Value);
             }
+            else if (current is JsonElement arrEl && arrEl.ValueKind == JsonValueKind.Array
+                     && int.TryParse(seg, NumberStyles.None, CultureInfo.InvariantCulture, out var elIndex)
+                     && elIndex < arrEl.GetArrayLength())
+            {
+                current = UnwrapJsonElement(arrEl[elIndex]); // "lines.0.amount", the same paths route conditions read
+            }
+            else if (current is System.Collections.IList list && current is not string
+                     && int.TryParse(seg, NumberStyles.None, CultureInfo.InvariantCulture, out var listIndex)
+                     && listIndex < list.Count)
+            {
+                current = list[listIndex];
+            }
             else
             {
                 value = null;

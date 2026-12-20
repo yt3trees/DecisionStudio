@@ -434,6 +434,12 @@ public sealed class DecisionProfileStore
             {
                 throw new ArgumentException($"Path segment contains invalid characters: {seg}", nameof(raw));
             }
+
+            // Windows drops trailing dots and spaces, so "ops./job" would read and overwrite "ops/job".
+            if (seg.EndsWith('.') || seg.EndsWith(' '))
+            {
+                throw new ArgumentException($"Path segment must not end with a dot or a space: {seg}", nameof(raw));
+            }
         }
 
         return string.Join('/', segments);

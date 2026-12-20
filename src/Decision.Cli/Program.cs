@@ -420,7 +420,7 @@ Register-ScheduledTask -TaskName {PsLiteral("DecisionStudio-" + targetProfile.Re
 
 static string BuildCsv(PipelineRunResult run)
 {
-    static string CsvEsc(object? v) => $"\"{Convert.ToString(v, CultureInfo.InvariantCulture)?.Replace("\"", "\"\"")}\"";
+    static string CsvEsc(object? v) => CsvCell.Escape(v);
     var cols = run.Columns.Where(c => !string.Equals(c, "content", StringComparison.OrdinalIgnoreCase) || run.Columns.Count == 1).ToList();
     var headers = new List<string> { "index", "source" };
     headers.AddRange(cols);

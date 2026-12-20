@@ -209,7 +209,7 @@ public static class SimpleXlsxExporter
                     var text = RecordTemplateRenderer.FormatValue(val);
                     if (text.Length > 32000)
                     {
-                        text = text[..32000];
+                        text = text[..(char.IsHighSurrogate(text[31999]) ? 31999 : 32000)]; // keep emoji whole
                     }
 
                     sb.Append($"<c r=\"{cellRef}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{EscapeXml(text)}</t></is></c>");
@@ -282,11 +282,17 @@ public static class SimpleXlsxExporter
     private static string SanitizeXmlText(string input)
     {
         var sb = new StringBuilder(input.Length);
-        foreach (var ch in input)
+        for (var i = 0; i < input.Length; i++)
         {
+            var ch = input[i];
             if (ch == '\t' || ch == '\n' || ch == '\r' || (ch >= 0x20 && ch <= 0xD7FF) || (ch >= 0xE000 && ch <= 0xFFFD))
             {
                 sb.Append(ch);
+            }
+            else if (char.IsHighSurrogate(ch) && i + 1 < input.Length && char.IsLowSurrogate(input[i + 1]))
+            {
+                // A complete surrogate pair (emoji, rare kanji such as 𠮷) is valid XML; only lone halves are dropped.
+                sb.Append(ch).Append(input[++i]);
             }
         }
 

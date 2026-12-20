@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -31,13 +32,52 @@ public static class PipelineJsonOutput
             if (a >= 0 && b > a && TryParse(text[a..(b + 1)]) is { } inner) return inner;
         }
 
+        // Prose around the JSON can hold its own braces ("use {name} ..."): read the first complete value instead.
+        return FirstCompleteValue(text);
+    }
+
+    private static JsonNode? FirstCompleteValue(string text)
+    {
+        char[] openers = ['{', '['];
+        var start = text.IndexOfAny(openers);
+        for (var attempts = 0; start >= 0 && attempts < 50; attempts++)
+        {
+            var bytes = Encoding.UTF8.GetBytes(text[start..]);
+            var length = CompleteValueLength(bytes);
+            if (length > 0 && TryParse(Encoding.UTF8.GetString(bytes, 0, length)) is { } node) return node;
+            start = text.IndexOfAny(openers, start + 1);
+        }
+
         return null;
+    }
+
+    private static int CompleteValueLength(byte[] bytes)
+    {
+        try
+        {
+            var reader = new Utf8JsonReader(bytes);
+            return reader.Read() && reader.TrySkip() ? (int)reader.BytesConsumed : 0;
+        }
+        catch (JsonException)
+        {
+            return 0;
+        }
     }
 
     /// <summary>Problems found when comparing the answer with the schema; empty when it fits.</summary>
     public static List<string> Validate(string schemaJson, JsonNode? answer)
     {
-        if (JsonNode.Parse(schemaJson) is not JsonObject schema) return ["outputSchema is not a JSON object"];
+        JsonNode? parsed;
+        try
+        {
+            parsed = JsonNode.Parse(schemaJson);
+        }
+        catch (JsonException ex)
+        {
+            return [$"outputSchema is not valid JSON: {ex.Message}"];
+        }
+
+        if (parsed is not JsonObject schema) return ["outputSchema is not a JSON object"];
         return InputSchemaValidator.Validate(schema, answer)
             .Select(w => w.StartsWith("Input schema: ", StringComparison.Ordinal) ? w["Input schema: ".Length..] : w)
             .ToList();

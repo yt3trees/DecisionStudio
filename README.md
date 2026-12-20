@@ -49,6 +49,8 @@ cd DecisionStudio
 dotnet run --project src/Decision.Web     # http://localhost:5000 (Windows: .\dotnet-run.cmd / macOS & Linux: ./dotnet-run.sh)
 ```
 
+The Web GUI and API answer only when opened from this PC as localhost or 127.0.0.1 (requests for any other host name get 400). To serve another host name, start it with `--AllowedHosts "localhost;<host>"`. There is no authentication, so do this only on a trusted network.
+
 On Windows you can also run it as a window app:
 
 ```powershell

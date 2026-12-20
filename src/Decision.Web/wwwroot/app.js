@@ -2778,7 +2778,8 @@ function addBatchItemAsTestCase(idx) {
 
 function exportBatchCsv() {
   if (!state.batchItems.length) return;
-  const csvEsc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  // "=HYPERLINK(...)" etc. would run as a formula in Excel: prefix ' (plain numbers like -5 stay as they are).
+  const csvEsc = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
   const rows = [
     ['relativePath', 'sizeBytes', 'status', 'route', 'routeLabel', 'primaryProbability', 'latencyMs', 'note'].join(',')
   ];
@@ -4511,7 +4512,10 @@ function profileInputPaths(p) {
 function schemaDeclaresPath(schema, path) {
   let cur = schema;
   for (const seg of path.split('.').map(x => x.trim()).filter(Boolean)) {
-    if (cur && cur.items && !cur.properties) cur = cur.items;
+    if (cur && cur.items && !cur.properties) {
+      cur = cur.items;
+      if (/^\d+$/.test(seg)) continue; // "lines.0.amount": an array index selects an item
+    }
     const props = cur && typeof cur.properties === 'object' ? cur.properties : null;
     if (!props || !props[seg] || typeof props[seg] !== 'object') return false;
     cur = props[seg];
@@ -5792,7 +5796,8 @@ function exportHistoryCsv() {
     showToast(t('toast.noHistory'), true);
     return;
   }
-  const csvEsc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  // "=HYPERLINK(...)" etc. would run as a formula in Excel: prefix ' (plain numbers like -5 stay as they are).
+  const csvEsc = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
   const rows = [['timestamp', 'profileKey', 'source', 'sourceName', 'mode', 'model', 'route', 'routeLabel', 'primaryProbability', 'latencyMs', 'errorKind', 'answers', 'contextText'].join(',')];
   for (const e of entries) {
     rows.push([

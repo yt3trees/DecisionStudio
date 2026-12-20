@@ -105,7 +105,7 @@ public sealed class ExecutionHistoryStore
             Mode = result.Mode,
             Model = result.Model,
             ContextKind = contextKind,
-            ContextText = truncated ? text[..MaxContextChars] : text,
+            ContextText = truncated ? text[..CutPoint(text, MaxContextChars)] : text,
             ContextTruncated = truncated,
             Route = result.Route,
             RouteLabel = result.RouteLabel,
@@ -121,6 +121,9 @@ public sealed class ExecutionHistoryStore
         Append(entry);
         return entry;
     }
+
+    // Never cut between the two halves of a surrogate pair (emoji etc.): a lone half is stored as a broken character.
+    private static int CutPoint(string text, int max) => char.IsHighSurrogate(text[max - 1]) ? max - 1 : max;
 
     public void Append(ExecutionHistoryEntry entry)
     {

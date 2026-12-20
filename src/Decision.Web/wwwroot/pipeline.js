@@ -6764,7 +6764,8 @@ output_records = rows`
   function exportPipelineCsv() {
     const run = pState.runResult;
     if (!run?.records?.length) return;
-    const csvEsc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    // "=HYPERLINK(...)" etc. would run as a formula in Excel: prefix ' (plain numbers like -5 stay as they are).
+    const csvEsc = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
     const inputCols = (run.columns || []).filter(c => !pState.hiddenColumns.has(`in:${c}`) && (c.toLowerCase() !== 'content' || run.columns.length === 1));
     const qCols = (run.questionColumns || []).filter(q => !pState.hiddenColumns.has(`q:${q.name}`));
     const hasBranches = !!(run.hasBranches || run.records.some(r => r.branchId));
@@ -7650,7 +7651,7 @@ output_records = rows`
       for (const seg of rest) {
         if (typeof seg === 'number') base += `[${seg}]`;
         else if (isPy) base += `["${String(seg).replace(/"/g, '\\"')}"]`;
-        else base += /^[A-Za-z_]\w*$/.test(seg) ? `.${seg}` : `.'${String(seg).replace(/'/g, "''")}'`;
+        else base += /^[A-Za-z_]\w*$/.test(seg) ? `.${seg}` : `.'${String(seg).replace(/['‘’‚‛]/g, "'$&")}'`;
       }
       return base;
     }
@@ -7662,7 +7663,7 @@ output_records = rows`
       } else if (isPy) {
         expr += `["${String(seg).replace(/"/g, '\\"')}"]`;
       } else {
-        expr += /^[A-Za-z_]\w*$/.test(seg) ? `.${seg}` : `.'${String(seg).replace(/'/g, "''")}'`;
+        expr += /^[A-Za-z_]\w*$/.test(seg) ? `.${seg}` : `.'${String(seg).replace(/['‘’‚‛]/g, "'$&")}'`;
       }
     }
     return expr;

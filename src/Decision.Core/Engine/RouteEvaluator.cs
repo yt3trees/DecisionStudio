@@ -28,7 +28,10 @@ public static class RouteEvaluator
         var warnBand = Math.Clamp(profile.WarnBand, 0.0, 1.0);
         var warnThreshold = Math.Max(0.0, Math.Round(threshold - warnBand, 4));
 
-        var answerMap = answers.ToDictionary(a => a.Name, StringComparer.OrdinalIgnoreCase);
+        // First answer wins for duplicate names (e.g. a hand-written mockAnswers list), the same as Matches.
+        var answerMap = answers
+            .GroupBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
         var primaryQuestion = !string.IsNullOrWhiteSpace(profile.PrimaryQuestion)
             ? profile.PrimaryQuestion

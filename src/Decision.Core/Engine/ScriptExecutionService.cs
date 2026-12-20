@@ -29,6 +29,21 @@ public sealed class ScriptExecutionService
 {
     private const int DefaultTimeoutSec = 60;
 
+    /// <summary>
+    /// Escapes text for a PowerShell single-quoted string. PowerShell also ends such a string at the typographic
+    /// quotes U+2018 to U+201B (e.g. a folder named "O’Brien"), so each of them is doubled as well.
+    /// </summary>
+    internal static string PsQuoteEscape(string value)
+    {
+        var sb = new StringBuilder(value.Length + 8);
+        foreach (var ch in value)
+        {
+            if (ch == '\'' || (ch >= (char)0x2018 && ch <= (char)0x201B)) sb.Append(ch);
+            sb.Append(ch);
+        }
+        return sb.ToString();
+    }
+
     public async Task<ScriptRunOutput> RunPreprocessAsync(
         string engine,
         string script,
@@ -122,8 +137,8 @@ with open(r"{{outJsonPath.Replace("\\", "\\\\")}}", "w", encoding="utf-8") as _o
                 var targetPath = Path.Combine(workDir, "target.ps1");
                 var checkerPath = Path.Combine(workDir, "check.ps1");
                 await File.WriteAllTextAsync(targetPath, script, psUtf8Bom, cancellationToken);
-                var escapedTarget = targetPath.Replace("'", "''");
-                var escapedOut = outJsonPath.Replace("'", "''");
+                var escapedTarget = PsQuoteEscape(targetPath);
+                var escapedOut = PsQuoteEscape(outJsonPath);
                 var psChecker = $$"""
 $ErrorActionPreference = 'Stop'
 try {
@@ -542,10 +557,10 @@ if _res is not None:
         // PowerShell / pwsh: write UTF-8 WITH BOM so Windows PowerShell 5.1 reads Japanese literals properly.
         var psPath = Path.Combine(workDir, "run.ps1");
         var psUtf8Bom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
-        var escapedFolder = (inputFolder ?? string.Empty).Replace("'", "''");
-        var escapedFilesJson = inputFilesJsonPath.Replace("'", "''");
-        var escapedRecordsJson = inputRecordsJsonPath.Replace("'", "''");
-        var escapedOutJson = outJsonPath.Replace("'", "''");
+        var escapedFolder = PsQuoteEscape(inputFolder ?? string.Empty);
+        var escapedFilesJson = PsQuoteEscape(inputFilesJsonPath);
+        var escapedRecordsJson = PsQuoteEscape(inputRecordsJsonPath);
+        var escapedOutJson = PsQuoteEscape(outJsonPath);
 
         var captureBlock = expectRecords
             ? $$"""
