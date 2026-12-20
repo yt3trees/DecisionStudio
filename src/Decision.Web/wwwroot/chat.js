@@ -700,8 +700,21 @@ function handleChatEvent(assistant, ev) {
       renderChatMessages();
       return true;
   }
-  renderChatMessages();
+  // Streamed text arrives in many tiny deltas; rebuilding every message's markdown for each one freezes the page.
+  if (ev.type === 'text') scheduleChatRender();
+  else { cancelScheduledChatRender(); renderChatMessages(); }
   return false;
+}
+
+let chatRenderTimer = null;
+function scheduleChatRender() {
+  if (chatRenderTimer !== null) return;
+  chatRenderTimer = setTimeout(() => { chatRenderTimer = null; renderChatMessages(); }, 100);
+}
+function cancelScheduledChatRender() {
+  if (chatRenderTimer === null) return;
+  clearTimeout(chatRenderTimer);
+  chatRenderTimer = null;
 }
 
 function stopChat() {

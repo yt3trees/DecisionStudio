@@ -8,17 +8,25 @@ internal static class Program
     private const string MutexName = @"Local\DecisionStudio.SingleInstance";
 
     [STAThread]
-    private static void Main(string[] args)
+    private static int Main(string[] args)
     {
+        // The in-app chat starts this same exe as its MCP tool server (no separate Decision.Mcp.exe). It must run before the
+        // single-instance check below, which would otherwise treat it as a second window and exit.
+        if (args.Length > 0 && args[0] == Decision.Mcp.McpEntry.StdioFlag)
+        {
+            return Decision.Mcp.McpEntry.RunAsync(args[1..]).GetAwaiter().GetResult();
+        }
+
         using var mutex = new Mutex(initiallyOwned: true, MutexName, out var createdNew);
         if (!createdNew)
         {
             ActivateExistingInstance();
-            return;
+            return 0;
         }
 
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm(args));
+        return 0;
     }
 
     private static void ActivateExistingInstance()

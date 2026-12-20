@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Decision.Core\Decision.Core.csproj" />
     <ProjectReference Include="..\Decision.Web\Decision.Web.csproj" />
+    <ProjectReference Include="..\Decision.Mcp\Decision.Mcp.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="..\Decision.Web\wwwroot\**\*" LinkBase="wwwroot" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

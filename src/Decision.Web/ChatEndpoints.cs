@@ -47,23 +47,52 @@ public static class ChatEndpoints
     {
         string[] tail = ["--profiles", profilesDir, "--mode", "mock", "--chat"];
         var sibling = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Decision.Mcp.exe" : "Decision.Mcp");
-        if (File.Exists(sibling)) return new McpLaunchSpec(sibling, tail);
 
-        var repoMcpCandidates = new[]
+        // Some company PCs block running unknown .exe files but allow `dotnet <dll>`, so prefer the dll when dotnet is installed.
+        var siblingDll = Path.Combine(AppContext.BaseDirectory, "Decision.Mcp.dll");
+        if (File.Exists(siblingDll) && FindOnPath(OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet") is { } dotnetHost)
+            return new McpLaunchSpec(dotnetHost, [siblingDll, .. tail]);
+
+        var builtDll = FindBuiltMcpDll(profilesDir);
+        if (builtDll is not null && FindOnPath(OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet") is not null)
+            return new McpLaunchSpec("dotnet", [builtDll, .. tail]);
+
+        // Published desktop app: run the app's own exe as the MCP server (DecisionStudio.exe --mcp-stdio), so no second exe has to be allowed.
+        var self = Environment.ProcessPath;
+        if (self is not null && File.Exists(self)
+            && string.Equals(Path.GetFileNameWithoutExtension(self), "DecisionStudio", StringComparison.OrdinalIgnoreCase))
+            return new McpLaunchSpec(self, ["--mcp-stdio", .. tail]);
+
+        if (File.Exists(sibling)) return new McpLaunchSpec(sibling, tail);
+        if (builtDll is not null) return new McpLaunchSpec("dotnet", [builtDll, .. tail]);
+        return new McpLaunchSpec("dotnet", ["run", "--project", RepoMcpDirectory(profilesDir), "--", .. tail]);
+    }
+
+    private static string? FindOnPath(string fileName) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(d => { try { return Path.Combine(d.Trim('"'), fileName); } catch (ArgumentException) { return null; } })
+            .FirstOrDefault(p => p is not null && File.Exists(p));
+
+    private static string RepoMcpDirectory(string profilesDir)
+    {
+        var candidates = new[]
         {
             Path.GetFullPath(Path.Combine(profilesDir, "..", "src", "Decision.Mcp")),
             Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "src", "Decision.Mcp")),
             Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Decision.Mcp"))
         };
-        var repoMcp = repoMcpCandidates.FirstOrDefault(Directory.Exists) ?? repoMcpCandidates[0];
-        var dll = new[] { "Debug", "Release" }
+        return candidates.FirstOrDefault(Directory.Exists) ?? candidates[0];
+    }
+
+    private static string? FindBuiltMcpDll(string profilesDir)
+    {
+        var repoMcp = RepoMcpDirectory(profilesDir);
+        return new[] { "Debug", "Release" }
             .Select(cfg => new FileInfo(Path.Combine(repoMcp, "bin", cfg, "net10.0", "Decision.Mcp.dll")))
             .Where(f => f.Exists)
             .OrderByDescending(f => f.LastWriteTimeUtc)
-            .FirstOrDefault();
-        if (dll is not null) return new McpLaunchSpec("dotnet", [dll.FullName, .. tail]);
-
-        return new McpLaunchSpec("dotnet", ["run", "--project", repoMcp, "--", .. tail]);
+            .FirstOrDefault()?.FullName;
     }
 
     public static void MapChatEndpoints(RouteGroupBuilder api)

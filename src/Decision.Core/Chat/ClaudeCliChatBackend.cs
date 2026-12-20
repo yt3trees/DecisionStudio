@@ -139,6 +139,7 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
         psi.Environment.Remove("CLAUDE_CODE_ENTRYPOINT");
         psi.Environment["CLAUDE_AGENT_SDK_CLIENT_APP"] = "decision-studio";
 
+        request.Raw?.Invoke("diag", $"mcp: {request.Mcp.Command} {string.Join(" ", request.Mcp.Args)} (commandExists={(Path.IsPathRooted(request.Mcp.Command) ? File.Exists(request.Mcp.Command).ToString() : "n/a")}); resume={(string.IsNullOrWhiteSpace(request.BackendSessionId) ? "no" : request.BackendSessionId)}; mcpConfig={mcpConfig.ToJsonString()}; allowedTools={string.Join(",", AllowedTools)}");
         request.Raw?.Invoke("command", exe + " " + string.Join(" ", psi.ArgumentList.Select(a => a.Contains(' ') || a.Length == 0 ? $"\"{a}\"" : a)));
 
         var channel = Channel.CreateUnbounded<ChatEvent>();
@@ -185,6 +186,7 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
                 {
                     if (line.Length == 0) continue;
                     request.Raw?.Invoke("stdout", line);
+                    if (line.Contains("\"subtype\":\"init\"")) request.Raw?.Invoke("diag", SummarizeInit(line));
                     foreach (var ev in parser.Parse(line)) await channel.Writer.WriteAsync(ev);
                 }
                 await process.WaitForExitAsync();
@@ -221,6 +223,25 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
             await Task.WhenAny(readTask, Task.Delay(3000));
             TryDelete(mcpFile, promptFile);
+        }
+    }
+
+    /// <summary>One readable line from the stream-json init event: MCP server status and which chat tools were actually loaded.</summary>
+    private static string SummarizeInit(string line)
+    {
+        try
+        {
+            var node = JsonNode.Parse(line);
+            var servers = (node?["mcp_servers"] as JsonArray)?.Select(x => $"{x?["name"]}={x?["status"]}") ?? [];
+            var tools = (node?["tools"] as JsonArray)?.Select(x => x?.ToString() ?? "").ToList() ?? [];
+            var prefix = $"mcp__{ChatToolNames.ServerKey}__";
+            var loaded = tools.Where(t => t.StartsWith(prefix, StringComparison.Ordinal)).Select(t => t[prefix.Length..]).ToList();
+            var missing = AllowedTools.Where(t => !loaded.Contains(t)).ToList();
+            return $"init: mcp_servers=[{string.Join(", ", servers)}]; loadedChatTools={loaded.Count}/{AllowedTools.Length}; missing=[{string.Join(", ", missing)}]; allTools=[{string.Join(", ", tools)}]";
+        }
+        catch (Exception ex)
+        {
+            return "init: could not parse (" + ex.Message + ")";
         }
     }
 

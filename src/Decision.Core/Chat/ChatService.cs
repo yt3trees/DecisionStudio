@@ -189,7 +189,12 @@ public sealed class ChatService
             string? actualModel = null;
             ChatEvent? done = null;
 
-            await using var e = backend.RunTurnAsync(turn, cancellationToken).GetAsyncEnumerator(CancellationToken.None);
+            var mcpProblem = McpLaunchProblem(turn.Mcp);
+            if (mcpProblem is not null) _logs.AppendRaw(chatId, "diag", "mcp unavailable: " + mcpProblem);
+            var source = mcpProblem is null
+                ? backend.RunTurnAsync(turn, cancellationToken)
+                : FailedTurn(mcpProblem);
+            await using var e = source.GetAsyncEnumerator(CancellationToken.None);
             while (true)
             {
                 ChatEvent ev;
@@ -286,6 +291,33 @@ public sealed class ChatService
         {
             gate.Release();
         }
+    }
+
+    private static async IAsyncEnumerable<ChatEvent> FailedTurn(string message)
+    {
+        await Task.CompletedTask;
+        yield return new ChatEvent { Type = "done", Ok = false, Text = message };
+    }
+
+    /// <summary>
+    /// The chat tools come from the Decision.Mcp process. If it cannot be started the agent runs without tools and
+    /// answers that it cannot create anything, so stop here with a clear message instead.
+    /// </summary>
+    internal static string? McpLaunchProblem(McpLaunchSpec spec)
+    {
+        var isDotnet = string.Equals(Path.GetFileNameWithoutExtension(spec.Command), "dotnet", StringComparison.OrdinalIgnoreCase);
+        if (isDotnet)
+        {
+            var first = spec.Args.FirstOrDefault();
+            if (first is null || string.Equals(first, "run", StringComparison.OrdinalIgnoreCase))
+                return "AI chat tools are unavailable: Decision.Mcp is not built. Build it (dotnet build src/Decision.Mcp) or use a published Decision Studio that includes Decision.Mcp.exe, then try again.";
+            if (first.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !File.Exists(first))
+                return $"AI chat tools are unavailable: {first} was not found. Rebuild Decision.Mcp and try again.";
+            return null;
+        }
+        if (Path.IsPathRooted(spec.Command) && !File.Exists(spec.Command))
+            return $"AI chat tools are unavailable: {spec.Command} was not found. Reinstall Decision Studio or set up Decision.Mcp.exe next to the app.";
+        return null;
     }
 
     /// <summary>Tells the MCP server where attachments are and which outside paths the user named in this chat.</summary>
