@@ -433,7 +433,7 @@ function renderChatMessages() {
       if (seg.type === 'proposal') parts.push(renderProposalCard(seg.proposal));
     }
     flushTools();
-    if (m.pending) parts.push('<div class="chat-typing"><span></span><span></span><span></span></div>');
+    if (m.pending) parts.push('<div class="chat-typing"><span></span><span></span><span></span></div><div class="chat-run-status"></div>');
     else if (hasText) {
       parts.push(`<div class="chat-msg-actions"><button class="chat-action-btn" type="button" title="${esc(t('chat.copy'))}" aria-label="${esc(t('chat.copy'))}" onclick="copyChatMessage(${idx}, this)">${copySvg}</button></div>`);
     }
@@ -454,6 +454,34 @@ function renderChatMessages() {
   while (box.children.length > htmls.length) box.lastElementChild.remove();
   box._renderedHtml = htmls;
   if (nearBottom) box.scrollTop = box.scrollHeight;
+  updateChatRunStatus();
+}
+
+/* Live status under the typing dots: how long the turn has run, what the last event was and when, and which tools are still running.
+   It tells a slow turn from a stalled one without waiting for the reply. */
+let chatRunTimer = null;
+function fmtChatSecs(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s}s`;
+}
+function updateChatRunStatus() {
+  const run = chat.run;
+  const el = run && chatEl('chatMessages')?.querySelector('.chat-run-status');
+  if (!el) return;
+  const now = Date.now();
+  const parts = [t('chat.run.elapsed', { s: fmtChatSecs(now - run.startedAt) })];
+  parts.push(run.lastType
+    ? t('chat.run.last', { s: fmtChatSecs(now - run.lastAt), what: run.lastLabel })
+    : t('chat.run.waiting'));
+  for (const seg of run.assistant?.segments || []) {
+    if (seg.type === 'tool' && seg.ok === undefined) {
+      parts.push(t('chat.run.tool', { tool: toolLabel(seg.name) + (seg.target ? ' ' + seg.target : ''), s: fmtChatSecs(now - (seg.startedAt || run.startedAt)) }));
+    }
+  }
+  const quiet = now - run.lastAt > 30000;
+  el.classList.toggle('is-quiet', quiet);
+  el.textContent = parts.join(' · ') + (quiet ? '\n' + t('chat.run.quiet') : '');
+  el.style.whiteSpace = 'pre-line';
 }
 
 function proposalKindOf(p) {
@@ -645,6 +673,9 @@ async function sendChatMessage(textOverride) {
 
   const ac = new AbortController();
   chat.running = ac;
+  chat.run = { startedAt: Date.now(), lastAt: Date.now(), lastType: '', lastLabel: '', assistant };
+  clearInterval(chatRunTimer);
+  chatRunTimer = setInterval(updateChatRunStatus, 1000);
   setChatRunning(true);
   const body = {
     chatId: chat.chatId,
@@ -699,6 +730,8 @@ async function sendChatMessage(textOverride) {
     if (!assistant.segments.length) chat.messages.splice(chat.messages.indexOf(assistant), 1);
     if (!finished) chat.messages.push({ role: 'error', text: t('chat.failed', { msg: 'stream ended' }) });
     chat.running = null;
+    chat.run = null;
+    clearInterval(chatRunTimer);
     setChatRunning(false);
     renderChatMessages();
     renderChatStatus();
@@ -707,6 +740,12 @@ async function sendChatMessage(textOverride) {
 
 // Returns true when the turn is over.
 function handleChatEvent(assistant, ev) {
+  if (chat.run) {
+    chat.run.lastAt = Date.now();
+    chat.run.lastType = ev.type;
+    const known = ['text', 'tool', 'toolResult', 'proposal', 'session'];
+    chat.run.lastLabel = t('chat.run.ev.' + (known.includes(ev.type) ? ev.type : 'other')) + (ev.tool ? ': ' + toolLabel(ev.tool) : '');
+  }
   switch (ev.type) {
     case 'chat':
       chat.chatId = ev.chatId;
@@ -725,7 +764,7 @@ function handleChatEvent(assistant, ev) {
       break;
     }
     case 'tool':
-      assistant.segments.push({ type: 'tool', id: ev.toolId, name: ev.tool, target: toolTarget(ev.tool, ev.input) });
+      assistant.segments.push({ type: 'tool', id: ev.toolId, name: ev.tool, target: toolTarget(ev.tool, ev.input), startedAt: Date.now() });
       break;
     case 'toolResult': {
       const seg = assistant.segments.find(s => s.type === 'tool' && s.id === ev.toolId);

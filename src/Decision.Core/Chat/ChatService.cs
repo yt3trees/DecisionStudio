@@ -199,6 +199,7 @@ public sealed class ChatService
 
             var assistant = new StringBuilder();
             var tools = new Dictionary<string, string>();
+            var toolInputs = new Dictionary<string, System.Text.Json.Nodes.JsonObject>();
             string? sessionId = backendSessionId;
             string? actualModel = null;
             ChatEvent? done = null;
@@ -234,6 +235,9 @@ public sealed class ChatService
                     case "tool":
                         FlushAssistant(chatId, assistant);
                         if (ev.ToolId is not null) tools[ev.ToolId] = ev.Tool ?? string.Empty;
+                        if (ev.ToolId is not null && ev.Tool is not null && ChatToolNames.ProposalTools.Contains(ev.Tool)
+                            && ev.Input is not null && JsonSerializer.SerializeToNode(ev.Input) is System.Text.Json.Nodes.JsonObject argObj)
+                            toolInputs[ev.ToolId] = argObj;
                         _logs.Append(chatId, new { kind = "tool", toolId = ev.ToolId, tool = ev.Tool, input = ev.Input });
                         break;
                     case "toolResult":
@@ -257,7 +261,7 @@ public sealed class ChatService
                     && tools.TryGetValue(ev.ToolId, out var toolName)
                     && ChatToolNames.ProposalTools.Contains(toolName))
                 {
-                    var proposal = PendingProposal(chatId, ev.ToolId, toolName);
+                    var proposal = PendingProposal(chatId, ev.ToolId, toolName, toolInputs.GetValueOrDefault(ev.ToolId));
                     if (proposal is not null)
                     {
                         _logs.Append(chatId, new
@@ -344,11 +348,17 @@ public sealed class ChatService
         return spec with { Args = args };
     }
 
-    private ChatEvent? PendingProposal(string chatId, string toolId, string toolName)
+    private ChatEvent? PendingProposal(string chatId, string toolId, string toolName, System.Text.Json.Nodes.JsonObject? knownInput = null)
     {
-        // Read the arguments back from the tool entry we just logged; this keeps one code path for both backends.
-        var entry = _logs.Read(chatId).LastOrDefault(x => x["kind"]?.GetValue<string>() == "tool" && x["toolId"]?.GetValue<string>() == toolId);
-        if (entry?["input"] is not System.Text.Json.Nodes.JsonObject input) return null;
+        // Use the arguments kept from the tool event. Re-reading the whole chat log on every proposal gets slow in long chats;
+        // it stays as the fallback when the arguments were not kept.
+        var input = knownInput;
+        if (input is null)
+        {
+            var entry = _logs.Read(chatId).LastOrDefault(x => x["kind"]?.GetValue<string>() == "tool" && x["toolId"]?.GetValue<string>() == toolId);
+            input = entry?["input"] as System.Text.Json.Nodes.JsonObject;
+        }
+        if (input is null) return null;
 
         if (toolName == "propose_decision_pipeline")
         {
