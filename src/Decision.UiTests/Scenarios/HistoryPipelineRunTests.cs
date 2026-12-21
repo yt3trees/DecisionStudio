@@ -38,8 +38,12 @@ public sealed class HistoryPipelineRunTests(BrowserFixture fixture)
         var runRow = s.Page.Locator("#historyBody .history-run-row");
         await Expect(runRow).ToHaveCountAsync(1);
         await Expect(runRow).ToContainTextAsync("パイプライン実行");
-        // The same run also judged records with a profile; those rows stay listed alongside it.
-        await Expect(s.Page.Locator("#historyBody .history-row:not(.history-run-row)")).Not.ToHaveCountAsync(0);
+        // The same run also judged records with a profile; those rows are nested under the run, collapsed until it is expanded.
+        var childRows = s.Page.Locator("#historyBody .history-child-row");
+        await Expect(childRows).ToHaveCountAsync(0);
+        await runRow.Locator(".history-run-toggle").ClickAsync();
+        await Expect(childRows).Not.ToHaveCountAsync(0);
+        await Expect(s.Page.Locator("#historyBody .history-row:not(.history-run-row):not(.history-child-row)")).ToHaveCountAsync(0);
 
         await s.Page.Locator("#historySourceFilter").SelectOptionAsync("pipeline-run");
         await Expect(s.Page.Locator("#historyBody .history-row:not(.history-run-row)")).ToHaveCountAsync(0);
