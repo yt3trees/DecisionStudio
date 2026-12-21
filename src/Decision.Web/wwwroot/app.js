@@ -5821,10 +5821,17 @@ async function loadHistory() {
   params.set('limit', '1000');
 
   const body = document.getElementById('historyBody');
+  // The full-width history also lists pipeline runs: a pipeline whose branches skip AI leaves no decision rows at all.
+  const withRuns = state.historyScope === 'global' && (!source || source === 'pipeline-run');
   try {
-    const res = await api(`/api/history?${params}`);
-    state.historyEntries = res.entries || [];
-    state.historyMeta = { total: res.total, filePath: res.filePath };
+    const [res, runs] = await Promise.all([
+      api(`/api/history?${params}`),
+      withRuns ? api('/api/pipeline-runs?limit=100').catch(() => []) : Promise.resolve([])
+    ]);
+    state.historyEntries = source === 'pipeline-run' ? [] : (res.entries || []);
+    const allRuns = Array.isArray(runs) ? runs : [];
+    state.historyRuns = filterHistoryRuns(allRuns, { profile, mode, q });
+    state.historyMeta = { total: res.total + allRuns.length, filePath: res.filePath };
     renderHistoryMeta();
     renderHistoryTable();
   } catch (e) {
@@ -5832,11 +5839,73 @@ async function loadHistory() {
   }
 }
 
+function filterHistoryRuns(runs, { profile, mode, q }) {
+  const needle = (q || '').toLowerCase();
+  return runs.filter(r => {
+    if (mode && (r.mode || 'mock') !== mode) return false;
+    if (profile && r.profileKey !== profile && !(r.branches || []).some(b => b.profileKey === profile)) return false;
+    if (needle && ![r.pipelineName, r.pipelineKey, r.runId, ...(r.branches || []).map(b => b.label)]
+      .some(v => String(v || '').toLowerCase().includes(needle))) return false;
+    return true;
+  });
+}
+
+/* Decision rows and pipeline-run rows, newest first. */
+function historyRows() {
+  const rows = [
+    ...(state.historyEntries || []).map((e, i) => ({ kind: 'decision', ts: e.timestamp, e, i })),
+    ...(state.historyRuns || []).map(r => ({ kind: 'run', ts: r.timestamp, r }))
+  ];
+  return rows.sort((a, b) => new Date(b.ts) - new Date(a.ts));
+}
+
+function historyRunRouteBadges(r) {
+  const parts = (r.branches || []).length
+    ? r.branches.filter(b => b.recordCount).map(b => ({ label: b.label || b.branchId, color: b.color, n: b.recordCount }))
+    : Object.entries(r.routeCounts || {}).map(([route, n]) => ({ label: route, color: 'info', n }));
+  return parts.map(p => `<span class="badge badge-${esc(p.color || 'info')}">${esc(p.label)} ${p.n}</span>`).join(' ');
+}
+
+function historyRunDecidedCount(r) {
+  return (r.branches || []).length
+    ? r.branches.filter(b => !b.skippedAi).reduce((n, b) => n + (b.processedCount || 0), 0)
+    : (r.processedCount || 0);
+}
+
+function renderHistoryRunRow(r, scoped) {
+  const summary = t('history.runSummary', { n: r.totalRecords, ai: historyRunDecidedCount(r), err: r.errorCount || 0 });
+  return `
+    <tr class="history-row history-run-row" onclick="openPipelineRunFromHistory('${esc(r.pipelineKey)}', '${esc(r.runId)}')" title="${esc(t('history.openRun'))}">
+      <td class="mono nowrap">${formatHistoryTime(r.timestamp)}</td>
+      ${scoped ? '' : `<td class="mono nowrap history-profile" title="${esc(r.pipelineKey)}">${esc(r.pipelineName || r.pipelineKey)}</td>`}
+      <td class="nowrap"><span class="badge badge-purple">${esc(t('source.pipelineRun'))}</span></td>
+      <td class="nowrap"><span class="badge history-mode ${r.mode === 'live' ? 'badge-danger is-live' : 'is-mock'}">${esc(r.mode || 'mock')}</span></td>
+      <td class="history-run-routes">${historyRunRouteBadges(r) || '-'}</td>
+      <td class="mono num">-</td>
+      <td class="mono num nowrap">${formatHistoryDuration(r.durationMs)}</td>
+      <td class="history-input">${esc(summary)} <span class="muted small">· ${esc(t('history.openRun'))}</span></td>
+    </tr>`;
+}
+
+function formatHistoryDuration(ms) {
+  const v = Number(ms) || 0;
+  if (v < 1000) return `${v} ms`;
+  const s = Math.round(v / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+}
+
+async function openPipelineRunFromHistory(pipelineKey, runId) {
+  if ((await navigateTo('pipeline', pipelineKey)) === false) return;
+  await window.loadSavedPipelineRun?.(runId);
+  const sel = document.getElementById('pipelineRunHistorySelect');
+  if (sel && [...sel.options].some(o => o.value === runId)) sel.value = runId;
+}
+
 function renderHistoryMeta() {
   const meta = state.historyMeta;
   if (!meta) return;
   document.getElementById('historyCount').textContent =
-    t('history.count', { n: (state.historyEntries || []).length, total: meta.total });
+    t('history.count', { n: (state.historyEntries || []).length + (state.historyRuns || []).length, total: meta.total });
   document.getElementById('historyFootnote').textContent =
     t('history.footnote', { path: meta.filePath });
 }
@@ -5870,8 +5939,8 @@ function clearHistoryFilters() {
 
 function renderHistoryTable() {
   const body = document.getElementById('historyBody');
-  const entries = state.historyEntries || [];
-  if (!entries.length) {
+  const rows = historyRows();
+  if (!rows.length) {
     body.innerHTML = renderHistoryEmpty();
     return;
   }
@@ -5895,7 +5964,7 @@ function renderHistoryTable() {
           </tr>
         </thead>
         <tbody>
-          ${entries.map((e, i) => `
+          ${rows.map(row => row.kind === 'run' ? renderHistoryRunRow(row.r, scoped) : ((e, i) => `
             <tr class="history-row" onclick="toggleHistoryDetail(${i})">
               <td class="mono nowrap">${formatHistoryTime(e.timestamp)}</td>
               ${scoped ? '' : `<td class="mono nowrap history-profile" title="${esc(e.profileName || e.profileKey)}">${esc(e.profileKey)}</td>`}
@@ -5909,7 +5978,7 @@ function renderHistoryTable() {
               <td class="history-input" title="${esc((e.contextText || '').slice(0, 500))}">${e.sourceName ? `<span class="mono muted">${esc(e.sourceName)}</span> ` : ''}${esc((e.contextText || '').replace(/\s+/g, ' ').slice(0, 120))}</td>
             </tr>
             <tr id="historyDetail-${i}" class="history-detail hidden"><td colspan="${colCount}"></td></tr>
-          `).join('')}
+          `)(row.e, row.i)).join('')}
         </tbody>
       </table>
     </div>`;
@@ -5959,7 +6028,8 @@ async function openHistoryInPlayground(index) {
 
 function exportHistoryCsv() {
   const entries = state.historyEntries || [];
-  if (!entries.length) {
+  const runs = state.historyRuns || [];
+  if (!entries.length && !runs.length) {
     showToast(t('toast.noHistory'), true);
     return;
   }
@@ -5981,6 +6051,16 @@ function exportHistoryCsv() {
       csvEsc(e.errorKind),
       csvEsc((e.answers || []).map(summarizeAnswer).join(' / ')),
       csvEsc(e.contextText)
+    ].join(','));
+  }
+  for (const r of runs) {
+    const counts = (r.branches || []).length
+      ? r.branches.map(b => `${b.label || b.branchId}: ${b.recordCount}`).join(' / ')
+      : Object.entries(r.routeCounts || {}).map(([k, n]) => `${k}: ${n}`).join(' / ');
+    rows.push([
+      csvEsc(r.timestamp), csvEsc(r.pipelineKey), csvEsc('pipeline-run'), csvEsc(r.runId), csvEsc(r.mode), '',
+      '', csvEsc(counts), '', r.durationMs ?? '', '', '',
+      csvEsc(t('history.runSummary', { n: r.totalRecords, ai: historyRunDecidedCount(r), err: r.errorCount || 0 }))
     ].join(','));
   }
   const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });

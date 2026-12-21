@@ -1002,6 +1002,11 @@ public sealed class PipelineRunSummary
     [JsonPropertyName("branchCount")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int BranchCount { get; set; }
+
+    /// <summary>Per-branch counts (no question columns) so a run list can show "要対応 12 · 要確認 18" without loading the run.</summary>
+    [JsonPropertyName("branches")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<PipelineBranchRunSummary>? Branches { get; set; }
 }
 
 public sealed class PipelineRecordRerunRequest

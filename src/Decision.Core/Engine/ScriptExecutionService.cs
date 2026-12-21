@@ -44,6 +44,12 @@ public sealed class ScriptExecutionService
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Set around a run to see each line a script prints while it is still running (the streamed run shows them).
+    /// Called from the process's output threads.
+    /// </summary>
+    public static readonly AsyncLocal<Action<string>?> LiveOutput = new();
+
     public async Task<ScriptRunOutput> RunPreprocessAsync(
         string engine,
         string script,
@@ -344,6 +350,9 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 WorkingDirectory = !string.IsNullOrWhiteSpace(inputFolder) && Directory.Exists(inputFolder)
                     ? inputFolder
                     : workDir,
+                // Closed right after start: a script (or az / git / Read-Host inside it) that waits for keyboard
+                // input gets end-of-input and fails at once instead of hanging until the timeout.
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -365,9 +374,11 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
             var logs = new List<string>();
             var logLock = new object();
 
+            var live = LiveOutput.Value;
             process.OutputDataReceived += (_, e) =>
             {
                 if (e.Data is null) return;
+                live?.Invoke(e.Data);
                 lock (logLock)
                 {
                     stdoutBuilder.AppendLine(e.Data);
@@ -380,6 +391,7 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
             process.ErrorDataReceived += (_, e) =>
             {
                 if (e.Data is null) return;
+                live?.Invoke("[stderr] " + e.Data);
                 lock (logLock)
                 {
                     stderrBuilder.AppendLine(e.Data);
@@ -401,6 +413,8 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 };
             }
 
+            ChildProcessJob.Add(process);
+            try { process.StandardInput.Close(); } catch (IOException) { /* already exited */ }
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
 

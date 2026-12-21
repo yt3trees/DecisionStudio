@@ -131,6 +131,12 @@ internal sealed class MainForm : Form
             }
         };
         core.WebMessageReceived += OnWebMessageReceived;
+        // Over Remote Desktop the screen is sent at a low frame rate, so fast spinners strobe and look jerky.
+        // The page calms its animations while this class is set (styles.css: html.remote-session).
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(
+            "window.__decisionRemoteSession=" + (SystemInformation.TerminalServerSession ? "true" : "false") + ";" +
+            "if(window.__decisionRemoteSession)document.documentElement.classList.add('remote-session');");
+        Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
 
         if (_savedState is { Zoom: > 0.4 and < 3 } saved)
         {
@@ -144,6 +150,7 @@ internal sealed class MainForm : Form
 
     protected override async void OnFormClosing(FormClosingEventArgs e)
     {
+        Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
         SaveWindowPlacement();
         base.OnFormClosing(e);
         if (_webApp is null)
@@ -308,6 +315,33 @@ internal sealed class MainForm : Form
     {
         var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
         MessageBox.Show(this, $"Decision Studio\n{Strings.AboutVersion(version.Split('+')[0])}\n\n{AppContext.BaseDirectory}", AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private void OnSessionSwitch(object? sender, Microsoft.Win32.SessionSwitchEventArgs e)
+    {
+        if (e.Reason is not (Microsoft.Win32.SessionSwitchReason.RemoteConnect or Microsoft.Win32.SessionSwitchReason.ConsoleConnect))
+        {
+            return;
+        }
+
+        BeginInvoke(async () =>
+        {
+            if (_webView.CoreWebView2 is null)
+            {
+                return;
+            }
+
+            var remote = SystemInformation.TerminalServerSession ? "true" : "false";
+            try
+            {
+                await _webView.CoreWebView2.ExecuteScriptAsync(
+                    $"document.documentElement.classList.toggle('remote-session',{remote})");
+            }
+            catch
+            {
+                // The page is reloading; the document-created script sets the class again.
+            }
+        });
     }
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)

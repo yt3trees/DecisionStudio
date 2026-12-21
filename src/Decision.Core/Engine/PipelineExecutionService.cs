@@ -441,6 +441,77 @@ public sealed partial class PipelineExecutionService
         }
     }
 
+    /// <summary>
+    /// The preprocess of a streamed run. Until it ends there are no records to report, so the client gets a
+    /// "preprocess" event every second with the elapsed time and the lines the script printed meanwhile:
+    /// a long script (az over 90 days of logs, say) is visibly working instead of looking frozen.
+    /// </summary>
+    private async Task<PipelinePreprocessResult> PreprocessWithProgressAsync(
+        PipelineDefinition pipeline,
+        IReadOnlyList<PipelineInlineFile>? inlineFiles,
+        CancellationToken cancellationToken,
+        string mode,
+        Func<string, object, Task>? onProgress)
+    {
+        if (onProgress is null)
+        {
+            return await PreprocessAsync(pipeline, inlineFiles, cancellationToken, mode);
+        }
+
+        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var clock = Stopwatch.StartNew();
+        var timeoutSec = pipeline.Preprocess?.Enabled == true ? pipeline.Preprocess.TimeoutSec : 0;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        async Task SendAsync()
+        {
+            var batch = new List<string>();
+            while (batch.Count < 200 && lines.TryDequeue(out var line))
+            {
+                batch.Add(line.Length > 500 ? line[..500] + "…" : line);
+            }
+
+            await onProgress("preprocess", new { elapsedMs = clock.ElapsedMilliseconds, timeoutSec, lines = batch });
+        }
+
+        var pump = Task.Run(async () =>
+        {
+            try
+            {
+                await SendAsync();
+                while (!stop.IsCancellationRequested)
+                {
+                    await Task.Delay(1000, stop.Token);
+                    await SendAsync();
+                }
+            }
+            catch
+            {
+                // Stopped, or the client went away; the run itself decides what happens next.
+            }
+        });
+
+        var previous = ScriptExecutionService.LiveOutput.Value;
+        ScriptExecutionService.LiveOutput.Value = line =>
+        {
+            if (lines.Count < 5000) lines.Enqueue(line);
+        };
+        try
+        {
+            return await PreprocessAsync(pipeline, inlineFiles, cancellationToken, mode);
+        }
+        finally
+        {
+            ScriptExecutionService.LiveOutput.Value = previous;
+            stop.Cancel();
+            await pump;
+            if (!lines.IsEmpty && !cancellationToken.IsCancellationRequested)
+            {
+                try { await SendAsync(); } catch { /* client gone */ }
+            }
+        }
+    }
+
     public async Task<PipelineRunResult> ExecutePipelineAsync(
         PipelineRunRequest request,
         CancellationToken cancellationToken = default,
@@ -505,7 +576,7 @@ public sealed partial class PipelineExecutionService
         }
         else
         {
-            var preResult = await PreprocessAsync(pipeline, request.InlineFiles, cancellationToken, mode);
+            var preResult = await PreprocessWithProgressAsync(pipeline, request.InlineFiles, cancellationToken, mode, onProgress);
             logs.AddRange(preResult.Logs);
             filteredOutCount = preResult.FilteredOutCount;
             skippedCount = preResult.SkippedCount;
@@ -804,7 +875,7 @@ public sealed partial class PipelineExecutionService
         }
         else
         {
-            var preResult = await PreprocessAsync(pipeline, request.InlineFiles, cancellationToken, mode);
+            var preResult = await PreprocessWithProgressAsync(pipeline, request.InlineFiles, cancellationToken, mode, onProgress);
             logs.AddRange(preResult.Logs);
             filteredOutCount = preResult.FilteredOutCount;
             skippedCount = preResult.SkippedCount;

@@ -104,6 +104,8 @@
     'kit.view.aria': 'Result view',
     'kit.run.progress': '{done} / {total}',
     'kit.run.done': 'Done · {n} records in {s}',
+    'kit.pre.running': 'Preprocessing… {s} elapsed (limit {limit})',
+    'kit.pre.noOutput': 'No script output yet. Lines the script prints (Write-Host, print) show up here as it runs.',
     'kit.run.streaming': 'Running',
     'kit.lane.queued': 'Queued',
     'kit.lane.working': 'Working',
@@ -238,6 +240,8 @@
     'kit.view.aria': '結果の表示',
     'kit.run.progress': '{done} / {total}',
     'kit.run.done': '完了 · {n} 件 · {s}',
+    'kit.pre.running': '前処理を実行中 · 経過 {s} / 上限 {limit}',
+    'kit.pre.noOutput': 'スクリプトの出力はまだありません。Write-Host や print で出した行が、実行中にここへ表示されます。',
     'kit.run.streaming': '実行中',
     'kit.lane.queued': '待機',
     'kit.lane.working': '判定中',
@@ -1197,6 +1201,7 @@
     let buf = '';
     let final = null;
     let pending = false;
+    const pre = { lines: [], shown: false };
     const paint = () => {
       if (pending) return;
       pending = true;
@@ -1204,7 +1209,14 @@
     };
     const handle = ev => {
       const d = ev.data;
-      if (ev.type === 'start') {
+      if (ev.type === 'preprocess') {
+        pre.elapsedMs = d.elapsedMs;
+        pre.timeoutSec = d.timeoutSec;
+        for (const l of d.lines || []) pre.lines.push(l);
+        if (pre.lines.length > 2000) pre.lines.splice(0, pre.lines.length - 2000);
+        if (!pre.shown) { pre.shown = true; P().switchPipelineSubTab('logs'); }
+        renderPreprocessLive(pre);
+      } else if (ev.type === 'start') {
         Object.assign(run, { active: true, total: d.totalRecords, order: d.records || [], working: new Set(), startedAt: performance.now(), endedAt: 0, done: 0 });
         ps.runResult = {
           runId: d.runId, mode: d.mode, threshold: d.threshold, columns: d.columns || [], questionColumns: d.questionColumns || [],
@@ -1277,24 +1289,50 @@
     return final;
   }
 
+  /* While a streamed run is still in its preprocess: elapsed time against the limit, and what the script printed so far. */
+  function renderPreprocessLive(pre) {
+    const list = $('pipeLogsList');
+    if (!list) return;
+    const mmss = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+    const head = t('kit.pre.running', { s: mmss(pre.elapsedMs || 0), limit: pre.timeoutSec ? mmss(pre.timeoutSec * 1000) : '-' });
+    list.innerHTML = `<div class="pipe-pre-live" role="status" aria-live="polite">${esc(head)}</div>`
+      + (pre.lines.length
+        ? pre.lines.map(l => `<div class="pipe-log-row${l.startsWith('[stderr]') ? ' pipe-log-warn' : ''}"><span class="muted">preprocess</span><span>${esc(l)}</span></div>`).join('')
+        : `<div class="muted small" style="padding:8px 12px;">${esc(t('kit.pre.noOutput'))}</div>`);
+    const count = $('pipeLogCount');
+    if (count) count.textContent = String(pre.lines.length);
+    if (atBottom) list.scrollTop = list.scrollHeight;
+  }
+
   /* Before a Live run: read the input (if not read yet) and show the estimate. */
-  async function gateLiveRun() {
+  async function gateLiveRun(signal) {
     const ps = P()?.state;
     if (!ps || state.mode !== 'live') return true;
     const hasBranches = Array.isArray(ps.pipeline?.branches) && ps.pipeline.branches.length > 0;
-    let records = ps.previewResult?.success ? ps.previewResult.records : null;
+    // Every branch handles its records without AI: there is nothing to estimate, so do not read the input twice.
+    if (hasBranches && !ps.pipeline.branches.some(b => b.enabled !== false && b.profileKey)) return true;
+    const fresh = () => ps.previewFingerprint === P().previewFingerprint?.();
+    let records = ps.previewResult?.success && fresh() ? ps.previewResult.records : null;
     const needFreshBranchPreview = hasBranches && (!records || ps.previewBranchesStale || !records.some(r => r.branchId != null));
     if (!records || needFreshBranchPreview) {
       try {
+        const fingerprint = P().previewFingerprint?.();
         const res = await api('/api/pipelines/preprocess', {
           method: 'POST',
+          signal,
           body: JSON.stringify({ pipeline: ps.pipeline, inlineFiles: ps.inlineFiles.length ? ps.inlineFiles : null })
         });
         if (!res.success) return true; // let the run report the input error
         ps.previewResult = res;
+        ps.previewFingerprint = fingerprint;
+        ps.previewMode = 'mock';
         ps.previewBranchesStale = false;
         records = res.records;
-      } catch { return true; }
+      } catch (e) {
+        if (e.name === 'AbortError') throw e; // Stop pressed while the input was being read
+        return true;
+      }
     }
     const aiRecords = hasBranches ? records.filter(r => r.branchId && !r.branchSkippedAi) : records;
     if (hasBranches && aiRecords.length === 0) return true;

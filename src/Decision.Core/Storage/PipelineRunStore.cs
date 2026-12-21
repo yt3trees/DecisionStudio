@@ -157,7 +157,20 @@ public sealed class PipelineRunStore
                     RouteCounts = run.RouteCounts,
                     DurationMs = run.DurationMs,
                     HasBranches = run.HasBranches,
-                    BranchCount = run.BranchSummaries?.Count ?? 0
+                    BranchCount = run.BranchSummaries?.Count ?? 0,
+                    Branches = run.BranchSummaries?.Select(b => new PipelineBranchRunSummary
+                    {
+                        BranchId = b.BranchId,
+                        Label = b.Label,
+                        Color = b.Color,
+                        ProfileKey = b.ProfileKey,
+                        ProfileName = b.ProfileName,
+                        SkippedAi = b.SkippedAi,
+                        RecordCount = b.RecordCount,
+                        ProcessedCount = b.ProcessedCount,
+                        ErrorCount = b.ErrorCount,
+                        RouteCounts = b.RouteCounts
+                    }).ToList()
                 });
             }
             catch

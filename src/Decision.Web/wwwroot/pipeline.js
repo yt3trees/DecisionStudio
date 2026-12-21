@@ -1680,18 +1680,35 @@ output_records = rows`
     syncCodeEditorModalFromState();
   }
 
+  /* What a preview's records were built from. A run reuses the preview only while this still matches,
+     so an edit to the input or the preprocess script (by hand or applied from the AI chat) is never
+     run against records the old script produced. */
+  function previewFingerprint() {
+    const p = pState.pipeline || {};
+    return JSON.stringify({
+      input: p.input ?? null,
+      preprocess: p.preprocess ?? null,
+      inline: (pState.inlineFiles || []).map(f => [f.relativePath || f.name || '', f.sizeBytes ?? 0, f.lastModifiedMs ?? 0])
+    });
+  }
+
   /* Preprocess & Run */
   async function runPipelinePreprocessOnly() {
     syncPipelineFromForm();
     if (!guardPipelineRun('input')) return;
     const btn = document.getElementById('pipelinePreprocessBtn');
     const headBtn = document.getElementById('pipelineRunBtn');
+    const cancelBtn = document.getElementById('pipelineCancelBtn');
     setBusy(btn, true);
     setBusy(headBtn, true);
+    cancelBtn?.classList.remove('hidden');
+    pState.abortController = new AbortController();
     try {
       const preMode = state?.mode || 'mock';
+      const fingerprint = previewFingerprint();
       const res = await api('/api/pipelines/preprocess', {
         method: 'POST',
+        signal: pState.abortController.signal,
         body: JSON.stringify({
           pipeline: pState.pipeline,
           inlineFiles: pState.inlineFiles.length ? pState.inlineFiles : null,
@@ -1699,6 +1716,7 @@ output_records = rows`
         })
       });
       pState.previewResult = res;
+      pState.previewFingerprint = fingerprint;
       pState.previewMode = preMode;
       pState.previewBranchesStale = false;
       if (!res.success) {
@@ -1713,10 +1731,12 @@ output_records = rows`
       updateStepperBadges();
       switchPipelineSubTab('preview');
     } catch (e) {
-      showToast(t('pipe.toastPreErr', { msg: e.message }), true);
+      if (e.name !== 'AbortError') showToast(t('pipe.toastPreErr', { msg: e.message }), true);
     } finally {
+      pState.abortController = null;
       setBusy(btn, false);
       setBusy(headBtn, false);
+      cancelBtn?.classList.add('hidden');
     }
   }
 
@@ -1740,8 +1760,9 @@ output_records = rows`
 
     try {
       /* Live runs show the estimate first (kit.js); Cancel stops here. */
-      if (typeof window.kitGateLiveRun === 'function' && !(await window.kitGateLiveRun())) return;
+      if (typeof window.kitGateLiveRun === 'function' && !(await window.kitGateLiveRun(pState.abortController.signal))) return;
       const canUsePreloaded = pState.previewResult?.success
+        && pState.previewFingerprint === previewFingerprint()
         && !(branched && pState.previewBranchesStale)
         && !(pState.pipeline?.preprocess?.llm?.enabled && (pState.previewMode || 'mock') !== (state?.mode || 'mock'));
       const runBody = {
@@ -2700,6 +2721,7 @@ output_records = rows`
       contextPreview: r.contextPreview,
       truncated: r.truncated
     }));
+    pState.previewFingerprint = previewFingerprint();
     pState.previewResult = {
       success: true,
       recordCount: records.length,
@@ -9796,6 +9818,7 @@ output_records = rows`
   window.kitPipeline = {
     get state() { return pState; },
     getProfileByKey,
+    previewFingerprint,
     renderPipelineResultsTable,
     selectPipelineRecord,
     openPipelineRecordDetail,
