@@ -30,9 +30,7 @@ html.chat-open:has([data-chat-modal]:not(.hidden)) .chat-drawer {
 .chat-resizer {
   position: absolute; top: 0; left: -3px; bottom: 0; width: 7px; z-index: 5;
   cursor: col-resize; touch-action: none; background: transparent;
-  transition: background-color 140ms;
 }
-.chat-resizer:hover, html.chat-resizing .chat-resizer { background: var(--border-strong); }
 html.chat-resizing, html.chat-resizing * { cursor: col-resize !important; user-select: none !important; }
 
 /* On wide screens the workspace makes room instead of being covered, so the flow stays visible. */

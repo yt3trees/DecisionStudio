@@ -5289,10 +5289,11 @@ output_records = rows`
     updatePipelineDirtyUi();
   }
 
-  function isPipelineBranchSectionOpen(branch, branchPath) {
+  function isPipelineBranchSectionOpen(branch, branchPath, list) {
     const id = `branch:${branch?.id || branchPath}`;
     if (pState.canvasOpen.has(id)) return true;
     if (pState.canvasClosed.has(id)) return false;
+    if (list) return false;
     const count = (pState.pipeline.branches || []).length;
     const hasActs = (branch?.postActions || []).length > 0;
     return count <= 3 || hasActs;
@@ -5302,7 +5303,7 @@ output_records = rows`
     const branch = getBranchByPath(branchPath);
     if (!branch) return;
     const id = `branch:${branch.id || branchPath}`;
-    const open = isPipelineBranchSectionOpen(branch, branchPath);
+    const open = isPipelineBranchSectionOpen(branch, branchPath, !!document.querySelector('#pipeStudio.is-list:not(.is-fullscreen)'));
     pState.canvasOpen.delete(id);
     pState.canvasClosed.delete(id);
     (open ? pState.canvasClosed : pState.canvasOpen).add(id);
@@ -6006,9 +6007,9 @@ output_records = rows`
       const uses = !isSkip && b.profileKey ? (ctx.uses.get(b.profileKey) || 0) : 0;
       if (uses > 1) metas.push(`<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>`);
 
-      const open = isPipelineBranchSectionOpen(b, bp);
+      const open = isPipelineBranchSectionOpen(b, bp, ctx.list);
       const subCount = isSkip ? (b.postActions || []).length : ((prof?.routes?.length || 0) || (b.postActions || []).length);
-      let below = `
+      let below = ctx.list ? '' : `
         <div class="pc-branch-bar">
           <button type="button" class="pc-mini" onclick="togglePipelineBranchSection('${bp}')">${esc(open ? t('pipe.cvBranchClose') : t('pipe.cvBranchOpen', { n: subCount }))}</button>
         </div>`;
@@ -6020,6 +6021,33 @@ output_records = rows`
           if (b.profileKey) bAnc.add(b.profileKey);
           below += `<div class="pc-branch-sub">${fanHtml(b.postActions || [], b.profileKey || '', bp, { ...ctx, ancestors: bAnc, fanTitle: false })}</div>`;
         }
+      }
+
+      if (ctx.list) {
+        const toggle = t(open ? 'pipe.listHideActions' : 'pipe.listShowActions');
+        const label = b.label || b.id || '-';
+        return `<div class="pc-list-branch" style="--lane:${laneColor}">
+          <div class="pc-list-row">
+            <button type="button" class="pc-list-target ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}"
+              data-node="${esc(key)}" onclick="selectPipelineNode('branch', '${bp}')" title="${esc(condSum)}">
+              <span class="pc-branch-cond-top">
+                <span class="pipe-branch-order">${esc(orderLbl)}</span>
+                <strong>${esc(label)}</strong>
+                ${cnt != null ? `<span class="pc-count">${esc(t('pipe.recordsCountUnit', { n: cnt }))}</span>` : ''}
+                ${metas.join('')}
+              </span>
+              <span class="pc-list-cond">${esc(condSum)}</span>
+              <span class="pc-list-dest">${esc(isSkip ? t('pipe.branchSkipBadge') : nodeTitle)}</span>
+              ${canvasIssueDot(ctx.issues.get(key))}
+            </button>
+            <button type="button" class="pc-list-toggle" aria-expanded="${open}" aria-label="${esc(label + ' · ' + toggle)}"
+              onclick="togglePipelineBranchSection('${bp}')">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+              ${esc(toggle)}
+            </button>
+          </div>
+          ${below}
+        </div>`;
       }
 
       return `
@@ -6072,6 +6100,14 @@ output_records = rows`
           <button type="button" class="pc-add-complete ${selKey(pState.sel) === cKey ? 'is-selected' : ''}" data-node="${esc(cKey)}" onclick="addPipelinePostActionForRoute('complete', '', '', 'script')">${esc(t('pipe.cvAddComplete'))}</button>
         </div>`;
 
+    if (ctx.list) {
+      const add = cols.pop();
+      return `<div class="pc-list-tree">
+        <div class="pc-list-rule">${esc(t('pipe.listBranchRule'))}</div>
+        <div class="pc-list-choices">${cols.join('')}</div>
+        ${add}${globalHtml}
+      </div>`;
+    }
     return `<div class="pc-fan-wrap"><div class="pc-fan pc-branch-fan ${cols.length === 1 ? 'is-single' : ''}">${cols.join('')}</div>${globalHtml}</div>`;
   }
 
@@ -6085,7 +6121,8 @@ output_records = rows`
       rootAct = null;
     }
     const issues = collectPipelineIssues();
-    const ctx = { uses: countProfileUses(), issues: issuesByNode(issues), ancestors: new Set() };
+    const ctx = { uses: countProfileUses(), issues: issuesByNode(issues), ancestors: new Set(),
+      list: !previewHost && !!host.closest('.is-list:not(.is-fullscreen)') };
     const run = pState.runResult;
     let html = '';
 
@@ -6398,6 +6435,9 @@ output_records = rows`
       btn.setAttribute('aria-pressed', String(pState.fullscreen));
       btn.classList.toggle('is-on', pState.fullscreen);
     }
+    if (document.getElementById('pipeStudio').classList.contains('is-list') && isBranchedPipeline()) {
+      renderPipelineCanvas();
+    }
     requestAnimationFrame(updatePipelineMinimap);
   }
 
@@ -6409,6 +6449,7 @@ output_records = rows`
     const scroll = document.getElementById('pipeCanvasScroll');
     if (!scroll || scroll.dataset.viewportReady) return;
     scroll.dataset.viewportReady = '1';
+    installResultsResize();
     // Only collapse auto-opened results when the editor needs the space.
     document.getElementById('pipeInspector').addEventListener('input', ev => {
       const pane = ev.currentTarget;
@@ -6732,12 +6773,25 @@ output_records = rows`
     applyPipelineSelection();
   }
 
+  function installResultsResize() {
+    const drawer = document.getElementById('pipeDrawer');
+    setupHeightResizer({
+      handle: document.getElementById('pipeDrawerResize'), pane: drawer,
+      container: drawer.parentElement, key: 'decision.pipelineResultsHeight', direction: -1,
+      maxHeight: () => drawer.parentElement.clientHeight - 180,
+      onDrag: () => { pState.autoDrawer = false; },
+      onResize: () => requestAnimationFrame(updatePipelineMinimap)
+    });
+  }
+
   function toggleResultsSize(expand = !document.getElementById('pipeDrawer').classList.contains('is-expanded')) {
     document.getElementById('pipeDrawer').classList.toggle('is-expanded', expand);
     const btn = document.getElementById('pipeResultsExpand');
     btn.setAttribute('aria-pressed', String(expand));
-    btn.dataset.i18n = expand ? 'pipe.restoreResults' : 'pipe.expandResults';
-    btn.textContent = t(btn.dataset.i18n);
+    const key = expand ? 'pipe.restoreResults' : 'pipe.expandResults';
+    btn.dataset.i18nTitle = btn.dataset.i18nAriaLabel = key;
+    btn.title = t(key);
+    btn.setAttribute('aria-label', btn.title);
   }
 
   function setPipelineDrawerOpen(open) {

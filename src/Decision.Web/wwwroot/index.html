@@ -17,8 +17,8 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=studio1" />
-  <link rel="stylesheet" href="/chat.css?v=review3" />
+  <link rel="stylesheet" href="/styles.css?v=grips1" />
+  <link rel="stylesheet" href="/chat.css?v=grips1" />
   <link rel="stylesheet" href="/kit.css?v=uistacks7" />
 </head>
 <body>
@@ -197,12 +197,13 @@
               <div class="page-meta">
                 <span id="headerBreadcrumb" class="hidden"></span>
                 <span id="suiteSummaryBadges" class="profile-bar-stats"></span>
-                <details class="meta-menu">
-                  <summary class="meta-menu-btn" title="File name and MCP call name" data-i18n-title="meta.title">
+                <details class="meta-menu profile-meta">
+                  <summary class="meta-menu-btn" title="Profile details and integrations" data-i18n-title="meta.title">
                     <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M10 9v4.5M10 6.4v.1"></path></svg>
-                    <span data-i18n="meta.label">Integration</span>
+                    <span data-i18n="meta.label">Details</span>
                   </summary>
                   <div class="meta-menu-pop">
+                    <p id="profileDesc" class="page-desc"></p>
                     <div class="meta-menu-row">
                       <span class="meta-menu-label" data-i18n="meta.file">File</span>
                       <code id="profileKeyChip" class="mono"></code>
@@ -247,10 +248,6 @@
               <span>AI</span>
             </button>
           </div>
-          <details class="meta-menu profile-description">
-            <summary class="meta-menu-btn" data-i18n="pipe.metaDesc">Description</summary>
-            <div class="meta-menu-pop"><p id="profileDesc" class="page-desc"></p></div>
-          </details>
           <nav class="mode-tabs" role="tablist" aria-label="Profile modes" data-i18n-aria-label="tabs.aria">
             <button id="tabbtn-try" class="nav-tab active" data-tab="try" role="tab" aria-selected="true" aria-controls="tab-try" tabindex="0" onclick="switchMode('try')"><span data-i18n="tabs.try">Try</span></button>
             <button id="tabbtn-editor" class="nav-tab" data-tab="editor" role="tab" aria-selected="false" aria-controls="tab-editor" tabindex="-1" onclick="switchMode('editor')"><span data-i18n="tabs.edit">Edit</span></button>
@@ -317,6 +314,7 @@
           </div>
         </section>
 
+        <div id="profileFlowResize" class="height-resizer" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="flowCanvasStage" aria-valuemin="80" data-i18n-title="flow.resizeHeight" data-i18n-aria-label="flow.resizeHeight"></div>
         <!-- Run inspector -->
         <div class="inspector-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="inspector" aria-valuemin="300" data-i18n-aria-label="inspector.resize" data-i18n-title="inspector.resize"></div>
         <aside id="inspector" class="inspector" aria-label="Run and results" data-i18n-aria-label="inspector.aria">
@@ -416,6 +414,13 @@
             </div>
           </div>
 
+          <div class="profile-steps mode-switch" role="group" data-i18n-aria-label="tabs.edit">
+            <button type="button" class="mode-btn active" aria-pressed="true" onclick="showProfileStep(1)" data-i18n-title="step1.heading">1 · <span data-i18n="editor.basics">Basics</span></button>
+            <button type="button" class="mode-btn" aria-pressed="false" onclick="showProfileStep(2)" data-i18n-title="step2.heading">2 · <span data-i18n="editor.questions">Questions</span></button>
+            <button type="button" class="mode-btn" aria-pressed="false" onclick="showProfileStep(3)" data-i18n-title="step3.heading">3 · <span data-i18n="editor.routes">Routes</span></button>
+            <button type="button" class="mode-btn" aria-pressed="false" onclick="showProfileStep(4)" data-i18n-title="step4.heading">4 · <span data-i18n="editor.escalation">Escalation</span></button>
+            <button type="button" class="mode-btn" aria-pressed="false" onclick="showProfileStep(5)" data-i18n-title="step5.heading">5 · <span data-i18n="editor.contract">Input &amp; errors</span></button>
+          </div>
           <div class="editor-grid">
             <!-- STEP 1 -->
             <div id="gate-settings-card" class="panel-card">
@@ -525,14 +530,14 @@
           <div class="split-2">
             <div class="panel-card">
               <div class="panel-head">
-                <span data-i18n="json.resultHeading"></span>
+                <span data-i18n="json.resultShort" data-i18n-title="json.resultHeading"></span>
                 <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('lastResultJson')">Copy</button>
               </div>
               <pre id="lastResultJson" class="code-pre"></pre>
             </div>
             <div class="panel-card">
               <div class="panel-head">
-                <span data-i18n="json.profileHeading"></span>
+                <span data-i18n="json.profileShort" data-i18n-title="json.profileHeading"></span>
                 <div class="panel-head-actions">
                   <button id="applyProfileJsonBtn" class="btn btn-default btn-sm" type="button" onclick="applyProfileJsonEditor()" data-i18n="json.apply">✓ Apply to editor</button>
                   <button class="btn btn-default btn-sm" type="button" onclick="copyTextById('profileRawJson')">Copy</button>
@@ -670,7 +675,6 @@
                     <button id="pipeUndoBtn" class="pipe-history-btn" type="button" onclick="undoPipelineEdit()" disabled data-i18n-title="pipe.undo" title="Undo (Ctrl+Z)" data-i18n-aria-label="pipe.undo" aria-label="Undo (Ctrl+Z)"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.5 6.5h7a4 4 0 0 1 0 8H7"/></svg></button>
                     <button id="pipeRedoBtn" class="pipe-history-btn" type="button" onclick="redoPipelineEdit()" disabled data-i18n-title="pipe.redo" title="Redo (Ctrl+Y)" data-i18n-aria-label="pipe.redo" aria-label="Redo (Ctrl+Y)"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.5 3.5 3 3-3 3"/><path d="M13.5 6.5h-7a4 4 0 0 0 0 8H9"/></svg></button>
                   </div>
-                  <button id="pipelineAiBtn" class="btn btn-ghost btn-sm" type="button" onclick="openPipelineAiModal()" data-i18n="pipe.aiBtn">✨ Build with AI</button>
                   <div class="pipe-precheck-wrap">
                     <button id="pipePrecheckBtn" class="pipe-precheck" type="button" onclick="togglePrecheckPopover()"></button>
                     <div id="pipePrecheckPopover" class="pipe-precheck-pop hidden"></div>
@@ -1072,6 +1076,7 @@
           </div>
 
           <section id="pipeDrawer" class="panel-card pipe-drawer is-collapsed" aria-label="Results">
+            <div id="pipeDrawerResize" class="height-resizer" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="pipeDrawer" aria-valuemin="150" data-i18n-title="pipe.resizeResults" data-i18n-aria-label="pipe.resizeResults"></div>
             <div class="pipe-drawer-head">
               <button id="pipeDrawerToggle" class="icon-btn pipe-drawer-toggle" type="button" aria-expanded="false" onclick="togglePipelineDrawer()" data-i18n-title="pipe.drawerToggle" title="Toggle results">
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 12l4.5-4.5L14.5 12"></path></svg>
@@ -1083,7 +1088,12 @@
             <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="post" onclick="switchPipelineSubTab('post')"><span data-i18n="pipe.subPost">Post-actions</span> <span id="pipePostCount" class="counter">0</span></button>
             <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="logs" onclick="switchPipelineSubTab('logs')"><span data-i18n="pipe.subLogs">Logs</span> <span id="pipeLogCount" class="counter">0</span></button>
           </nav>
-              <button id="pipeResultsExpand" type="button" class="btn btn-ghost btn-sm" data-i18n="pipe.expandResults" aria-pressed="false" onclick="toggleResultsSize()">Expand</button>
+              <button id="pipeResultsExpand" type="button" class="icon-btn" data-i18n-title="pipe.expandResults" data-i18n-aria-label="pipe.expandResults" aria-pressed="false" onclick="toggleResultsSize()">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/>
+                  <path d="M3 8h5V3m4 0v5h5m0 4h-5v5m-4 0v-5H3"/>
+                </svg>
+              </button>
             </div>
             <div class="pipe-drawer-body">
 
@@ -1953,14 +1963,14 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/i18n.js?v=studio1"></script>
+  <script src="/i18n.js?v=panels2"></script>
   <script src="/chat-i18n.js?v=review3"></script>
   <script>applyI18n();</script>
-  <script src="/app.js?v=studio1"></script>
+  <script src="/app.js?v=panels2"></script>
   <script src="/code-format.js?v=fmt2"></script>
-  <script src="/pipeline.js?v=studio1"></script>
+  <script src="/pipeline.js?v=panels2"></script>
   <script src="/kit.js?v=testdiagnosis1"></script>
-  <script src="/chat-review.js?v=review3"></script>
+  <script src="/chat-review.js?v=panels2"></script>
   <script src="/chat.js?v=review3"></script>
   <script src="/tour.js?v=tour4"></script>
 </body>

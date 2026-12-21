@@ -1816,6 +1816,7 @@ async function selectProfile(key, opts = {}) {
     const doc = await api(`/api/profiles/${encodeKeyPath(key)}`);
     state.flowSelection = null;
     state.previewSeq++;
+    if (state.selectedKey !== doc.profileKey) showProfileStep(1);
     state.selectedKey = doc.profileKey;
     state.doc = doc;
     state.selectedCaseIndex = 0;
@@ -3073,6 +3074,7 @@ function renderFlowDiagram() {
   const rowH = state.flowDetailed ? 94 : 68, gapY = 16, step = rowH + gapY;
   const height = Math.max(230, Math.max(qCount, rCount) * step + 48);
   svg.setAttribute('viewBox', `0 0 ${W} ${height}`);
+  svg.style.setProperty('--diagram-height', height + 'px');
   svg.style.width = `${W}px`;
 
   const compact = W < 860;
@@ -3330,11 +3332,31 @@ function editFlowSelection() {
   focusProfileCard(key);
 }
 
+function showProfileStep(step) {
+  const grid = document.querySelector('#tab-editor .editor-grid');
+  const buttons = document.querySelectorAll('#tab-editor .profile-steps button');
+  buttons.forEach((btn, i) => {
+    const active = i + 1 === step;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+    grid.children[i].classList.toggle('step-inactive', !active);
+  });
+  grid.scrollTop = 0;
+}
+
 function focusProfileCard(key, selector = '[data-edit-focus]') {
   switchTab('editor');
+  showProfileStep(key.startsWith('q') ? 2 : 3);
   const card = document.getElementById(`${key[0]}-card-${key.slice(1)}`);
   const field = card?.querySelector(selector);
-  (field || card)?.scrollIntoView({ block: 'center' });
+  const grid = card?.closest('.editor-grid');
+  if (grid && grid.scrollHeight > grid.clientHeight) {
+    const head = grid.querySelector('.panel-card:not(.step-inactive) > .panel-head');
+    grid.scrollTop += card.getBoundingClientRect().top - grid.getBoundingClientRect().top - (head?.offsetHeight || 0);
+    field?.scrollIntoView({ block: 'nearest' });
+  } else {
+    (field || card)?.scrollIntoView({ block: 'nearest' });
+  }
   field?.focus({ preventScroll: true });
   flashElement(card);
 }
@@ -4016,6 +4038,7 @@ function addQuestion(kind) {
   renderRoutesEditor();
   renderProfileHeader();
   renderFlowDiagram();
+  focusProfileCard('q' + (n - 1));
 }
 
 function removeQuestion(idx) {
@@ -4974,6 +4997,7 @@ function addRoute() {
   renderTestCasesTable();
   renderProfileHeader();
   renderFlowDiagram();
+  focusProfileCard('r' + routes.indexOf(newRoute));
 }
 
 function removeRoute(idx) {
@@ -5396,6 +5420,69 @@ function applySidebarWidth(width) {
   return w;
 }
 
+// direction is positive when the pane is above the divider.
+function setupHeightResizer({ handle, pane, container, key, direction, maxHeight, onDrag, onResize }) {
+  const min = Number(handle.getAttribute('aria-valuemin'));
+  const max = () => Math.max(min, Math.floor(maxHeight()));
+  const saved = Number(localStorage.getItem(key));
+  if (Number.isFinite(saved) && saved >= min) pane.style.setProperty('--pane-height', saved + 'px');
+  function resize(height) {
+    const value = Math.round(Math.min(max(), Math.max(min, height)));
+    pane.style.setProperty('--pane-height', value + 'px');
+    onDrag?.();
+  }
+  function reset() {
+    pane.style.removeProperty('--pane-height');
+    localStorage.removeItem(key);
+  }
+  let drag;
+  handle.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0 || drag) return;
+    handle.setPointerCapture(ev.pointerId);
+    drag = { id: ev.pointerId, y: ev.clientY, height: pane.offsetHeight };
+  });
+  handle.addEventListener('pointermove', ev => {
+    if (drag?.id === ev.pointerId && (drag.moved || ev.clientY !== drag.y)) {
+      drag.moved = true;
+      resize(drag.height + direction * (ev.clientY - drag.y));
+    }
+  });
+  handle.addEventListener('lostpointercapture', ev => {
+    if (drag?.id !== ev.pointerId) return;
+    if (drag.moved && handle.offsetWidth) localStorage.setItem(key, String(pane.offsetHeight));
+    drag = null;
+  });
+  handle.addEventListener('dblclick', reset);
+  handle.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') return reset();
+    if (!['ArrowUp', 'ArrowDown'].includes(ev.key)) return;
+    ev.preventDefault();
+    resize(pane.offsetHeight + direction * (ev.key === 'ArrowUp' ? -20 : 20));
+    localStorage.setItem(key, String(pane.offsetHeight));
+  });
+  const observer = new ResizeObserver(() => {
+    if (!handle.offsetWidth) return;
+    pane.style.setProperty('--pane-max-height', max() + 'px');
+    handle.setAttribute('aria-valuenow', pane.offsetHeight);
+    handle.setAttribute('aria-valuemax', max());
+    onResize?.();
+  });
+  observer.observe(container);
+  observer.observe(pane);
+  observer.observe(handle);
+}
+
+function setupProfileFlowResize() {
+  const container = document.querySelector('.profile-body');
+  const pane = container.querySelector('.flow-canvas-scroll');
+  const card = container.querySelector('.canvas-card');
+  setupHeightResizer({
+    handle: document.getElementById('profileFlowResize'), pane, container,
+    key: 'decision.profileFlowHeight', direction: 1,
+    maxHeight: () => container.clientHeight - (card.offsetHeight - pane.offsetHeight) - 260
+  });
+}
+
 function setupInspectorResizer(handle) {
   const grid = handle.parentElement;
   const pane = document.getElementById(handle.getAttribute('aria-controls'));
@@ -5713,18 +5800,15 @@ window.addEventListener('DOMContentLoaded', () => {
     });
     heads.forEach(h => stepRo.observe(h));
   }
-  const markStuck = () => heads.forEach(h => {
-    const card = h.parentElement.getBoundingClientRect();
-    const top = h.getBoundingClientRect().top;
-    h.classList.toggle('is-stuck', top - card.top > 2 && card.bottom > top + h.offsetHeight);
-  });
-  document.addEventListener('scroll', markStuck, { capture: true, passive: true });
+
 });
 window.addEventListener('DOMContentLoaded', () => {
   setupTheme();
   setupLanguageSwitch();
   updateFlowCollapseButton();
   setupSidebarResizer();
+  setupProfileFlowResize();
+  showProfileStep(1);
   document.querySelectorAll('.inspector-resizer').forEach(setupInspectorResizer);
   setupModalA11y();
   setupTabsA11y();

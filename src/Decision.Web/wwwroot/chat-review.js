@@ -344,6 +344,8 @@ function showChatReview(p, before, after, isCurrent, apply, fullDiff) {
       preview.querySelectorAll('.tab-panel').forEach(tab => tab.classList.toggle('active', tab.dataset.previewId === mode));
     }
     const target = chatChangeTarget(kind, c.path, preview);
+    const stepCard = !preview && target?.closest('#tab-editor .editor-grid > .panel-card');
+    if (stepCard) showProfileStep(Array.from(stepCard.parentElement.children).indexOf(stepCard) + 1);
     if (target?.getClientRects().length) {
       target.classList.add('chat-change-target');
       target.scrollIntoView({ block: 'center', inline: 'center' });
