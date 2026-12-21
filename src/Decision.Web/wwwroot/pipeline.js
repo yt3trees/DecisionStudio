@@ -291,7 +291,7 @@ output_records = rows`
       renderPipelineForm();
       await ensurePipelineProfilesLoaded();
     }
-    setPipelineView(pState.view);
+    setPipelineView(localStorage.getItem('ds.pipeView') || 'list');
   }
 
   async function loadPipelinesList() {
@@ -1010,7 +1010,7 @@ output_records = rows`
     empty?.classList.toggle('hidden', !on);
     shell?.classList.toggle('hidden', on);
     // Header actions that only make sense for an open pipeline: hidden, and the ones that act on it are disabled too.
-    for (const sel of ['#pipelineWorkspace .page-actions .split-btn', '#pipelineWorkspace .page-actions .head-mode-switch', '#pipelineMetaMenu', '#pipelineScheduleBtn']) {
+    for (const sel of ['#pipelineWorkspace .page-actions .split-btn', '#pipelineWorkspace .page-actions .head-mode-switch', '#pipelineMetaMenu', '#pipelineScheduleBtn', '#pipelineWorkspace .pipe-more']) {
       document.querySelectorAll(sel).forEach(el => el.classList.toggle('hidden', !!on));
     }
     for (const id of ['pipelineSaveBtn', 'pipelineDupBtn', 'pipelineDelBtn']) {
@@ -1788,6 +1788,8 @@ output_records = rows`
     cancelBtn?.classList.remove('hidden');
     pState.abortController = new AbortController();
     try {
+      switchPipelineSubTab('logs');
+      renderPipelineLogs({ logs: [] });
       const preMode = state?.mode || 'mock';
       const fingerprint = previewFingerprint();
       const res = await api('/api/pipelines/preprocess', {
@@ -1810,12 +1812,16 @@ output_records = rows`
       }
       renderDetectedFieldChips(res.columns || []);
       renderPreviewTable();
-      renderPipelineLogs();
+      renderPipelineLogs(res);
       renderPipelineFlowDiagram();
       updateStepperBadges();
-      switchPipelineSubTab('preview');
+      if (!res.success && !res.logs?.length) showRunError(res.errorMessage || 'Error');
+      else switchPipelineSubTab(res.success ? 'preview' : 'logs');
     } catch (e) {
-      if (e.name !== 'AbortError') showToast(t('pipe.toastPreErr', { msg: e.message }), true);
+      if (e.name !== 'AbortError') {
+        showRunError(e.message);
+        showToast(t('pipe.toastPreErr', { msg: e.message }), true);
+      }
     } finally {
       pState.abortController = null;
       setBusy(btn, false);
@@ -1885,13 +1891,15 @@ output_records = rows`
       renderPipelineLogs();
       renderPipelineFlowDiagram();
       updateStepperBadges();
-      switchPipelineSubTab('results');
+      if (res.errorMessage && !res.logs?.length) showRunError(res.errorMessage);
+      else switchPipelineSubTab(res.errorMessage || res.logs?.some(l => l.level === 'error') ? 'logs' : 'results');
       await loadPipelineRunsList();
 
       const firstOk = (res.records || []).findIndex(r => r.execution || r.skippedAi);
       if (firstOk >= 0) selectPipelineRecord(firstOk);
     } catch (e) {
       if (e.name !== 'AbortError') {
+        showRunError(e.message);
         showToast(t('pipe.toastRunErr', { msg: e.message }), true);
       }
     } finally {
@@ -4556,10 +4564,15 @@ output_records = rows`
   }
 
   /* Logs */
-  function renderPipelineLogs() {
+  function showRunError(message) {
+    renderPipelineLogs({ logs: [{ level: 'error', timestamp: new Date().toISOString(), stage: '', message }] });
+    switchPipelineSubTab('logs');
+  }
+
+  function renderPipelineLogs(result = pState.runResult || pState.previewResult) {
     const list = document.getElementById('pipeLogsList');
     const countEl = document.getElementById('pipeLogCount');
-    const logs = pState.runResult?.logs || pState.previewResult?.logs || [];
+    const logs = result?.logs || [];
     if (countEl) countEl.textContent = String(logs.length);
     if (!list) return;
     if (!logs.length) {
@@ -4790,6 +4803,7 @@ output_records = rows`
     else if (kind === 'action') pState.sel = { kind, path: String(a) };
     else if (kind === 'route') pState.sel = { kind, parentPath: String(a || ''), routeId: b || '' };
     else if (kind === 'complete') pState.sel = { kind, parentPath: String(a || '') };
+    if (pState.fullscreen) setPipelineFullscreen(false);
     applyPipelineSelection();
   }
 
@@ -4813,6 +4827,7 @@ output_records = rows`
     validateSelection();
     const sel = pState.sel;
     const stepOf = sel.kind === 'step' ? sel.step : 'post';
+    markChoice('.pipe-focus-steps button', 'stepNav', stepOf);
     document.querySelectorAll('#pipeSubPanel-setup .pipe-acc-card').forEach(c => {
       c.classList.toggle('is-insp-active', c.dataset.accStep === stepOf);
     });
@@ -6148,6 +6163,13 @@ output_records = rows`
     host.innerHTML = html;
     if (previewHost) return;
     host.style.zoom = String(pState.zoom);
+    const enabled = {
+      script: p.preprocess?.enabled || p.input?.sourceType === 'script',
+      llm: p.preprocess?.llm?.enabled,
+      template: p.preprocess?.contextTemplate?.trim()
+    };
+    document.querySelectorAll('.pre-tabs button').forEach(btn =>
+      btn.classList.toggle('configured', !!enabled[btn.dataset.pre]));
     renderStepNoteFields();
     // Keep the trunk centred until the user scrolls the canvas themselves (profiles load later and widen it).
     if (pState.centerPending) {
@@ -6199,6 +6221,7 @@ output_records = rows`
     const inner = document.getElementById('pipeMinimapInner');
     const view = document.getElementById('pipeMinimapView');
     if (!scroll || !host || !map || !inner || !view) return;
+    if (host.closest('.is-list:not(.is-fullscreen)')) return;
     const sw = scroll.scrollWidth;
     const sh = scroll.scrollHeight;
     // Only worth showing when a real part of the flow is out of view (the frame would cover <90% of the map).
@@ -6386,9 +6409,16 @@ output_records = rows`
     const scroll = document.getElementById('pipeCanvasScroll');
     if (!scroll || scroll.dataset.viewportReady) return;
     scroll.dataset.viewportReady = '1';
+    // Only collapse auto-opened results when the editor needs the space.
+    document.getElementById('pipeInspector').addEventListener('input', ev => {
+      const pane = ev.currentTarget;
+      if (pState.autoDrawer && !pState.abortController && pane.scrollHeight > pane.clientHeight) {
+        setPipelineDrawerOpen(false);
+      }
+    });
     // Ctrl / Cmd + wheel (and trackpad pinch) zooms around the cursor; plain wheel scrolls as usual.
     scroll.addEventListener('wheel', ev => {
-      if (!(ev.ctrlKey || ev.metaKey)) return;
+      if (!(ev.ctrlKey || ev.metaKey) || scroll.closest('.is-list:not(.is-fullscreen)')) return;
       ev.preventDefault();
       setPipelineZoom(pState.zoom * Math.exp(-ev.deltaY * 0.0025), ev.clientX, ev.clientY);
     }, { passive: false });
@@ -6415,7 +6445,23 @@ output_records = rows`
     scroll.addEventListener('pointerup', endPan);
     scroll.addEventListener('pointercancel', endPan);
     document.addEventListener('keydown', ev => {
-      if (!pState.fullscreen || ev.key !== 'Escape') return;
+      const studio = document.getElementById('pipeStudio');
+      if (!studio.getClientRects().length || ev.isComposing || ev.repeat || ev.defaultPrevented) return;
+      if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && (ev.code === 'Backquote' || ev.key === '`')
+          && !pState.fullscreen && !document.querySelector('.modal-backdrop:not(.hidden)')) {
+        ev.preventDefault();
+        togglePipelineDrawer();
+        return;
+      }
+      if (ev.key !== 'Escape') return;
+      if (!pState.fullscreen) {
+        if (document.querySelector('#pipeDrawer.is-expanded') && !document.querySelector('.modal-backdrop:not(.hidden)')) {
+          toggleResultsSize(false);
+          return;
+        }
+        if (studio.classList.contains('is-focusing') && !document.querySelector('.modal-backdrop:not(.hidden)')) togglePipelineFocus();
+        return;
+      }
       if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
       setPipelineFullscreen(false);
     });
@@ -6437,13 +6483,13 @@ output_records = rows`
       push('error', t('pipe.chkNoPrevRun'), { kind: 'step', step: 'input' }, 'input');
     }
     if ((srcType === 'script' || p.preprocess?.enabled) && !(p.preprocess?.script || '').trim()) {
-      push('error', t('pipe.chkNoPreScript'), { kind: 'step', step: 'preprocess' }, 'input');
+      push('error', t('pipe.chkNoPreScript'), { kind: 'step', step: 'preprocess', field: 'script' }, 'input');
     }
     if (p.preprocess?.llm?.enabled && !(p.preprocess?.llm?.prompt || '').trim()) {
-      push('error', t('pipe.chkNoPreLlmPrompt'), { kind: 'step', step: 'preprocess' }, 'input');
+      push('error', t('pipe.chkNoPreLlmPrompt'), { kind: 'step', step: 'preprocess', field: 'prompt' }, 'input');
     }
     if (pState.preLlmSchemaInvalid) {
-      push('error', t('pipe.chkBadPreLlmSchema'), { kind: 'step', step: 'preprocess' }, 'input');
+      push('error', t('pipe.chkBadPreLlmSchema'), { kind: 'step', step: 'preprocess', field: 'schema' }, 'input');
     }
     const items = getAllProfileItems();
     const walk = (list, profKey, prefix, ancestors, isSkip = false) => {
@@ -6570,6 +6616,8 @@ output_records = rows`
     const pop = document.getElementById('pipePrecheckPopover');
     if (!pop) return;
     const open = force ?? pop.classList.contains('hidden');
+    if (open) toggleResultsSize(false);
+    if (open && pop.closest('.is-focusing')) togglePipelineFocus();
     pop.classList.toggle('hidden', !open);
   }
 
@@ -6598,6 +6646,12 @@ output_records = rows`
       selectPipelineNode('action', it.node.path);
     } else {
       selectPipelineNode('step', it.node.step);
+      if (it.node.field) {
+        const field = it.node.field;
+        showPreTab(field === 'script' ? 'script' : 'llm');
+        if (field !== 'script') showLlmField(field);
+        document.getElementById({ script: 'pipePreScript', prompt: 'pipePreLlmPrompt', schema: 'pipePreLlmOutputSchema' }[field]).focus();
+      }
     }
     const node = document.querySelector(`#pipeCanvas [data-node="${CSS.escape(selKey(it.node))}"]`);
     if (node) flashElement(node);
@@ -6623,18 +6677,72 @@ output_records = rows`
 
   /* ---------- view / drawer ---------- */
 
-  function setPipelineView(view) {
-    pState.view = view === 'outline' ? 'outline' : 'canvas';
-    localStorage.setItem('ds.pipeView', pState.view);
+  function openPipelineDetails(event) {
+    if (pState.emptyState) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const menu = document.getElementById('pipelineMetaMenu');
+    menu.open = !menu.open;
+    if (menu.open) document.getElementById('pipelineNameInput').focus();
+  }
+
+  function markChoice(selector, key, value) {
+    document.querySelectorAll(selector).forEach(btn => {
+      const active = btn.dataset[key] === value;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function showPreTab(tab) {
+    markChoice('.pre-tabs button', 'pre', tab);
+    document.querySelectorAll('[data-pre-panel]').forEach(panel => {
+      panel.classList.toggle('hidden', panel.dataset.prePanel !== tab);
+    });
+    if (tab === 'script') syncCodeHighlight(document.getElementById('pipePreScript'));
+  }
+
+  function showLlmField(field) {
+    markChoice('.llm-tabs button', 'llm', field);
+    document.querySelector('.llm-columns').dataset.field = field;
+  }
+
+  function togglePipelineFocus() {
     const studio = document.getElementById('pipeStudio');
-    if (studio) studio.dataset.view = pState.view;
+    const on = studio.classList.toggle('is-focusing');
+    const btn = document.getElementById('pipeFocus');
+    btn.setAttribute('aria-pressed', String(on));
+    btn.dataset.i18n = on ? 'pipe.exitFocus' : 'pipe.focus';
+    btn.textContent = t(btn.dataset.i18n);
+    if (on) setPipelineDrawerOpen(false);
+    else requestAnimationFrame(updatePipelineMinimap);
+  }
+
+  function setPipelineView(view) {
+    // List uses the same selectable nodes and inspector as the diagram.
+    pState.view = view === 'outline' ? 'outline' : 'canvas';
+    const mode = view === 'list' ? 'list' : pState.view;
+    localStorage.setItem('ds.pipeView', mode);
+    const studio = document.getElementById('pipeStudio');
+    studio.dataset.view = pState.view;
+    studio.classList.toggle('is-list', mode === 'list');
     if (pState.view === 'canvas') pState.centerPending = true;
-    document.querySelectorAll('.pipe-view-switch .mode-btn').forEach(b => b.classList.toggle('active', b.dataset.view === pState.view));
+    markChoice('.pipe-view-switch .mode-btn', 'view', mode);
     applyOpenStepsToDom();
     applyPipelineSelection();
   }
 
+  function toggleResultsSize(expand = !document.getElementById('pipeDrawer').classList.contains('is-expanded')) {
+    document.getElementById('pipeDrawer').classList.toggle('is-expanded', expand);
+    const btn = document.getElementById('pipeResultsExpand');
+    btn.setAttribute('aria-pressed', String(expand));
+    btn.dataset.i18n = expand ? 'pipe.restoreResults' : 'pipe.expandResults';
+    btn.textContent = t(btn.dataset.i18n);
+  }
+
   function setPipelineDrawerOpen(open) {
+    if (!open) toggleResultsSize(false);
+    pState.autoDrawer = false;
     pState.drawerOpen = !!open;
     const d = document.getElementById('pipeDrawer');
     d?.classList.toggle('is-collapsed', !open);
@@ -7085,12 +7193,22 @@ output_records = rows`
 
   /* Subtabs, Accordions, Modals */
   function switchPipelineSubTab(name) {
-    if (name === 'setup') return;
+    if (name === 'setup') {
+      if (document.getElementById('pipeStudio').classList.contains('is-focusing')) togglePipelineFocus();
+      setPipelineDrawerOpen(false);
+      const pre = pState.pipeline.preprocess;
+      showPreTab(pre?.enabled || pState.pipeline.input?.sourceType === 'script' ? 'script'
+        : pre?.llm?.enabled ? 'llm' : pre?.contextTemplate ? 'template' : 'script');
+      showLlmField('prompt');
+      return;
+    }
+    pState.autoDrawer = !!pState.abortController;
     if (!pState.drawerOpen) {
       pState.drawerOpen = true;
       document.getElementById('pipeDrawer')?.classList.remove('is-collapsed');
       document.getElementById('pipeDrawerToggle')?.setAttribute('aria-expanded', 'true');
     }
+    if (name !== pState.activeSubTab) document.querySelector('#pipeDrawer .pipe-drawer-body').scrollTop = 0;
     pState.activeSubTab = name;
     document.querySelectorAll('.pipeline-mode-tabs .nav-tab').forEach(b => {
       const active = b.dataset.subtab === name;
@@ -10615,8 +10733,9 @@ output_records = rows`
     onPipelineCanvasDrop,
     togglePrecheckPopover,
     focusPipelineIssue,
+    openPipelineDetails, showPreTab, showLlmField, togglePipelineFocus,
     setPipelineView,
-    togglePipelineDrawer,
+    togglePipelineDrawer, toggleResultsSize,
     chooseTplSuggest,
     showPipelineTrailOnCanvas,
     showPipelineTrailNode,

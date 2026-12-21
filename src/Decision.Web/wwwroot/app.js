@@ -5402,10 +5402,11 @@ function setupInspectorResizer(handle) {
   const key = 'decision.' + pane.id + 'Width';
   const min = Number(handle.getAttribute('aria-valuemin'));
   // Leave room for the flow and the divider even when chat opens.
-  const max = () => Math.max(min, grid.clientWidth - 400);
+  const reserved = pane.id === 'pipeInspector' ? 320 : 400;
+  const max = () => Math.max(min, grid.clientWidth - reserved);
   const width = () => Math.round(pane.getBoundingClientRect().width);
   function applyWidth(w) {
-    grid.style.setProperty('--pane-width', `min(${w}px, max(${min}px, 100% - 400px))`);
+    grid.style.setProperty('--pane-width', `min(${w}px, max(${min}px, 100% - ${reserved}px))`);
   }
   function resize(value) {
     const w = Math.round(Math.max(min, Math.min(max(), value)));
