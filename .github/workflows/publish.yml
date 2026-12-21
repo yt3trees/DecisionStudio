@@ -1,69 +1,72 @@
 name: Publish Decision Studio
-
 on:
   push:
-    branches:
-      - main
-    tags:
-      - 'v*'
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
-
 permissions:
   contents: write
-
 concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/') }}
-
 jobs:
   publish-win-x64:
     runs-on: windows-latest
     defaults:
       run:
         shell: pwsh
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-
       - name: Run unit tests
         run: dotnet test src/Decision.Tests/Decision.Tests.csproj -c Release --verbosity minimal
-
-      - name: Publish self-contained zip (win-x64)
-        run: ./scripts/Publish-Desktop.ps1 -Runtime win-x64 -Configuration Release -Zip
-
-      - name: Upload to GitHub Releases
+      - name: Prepare signed build identity
+        id: identity
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DECISION_UPDATE_PRIVATE_KEY: ${{ secrets.DECISION_UPDATE_PRIVATE_KEY }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-
-          $zipPath = 'dist/DecisionStudio-win-x64.zip'
-          if (-not (Test-Path $zipPath)) {
-            throw "Publish zip not found: $zipPath"
+          Remove-Item src/Decision.Desktop/UpdateBuild.json -Force -ErrorAction SilentlyContinue
+          $eligible = ($env:GITHUB_REF -eq 'refs/heads/main' -or $env:GITHUB_REF -like 'refs/tags/v*')
+          $signable = ($env:GITHUB_REF -eq 'refs/heads/main' -or $env:GITHUB_REF -match '^refs/tags/v\d+\.\d+\.\d+$')
+          $signed = $signable -and -not [string]::IsNullOrWhiteSpace($env:DECISION_UPDATE_PRIVATE_KEY)
+          "publish=$($eligible.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "signed=$($signed.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          if ($signed) {
+            $channel = if ($env:GITHUB_REF_TYPE -eq 'tag') { 'stable' } else { 'latest' }
+            $version = if ($channel -eq 'stable') { $env:GITHUB_REF_NAME.Substring(1) } else { "Latest #$env:GITHUB_RUN_NUMBER" }
+            "channel=$channel" >> $env:GITHUB_OUTPUT
+            "version=$version" >> $env:GITHUB_OUTPUT
+            ./scripts/Update-Release.ps1 -Phase Prepare -Version $version -Channel $channel -Commit $env:GITHUB_SHA -BuildNumber $env:GITHUB_RUN_NUMBER
           }
-
-          function Test-ReleaseExists([string]$Tag) {
-            $PSNativeCommandUseErrorActionPreference = $false
-            gh release view $Tag 2>$null | Out-Null
-            return ($LASTEXITCODE -eq 0)
-          }
-
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -like 'v*') {
-            $tag = $env:GITHUB_REF_NAME
-            if (Test-ReleaseExists $tag) {
-              gh release upload $tag $zipPath --clobber
-            } else {
-              gh release create $tag $zipPath --title $tag --generate-notes
-            }
-          } else {
-            $tag = 'latest'
+      - name: Publish self-contained zip
+        run: ./scripts/Publish-Desktop.ps1 -Runtime win-x64 -Configuration Release -Zip
+      - name: Sign manifest
+        if: steps.identity.outputs.signed == 'true'
+        env:
+          DECISION_UPDATE_PRIVATE_KEY: ${{ secrets.DECISION_UPDATE_PRIVATE_KEY }}
+          VERSION: ${{ steps.identity.outputs.version }}
+          CHANNEL: ${{ steps.identity.outputs.channel }}
+        run: ./scripts/Update-Release.ps1 -Phase Sign -Version $env:VERSION -Channel $env:CHANNEL -Commit $env:GITHUB_SHA -BuildNumber $env:GITHUB_RUN_NUMBER
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DecisionStudio-win-x64
+          path: dist/DecisionStudio-win-x64.zip
+      - name: Upload release
+        if: steps.identity.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHANNEL: ${{ steps.identity.outputs.channel }}
+          SIGNED: ${{ steps.identity.outputs.signed }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assets = @('dist/DecisionStudio-win-x64.zip')
+          if ($env:SIGNED -eq 'true') { $assets += @('dist/update.json', 'dist/update.json.sig') }
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'latest' }
+          $notes = $null
+          if ($tag -eq 'latest') {
             $shortSha = $env:GITHUB_SHA.Substring(0, 7)
             $commitSubject = (git log -1 --pretty=%s).Trim()
             $builtAtUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss UTC')
@@ -74,14 +77,32 @@ jobs:
               "- Built at: $builtAtUtc"
               '- Runtime: `win-x64`'
             ) -join "`n"
-
-            git tag -f $tag $env:GITHUB_SHA
-            git push -f origin "refs/tags/$tag"
-
-            if (Test-ReleaseExists $tag) {
-              gh release upload $tag $zipPath --clobber
-              gh release edit $tag --prerelease --title 'Latest Build' --notes $notes
-            } else {
-              gh release create $tag $zipPath --prerelease --title 'Latest Build' --notes $notes
+          }
+          gh release view $tag 2>$null | Out-Null
+          $exists = $LASTEXITCODE -eq 0
+          if ($exists -and $env:SIGNED -ne 'true') {
+            $existingAssets = gh release view $tag --json assets --jq '.assets[].name'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not inspect existing release assets' }
+            if ($existingAssets -contains 'update.json' -or $existingAssets -contains 'update.json.sig') {
+              throw 'Existing release has signed update assets; refusing unsigned upload.'
             }
           }
+          if ($tag -eq 'latest') {
+            git tag -f $tag $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create latest tag' }
+            git push -f origin "refs/tags/$tag"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not push latest tag' }
+          }
+          if ($exists) {
+            gh release upload $tag @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
+            if ($tag -eq 'latest') { gh release edit $tag --prerelease --title 'Latest Build' --notes $notes }
+            elseif ($env:CHANNEL -eq 'stable') { gh release edit $tag --latest }
+          } elseif ($tag -eq 'latest') {
+            gh release create $tag @assets --prerelease --title 'Latest Build' --notes $notes
+          } elseif ($env:CHANNEL -eq 'stable') {
+            gh release create $tag @assets --title $tag --generate-notes --latest
+          } else {
+            gh release create $tag @assets --title $tag --generate-notes --latest=false
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }

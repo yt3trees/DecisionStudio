@@ -1,0 +1,19 @@
+# Update release signing
+
+## 初回の公開手順
+
+1. 専用の RSA 秘密鍵を安全な場所で作成し、リポジトリの Settings → Secrets and variables → Actions に `DECISION_UPDATE_PRIVATE_KEY` として PEM 全文を登録します。鍵はリポジトリに置かず、安全な場所にバックアップしてください。
+2. `main` に push すると Latest、`v1.2.3` のようなタグを push すると Stable が公開されます。ZIP、`update.json`、`update.json.sig` の 3 点を確認してください。署名対象は更新マニフェストです。Windows の実行ファイル署名は別途必要に応じて行ってください。
+3. 初回の署名付き ZIP を書き込み可能なフォルダに展開します。既存データを移す場合はバックアップを取り、サンプルで利用者の定義を上書きしないようにしてください。次の公開後に「ヘルプ → 更新」で確認できます。
+
+新旧の比較には両チャンネル共通の GitHub Actions の実行番号を使います。チャンネルを切り替えても、より大きな番号の版が公開されるまで更新しません。過去のコミットに新しいタグを付ける場合も実行番号が増えることに注意してください。更新エラーは `%TEMP%\DecisionStudio-updater.log` に記録されます。復元に失敗した場合はログに記載された退避先を確認してください。
+
+## Signing and distribution
+
+Release builds use an RSA private key held only in the GitHub Actions secret `DECISION_UPDATE_PRIVATE_KEY`. Generate a dedicated RSA key of at least 2048 bits (for example with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072`), store the PEM securely, and add its complete contents as the repository secret. Never commit the private key. Back it up securely: changing the key prevents existing installations from trusting releases signed by the replacement key. Plan a separately trusted migration before rotating it.
+
+The workflow derives the public key from that secret and embeds it in `UpdateBuild.json` while building. It signs the exact UTF-8 bytes of `update.json` using RSA SHA-256 PKCS#1 v1.5. The detached `update.json.sig` is binary. The manifest names `DecisionStudio-win-x64.zip`, includes its SHA-256 hash and the same version, channel, commit and build number as the application. Stable versions come from `vX.Y.Z` tags; main builds display `Latest #<run number>` and use the GitHub run number for ordering within the `latest` channel.
+
+Main and numeric version tags produce signed releases when the secret is configured. Without it, main and `v*` tags still publish an unsigned ZIP, with automatic updates disabled. Non-numeric `v*` tags also publish unsigned ZIPs and do not become the latest stable release. To avoid mixing an unsigned ZIP with stale signed metadata, an unsigned upload fails if the existing release contains either update manifest asset. A manually dispatched build from another branch is available only as a workflow artifact. Main builds update the `latest` prerelease. Protect release tags and the signing secret with appropriate repository controls.
+
+The ZIP also serves fresh installations and contains sample profiles and pipelines. Update installation must preserve user data and only apply trusted application files. Review the release payload and verify the manifest, signature, channel, build identity, and archive hash before publishing.

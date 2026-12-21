@@ -534,10 +534,21 @@ public sealed partial class PipelineExecutionService
         }
     }
 
+    private int _activeRuns;
+    public bool HasActiveRuns => Volatile.Read(ref _activeRuns) > 0;
+
     public async Task<PipelineRunResult> ExecutePipelineAsync(
         PipelineRunRequest request,
         CancellationToken cancellationToken = default,
         Func<string, object, Task>? onProgress = null)
+    {
+        Interlocked.Increment(ref _activeRuns);
+        try { return await ExecutePipelineCoreAsync(request, cancellationToken, onProgress); }
+        finally { Interlocked.Decrement(ref _activeRuns); }
+    }
+
+    private async Task<PipelineRunResult> ExecutePipelineCoreAsync(
+        PipelineRunRequest request, CancellationToken cancellationToken, Func<string, object, Task>? onProgress)
     {
         var sw = Stopwatch.StartNew();
         var logs = new List<PipelineLogEntry>();

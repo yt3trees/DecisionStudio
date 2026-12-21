@@ -41,6 +41,10 @@ Test cases that pass only barely are reported as `WARN`, so you notice decisions
 
 Prebuilt Windows (win-x64) zips are on GitHub Releases: `Latest Build` is rebuilt from every push to `main`, and `v*` tags get their own release. Unzip and start `DecisionStudio.exe`.
 
+Signed builds check for updates at startup and every six hours and download them in the background. **Help → Updates** offers Stable, Latest (main), or Off (manual checks only). The default matches your installed release. Older or unsigned installations require a one-time manual upgrade to a signed ZIP.
+
+Choose **Restart to update** to restore the previous files if the new window fails to load. Optional **Apply on exit** skips startup verification and is off by default. Save edits and finish pipeline, CLI, and MCP work first. Updates leave `profiles`, `pipelines`, and `history` alone. See [release signing](docs/updates.md).
+
 To run from source you need the .NET 10 SDK. Live mode needs a GitHub Copilot account (or a Jev / OpenAI / Foundry key, see below).
 
 ```powershell

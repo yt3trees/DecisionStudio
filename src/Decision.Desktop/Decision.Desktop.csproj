@@ -16,6 +16,8 @@
     <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="UpdateBuild.json" LogicalName="Decision.Desktop.UpdateBuild.json"
+                      Condition="Exists('UpdateBuild.json')" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>

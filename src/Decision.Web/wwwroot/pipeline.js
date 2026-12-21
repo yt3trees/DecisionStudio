@@ -1286,6 +1286,7 @@ output_records = rows`
     ev.preventDefault();
     if (isUndo) undoPipelineEdit(); else redoPipelineEdit();
   });
+  window.decisionPipelineUpdateState = () => ({ dirty: isPipelineDirty(), running: !!pState.abortController });
   function isPipelineDirty() {
     return pState.savedSnapshot != null && pipelineSnapshot() !== pState.savedSnapshot;
   }

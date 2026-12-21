@@ -11,7 +11,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace Decision.Desktop;
 
-internal sealed class MainForm : Form
+internal sealed partial class MainForm : Form
 {
     private const string AppTitle = "Decision Studio";
     private const int MaxBatchFiles = 500;
@@ -144,13 +144,33 @@ internal sealed class MainForm : Form
             _webView.ZoomFactor = saved.Zoom;
         }
 
+        if (_args.Length >= 2 && _args[0] == "--update-handshake")
+        {
+            var eventName = _args[1];
+            core.NavigationCompleted += async (_, args) =>
+            {
+                if (!args.IsSuccess || !core.Source.StartsWith(_baseUrl, StringComparison.OrdinalIgnoreCase) ||
+                    !eventName.StartsWith(@"Local\DecisionStudio.Update.", StringComparison.Ordinal)) return;
+                try
+                {
+                    using var ready = EventWaitHandle.OpenExisting(eventName);
+                    if (await core.ExecuteScriptAsync("typeof state === 'object' && typeof window.decisionPipelineUpdateState === 'function'") == "true")
+                        ready.Set();
+                }
+                catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            };
+        }
         _webView.Source = new Uri(_baseUrl);
         _webView.Visible = true;
         _statusLabel.Visible = false;
+        StartUpdateChecks();
     }
 
     protected override async void OnFormClosing(FormClosingEventArgs e)
     {
+        if (ShouldDeferClose(e)) return;
+        _updateTimer?.Dispose();
+        _updateLifetime.Cancel();
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
         SaveWindowPlacement();
         base.OnFormClosing(e);
@@ -279,8 +299,11 @@ internal sealed class MainForm : Form
                 Cmd(Strings.Manual, "F1", "manual"),
                 Cmd(Strings.McpCli, null, "mcp"),
                 new ToolStripSeparator(),
+                Item(UpdateText("Updates…", "更新…"), null, ShowUpdates),
                 Item(Strings.About, null, ShowAbout))
         ]);
+        _updateNotice.Click += (_, _) => ShowUpdates();
+        menu.Items.Add(_updateNotice);
         return menu;
     }
 
@@ -314,7 +337,8 @@ internal sealed class MainForm : Form
 
     private void ShowAbout()
     {
-        var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
+        var version = _updates.Enabled ? _updates.CurrentVersion :
+            Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
         MessageBox.Show(this, $"Decision Studio\n{Strings.AboutVersion(version.Split('+')[0])}\n\n{AppContext.BaseDirectory}", AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
@@ -472,7 +496,7 @@ internal sealed class MainForm : Form
     private async Task<string> StartWebServerAsync(int port)
     {
         var baseDir = AppContext.BaseDirectory;
-        _webApp = DecisionWebApp.Create(_args.Where(a => a != "--devtools").ToArray(), new DecisionWebAppOptions
+        _webApp = DecisionWebApp.Create(WebServerArgs(), new DecisionWebAppOptions
         {
             ContentRootPath = baseDir,
             WebRootPath = Path.Combine(baseDir, "wwwroot"),

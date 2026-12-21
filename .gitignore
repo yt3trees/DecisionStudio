@@ -8,6 +8,7 @@ TestResults/
 
 # Publish output (scripts\Publish-Desktop.ps1)
 dist/
+src/Decision.Desktop/UpdateBuild.json
 
 # Runtime data
 history/

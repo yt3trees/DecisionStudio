@@ -60,15 +60,16 @@ try {
         'src\Decision.Desktop\Decision.Desktop.csproj'
         'src\Decision.Mcp\Decision.Mcp.csproj'
         'src\Decision.Cli\Decision.Cli.csproj'
+        'src\Decision.Updater\Decision.Updater.csproj'
     )
 
     # 各 exe を自己完結の単一ファイルにする。.NET ランタイム・アプリの DLL・WebView2Loader などのネイティブ DLL は exe に同梱し、
-    # 初回起動時に展開する (IncludeNativeLibrariesForSelfExtract)。圧縮で 3 つの exe の合計サイズを抑える。
+    # 初回起動時に展開する (IncludeNativeLibrariesForSelfExtract)。圧縮で 4 つの exe の合計サイズを抑える。
     # Copilot ランタイム (runtimes\<rid>\native) と wwwroot はコンテンツファイルのため exe には入れず、フォルダのまま置く
     foreach ($project in $projects) {
         Write-Host "==> publish $project ($Runtime)" -ForegroundColor Cyan
         & dotnet publish (Join-Path $root $project) `
-            -c $Configuration `
+            -c $Configuration -m:1 `
             -r $Runtime `
             --self-contained true `
             -p:PublishSingleFile=true `
