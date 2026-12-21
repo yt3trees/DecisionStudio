@@ -1322,6 +1322,7 @@ const TREE_ICONS = {
   folder: svgIcon('<path d="M2.5 6.5a2 2 0 012-2h3.2l1.8 2h6a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2z"></path>'),
   folderOpen: svgIcon('<path d="M2.5 14.5v-8a2 2 0 012-2h3.2l1.8 2h5a2 2 0 012 2v1"></path><path d="M2.5 14.5l2.2-5.2a1.5 1.5 0 011.4-.8h11l-2.4 6a1.5 1.5 0 01-1.4 1h-9.3a1.5 1.5 0 01-1.5-1z"></path>'),
   profile: svgIcon('<path d="M10 3.2l6.8 6.8-6.8 6.8L3.2 10z"></path><path d="M10 7.6v4.8"></path>', 14),
+  link: svgIcon('<path d="M8.5 11.5l3-3"></path><path d="M7.2 13.6l-1.3 1.3a2.2 2.2 0 01-3.1-3.1l2.1-2.1a2.2 2.2 0 013.1 0"></path><path d="M12.8 6.4l1.3-1.3a2.2 2.2 0 013.1 3.1l-2.1 2.1a2.2 2.2 0 01-3.1 0"></path>', 12),
   chevron: svgIcon('<path d="M7.5 5.5L12 10l-4.5 4.5"></path>', 12),
   plus: svgIcon('<path d="M10 4.5v11M4.5 10h11"></path>', 14),
   folderPlus: svgIcon('<path d="M2.5 6.5a2 2 0 012-2h3.2l1.8 2h6a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2z"></path><path d="M10 9.5v4M8 11.5h4"></path>', 14),
@@ -1383,8 +1384,10 @@ function nodeMatchesFilter(node, filter) {
 function usageBadge(key) {
   if (!window.pipelineUsageKnown?.()) return '';
   const docs = pipelinesUsingProfile(key);
-  const label = docs.length ? t('usage.count', { count: docs.length }) : t('usage.unused');
-  return `<span class="tree-meta tree-usage" title="${esc(docs.map(d => d.pipelineKey).join('\n') || label)}">${docs.length ? esc(label) : esc(t('usage.shortUnused'))}</span>`;
+  const used = docs.length > 0;
+  const label = used ? t('usage.count', { count: docs.length }) : t('usage.unused');
+  const detail = docs.map(d => d.pipelineKey).join('\n');
+  return `<span class="tree-meta tree-usage ${used ? 'is-used' : 'is-unused'}" role="img" title="${esc(detail ? `${label}\n${detail}` : label)}" aria-label="${esc(label)}">${TREE_ICONS.link}</span>`;
 }
 
 function renderTreeNodes(nodes, depth, filter) {
@@ -2390,7 +2393,8 @@ function renderVerdict(exec) {
 function renderResultPeek(exec, reason) {
   const peek = document.getElementById('resultPeek');
   if (!peek) return;
-  peek.classList.toggle('hidden', !exec);
+  // The summary belongs to the Try tab only; other tabs show test or history results instead.
+  peek.classList.toggle('hidden', !exec || state.profileMode !== 'try');
   if (!exec) return;
   const route = document.getElementById('resultPeekRoute');
   route.className = `badge badge-${exec.errorKind ? 'danger' : (exec.routeColor || 'info')}`;
@@ -5158,6 +5162,7 @@ function switchMode(name) {
   document.querySelector('.canvas-card')?.classList.toggle('is-compact', name === 'editor');
   document.getElementById('profileWorkspace')?.setAttribute('data-mode', name);
   if (!state.flowFocused) applyFlowCollapsedForMode(name);
+  document.getElementById('resultPeek')?.classList.toggle('hidden', name !== 'try' || !state.lastExecution);
   if (name === 'history') mountHistory('profile');
   if (name === 'json') refreshProfileRawJson();
   window.renderChatContext?.();
@@ -5385,7 +5390,7 @@ const SIDEBAR_WIDTH_DEFAULT = 264;
 
 function applySidebarWidth(width) {
   const n = Number(width);
-  const w = Math.min(480, Math.max(200, Math.round(Number.isFinite(n) ? n : SIDEBAR_WIDTH_DEFAULT)));
+  const w = Math.min(480, Math.max(220, Math.round(Number.isFinite(n) ? n : SIDEBAR_WIDTH_DEFAULT)));
   document.documentElement.style.setProperty('--sidebar-width', `${w}px`);
   document.getElementById('sidebarResizer')?.setAttribute('aria-valuenow', String(w));
   return w;
@@ -5486,7 +5491,7 @@ function setupSidebarResizer() {
     let next = null;
     if (e.key === 'ArrowLeft') next = current - 16;
     else if (e.key === 'ArrowRight') next = current + 16;
-    else if (e.key === 'Home') next = 200;
+    else if (e.key === 'Home') next = 220;
     else if (e.key === 'End') next = 480;
     if (next === null) return;
     e.preventDefault();
@@ -5684,9 +5689,18 @@ window.addEventListener('DOMContentLoaded', () => {
   const syncScrollState = () => {
     if (ws) ws.classList.toggle('is-scrolled', ws.scrollTop > 4);
   };
+  // Profile header only: compact after scrolling down past 40px, expand again near the top (hysteresis avoids flicker).
+  const profileHead = document.querySelector('#profileWorkspace > .page-head');
+  const syncProfileHeadCompact = () => {
+    if (!ws || !profileHead) return;
+    if (ws.scrollTop > 40) profileHead.classList.add('is-header-compact');
+    else if (ws.scrollTop < 10) profileHead.classList.remove('is-header-compact');
+  };
   syncPageHead();
   syncScrollState();
+  syncProfileHeadCompact();
   ws?.addEventListener('scroll', syncScrollState, { passive: true });
+  ws?.addEventListener('scroll', syncProfileHeadCompact, { passive: true });
   window.addEventListener('resize', syncPageHead);
 
   const heads = document.querySelectorAll('.editor-grid > .panel-card > .panel-head');

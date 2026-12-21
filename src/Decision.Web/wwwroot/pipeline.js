@@ -126,9 +126,13 @@ output_records = rows`
     }
   };
 
+  const LAST_PIPELINE_KEY_STORAGE = 'ds.pipeLastKey';
+
   const pState = {
     // > 0 while pState.pipeline has been replaced but the form still shows the previous pipeline.
     formSyncSuspended: 0,
+    // True while no pipeline is open: the editor is hidden and nothing can be saved or run.
+    emptyState: false,
     pipelines: [],
     currentKey: '',
     pipeline: createBlankPipeline(),
@@ -277,8 +281,9 @@ output_records = rows`
     const preferred = preferredKey && pState.pipelines.find(d => d.pipelineKey === preferredKey);
     if (preferred) {
       loadPipelineIntoForm(preferred);
-    } else if (pState.pipelines.length > 0 && !pState.currentKey) {
-      loadPipelineIntoForm(pState.pipelines[0]);
+    } else if (!pState.currentKey) {
+      openLastPipelineOrEmpty();
+      await ensurePipelineProfilesLoaded();
     } else {
       if (!pState.pipeline.profileKey && state?.selectedKey) {
         pState.pipeline.profileKey = state.selectedKey;
@@ -313,6 +318,10 @@ output_records = rows`
   /* Opens the pipeline view on the given key (or keeps the current one when no key is given). */
   async function openPipelineView(key = '') {
     await initPipelineWorkspace(key);
+    if (!key && pState.emptyState) {
+      openLastPipelineOrEmpty();
+      return true;
+    }
     if (!key || key === pState.currentKey) {
       requestAnimationFrame(() => {
         const s = document.getElementById('pipelineFlowSvg');
@@ -660,7 +669,7 @@ output_records = rows`
     const filter = (document.getElementById('treeFilterInput')?.value || '').trim().toLowerCase();
     const onView = state?.view === 'pipeline';
     let html = '';
-    if (pState.initialized && !pState.currentKey) {
+    if (pState.initialized && !pState.currentKey && !pState.emptyState) {
       html += `<div class="tree-item ${onView ? 'selected' : ''}" role="treeitem" style="padding-left:8px;">
           <span class="tree-icon" aria-hidden="true">${PIPELINE_TREE_ICON}</span>
           <span class="tree-label">${esc(pState.pipeline.name || t('pipe.draftOption'))}</span>
@@ -715,7 +724,7 @@ output_records = rows`
     pState.folders = res.folders || [];
     pState.pipelines = res.pipelines || [];
     if (pState.currentKey && pState.currentKey.startsWith(path + '/')) {
-      createNewPipelineDraft();
+      enterPipelineEmptyState();
     } else {
       renderPipelineSelect();
     }
@@ -749,7 +758,7 @@ output_records = rows`
     openConfirmModal(t('common.delete'), t('pipe.deleteConfirm', { key }), async () => {
       const res = await api(`/api/pipelines/${encodeURIComponent(key)}`, { method: 'DELETE' });
       pState.pipelines = res.pipelines || [];
-      if (key === pState.currentKey) createNewPipelineDraft();
+      if (key === pState.currentKey) enterPipelineEmptyState();
       else renderPipelineSelect();
       showToast(t('pipe.toastDeleted', { key }));
       notifyWindowsTaskCleanup(res);
@@ -767,11 +776,15 @@ output_records = rows`
 
   function renderPipelineSelect() {
     renderPipelineTree();
+    const headName = pState.emptyState ? t('pipe.emptyHeading') : (pState.pipeline?.name || t('pipe.draftOption'));
     const title = document.getElementById('pipelineTitle');
-    if (title) title.textContent = pState.pipeline?.name || t('pipe.draftOption');
+    if (title) {
+      title.textContent = headName;
+      title.title = headName;
+    }
     const desc = document.getElementById('pipelineHeadDesc');
     if (desc) desc.textContent = pState.pipeline?.description || '';
-    if (state?.view === 'pipeline') document.title = `${pState.pipeline?.name || t('pipe.draftOption')} — Decision Studio`;
+    if (state?.view === 'pipeline') document.title = `${headName} — Decision Studio`;
     window.onPipelineSelectionChanged?.();
     const sel = document.getElementById('pipelineSelect');
     if (!sel) return;
@@ -961,7 +974,59 @@ output_records = rows`
     if (found) loadPipelineIntoForm(found);
   }
 
+  /* The pipeline view opens the last pipeline the user had open (if it still exists), otherwise the empty state. */
+  function rememberLastPipelineKey(key) {
+    try {
+      if (key) localStorage.setItem(LAST_PIPELINE_KEY_STORAGE, key);
+    } catch { /* ignore */ }
+  }
+
+  function openLastPipelineOrEmpty() {
+    let last = '';
+    try { last = localStorage.getItem(LAST_PIPELINE_KEY_STORAGE) || ''; } catch { /* ignore */ }
+    const found = last && pState.pipelines.find(d => d.pipelineKey === last);
+    if (found) loadPipelineIntoForm(found);
+    else enterPipelineEmptyState();
+  }
+
+  /* No pipeline open: no draft, no tree entry, no validation. Explicit "new" or "open" leaves this state. */
+  function enterPipelineEmptyState() {
+    setPipelineEmpty(true);
+    withFormSyncSuspended(fillNewPipelineDraftState);
+    renderPreviewTable();
+    renderPipelineResultsTable();
+    renderPostResults();
+    renderPipelineLogs();
+    applyPipelineSelection();
+    markPipelineClean();
+    resetPipelineHistory();
+    window.renderChatContext?.();
+  }
+
+  function setPipelineEmpty(on) {
+    pState.emptyState = !!on;
+    const empty = document.getElementById('pipelineEmptyState');
+    const shell = document.querySelector('#pipelineWorkspace .pipeline-shell');
+    empty?.classList.toggle('hidden', !on);
+    shell?.classList.toggle('hidden', on);
+    // Header actions that only make sense for an open pipeline: hidden, and the ones that act on it are disabled too.
+    for (const sel of ['#pipelineWorkspace .page-actions .split-btn', '#pipelineWorkspace .page-actions .head-mode-switch', '#pipelineMetaMenu', '#pipelineScheduleBtn']) {
+      document.querySelectorAll(sel).forEach(el => el.classList.toggle('hidden', !!on));
+    }
+    for (const id of ['pipelineSaveBtn', 'pipelineDupBtn', 'pipelineDelBtn']) {
+      const el = document.getElementById(id);
+      if (el) el.disabled = !!on;
+    }
+    if (on) {
+      const portable = document.getElementById('pipelinePortableBtn');
+      if (portable) portable.disabled = true;
+    } else {
+      updatePortableButton();
+    }
+  }
+
   function createNewPipelineDraft() {
+    setPipelineEmpty(false);
     withFormSyncSuspended(fillNewPipelineDraftState);
     if (pState.newDraftFolder) {
       setVal('pipelineKeyInput', `${pState.newDraftFolder}/${pState.pipeline.id}`);
@@ -1005,6 +1070,8 @@ output_records = rows`
   }
 
   function loadPipelineIntoForm(doc) {
+    setPipelineEmpty(false);
+    rememberLastPipelineKey(doc.pipelineKey);
     withFormSyncSuspended(() => fillPipelineState(doc));
     renderPreviewTable();
     renderPipelineResultsTable();
@@ -1166,7 +1233,10 @@ output_records = rows`
         setVal('pipelineKeyInput', data.key);
       });
       const titleEl = document.getElementById('pipelineTitle');
-      if (titleEl) titleEl.textContent = pState.pipeline.name || t('pipe.draftOption');
+      if (titleEl) {
+        titleEl.textContent = pState.pipeline.name || t('pipe.draftOption');
+        titleEl.title = titleEl.textContent;
+      }
       applyPipelineSelection();
       renderPipelineFlowDiagram();
       renderPipelineResultsTable();
@@ -1326,9 +1396,13 @@ output_records = rows`
     }
     p.description = document.getElementById('pipelineDescInput')?.value || '';
     const titleEl = document.getElementById('pipelineTitle');
-    if (titleEl) titleEl.textContent = p.name || t('pipe.draftOption');
+    if (titleEl) {
+      // The empty state keeps its own heading; the blank draft behind it is not a pipeline the user opened.
+      titleEl.textContent = pState.emptyState ? t('pipe.emptyHeading') : (p.name || t('pipe.draftOption'));
+      titleEl.title = titleEl.textContent;
+    }
     const headDesc = document.getElementById('pipelineHeadDesc');
-    if (headDesc) headDesc.textContent = p.description || '';
+    if (headDesc) headDesc.textContent = pState.emptyState ? '' : (p.description || '');
     const profSel = document.getElementById('pipeProfileSelect');
     if (!isBranchedPipeline() && profSel && profSel.value) p.profileKey = profSel.value;
 
@@ -1522,6 +1596,7 @@ output_records = rows`
   }
 
   async function saveCurrentPipeline() {
+    if (pState.emptyState) return false;
     syncPipelineFromForm();
     const targetKey = pipelineSaveKey();
     pState.pipeline.id = targetKey.split('/').pop();
@@ -1571,14 +1646,15 @@ output_records = rows`
 
   async function deleteCurrentPipeline() {
     if (!pState.currentKey) {
-      createNewPipelineDraft();
+      // An unsaved draft: deleting it just discards it.
+      if (!pState.emptyState) enterPipelineEmptyState();
       return;
     }
     const key = pState.currentKey;
     openConfirmModal(t('common.delete'), t('pipe.deleteConfirm', { key }), async () => {
       const res = await api(`/api/pipelines/${encodeURIComponent(key)}`, { method: 'DELETE' });
       pState.pipelines = res.pipelines || [];
-      createNewPipelineDraft();
+      enterPipelineEmptyState();
       showToast(t('pipe.toastDeleted', { key }));
       notifyWindowsTaskCleanup(res);
     });
@@ -1749,6 +1825,7 @@ output_records = rows`
 
   /* The single Run button: the header's run-scope switch decides how far the run goes. */
   async function runFullPipeline() {
+    if (pState.emptyState) return;
     if (pState.runScope === 'input') {
       await runPipelinePreprocessOnly();
       return;
@@ -9708,7 +9785,7 @@ output_records = rows`
 
   function openPipelineAiModal() {
     syncPipelineFromForm();
-    const key = pState.currentKey || pState.pipeline.id || 'my-pipeline';
+    const key = pState.currentKey || (pState.emptyState ? '' : pState.pipeline.id) || 'my-pipeline';
     const profKey = pState.pipeline.profileKey || state?.selectedKey || '<profileKey>';
     const promptEl = document.getElementById('pipeAiPromptPre');
     if (promptEl) {
@@ -10052,7 +10129,7 @@ output_records = rows`
 
   window.chatPipelineBridge = {
     getContext() {
-      if (!pState.initialized) {
+      if (!pState.initialized || pState.emptyState) {
         return { pipelineKey: pState.currentKey || '', dirty: false, pipeline: null, selection: '' };
       }
       syncPipelineFromForm();
@@ -10089,6 +10166,8 @@ output_records = rows`
     },
     applyProposal(pipelineKey, proposedPipeline, isNew) {
       const { next, cleanKey } = pipelineFromProposal(pipelineKey, proposedPipeline);
+      // Applying a proposal opens it in the editor, so it must leave the "no pipeline open" state.
+      if (pState.emptyState) setPipelineEmpty(false);
       const editor = isCodeEditorModalOpen() ? pState.editorModal : null;
       const previous = editor?.actionPath ? getActionByPath(editor.actionPath) : null;
       withFormSyncSuspended(() => {

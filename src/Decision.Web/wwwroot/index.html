@@ -173,7 +173,7 @@
           </div>
         </details>
       </div>
-      <div id="sidebarResizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" data-i18n-aria-label="sidebar.resize" tabindex="0" aria-valuemin="200" aria-valuemax="480"></div>
+      <div id="sidebarResizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" data-i18n-aria-label="sidebar.resize" tabindex="0" aria-valuemin="220" aria-valuemax="480"></div>
     </aside>
 
     <!-- Main -->
@@ -643,6 +643,14 @@
           </div>
           <p id="pipelineHeadDesc" class="page-desc"></p>
         </header>
+
+        <div id="pipelineEmptyState" class="pipeline-empty hidden">
+          <p class="pipeline-empty-msg" data-i18n="pipe.emptyMessage">パイプラインを選ぶか、新しく作成してください</p>
+          <div class="pipeline-empty-actions">
+            <button id="pipelineEmptyNewBtn" class="btn btn-primary" type="button" onclick="newPipelineFromSidebar()" data-i18n="pipe.emptyNew">新規パイプライン</button>
+            <button id="pipelineEmptyAiBtn" class="btn btn-default" type="button" onclick="openPipelineAiModal()"><span class="btn-icon-slot" aria-hidden="true"></span><span data-i18n="pipe.emptyAi">AI で作る</span></button>
+          </div>
+        </div>
 
         <div class="pipeline-shell">
           <div id="pipeStudio" class="pipe-studio" data-view="canvas">

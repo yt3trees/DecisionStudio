@@ -924,7 +924,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <p>When profile results or pipeline settings appear on the right, drag the divider beside the flow to resize the pane. Each view remembers its own width. Double-click the divider to restore the default. With the divider focused, use the arrow keys to resize and Enter to reset.</p>
           <h3>Finding and editing linked profiles</h3>
           <p>Expand the arrow beside a pipeline to see profiles referenced by the main decision or branches and by nested post-actions. Search by profile name, select a child to edit it, then use the ← link above the title to return. For a Missing entry, check the saved profile key.</p>
-          <p>In Profiles, combine search with Used in pipelines or Unused in pipelines. The count includes each saved pipeline once, even if it references the profile several times. Unused profiles may still be called directly from the CLI or MCP. Before editing a shared profile, ask AI chat which pipelines the change would affect.</p>
+          <p>In Profiles, combine search with Used in pipelines or Unused in pipelines. The count includes each saved pipeline once, even if it references the profile several times. Unused profiles may still be called directly from the CLI or MCP. Before editing a shared profile, ask AI chat which pipelines the change would affect. The link icon on each profile row in the sidebar shows its usage; unused rows are dimmed, and hovering shows the full status and the referencing pipelines.</p>
         </div>
 
         <figure class="shot-figure">
@@ -939,7 +939,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
               <li>Switch between "Profiles" and "Pipelines" at the top. Both support nested folders (e.g. <code>Sample/engineering/pr-review</code>), with buttons at the top to create a folder, create a new item (Ctrl+N), and reload.</li>
               <li>Hover over a folder row to add an item or subfolder, rename, or delete. Hover over an item row to duplicate, move, or delete it.</li>
               <li>The "● 4" at the right is the number of unit tests. The dot color shows the last test result (green = PASS, yellow = has WARN, red = has FAIL).</li>
-              <li>Drag the right edge to resize the Sidebar (Ctrl+B toggles it). Open Settings at the bottom to change the theme (Auto / Light / Dark), language (EN / 日本語), or profiles storage folder.</li>
+              <li>Drag the right edge to resize the Sidebar (220-480px; double-click to reset to the default width; Ctrl+B toggles it). Open Settings at the bottom to change the theme (Auto / Light / Dark), language (EN / 日本語), or profiles storage folder.</li>
             </ul>
           </div>
           <div class="card">
@@ -964,7 +964,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <div class="card">
             <h4>[E] Result (and Try mode)</h4>
             <ul>
-              <li>The result column on the right stays visible in every mode. When the screen is narrow or the AI chat is open, the result moves below and a one-line summary (route and probability) appears under the modes instead; click it to jump to the details. Enter an input in Try mode and click "Run decision" (Ctrl+Enter). While running, elapsed time and "Evaluating" for each question are shown; stop with "Cancel" or Esc.</li>
+              <li>The result column on the right stays visible in every mode. When the screen is narrow or the AI chat is open, the result moves below and a one-line summary (route and probability) appears under the modes instead, only in Try mode; click it to jump to the details. The summary is not shown in Edit, Tests, History, or JSON. When you scroll down the page, the profile header collapses its description to save space. Enter an input in Try mode and click "Run decision" (Ctrl+Enter). While running, elapsed time and "Evaluating" for each question are shown; stop with "Cancel" or Esc.</li>
               <li>In Live mode, the UI uses a warning accent and lets you run repeated evaluations side by side to inspect variance.</li>
               <li>Review the selected route, confidence band, matching condition, and changes since the previous run. Input stays open or closed as you left it. Execution details and Raw JSON are available below the answers.</li>
               <li>Expand "Criteria &amp; distribution" on each question to see its criteria (whenTrue / whenFalse, options, levels) and the probability distribution.</li>
@@ -1708,7 +1708,7 @@ dotnet test DecisionStudio.slnx</pre>
           <h2>Pipelines and execution history</h2>
         </div>
 
-        <p>A pipeline is a batch workflow that keeps <strong>reusable decision rules (<code>profiles/**/*.decision.json</code>)</strong> separate from <strong>data ingestion, preprocessing, and follow-up actions (<code>pipelines/**/*.pipeline.json</code>)</strong>. Instead of being limited to one decision per file, you can expand folders, CSV/Excel rows, Markdown sections, or previous run results into records, evaluate them together, and wire route-specific actions. Switch to "Pipelines" at the top of the Sidebar to organize pipelines in nested folders (create, rename, move, delete).</p>
+        <p>A pipeline is a batch workflow that keeps <strong>reusable decision rules (<code>profiles/**/*.decision.json</code>)</strong> separate from <strong>data ingestion, preprocessing, and follow-up actions (<code>pipelines/**/*.pipeline.json</code>)</strong>. Instead of being limited to one decision per file, you can expand folders, CSV/Excel rows, Markdown sections, or previous run results into records, evaluate them together, and wire route-specific actions. Switch to "Pipelines" at the top of the Sidebar to organize pipelines in nested folders (create, rename, move, delete). Opening the pipeline screen without choosing a pipeline reopens the one you had open last (if it still exists). Otherwise the screen shows an empty state with <strong>New pipeline</strong> and <strong>Build with AI</strong> buttons; no unsaved draft is created. Deleting the open pipeline also returns to this empty state.</p>
 
         <h3>Pipeline overview (the 4-step workflow)</h3>
         <p>Every pipeline follows four steps. Pushing deterministic checks into Step 2 (preprocessing) and Step 2.5 (mechanical branching) keeps AI calls focused strictly on semantic judgement while reducing API cost and variance.</p>

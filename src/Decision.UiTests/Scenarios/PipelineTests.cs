@@ -132,6 +132,26 @@ public sealed class PipelineTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task OpeningThePipelineView_WithoutALastPipeline_ShowsTheEmptyState_NotADraft()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+
+        await Expect(s.Page.Locator("#pipelineEmptyState")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#pipelineWorkspace .pipeline-shell")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("#pipelineSaveBtn")).ToBeDisabledAsync();
+        await Expect(s.Page.Locator("#pipelineTree .tree-label:text-is('New Pipeline')")).ToHaveCountAsync(0);
+        Assert.True(await s.EvalAsync<bool>("window.kitPipeline.state.emptyState"));
+
+        await s.Page.Locator("#pipelineEmptyNewBtn").ClickAsync();
+        await Expect(s.Page.Locator("#pipelineEmptyState")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("#pipelineWorkspace .pipeline-shell")).ToBeVisibleAsync();
+        Assert.False(await s.EvalAsync<bool>("window.kitPipeline.state.emptyState"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task LeavingAnUnsavedPipeline_AsksFirst()
     {
         await using var s = await AppSession.StartAsync(fixture);
