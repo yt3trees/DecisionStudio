@@ -6079,3 +6079,16 @@ function confirmClearHistory() {
     if (isHistoryVisible()) await loadHistory();
   }, { okLabel: t('history.clear') });
 }
+
+/* Remote Desktop calm mode: the desktop host sets html.remote-session itself; this lets a browser (or a session the host
+   could not detect) opt in with ?remote=1 (remembered) or ?remote=0 (forget), or localStorage ds.remoteMode = '1'. */
+(function applyRemoteModeOverride() {
+  try {
+    const q = new URLSearchParams(location.search).get('remote');
+    if (q === '1') localStorage.setItem('ds.remoteMode', '1');
+    else if (q === '0') localStorage.removeItem('ds.remoteMode');
+    if (localStorage.getItem('ds.remoteMode') === '1') document.documentElement.classList.add('remote-session');
+  } catch { /* storage unavailable */ }
+  // The desktop host sets this flag before the page exists (<html> is not there yet), so the class is applied here.
+  if (window.__decisionRemoteSession) document.documentElement.classList.add('remote-session');
+})();

@@ -3966,6 +3966,7 @@ html.remote-session .flow-edge.is-traced,
 html.remote-session .kit-shimmer,
 html.remote-session .portable-bar.is-indeterminate > span { animation: none; }
 html.remote-session .tab-panel.active { animation: none; }
+html.remote-session .kit-bcard-progress i { animation: none; width: 100%; opacity: .5; }
 
 .pipe-pre-live { position: sticky; top: 0; z-index: 1; padding: 8px 12px; font-weight: 600; color: var(--accent-fg);
   background: var(--bg-subtle); border-bottom: 1px solid var(--border-default); font-variant-numeric: tabular-nums; }

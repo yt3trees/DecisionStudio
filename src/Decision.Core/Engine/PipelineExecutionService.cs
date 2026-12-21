@@ -458,6 +458,26 @@ public sealed partial class PipelineExecutionService
             return await PreprocessAsync(pipeline, inlineFiles, cancellationToken, mode);
         }
 
+        var pc = pipeline.Preprocess;
+        var inp = pipeline.Input;
+        var inputDesc = (inp?.SourceType ?? "folder") switch
+        {
+            "folder" => $"folder: {inp?.FolderPath} ({inp?.SearchPattern})",
+            "files" => $"files: {inp?.FilePaths.Count ?? 0}",
+            var s => s
+        };
+        await onProgress("step", new
+        {
+            stage = "preprocess",
+            state = "start",
+            engine = pc?.Enabled == true ? pc.Engine : null,
+            input = inputDesc,
+            scriptFile = pc?.ScriptFile,
+            scriptChars = pc?.Script?.Length ?? 0,
+            timeoutSec = pc?.Enabled == true ? pc.TimeoutSec : 0,
+            inlineFiles = inlineFiles?.Count ?? 0,
+            mode
+        });
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var clock = Stopwatch.StartNew();
         var timeoutSec = pipeline.Preprocess?.Enabled == true ? pipeline.Preprocess.TimeoutSec : 0;
@@ -498,7 +518,9 @@ public sealed partial class PipelineExecutionService
         };
         try
         {
-            return await PreprocessAsync(pipeline, inlineFiles, cancellationToken, mode);
+            var pre = await PreprocessAsync(pipeline, inlineFiles, cancellationToken, mode);
+            try { await onProgress("step", new { stage = "preprocess", state = pre.Success ? "done" : "failed", count = pre.Records?.Count ?? 0, columns = pre.Columns.Take(12).ToList(), columnCount = pre.Columns.Count, filteredOut = pre.FilteredOutCount, skipped = pre.SkippedCount, error = pre.Success ? null : pre.ErrorMessage, elapsedMs = clock.ElapsedMilliseconds }); } catch { /* client gone */ }
+            return pre;
         }
         finally
         {
@@ -789,6 +811,7 @@ public sealed partial class PipelineExecutionService
 
         if (request.AutoRunPostActions && pipeline.PostActions is { Count: > 0 })
         {
+            if (onProgress is not null) await onProgress("step", new { stage = "post", state = "start", count = pipeline.PostActions.Count });
             var approvedSet = new HashSet<string>(request.ApprovedActionIds ?? [], StringComparer.OrdinalIgnoreCase);
             var visitedProfiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { profileKey };
 
@@ -1293,6 +1316,7 @@ public sealed partial class PipelineExecutionService
 
         if (request.AutoRunPostActions)
         {
+            if (onProgress is not null) await onProgress("step", new { stage = "post", state = "start", count = enabledBranches.Sum(b => b.PostActions?.Count ?? 0) + (pipeline.PostActions?.Count ?? 0) });
             var approvedSet = new HashSet<string>(request.ApprovedActionIds ?? [], StringComparer.OrdinalIgnoreCase);
 
             foreach (var branch in enabledBranches)

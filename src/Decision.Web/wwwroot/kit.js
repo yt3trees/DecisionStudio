@@ -106,6 +106,21 @@
     'kit.run.done': 'Done · {n} records in {s}',
     'kit.pre.running': 'Preprocessing… {s} elapsed (limit {limit})',
     'kit.pre.noOutput': 'No script output yet. Lines the script prints (Write-Host, print) show up here as it runs.',
+    'kit.step.preprocess.start': '▶ Preprocess script started',
+    'kit.step.preprocess.done': '✔ Preprocess finished: {n} record(s) · {s}',
+    'kit.step.preprocess.failed': '✖ Preprocess failed · {s}',
+    'kit.step.decision.start': '▶ Decision started: {n} record(s)',
+    'kit.step.post.start': '▶ Post-actions started ({n})',
+    'kit.step.gate.start': '▶ Reading input (preprocess script) before the estimate',
+    'kit.step.in.engine': 'script engine: {v}',
+    'kit.step.in.input': 'input: {v}',
+    'kit.step.in.scriptFile': 'script file: {v}',
+    'kit.step.in.scriptChars': 'inline script: {n} chars',
+    'kit.step.in.inline': 'attached files: {n}',
+    'kit.step.in.modeTimeout': 'mode: {mode} · time limit: {limit}',
+    'kit.step.out.fields': 'output fields ({n}): {v}',
+    'kit.step.out.filtered': 'filtered out: {f} · skipped: {s}',
+    'kit.step.out.error': 'error: {v}',
     'kit.run.streaming': 'Running',
     'kit.lane.queued': 'Queued',
     'kit.lane.working': 'Working',
@@ -242,6 +257,21 @@
     'kit.run.done': '完了 · {n} 件 · {s}',
     'kit.pre.running': '前処理を実行中 · 経過 {s} / 上限 {limit}',
     'kit.pre.noOutput': 'スクリプトの出力はまだありません。Write-Host や print で出した行が、実行中にここへ表示されます。',
+    'kit.step.preprocess.start': '▶ 前処理スクリプトを開始しました',
+    'kit.step.preprocess.done': '✔ 前処理が完了しました: {n} 件 · {s}',
+    'kit.step.preprocess.failed': '✖ 前処理が失敗しました · {s}',
+    'kit.step.decision.start': '▶ 判定を開始しました: {n} 件',
+    'kit.step.post.start': '▶ 後続処理を開始しました ({n} 件)',
+    'kit.step.gate.start': '▶ 見積もりのため入力(前処理スクリプト)の読み込みを開始しました',
+    'kit.step.in.engine': 'スクリプトエンジン: {v}',
+    'kit.step.in.input': '入力: {v}',
+    'kit.step.in.scriptFile': 'スクリプトファイル: {v}',
+    'kit.step.in.scriptChars': 'インラインスクリプト: {n} 文字',
+    'kit.step.in.inline': '添付ファイル: {n} 件',
+    'kit.step.in.modeTimeout': 'モード: {mode} · 制限時間: {limit}',
+    'kit.step.out.fields': '出力項目 ({n}): {v}',
+    'kit.step.out.filtered': '除外: {f} 件 · スキップ: {s} 件',
+    'kit.step.out.error': 'エラー: {v}',
     'kit.run.streaming': '実行中',
     'kit.lane.queued': '待機',
     'kit.lane.working': '判定中',
@@ -1182,6 +1212,27 @@
     });
   }
 
+  /* What the step was given and what it produced: the lines under a step's start / finish row. */
+  function stepDetails(d) {
+    const out = [];
+    if (d.stage !== 'preprocess') return out;
+    if (d.state === 'start') {
+      out.push(t('kit.step.in.engine', { v: d.engine || '-' }));
+      if (d.input) out.push(t('kit.step.in.input', { v: d.input }));
+      if (d.scriptFile) out.push(t('kit.step.in.scriptFile', { v: d.scriptFile }));
+      else if (d.scriptChars) out.push(t('kit.step.in.scriptChars', { n: d.scriptChars }));
+      if (d.inlineFiles) out.push(t('kit.step.in.inline', { n: d.inlineFiles }));
+      out.push(t('kit.step.in.modeTimeout', { mode: d.mode || '-', limit: d.timeoutSec ? fmtDuration(d.timeoutSec * 1000) : '-' }));
+    } else {
+      if (d.error) out.push(t('kit.step.out.error', { v: d.error }));
+      if (d.columnCount) out.push(t('kit.step.out.fields', { n: d.columnCount, v: (d.columns || []).join(', ') + (d.columnCount > (d.columns || []).length ? ', …' : '') }));
+      if (d.filteredOut || d.skipped) out.push(t('kit.step.out.filtered', { f: d.filteredOut || 0, s: d.skipped || 0 }));
+    }
+    return out;
+  }
+
+  const stepLine = text => `[${new Date().toTimeString().slice(0, 8)}] ${text}`;
+
   async function runPipelineStream(body, signal) {
     const res = await fetch('/api/pipelines/run-stream', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal
@@ -1216,7 +1267,15 @@
         if (pre.lines.length > 2000) pre.lines.splice(0, pre.lines.length - 2000);
         if (!pre.shown) { pre.shown = true; P().switchPipelineSubTab('logs'); }
         renderPreprocessLive(pre);
+      } else if (ev.type === 'step') {
+        const key = `kit.step.${d.stage}.${d.state}`;
+        pre.lines.push(stepLine(t(key, { n: d.count ?? 0, s: fmtDuration(d.elapsedMs || 0) })));
+        for (const l of stepDetails(d)) pre.lines.push('    ' + l);
+        if (d.stage === 'preprocess' && !pre.shown) { pre.shown = true; P().switchPipelineSubTab('logs'); }
+        renderPreprocessLive(pre);
       } else if (ev.type === 'start') {
+        pre.lines.push(stepLine(t('kit.step.decision.start', { n: d.totalRecords })));
+        renderPreprocessLive(pre);
         Object.assign(run, { active: true, total: d.totalRecords, order: d.records || [], working: new Set(), startedAt: performance.now(), endedAt: 0, done: 0 });
         ps.runResult = {
           runId: d.runId, mode: d.mode, threshold: d.threshold, columns: d.columns || [], questionColumns: d.questionColumns || [],
@@ -1298,7 +1357,7 @@
     const head = t('kit.pre.running', { s: mmss(pre.elapsedMs || 0), limit: pre.timeoutSec ? mmss(pre.timeoutSec * 1000) : '-' });
     list.innerHTML = `<div class="pipe-pre-live" role="status" aria-live="polite">${esc(head)}</div>`
       + (pre.lines.length
-        ? pre.lines.map(l => `<div class="pipe-log-row${l.startsWith('[stderr]') ? ' pipe-log-warn' : ''}"><span class="muted">preprocess</span><span>${esc(l)}</span></div>`).join('')
+        ? pre.lines.map(l => `<div class="pipe-log-row${l.startsWith('[stderr]') ? ' pipe-log-warn' : ''}" style="grid-template-columns:84px 1fr"><span class="muted">preprocess</span><span>${esc(l)}</span></div>`).join('')
         : `<div class="muted small" style="padding:8px 12px;">${esc(t('kit.pre.noOutput'))}</div>`);
     const count = $('pipeLogCount');
     if (count) count.textContent = String(pre.lines.length);
@@ -1318,11 +1377,22 @@
     if (!records || needFreshBranchPreview) {
       try {
         const fingerprint = P().previewFingerprint?.();
-        const res = await api('/api/pipelines/preprocess', {
-          method: 'POST',
-          signal,
-          body: JSON.stringify({ pipeline: ps.pipeline, inlineFiles: ps.inlineFiles.length ? ps.inlineFiles : null })
-        });
+        // This read runs the preprocess script (e.g. az / aws CLI) and can take minutes: show the elapsed time instead of a silent spinner.
+        const t0 = performance.now();
+        const live = { lines: [stepLine(t('kit.step.gate.start'))], elapsedMs: 0, timeoutSec: ps.pipeline?.preprocess?.timeoutSec || 0 };
+        P().switchPipelineSubTab('logs');
+        renderPreprocessLive(live);
+        const timer = setInterval(() => { live.elapsedMs = performance.now() - t0; renderPreprocessLive(live); }, 1000);
+        let res;
+        try {
+          res = await api('/api/pipelines/preprocess', {
+            method: 'POST',
+            signal,
+            body: JSON.stringify({ pipeline: ps.pipeline, inlineFiles: ps.inlineFiles.length ? ps.inlineFiles : null })
+          });
+        } finally {
+          clearInterval(timer);
+        }
         if (!res.success) return true; // let the run report the input error
         ps.previewResult = res;
         ps.previewFingerprint = fingerprint;

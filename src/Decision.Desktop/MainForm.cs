@@ -135,7 +135,8 @@ internal sealed class MainForm : Form
         // The page calms its animations while this class is set (styles.css: html.remote-session).
         await core.AddScriptToExecuteOnDocumentCreatedAsync(
             "window.__decisionRemoteSession=" + (SystemInformation.TerminalServerSession ? "true" : "false") + ";" +
-            "if(window.__decisionRemoteSession)document.documentElement.classList.add('remote-session');");
+            "if(window.__decisionRemoteSession){var f=function(){document.documentElement&&document.documentElement.classList.add('remote-session')};" +
+            "if(document.documentElement)f();else document.addEventListener('DOMContentLoaded',f);}");
         Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
 
         if (_savedState is { Zoom: > 0.4 and < 3 } saved)
