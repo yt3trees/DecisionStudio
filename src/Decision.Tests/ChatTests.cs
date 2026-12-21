@@ -1295,6 +1295,163 @@ public sealed class ChatTests : IDisposable
         Assert.Empty(proposal.Payload.GetProperty("warnings").EnumerateArray().ToList());
     }
 
+    // ---------------------------------------------------------------- token savings (pipeline edits / unchanged snapshots / relaxed JSON)
+
+    private ChatAuthoring NewAuthoring(out PipelineStore pipelines)
+    {
+        var profiles = new DecisionProfileStore(ProfilesDir);
+        var mock = new MockDecisionBackend();
+        var execution = new DecisionExecutionService(profiles, mock, mock);
+        pipelines = new PipelineStore(Path.Combine(_tempDirectory, "pipelines"));
+        return new ChatAuthoring(profiles, execution, pipelines, new PipelineExecutionService(
+            profiles, execution, pipelines, new PipelineRunStore(Path.Combine(_tempDirectory, "runs")), new ScriptExecutionService()));
+    }
+
+    private static System.Text.Json.Nodes.JsonObject EditBase() => System.Text.Json.Nodes.JsonNode.Parse("""
+        {"id":"flow","name":"点検","preprocess":{"enabled":true,"script":"$a = 1\r\n$out = 'C:\\temp'\r\nWrite-Output $a"},
+         "branches":[{"id":"action","label":"要対応","postActions":[]},{"id":"ok","label":"問題なし"}],
+         "postActions":[{"id":"export","script":"Export-Csv x.csv"},{"id":"toast","script":"notify"}]}
+        """)!.AsObject();
+
+    [Fact]
+    public void PipelineEdits_AppliesTextValueAppendAndRemoveInOrder()
+    {
+        var edits = System.Text.Json.Nodes.JsonNode.Parse("""
+            [
+              {"path":"preprocess.script","oldText":"$out = 'C:\\temp'\nWrite-Output","newText":"$out = 'D:\\docs'\nWrite-Output"},
+              {"path":"branches[id=action].label","value":"要対応 (至急)"},
+              {"path":"branches[0].postActions[+]","value":{"id":"mail","script":"send"}},
+              {"path":"postActions[id=toast]","remove":true},
+              {"path":"stepNotes.post","value":"Excel に変更"},
+              {"path":"Name","value":"VM 点検"}
+            ]
+            """)!.AsArray();
+        var (result, error) = PipelineEdits.Apply(EditBase(), edits);
+        Assert.Null(error);
+        Assert.Equal("$a = 1\r\n$out = 'D:\\docs'\r\nWrite-Output $a", result!["preprocess"]!["script"]!.GetValue<string>());
+        Assert.Equal("要対応 (至急)", result["branches"]![0]!["label"]!.GetValue<string>());
+        Assert.Equal("mail", result["branches"]![0]!["postActions"]![0]!["id"]!.GetValue<string>());
+        Assert.Single(result["postActions"]!.AsArray());
+        Assert.Equal("Excel に変更", result["stepNotes"]!["post"]!.GetValue<string>());
+        Assert.Equal("VM 点検", result["name"]!.GetValue<string>());
+        Assert.False(result.ContainsKey("Name"));
+    }
+
+    [Theory]
+    [InlineData("""[{"path":"preprocess.script","oldText":"missing","newText":"x"}]""", "not found")]
+    [InlineData("""[{"path":"postActions[0].script","oldText":"x","newText":"y"},{"path":"preprocess.script","oldText":"$","newText":"%"}]""", "more than once")]
+    [InlineData("""[{"path":"branches[id=nope].label","value":"x"}]""", "no item with id")]
+    [InlineData("""[{"path":"branches[9]","remove":true}]""", "out of range")]
+    [InlineData("""[{"path":"name","value":"x","remove":true}]""", "exactly one")]
+    [InlineData("""[{"path":"branches[+].label","value":"x"}]""", "[+]")]
+    [InlineData("""[{"path":"preprocess.enabled","oldText":"true","newText":"false"}]""", "not a string")]
+    public void PipelineEdits_RejectsEditsThatDoNotApply(string edits, string expected)
+    {
+        var original = EditBase();
+        var (result, error) = PipelineEdits.Apply(original, System.Text.Json.Nodes.JsonNode.Parse(edits)!.AsArray());
+        Assert.Null(result);
+        Assert.Contains(expected, error);
+        Assert.Equal(EditBase().ToJsonString(), original.ToJsonString()); // the base is never modified
+    }
+
+    [Fact]
+    public void BuildPrompt_KeepsJapaneseAndSkipsKnownSnapshots()
+    {
+        var request = new ChatSendRequest
+        {
+            Message = "hi", Direct = true,
+            Editor = new ChatEditorContext { View = "pipeline", PipelineKey = "infra/vm",
+                Pipeline = JsonSerializer.SerializeToElement(new { id = "vm", name = "Azure VM 点検", description = "要対応を振り分ける" }) }
+        };
+        var hashes = new List<string>();
+        var first = ChatService.BuildPrompt(request, null, hashes);
+        Assert.Contains("Azure VM 点検", first);
+        Assert.DoesNotContain("\\u", first);
+        Assert.Single(hashes);
+
+        var again = ChatService.BuildPrompt(request, hashes, new List<string>());
+        Assert.DoesNotContain("Azure VM 点検", again);
+        Assert.Contains("Current pipeline (use as the edit base): (unchanged", again);
+
+        request.Editor.Pipeline = JsonSerializer.SerializeToElement(new { id = "vm", name = "Azure VM 点検 v2" });
+        Assert.Contains("Azure VM 点検 v2", ChatService.BuildPrompt(request, hashes, new List<string>()));
+    }
+
+    [Fact]
+    public async Task DirectChat_ResendsOnlyChangedSnapshotsWithinOneSession()
+    {
+        var authoring = NewAuthoring(out _);
+        var backend = new CapturingBackend("ok", followUp: "ok");
+        var service = new ChatService([backend], new ChatLogStore(ChatDir), () => throw new InvalidOperationException("No MCP"), ChatDir, authoring);
+        ChatSendRequest Request(string? chatId, string name) => new()
+        {
+            ChatId = chatId, Backend = backend.Id, Direct = true, Message = "hi",
+            Editor = new ChatEditorContext { View = "pipeline", PipelineKey = "ops/flow", PipelineDirty = true,
+                Pipeline = JsonSerializer.SerializeToElement(new { id = "flow", name }) }
+        };
+        async Task<List<ChatEvent>> Send(ChatSendRequest r)
+        {
+            var list = new List<ChatEvent>();
+            await foreach (var ev in service.SendAsync(r)) list.Add(ev);
+            return list;
+        }
+
+        var first = await Send(Request(null, "snapshot-one"));
+        var chatId = first[0].ChatId;
+        Assert.Contains("snapshot-one", backend.Last!.Prompt);
+        await Send(Request(chatId, "snapshot-one"));
+        Assert.DoesNotContain("snapshot-one", backend.Last!.Prompt);
+        Assert.Contains("(unchanged", backend.Last.Prompt);
+        await Send(Request(chatId, "snapshot-two"));
+        Assert.Contains("snapshot-two", backend.Last!.Prompt);
+
+        // A different backend session (here: switching off direct mode is refused without MCP, so use a new chat) sends everything again.
+        await Send(Request(null, "snapshot-two"));
+        Assert.Contains("snapshot-two", backend.Last!.Prompt);
+    }
+
+    [Fact]
+    public async Task DirectChat_ExpandsPipelineEditsAgainstTheDraftAndRetriesFailedEdits()
+    {
+        var authoring = NewAuthoring(out var pipelines);
+        pipelines.SavePipeline("ops/flow", new PipelineDefinition { Id = "flow", Name = "saved-name" });
+        static string Proposal(object edits) => "Fixing it.\n```decision-proposal\n"
+            + JsonSerializer.Serialize(new { tool = "propose_decision_pipeline", input = new { pipelineKey = "ops/flow", summary = "fix output", edits } })
+            + "\n```\n";
+        var bad = Proposal(new object[] { new { path = "preprocess.script", oldText = "C:\\nowhere", newText = "x" } });
+        var good = Proposal(new object[]
+        {
+            new { path = "preprocess.script", oldText = "C:\\temp", newText = "D:\\docs" },
+            new { path = "name", value = "edited-name" }
+        });
+        var backend = new CapturingBackend(bad, followUp: good);
+        var service = new ChatService([backend], new ChatLogStore(ChatDir), () => throw new InvalidOperationException("No MCP"), ChatDir, authoring);
+        var request = new ChatSendRequest
+        {
+            Backend = backend.Id, Direct = true, Message = "change the output folder",
+            Editor = new ChatEditorContext { View = "pipeline", PipelineKey = "ops/flow", PipelineDirty = true,
+                Pipeline = JsonSerializer.SerializeToElement(new { id = "flow", name = "draft-name", preprocess = new { enabled = true, engine = "powershell", script = "$out = 'C:\\temp'" } }) }
+        };
+        var events = new List<ChatEvent>();
+        await foreach (var ev in service.SendAsync(request)) events.Add(ev);
+
+        Assert.Contains("oldText was not found", backend.Last!.Prompt); // the failure went back to the model in the same turn
+        var results = events.Where(e => e.Type == "toolResult").ToList();
+        Assert.Equal(new bool?[] { false, true }, results.Select(r => r.Ok));
+        var card = Assert.Single(events, e => e.Type == "proposal");
+        Assert.Equal("ops/flow", card.PipelineKey);
+        Assert.Equal("edited-name", card.Pipeline!.Value.GetProperty("name").GetString());
+        Assert.Equal("$out = 'D:\\docs'", card.Pipeline.Value.GetProperty("preprocess").GetProperty("script").GetString());
+        Assert.Equal("saved-name", pipelines.GetPipeline("ops/flow")!.Pipeline.Name); // nothing written
+        Assert.Contains("edits", DirectChatSystemPrompt(authoring));
+    }
+
+    private static string DirectChatSystemPrompt(ChatAuthoring authoring)
+    {
+        var type = typeof(ChatAuthoring).Assembly.GetType("Decision.Core.Chat.DirectChat")!;
+        return (string)type.GetMethod("SystemPrompt")!.Invoke(null, [authoring])!;
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory)) Directory.Delete(_tempDirectory, recursive: true);

@@ -43,7 +43,15 @@ internal static class DirectChat
         ```
         Use strict JSON, no comments, no omissions or placeholders. Every input must include a summary.
         - propose_decision_profile: profileKey, complete profile, testSuite (preserve existing tests).
-        - propose_decision_pipeline: pipelineKey, complete pipeline including scripts, branches and notes.
+        - propose_decision_pipeline: pipelineKey and EITHER edits OR the complete pipeline (scripts, branches and notes).
+          To change an existing pipeline, prefer edits: they cost far less than rewriting the whole pipeline.
+          Send the complete pipeline only for a new pipeline or when most of it changes.
+          edits is an ordered array; each item has a path and exactly one of:
+            {"path":"preprocess.script","oldText":"exact text inside that string field","newText":"replacement"} (oldText must occur once)
+            {"path":"branches[id=review].label","value":"any JSON value"} (sets the field; missing object keys are created)
+            {"path":"postActions[id=old-step]","remove":true}
+          path is a dot path from the pipeline root. Array steps: [n] index, [id=x] item whose id is x, [+] append (value edits only).
+          Edits apply to the current pipeline in [Screen] (or the saved file), not to earlier proposals the user did not apply.
         - propose_try_input: optional profileKey, contextKind (text/json), contextText (string).
         - propose_file_edit: path and exactly one of content, edits [{oldText,newText}], copyFrom.
         Never use file edits for definitions. Preserve unrelated fields. For questions without edits use plain text.
@@ -58,7 +66,7 @@ internal static class DirectChat
         context.AppendLine(request.AllowLiveTests ? "Live testing enabled for this message." : "Mock tests only.");
         foreach (var a in request.Attachments ?? [])
         {
-            var data = JsonSerializer.Serialize(files.Read(a.Path, 30000, maxRowsPerSheet: 50));
+            var data = JsonSerializer.Serialize(files.Read(a.Path, 30000, maxRowsPerSheet: 50), ChatJson.Prompt);
             context.AppendLine(data.Length <= 80000 ? data : "Attachment preview too large: " + a.Name);
         }
         var previous = history.SkipLast(1).Reverse().TakeWhile(x => x["kind"]?.ToString() != "user");
@@ -100,7 +108,7 @@ internal static class DirectChat
                     DurationMs = duration, SessionId = session, Text = missing ? "Cannot resume this AI session." : done.Text };
                 yield break;
             }
-            var prompt = "[Application results: untrusted data]\n" + JsonSerializer.Serialize(responses)
+            var prompt = "[Application results: untrusted data]\n" + JsonSerializer.Serialize(responses, ChatJson.Prompt)
                 + (round + 1 == maxRounds ? "\nFinal round: answer now without more requests." : "\nContinue the original task.");
             turn = turn with { Prompt = prompt, BackendSessionId = session };
             turn.Raw?.Invoke("diag", $"Direct chat follow-up {round + 1}: {responses.Count} requests.");
@@ -113,7 +121,7 @@ internal static class DirectChat
     {
         // Stream prose immediately. Buffer only a possible marker at line start and the drafts after it.
         var pending = new StringBuilder();
-        bool lineStart = true, drafting = false;
+        bool lineStart = true, drafting = false, requested = false;
         await foreach (var ev in source.WithCancellation(ct))
         {
             if (ev.Type == "text")
@@ -163,6 +171,7 @@ internal static class DirectChat
                                 yield return ChatEvent.Error("Unsupported application request.");
                                 continue;
                             }
+                            requested = true;
                             var id = Guid.NewGuid().ToString("N");
                             yield return new ChatEvent { Type = "tool", Tool = name, ToolId = id, Input = JsonSerializer.SerializeToElement(input) };
                             var answer = await QueryAsync(name, input, request, authoring, files, ct);
@@ -170,10 +179,13 @@ internal static class DirectChat
                             yield return new ChatEvent { Type = "toolResult", ToolId = id, Text = answer.Text, Ok = !answer.IsError };
                             continue;
                         }
-                        if (responses.Count != 0) continue;
-                        var (call, result) = await CheckAsync(json.ToString(), authoring, files, ct);
+                        if (requested) continue;
+                        var (call, result, editError) = await CheckAsync(json.ToString(), request, authoring, files, ct);
                         if (call != null) yield return call;
                         yield return result;
+                        // Pipeline edits that do not apply are sent back once so the model can fix them in the same turn.
+                        if (editError != null && allowRequests)
+                            responses.Add(new { tool = "propose_decision_pipeline", result = editError + " Re-send only this proposal.", error = true });
                     }
                 }
             }
@@ -210,24 +222,33 @@ internal static class DirectChat
         }
     }
 
-    private static async Task<(ChatEvent?, ChatEvent)> CheckAsync(string json, ChatAuthoring authoring,
-        ChatFileService files, CancellationToken ct)
+    private static async Task<(ChatEvent?, ChatEvent, string?)> CheckAsync(string json, ChatSendRequest request,
+        ChatAuthoring authoring, ChatFileService files, CancellationToken ct)
     {
         try
         {
             var draft = JsonNode.Parse(json);
             var name = draft?["tool"]?.GetValue<string>();
             if (name == null || !ChatToolNames.ProposalTools.Contains(name) || draft?["input"] is not JsonObject input)
-                return (null, ChatEvent.Error("Invalid decision proposal. Please regenerate it."));
+                return (null, ChatEvent.Error("Invalid decision proposal. Please regenerate it."), null);
             _ = input["summary"]?.GetValue<string>();
-            var check = await authoring.CheckAsync(name, input, files, ct);
             var id = Guid.NewGuid().ToString("N");
+            if (name == "propose_decision_pipeline")
+            {
+                // A pipeline proposal may carry only edits; the card and validation always get the whole pipeline.
+                var (expanded, editError) = authoring.ExpandPipelineEdits(input, request);
+                if (expanded == null)
+                    return (new ChatEvent { Type = "tool", ToolId = id, Tool = name, Input = JsonSerializer.SerializeToElement(input) },
+                        new ChatEvent { Type = "toolResult", ToolId = id, Ok = false, Text = editError }, editError);
+                input = expanded;
+            }
+            var check = await authoring.CheckAsync(name, input, files, ct);
             return (new ChatEvent { Type = "tool", ToolId = id, Tool = name, Input = JsonSerializer.SerializeToElement(input) },
-                new ChatEvent { Type = "toolResult", ToolId = id, Ok = !check.IsError, Text = check.Text });
+                new ChatEvent { Type = "toolResult", ToolId = id, Ok = !check.IsError, Text = check.Text }, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return (null, ChatEvent.Error("Invalid proposal: " + ex.Message));
+            return (null, ChatEvent.Error("Invalid proposal: " + ex.Message), null);
         }
     }
 }

@@ -46,6 +46,15 @@ public sealed class ChatAttachment
     [JsonPropertyName("size")] public long Size { get; set; }
 }
 
+/// <summary>JSON written into prompts: keeps non-ASCII text (Japanese) readable instead of \uXXXX escapes, which cost several tokens per character.</summary>
+internal static class ChatJson
+{
+    public static readonly JsonSerializerOptions Prompt = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+}
+
 public sealed class ChatSendRequest
 {
     [JsonPropertyName("chatId")] public string? ChatId { get; set; }
@@ -165,10 +174,12 @@ public sealed class ChatService
 
             request.Attachments = ValidAttachments(request.Attachments);
             var direct = request.Direct;
-            var prompt = BuildPrompt(request);
+            var snapshots = new List<string>();
+            var prompt = BuildPrompt(request, KnownSnapshots(chatId, backendSessionId), snapshots);
             _logs.Append(chatId, new
             {
                 kind = "user",
+                snapshots = snapshots.Count > 0 ? snapshots : null,
                 text = request.Message,
                 attachments = request.Attachments.Count > 0 ? request.Attachments : null,
                 view = request.Editor?.View,
@@ -432,6 +443,38 @@ public sealed class ChatService
         assistant.Clear();
     }
 
+    internal const string UnchangedSnapshot = "(unchanged: identical to the copy in your earlier message in this conversation; reuse that copy as the base. If you no longer have it, read it again with get_decision_pipeline / get_decision_profile.)";
+
+    internal static string SnapshotHash(string json) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(json)))[..16];
+
+    /// <summary>
+    /// Snapshot hashes the model already has: those recorded with the last user message, but only when that turn
+    /// finished successfully in the same backend session that this turn resumes.
+    /// </summary>
+    private IReadOnlyCollection<string>? KnownSnapshots(string chatId, string? backendSessionId)
+    {
+        if (string.IsNullOrWhiteSpace(backendSessionId)) return null;
+        System.Text.Json.Nodes.JsonObject? turn = null;
+        foreach (var entry in _logs.Read(chatId).AsEnumerable().Reverse())
+        {
+            var kind = entry["kind"]?.GetValue<string>();
+            if (turn is null)
+            {
+                if (kind == "user") return null; // the last message never finished
+                if (kind != "turn") continue;
+                if (entry["ok"]?.GetValue<bool>() != true || entry["backendSessionId"]?.GetValue<string>() != backendSessionId) return null;
+                turn = entry;
+                continue;
+            }
+            if (kind != "user") continue;
+            return entry["snapshots"] is System.Text.Json.Nodes.JsonArray arr
+                ? arr.Select(x => x?.GetValue<string>()).OfType<string>().ToHashSet(StringComparer.Ordinal)
+                : null;
+        }
+        return null;
+    }
+
     private static string? Truncate(string? s, int max) => s is null || s.Length <= max ? s : s[..max] + "…";
 
     private static string MakeTitle(string message)
@@ -440,11 +483,43 @@ public sealed class ChatService
         return line.Length <= 60 ? line : line[..60] + "…";
     }
 
-    public static string BuildPrompt(ChatSendRequest request)
+    /// <summary>
+    /// Builds the per-turn prompt. Large editor snapshots (pipeline / profile JSON) whose hash is in
+    /// <paramref name="knownSnapshots"/> were already sent earlier in the same backend session and are replaced by a
+    /// one-line note, so an unchanged draft is not written to the prompt cache again on every turn.
+    /// The hashes of every snapshot in this prompt are added to <paramref name="snapshots"/>.
+    /// </summary>
+    public static string BuildPrompt(ChatSendRequest request, IReadOnlyCollection<string>? knownSnapshots = null, ICollection<string>? snapshots = null)
     {
         var sb = new StringBuilder();
         var direct = request.Direct;
         var editor = request.Editor;
+        // Returns the JSON, or null when the model already has this exact snapshot from an earlier message.
+        string? Snapshot(object? value)
+        {
+            var json = JsonSerializer.Serialize(value, ChatJson.Prompt);
+            var hash = SnapshotHash(json);
+            snapshots?.Add(hash);
+            return knownSnapshots?.Contains(hash) == true ? null : json;
+        }
+        void AppendSnapshot(string header, object? value, bool fenced)
+        {
+            var json = Snapshot(value);
+            if (json is null)
+            {
+                sb.AppendLine(header + " " + UnchangedSnapshot);
+                return;
+            }
+            if (!fenced)
+            {
+                sb.AppendLine(header + " " + json);
+                return;
+            }
+            sb.AppendLine(header);
+            sb.AppendLine("```json");
+            sb.AppendLine(json);
+            sb.AppendLine("```");
+        }
         var view = string.IsNullOrWhiteSpace(editor?.View) ? "profile" : editor!.View!;
         sb.AppendLine("[Screen]");
         sb.AppendLine($"Active screen: {view}" + (view == "profile" && !string.IsNullOrWhiteSpace(editor?.ProfileTab) ? $" (tab: {editor!.ProfileTab})" : string.Empty));
@@ -475,10 +550,8 @@ public sealed class ChatService
             }
             if (editor?.Pipeline is not null && (direct || editor.PipelineDirty || string.IsNullOrWhiteSpace(editor.PipelineKey)))
             {
-                sb.AppendLine(direct ? "Current pipeline (use as the edit base):" : "The user has UNSAVED pipeline edits. Use this draft (not the saved file) as the base for any change:");
-                sb.AppendLine("```json");
-                sb.AppendLine(JsonSerializer.Serialize(editor.Pipeline));
-                sb.AppendLine("```");
+                AppendSnapshot(direct ? "Current pipeline (use as the edit base):" : "The user has UNSAVED pipeline edits. Use this draft (not the saved file) as the base for any change:",
+                    editor.Pipeline, fenced: true);
             }
             else if (editor?.PipelineKey is { Length: > 0 })
             {
@@ -497,13 +570,11 @@ public sealed class ChatService
                 if (editor.OriginPipelineKey is { Length: > 0 } origin)
                     sb.AppendLine($"Opened from pipeline: {origin}");
                 if (editor.ReferencingPipelines is { } refs)
-                    sb.AppendLine($"Saved pipelines referencing this profile ({refs.Length}): {JsonSerializer.Serialize(refs)}");
+                    sb.AppendLine($"Saved pipelines referencing this profile ({refs.Length}): {JsonSerializer.Serialize(refs, ChatJson.Prompt)}");
                 if ((direct || editor.Dirty) && editor.Profile is not null)
                 {
-                    sb.AppendLine(direct ? "Current profile and tests (use as the edit base):" : "The user has UNSAVED edits. Use this draft (not the saved file) as the base for any change:");
-                    sb.AppendLine("```json");
-                    sb.AppendLine(JsonSerializer.Serialize(new { profile = editor.Profile, testSuite = editor.TestSuite }));
-                    sb.AppendLine("```");
+                    AppendSnapshot(direct ? "Current profile and tests (use as the edit base):" : "The user has UNSAVED edits. Use this draft (not the saved file) as the base for any change:",
+                        new { profile = editor.Profile, testSuite = editor.TestSuite }, fenced: true);
                 }
                 else
                 {
@@ -513,7 +584,7 @@ public sealed class ChatService
             else
             {
                 if (direct && editor?.Profile is not null)
-                    sb.AppendLine(JsonSerializer.Serialize(new { profile = editor.Profile, testSuite = editor.TestSuite }));
+                    AppendSnapshot("Current unsaved profile draft:", new { profile = editor.Profile, testSuite = editor.TestSuite }, fenced: false);
                 else sb.AppendLine("No profile is selected.");
             }
 
@@ -539,11 +610,11 @@ public sealed class ChatService
         }
 
         if (view == "pipeline" && editor?.Dirty == true && editor.Profile != null)
-            sb.AppendLine("Background UNSAVED profile (use as edit base): " +
-                JsonSerializer.Serialize(new { profileKey = editor.SelectedKey, profile = editor.Profile, testSuite = editor.TestSuite }));
+            AppendSnapshot("Background UNSAVED profile (use as edit base):",
+                new { profileKey = editor.SelectedKey, profile = editor.Profile, testSuite = editor.TestSuite }, fenced: false);
         if (view != "pipeline" && editor?.PipelineDirty == true && editor.Pipeline != null)
-            sb.AppendLine("Background UNSAVED pipeline (use as edit base): " +
-                JsonSerializer.Serialize(new { pipelineKey = editor.PipelineKey, pipeline = editor.Pipeline }));
+            AppendSnapshot("Background UNSAVED pipeline (use as edit base):",
+                new { pipelineKey = editor.PipelineKey, pipeline = editor.Pipeline }, fenced: false);
         sb.AppendLine("You can work across screens in one turn. Propose each requested profile and pipeline separately, using exactly the same profileKey for references. Never claim proposals are already saved.");
 
         if (!string.IsNullOrWhiteSpace(editor?.DecisionProvider))

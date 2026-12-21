@@ -16,7 +16,9 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        // Results and the guide go back into the model's context: keep Japanese text as-is instead of \uXXXX escapes.
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     public ChatFileService Files(string attachments, IReadOnlyList<string> paths) =>
@@ -26,7 +28,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
     {
         profiles = _store.ListAllProfiles().Take(200).Select(d => d.ProfileKey),
         pipelines = _pipelineStore.ListAllPipelines().Take(200).Select(d => d.PipelineKey)
-    });
+    }, JsonOptions);
 
     public static readonly IReadOnlySet<string> DirectRequests = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -45,10 +47,10 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         bool InFolder(string key) => folder.Length == 0 || key.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
         if (name == "list_decision_profiles")
             return JsonSerializer.Serialize(_store.ListAllProfiles().Where(d => InFolder(d.ProfileKey)).Skip(skip).Take(100)
-                .Select(d => new { profileKey = d.ProfileKey, name = d.Profile.Name }));
+                .Select(d => new { profileKey = d.ProfileKey, name = d.Profile.Name }), JsonOptions);
         if (name == "list_decision_pipelines")
             return JsonSerializer.Serialize(_pipelineStore.ListAllPipelines().Where(d => InFolder(d.PipelineKey)).Skip(skip).Take(100)
-                .Select(d => new { pipelineKey = d.PipelineKey, name = d.Pipeline.Name, profileKey = d.Pipeline.ProfileKey }));
+                .Select(d => new { pipelineKey = d.PipelineKey, name = d.Pipeline.Name, profileKey = d.Pipeline.ProfileKey }), JsonOptions);
         if (name == "read_local_file")
         {
             var path = Required(args, "path");
@@ -66,13 +68,13 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                     File.GetAttributes(part.FullName).HasFlag(FileAttributes.ReparsePoint))
                     throw new UnauthorizedAccessException("Cannot follow links in chat.");
             return JsonSerializer.Serialize(files.Read(full, Math.Clamp(args["maxChars"]?.GetValue<int>() ?? 12000, 1, 30000),
-                Math.Max(1, args["offsetLine"]?.GetValue<int>() ?? 1), 50));
+                Math.Max(1, args["offsetLine"]?.GetValue<int>() ?? 1), 50), JsonOptions);
         }
         if (name == "get_decision_pipeline")
         {
             var key = Required(args, "pipelineKey");
             if (editor?.Pipeline != null && string.Equals(editor.PipelineKey, key, StringComparison.OrdinalIgnoreCase))
-                return JsonSerializer.Serialize(new { pipelineKey = key, pipeline = editor.Pipeline, unsaved = editor.PipelineDirty });
+                return JsonSerializer.Serialize(new { pipelineKey = key, pipeline = editor.Pipeline, unsaved = editor.PipelineDirty }, JsonOptions);
             var doc = _pipelineStore.GetPipeline(key) ?? throw new FileNotFoundException("Unknown pipeline: " + key);
             return JsonSerializer.Serialize(new { pipelineKey = doc.PipelineKey, pipeline = doc.Pipeline }, JsonOptions);
         }
@@ -117,6 +119,37 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         }
         var tests = await _executionService.RunTestSuiteForDraftAsync(profileKey, profile, suite, mode, threshold, ct);
         return JsonSerializer.Serialize(new { warnings = ValidateProfile(profile, suite), result = tests }, JsonOptions);
+    }
+
+    /// <summary>
+    /// Turns a pipeline proposal written as <c>edits</c> into a complete pipeline, so validation, the proposal card and
+    /// the chat log keep working on whole definitions. The base is the editor draft when it is the same pipeline (or an
+    /// unnamed draft), otherwise the saved file. Returns the input unchanged when it already carries a pipeline.
+    /// </summary>
+    internal (JsonObject? Input, string? Error) ExpandPipelineEdits(JsonObject input, ChatSendRequest request)
+    {
+        if (input["pipeline"] is JsonObject || input["edits"] is not JsonArray edits) return (input, null);
+        var key = (input["pipelineKey"] ?? input["id"])?.GetValue<string>()?.Trim().Replace('\\', '/').Trim('/');
+        if (string.IsNullOrWhiteSpace(key)) return (null, "pipelineKey is required with edits.");
+        var editor = request.Editor;
+        var draftKey = editor?.PipelineKey?.Trim().Replace('\\', '/').Trim('/');
+        JsonObject? basePipeline = null;
+        if (editor?.Pipeline is { ValueKind: JsonValueKind.Object } draft && string.Equals(draftKey, key, StringComparison.OrdinalIgnoreCase))
+            basePipeline = JsonNode.Parse(draft.GetRawText()) as JsonObject;
+        else if (_pipelineStore.GetPipeline(key) is { } saved)
+            basePipeline = JsonSerializer.SerializeToNode(saved.Pipeline, JsonOptions) as JsonObject;
+        else if (editor?.Pipeline is { ValueKind: JsonValueKind.Object } unnamed && string.IsNullOrWhiteSpace(draftKey))
+            basePipeline = JsonNode.Parse(unnamed.GetRawText()) as JsonObject;
+        if (basePipeline is null)
+            return (null, $"Pipeline '{key}' has no draft or saved file to edit. Send the complete pipeline instead of edits.");
+
+        var (pipeline, error) = PipelineEdits.Apply(basePipeline, edits);
+        if (pipeline is null) return (null, error + " Nothing was proposed. Fix the edits or send the complete pipeline.");
+        var expanded = (JsonObject)input.DeepClone();
+        expanded.Remove("edits");
+        expanded["pipeline"] = pipeline;
+        expanded["editCount"] = edits.Count;
+        return (expanded, null);
     }
 
     public async Task<ProposalCheck> CheckAsync(string name, JsonObject args, ChatFileService files, CancellationToken cancellationToken) =>
