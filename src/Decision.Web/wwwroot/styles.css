@@ -1365,14 +1365,13 @@ kbd {
 }
 .pipe-studio .inspector-resizer { left: -16px; width: 16px; }
 /* Keep the full divider draggable, with a short grip along its axis. */
-:is(.inspector-resizer, .sidebar-resizer, .chat-resizer, .height-resizer)::before {
+:is(.inspector-resizer, .chat-resizer, .height-resizer)::before {
   content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
   width: 3px; height: 48px; border-radius: 3px; pointer-events: none;
   background: var(--border-strong); transition: background-color 140ms;
 }
 .height-resizer::before { width: 48px; height: 3px; }
-:is(.inspector-resizer, .sidebar-resizer, .chat-resizer, .height-resizer):is(:hover, :focus-visible, :active, .dragging)::before,
-.app-shell.is-resizing .sidebar-resizer::before,
+:is(.inspector-resizer, .chat-resizer, .height-resizer):is(:hover, :focus-visible, :active, .dragging)::before,
 html.chat-resizing .chat-resizer::before { background: var(--accent-fg); }
 .pipe-studio[data-view="outline"] .inspector-resizer { display: none; }
 
