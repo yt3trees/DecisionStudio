@@ -1894,6 +1894,8 @@ dotnet test DecisionStudio.slnx</pre>
         <h3>Results drawer (streaming runs, table / board views, histogram)</h3>
         <p>The bottom results drawer contains four sub-tabs: "Input preview", "Results", "Post-actions", and "Logs". Before Live runs it shows a record/cost estimate, and during execution records stream in real time via <code>/api/pipelines/run-stream</code>.</p>
         <ul>
+          <li><strong>Column filters</strong>: Use the ▾ in each result-table header to filter by values, Excel-style (value search, select all/clear; multiple columns combine with AND). Filtered columns show ▼. View-only; not saved in the definition.</li>
+          <li><strong>Pin columns to the left</strong>: Click the 📌 next to an item in the column picker to pin that column to the left edge. The checkbox, # and pinned columns stay visible while scrolling horizontally. Saved as <code>tableConfig.pinnedColumns</code> (<code>in:field</code> / <code>q:question</code>) in the pipeline definition; the AI chat can propose it too.</li>
           <li><strong>Table / Board view toggle</strong>: Switch between the dynamic results table (with column picker and route/keyword filters) and a route-grouped board view.</li>
           <li><strong>Threshold histogram &amp; review labeling</strong>: Drag threshold handles on the probability histogram to preview routing impact, apply review labels to records, and inspect the <strong>record trail</strong> across chained routes.</li>
           <li><strong>Bulk actions &amp; exports</strong>: Check rows to Re-run, Run with other profile, Run script, or Use as next input. Turn any row into a unit test with "+ Test", or export as CSV, Excel (<code>.xlsx</code>), or JSON.</li>
@@ -1904,6 +1906,7 @@ dotnet test DecisionStudio.slnx</pre>
 
         <h3>Execution history (Ctrl+H / Ctrl+Shift+H / <code>history\pipeline-runs\</code>)</h3>
         <p>A profile's History mode (Ctrl+H) shows that profile's runs, and "Run history (all)" in the Sidebar (Ctrl+Shift+H) shows every profile. Both list, search, and export to CSV the history of single runs, batch runs, pipeline runs, and API calls (up to 10,000 entries in <code>history\execution-history.jsonl</code> alongside your configured storage folder). Full pipeline run snapshots (up to 100) are stored in <code>history\pipeline-runs\</code> and can be reloaded from the "Runs" dropdown or fed into another pipeline as a "Previous result" source.</p>
+        <p>In the full-width history, the per-record decisions a pipeline made are grouped under their pipeline run row. Groups are collapsed by default; click the ▸ with the count next to the time to expand. Decisions are matched to a run by start time and profile.</p>
 
         <h3 id="portable-export">Distributing a pipeline as a portable bundle</h3>
         <p>This feature lets you hand a pipeline to people who do not want to install the app. It exports one pipeline with only what it needs into a single folder (or zip). The recipient unzips it, puts files in <code>input/</code>, and double-clicks <code>run.cmd</code> (or drags a folder onto <code>run.cmd</code>). Results are written to <code>output/</code> as <code>.xlsx</code> and <code>.json</code>. Recipients are assumed to have Claude Code or GitHub Copilot.</p>

@@ -473,6 +473,10 @@ public sealed class PipelineTableConfig
 
     [JsonPropertyName("columnOrder")]
     public List<string> ColumnOrder { get; set; } = [];
+
+    /// <summary>Result-table columns pinned to the left edge, in order. Ids are "in:&lt;field&gt;" or "q:&lt;question&gt;".</summary>
+    [JsonPropertyName("pinnedColumns")]
+    public List<string> PinnedColumns { get; set; } = [];
 }
 
 public sealed class PipelineScheduleConfig

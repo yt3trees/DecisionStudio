@@ -241,7 +241,7 @@
 .kit-lane-action { margin: 0 8px 8px; justify-content: center; }
 .kit-bcard {
   display: flex; flex-direction: column; gap: 5px; padding: 10px 11px; border-radius: 12px; text-align: left;
-  width: 100%; max-width: 100%; min-width: 0; overflow: hidden;
+  width: 100%; max-width: 100%; min-width: 0; overflow: hidden; flex: none;
   background: var(--kit-raised); border: 1px solid var(--border-muted); color: inherit; font: inherit; cursor: pointer;
   transition: border-color 150ms, background-color 150ms;
 }
@@ -251,7 +251,11 @@
 .kit-bcard-title { font-size: 12.5px; font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .kit-bcard-branch { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; padding: 1px 7px; }
 .kit-bcard-sub { display: block; max-width: 100%; min-width: 0; font-size: 12px; color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kit-bcard-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font: 11.5px var(--font-mono); color: var(--fg-subtle); min-width: 0; }
+.kit-bcard-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 11.5px var(--font-mono); color: var(--fg-subtle); min-width: 0; white-space: nowrap; }
+.kit-bcard-foot > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kit-bcard-foot > span:last-child { flex: none; }
+.kit-bcard-branch { flex: none; }
+.kit-lane-body > * { flex-shrink: 0; }
 .kit-bcard-foot .p { color: var(--tone, var(--fg-default)); font-weight: 650; }
 .kit-bcard-check { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--tone); color: var(--bg-canvas); font-size: 10px; font-weight: 800; flex: none; }
 .kit-bcard-row { display: flex; align-items: center; gap: 7px; min-width: 0; width: 100%; }

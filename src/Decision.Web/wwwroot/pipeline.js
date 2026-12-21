@@ -139,6 +139,8 @@ output_records = rows`
     inlineFiles: [],
     selectedRecordIds: new Set(),
     hiddenColumns: new Set(),
+    pinnedColumns: [],
+    columnFilters: {},
     resultBranchFilter: '',
     previewBranchesStale: false,
     activeSubTab: 'setup',
@@ -244,7 +246,7 @@ output_records = rows`
         contextTemplate: ''
       },
       postActions: [],
-      tableConfig: { hiddenColumns: [], columnOrder: [] },
+      tableConfig: { hiddenColumns: [], columnOrder: [], pinnedColumns: [] },
       schedule: { enabled: false, intervalMinutes: 60, mode: 'mock', allowAutoScripts: false },
       concurrency: PIPE_CONCURRENCY_DEFAULT
     };
@@ -985,6 +987,8 @@ output_records = rows`
     pState.runResult = null;
     pState.selectedRecordIds.clear();
     pState.hiddenColumns = new Set();
+    pState.pinnedColumns = [];
+    pState.columnFilters = {};
     pState.openSteps = new Set(['input', 'decision', 'post']);
     pState.expandedPostActions.clear();
     pState.canvasRoot = '';
@@ -1035,6 +1039,7 @@ output_records = rows`
     pState.pipeline.tableConfig = pState.pipeline.tableConfig || { hiddenColumns: [], columnOrder: [] };
     pState.pipeline.schedule = pState.pipeline.schedule || { enabled: false, intervalMinutes: 60, mode: 'mock', allowAutoScripts: false };
     pState.hiddenColumns = new Set(pState.pipeline.tableConfig.hiddenColumns || []);
+    pState.pinnedColumns = [...(pState.pipeline.tableConfig.pinnedColumns || [])];
     pState.previewResult = null;
     pState.runResult = null;
     pState.selectedRecordIds.clear();
@@ -1155,6 +1160,7 @@ output_records = rows`
     try {
       pState.pipeline = data.pipeline;
       pState.hiddenColumns = new Set(data.pipeline.tableConfig?.hiddenColumns || []);
+      pState.pinnedColumns = [...(data.pipeline.tableConfig?.pinnedColumns || [])];
       withFormSyncSuspended(() => {
         renderPipelineForm();
         setVal('pipelineKeyInput', data.key);
@@ -1415,6 +1421,7 @@ output_records = rows`
 
     p.tableConfig = p.tableConfig || {};
     p.tableConfig.hiddenColumns = Array.from(pState.hiddenColumns);
+    p.tableConfig.pinnedColumns = [...pState.pinnedColumns];
 
     p.schedule = p.schedule || {};
     p.schedule.enabled = !!document.getElementById('pipeSchedEnabled')?.checked;
@@ -2051,6 +2058,17 @@ output_records = rows`
       ...rawVisibleInputCols.filter(c => !aiOutputFields.has(c.toLowerCase()) && c.toLowerCase() === 'source')
     ];
     const visibleQCols = qCols.filter(q => !pState.hiddenColumns.has(`q:${q.name}`));
+    const pinnedIn = [], pinnedQ = [];
+    for (const id of pState.pinnedColumns) {
+      if (id.startsWith('in:')) { const c = visibleInputCols.find(x => `in:${x}` === id); if (c !== undefined) pinnedIn.push(c); }
+      else if (id.startsWith('q:')) { const q = visibleQCols.find(x => `q:${x.name}` === id); if (q) pinnedQ.push(q); }
+    }
+    const pinOrder = pState.pinnedColumns.filter(id => pinnedIn.some(c => `in:${c}` === id) || pinnedQ.some(q => `q:${q.name}` === id));
+    const restIn = visibleInputCols.filter(c => !pinnedIn.includes(c));
+    const restQ = visibleQCols.filter(q => !pinnedQ.includes(q));
+    const thIn = c => `<th>${aiOutputFields.has(c.toLowerCase()) ? '<span class="pipe-col-ai-tag" title="AI">✦</span>' : ''}${esc(c)}${colFilterBtn(`in:${c}`)}</th>`;
+    const thQ = q => `<th>${esc(q.name)}${colFilterBtn(`q:${q.name}`)}</th>`;
+    const pinnedTh = pinOrder.map(id => id.startsWith('in:') ? thIn(id.slice(3)) : thQ({ name: id.slice(2) })).join('');
     const showChained = hasChained && !pState.hiddenColumns.has('meta:chained');
 
     const routeFilter = document.getElementById('pipeRouteFilterSelect')?.value || '';
@@ -2065,6 +2083,7 @@ output_records = rows`
           if ((r.branchId || '').toLowerCase() !== activeBranchId.toLowerCase()) return false;
         }
         if (routeFilter && (r.execution?.route || '').toLowerCase() !== routeFilter.toLowerCase()) return false;
+        if (!passColumnFilters(r)) return false;
         if (!keyword) return true;
         const blob = `${r.source} ${r.branchLabel || ''} ${r.branchId || ''} ${r.execution?.route || ''} ${r.execution?.routeLabel || ''} ${JSON.stringify(r.fields || {})}`.toLowerCase();
         return blob.includes(keyword);
@@ -2075,13 +2094,14 @@ output_records = rows`
     thead.innerHTML = `<tr>
       <th style="width:34px;"><input type="checkbox" ${allFilteredSelected ? 'checked' : ''} onchange="toggleSelectAllFiltered(this.checked)" aria-label="Select all" /></th>
       <th style="width:42px;">#</th>
+      ${pinnedTh}
       ${hasBranches ? `<th>${esc(t('pipe.colBranch'))}</th>` : ''}
       <th>${esc(t('pipe.colRoute'))}</th>
       ${showChained ? `<th>${esc(t('pipe.colChained'))}</th>` : ''}
       <th>${esc(t('pipe.colStatus'))}</th>
       <th>${esc(t('pipe.colSource'))}</th>
-      ${visibleInputCols.map(c => `<th>${aiOutputFields.has(c.toLowerCase()) ? '<span class="pipe-col-ai-tag" title="AI">✦</span>' : ''}${esc(c)}</th>`).join('')}
-      ${visibleQCols.map(q => `<th>${esc(q.name)}</th>`).join('')}
+      ${restIn.map(thIn).join('')}
+      ${restQ.map(thQ).join('')}
       <th style="width:136px;">${esc(t('tests.colActions'))}</th>
     </tr>`;
 
@@ -2110,13 +2130,16 @@ output_records = rows`
       return `<tr class="batch-row-clickable ${selected}" onclick="openPipelineRecordFromTable(${idx})">
         <td onclick="event.stopPropagation()"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleSelectPipelineRecord('${jsAttr(esc(r.recordId))}', this.checked)" /></td>
         <td class="mono">${r.index}</td>
+        ${pinOrder.map(id => id.startsWith('in:')
+          ? renderFieldCellHtml(r.fields, id.slice(3), aiOutputFields.has(id.slice(3).toLowerCase()))
+          : `<td class="mono">${esc(formatQuestionCell(exec, id.slice(2)))}</td>`).join('')}
         ${branchCell}
         <td>${routeHtml}</td>
         ${showChained ? `<td>${chainedHtml || '-'}</td>` : ''}
         <td><span class="badge ${statusBadge}">${esc(r.status.toUpperCase())}</span></td>
         <td class="mono" title="${esc(r.source)}">${esc(r.source)}</td>
-        ${visibleInputCols.map(c => renderFieldCellHtml(r.fields, c, aiOutputFields.has(c.toLowerCase()))).join('')}
-        ${visibleQCols.map(q => `<td class="mono">${esc(formatQuestionCell(exec, q.name))}</td>`).join('')}
+        ${restIn.map(c => renderFieldCellHtml(r.fields, c, aiOutputFields.has(c.toLowerCase()))).join('')}
+        ${restQ.map(q => `<td class="mono">${esc(formatQuestionCell(exec, q.name))}</td>`).join('')}
         <td onclick="event.stopPropagation()">
           ${(exec || r.skippedAi) ? `<button class="btn btn-default btn-sm" type="button" onclick="selectPipelineRecord(${idx})">${esc(t('batch.showFlow'))}</button>` : ''}
           ${exec ? `<button class="btn btn-default btn-sm" type="button" onclick="addPipelineRecordAsTest(${idx})">${esc(t('batch.addTest'))}</button>` : (r.skippedAi ? '' : '-')}
@@ -2124,6 +2147,9 @@ output_records = rows`
       </tr>`;
     }).join('');
 
+    const resTable = document.querySelector('#batchResultsWrap table');
+    if (resTable) resTable.dataset.pinCount = String(pinOrder.length);
+    applyStickyColumns();
     updateSelectionBar();
   }
 
@@ -2244,7 +2270,12 @@ output_records = rows`
     if (!pop) return;
     const item = (id, label) => {
       const on = !pState.hiddenColumns.has(id);
-      return `<label class="checkbox-inline"><input type="checkbox" ${on ? 'checked' : ''} onchange="toggleColumnVisibility('${jsAttr(esc(id))}', this.checked)" /><span>${esc(label)}</span></label>`;
+      const pinnable = id.startsWith('in:') || id.startsWith('q:');
+      const pinned = pState.pinnedColumns.includes(id);
+      const pinBtn = pinnable
+        ? `<button type="button" class="pipe-col-pin ${pinned ? 'is-on' : ''}" title="${esc(t(pinned ? 'pipe.colUnpin' : 'pipe.colPin'))}" aria-pressed="${pinned}" onclick="toggleColumnPin('${jsAttr(esc(id))}')">📌</button>`
+        : '';
+      return `<div class="pipe-col-item"><label class="checkbox-inline"><input type="checkbox" ${on ? 'checked' : ''} onchange="toggleColumnVisibility('${jsAttr(esc(id))}', this.checked)" /><span>${esc(label)}</span></label>${pinBtn}</div>`;
     };
     pop.innerHTML = `
       <div class="pipe-col-group-title">${esc(t('pipe.colShowInput'))}</div>
@@ -2262,6 +2293,125 @@ output_records = rows`
     pState.pipeline.tableConfig.hiddenColumns = Array.from(pState.hiddenColumns);
     renderPipelineResultsTable();
     updatePipelineDirtyUi();
+  }
+
+  // ---- Excel-style per-column value filters (view-only, not saved) ----
+  const BLANK_LABEL = () => t('pipe.filterBlank');
+  function columnCellValue(r, id) {
+    const v = id.startsWith('q:') ? formatQuestionCell(r.execution, id.slice(2)) : formatFieldVal(r.fields, id.slice(3));
+    return (v == null || String(v).trim() === '') ? '' : String(v);
+  }
+  function passColumnFilters(r) {
+    const f = pState.columnFilters || {};
+    for (const id of Object.keys(f)) {
+      if (!f[id].includes(columnCellValue(r, id))) return false;
+    }
+    return true;
+  }
+  function colFilterBtn(id) {
+    const on = !!(pState.columnFilters && pState.columnFilters[id]);
+    return `<button type="button" class="pipe-col-filter-btn ${on ? 'is-on' : ''}" title="${esc(t('pipe.filterBtn'))}" aria-label="${esc(t('pipe.filterBtn'))}" onclick="event.stopPropagation();openColumnFilter(this,'${jsAttr(esc(id))}')">${on ? '▼' : '▾'}</button>`;
+  }
+  function closeColumnFilter() {
+    document.getElementById('pipeColFilterPop')?.remove();
+    document.removeEventListener('mousedown', onColFilterOutside, true);
+  }
+  function onColFilterOutside(e) {
+    const pop = document.getElementById('pipeColFilterPop');
+    if (pop && !pop.contains(e.target) && !e.target.closest('.pipe-col-filter-btn')) closeColumnFilter();
+  }
+  function openColumnFilter(btn, id) {
+    const wasOpen = document.getElementById('pipeColFilterPop')?.dataset.col === id;
+    closeColumnFilter();
+    if (wasOpen) return;
+    const records = pState.runResult?.records || [];
+    const counts = new Map();
+    for (const r of records) {
+      const v = columnCellValue(r, id);
+      counts.set(v, (counts.get(v) || 0) + 1);
+    }
+    const values = Array.from(counts.keys()).sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, undefined, { numeric: true })));
+    const current = pState.columnFilters[id];
+    const selected = new Set(current || values);
+    const pop = document.createElement('div');
+    pop.id = 'pipeColFilterPop';
+    pop.className = 'pipe-col-filter-pop';
+    pop.dataset.col = id;
+    const label = v => v === '' ? BLANK_LABEL() : v;
+    const render = () => {
+      const q = (pop.querySelector('input[type=search]')?.value || '').trim().toLowerCase();
+      const shown = values.filter(v => !q || label(v).toLowerCase().includes(q)).slice(0, 300);
+      pop.querySelector('.pipe-col-filter-list').innerHTML = shown.map((v, i) =>
+        `<label class="checkbox-inline"><input type="checkbox" data-i="${i}" ${selected.has(v) ? 'checked' : ''} /><span title="${esc(label(v))}">${esc(label(v))}</span><span class="muted small mono">${counts.get(v)}</span></label>`).join('')
+        || `<div class="muted small">${esc(t('pipe.filterNone'))}</div>`;
+      pop.querySelectorAll('.pipe-col-filter-list input').forEach(cb => cb.addEventListener('change', () => {
+        const v = shown[Number(cb.dataset.i)];
+        if (cb.checked) selected.add(v); else selected.delete(v);
+      }));
+      pop._shown = shown;
+    };
+    pop.innerHTML = `
+      <input type="search" placeholder="${esc(t('pipe.filterSearch'))}" />
+      <div class="pipe-col-filter-actions">
+        <button type="button" class="btn btn-default btn-sm" data-act="all">${esc(t('pipe.filterSelectAll'))}</button>
+        <button type="button" class="btn btn-default btn-sm" data-act="none">${esc(t('pipe.filterClearSel'))}</button>
+      </div>
+      <div class="pipe-col-filter-list"></div>
+      <div class="pipe-col-filter-actions">
+        <button type="button" class="btn btn-default btn-sm" data-act="reset">${esc(t('pipe.filterReset'))}</button>
+        <button type="button" class="btn btn-primary btn-sm" data-act="ok">OK</button>
+      </div>`;
+    document.body.appendChild(pop);
+    const r = btn.getBoundingClientRect();
+    pop.style.top = Math.min(r.bottom + 4, window.innerHeight - 340) + 'px';
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 270)) + 'px';
+    render();
+    pop.querySelector('input[type=search]').addEventListener('input', render);
+    pop.querySelector('input[type=search]').focus();
+    pop.addEventListener('click', e => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (!act) return;
+      if (act === 'all') { (pop._shown || []).forEach(v => selected.add(v)); render(); return; }
+      if (act === 'none') { (pop._shown || []).forEach(v => selected.delete(v)); render(); return; }
+      if (act === 'reset') delete pState.columnFilters[id];
+      else if (selected.size >= values.length) delete pState.columnFilters[id];
+      else pState.columnFilters[id] = values.filter(v => selected.has(v));
+      closeColumnFilter();
+      renderPipelineResultsTable();
+    });
+    pop.addEventListener('keydown', e => { if (e.key === 'Escape') closeColumnFilter(); });
+    document.addEventListener('mousedown', onColFilterOutside, true);
+  }
+
+  function toggleColumnPin(colKey) {
+    const i = pState.pinnedColumns.indexOf(colKey);
+    if (i >= 0) pState.pinnedColumns.splice(i, 1);
+    else pState.pinnedColumns.push(colKey);
+    pState.pipeline.tableConfig = pState.pipeline.tableConfig || {};
+    pState.pipeline.tableConfig.pinnedColumns = [...pState.pinnedColumns];
+    renderPipelineResultsTable();
+    updatePipelineDirtyUi();
+  }
+
+  function applyStickyColumns() {
+    const table = document.querySelector('#batchResultsWrap table');
+    if (!table) return;
+    const head = table.querySelector('thead tr');
+    if (!head) return;
+    const n = 2 + (table.dataset.pinCount ? Number(table.dataset.pinCount) : 0);
+    const rows = [head, ...table.querySelectorAll('tbody tr')];
+    let left = 0;
+    for (let i = 0; i < n; i++) {
+      const w = head.children[i]?.getBoundingClientRect().width || 0;
+      rows.forEach(tr => {
+        const c = tr.children[i];
+        if (!c) return;
+        c.classList.add('pipe-sticky');
+        c.classList.toggle('pipe-sticky-edge', i === n - 1);
+        c.style.left = left + 'px';
+      });
+      left += w;
+    }
   }
 
   function toggleSelectPipelineRecord(recordId, checked) {
@@ -2284,6 +2434,7 @@ output_records = rows`
         if ((r.branchId || '').toLowerCase() !== activeBranchId.toLowerCase()) continue;
       }
       if (routeFilter && (r.execution?.route || '').toLowerCase() !== routeFilter.toLowerCase()) continue;
+      if (!passColumnFilters(r)) continue;
       if (keyword) {
         const blob = `${r.source} ${r.branchLabel || ''} ${r.branchId || ''} ${r.execution?.route || ''} ${r.execution?.routeLabel || ''} ${JSON.stringify(r.fields || {})}`.toLowerCase();
         if (!blob.includes(keyword)) continue;
@@ -9944,6 +10095,7 @@ output_records = rows`
         pState.currentKey = cleanKey;
         pState.pipeline = next;
         pState.hiddenColumns = new Set(next.tableConfig.hiddenColumns || []);
+        pState.pinnedColumns = [...(next.tableConfig.pinnedColumns || [])];
         if (isNew) {
           pState.savedSnapshot = '';
         }
@@ -10478,6 +10630,8 @@ output_records = rows`
     filterByRouteBadge,
     toggleColumnPickerPopover,
     toggleColumnVisibility,
+    toggleColumnPin,
+    openColumnFilter,
     toggleSelectPipelineRecord,
     toggleSelectAllFiltered,
     selectPipelineRecord,

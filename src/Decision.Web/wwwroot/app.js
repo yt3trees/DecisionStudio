@@ -5850,13 +5850,37 @@ function filterHistoryRuns(runs, { profile, mode, q }) {
   });
 }
 
-/* Decision rows and pipeline-run rows, newest first. */
+/* Decision rows and pipeline-run rows, newest first.
+   Per-record decisions made by a pipeline (source "pipeline") are nested under the run that produced them.
+   History entries carry no run id, so a decision belongs to the latest run that started at or before it
+   (within the run's duration plus a small margin) and that uses its profile. */
 function historyRows() {
-  const rows = [
-    ...(state.historyEntries || []).map((e, i) => ({ kind: 'decision', ts: e.timestamp, e, i })),
-    ...(state.historyRuns || []).map(r => ({ kind: 'run', ts: r.timestamp, r }))
-  ];
-  return rows.sort((a, b) => new Date(b.ts) - new Date(a.ts));
+  const runs = (state.historyRuns || []).map(r => ({
+    kind: 'run', ts: r.timestamp, r, children: [], start: new Date(r.timestamp).getTime(),
+    keys: new Set([r.profileKey, ...(r.branches || []).map(b => b.profileKey)].filter(Boolean))
+  }));
+  const byStart = [...runs].sort((a, b) => b.start - a.start);
+  const loose = [];
+  (state.historyEntries || []).forEach((e, i) => {
+    const t0 = new Date(e.timestamp).getTime();
+    let run = null;
+    if (e.source === 'pipeline') {
+      const cands = byStart.filter(x => x.start - 2000 <= t0 && t0 <= x.start + (x.r.durationMs || 0) + 10000);
+      // Prefer a run that declares this profile; chained profiles are not listed on the run, so fall back to any.
+      run = cands.find(x => x.keys.has(e.profileKey)) || cands[0] || null;
+    }
+    if (run) run.children.push({ kind: 'decision', ts: e.timestamp, e, i });
+    else loose.push({ kind: 'decision', ts: e.timestamp, e, i });
+  });
+  runs.forEach(x => x.children.sort((a, b) => new Date(a.ts) - new Date(b.ts)));
+  return [...loose, ...runs].sort((a, b) => new Date(b.ts) - new Date(a.ts));
+}
+
+function toggleHistoryRunGroup(runId) {
+  state.historyOpenRuns = state.historyOpenRuns || new Set();
+  if (state.historyOpenRuns.has(runId)) state.historyOpenRuns.delete(runId);
+  else state.historyOpenRuns.add(runId);
+  renderHistoryTable();
 }
 
 function historyRunRouteBadges(r) {
@@ -5872,11 +5896,15 @@ function historyRunDecidedCount(r) {
     : (r.processedCount || 0);
 }
 
-function renderHistoryRunRow(r, scoped) {
+function renderHistoryRunRow(r, scoped, childCount = 0) {
   const summary = t('history.runSummary', { n: r.totalRecords, ai: historyRunDecidedCount(r), err: r.errorCount || 0 });
+  const open = !!state.historyOpenRuns?.has(r.runId);
+  const toggle = childCount
+    ? `<button type="button" class="history-run-toggle ${open ? 'is-open' : ''}" aria-expanded="${open}" title="${esc(t(open ? 'history.collapseRun' : 'history.expandRun', { n: childCount }))}" onclick="event.stopPropagation();toggleHistoryRunGroup('${esc(r.runId)}')"><span aria-hidden="true">▸</span> <span class="mono small">${childCount}</span></button>`
+    : '<span class="history-run-toggle-spacer"></span>';
   return `
     <tr class="history-row history-run-row" onclick="openPipelineRunFromHistory('${esc(r.pipelineKey)}', '${esc(r.runId)}')" title="${esc(t('history.openRun'))}">
-      <td class="mono nowrap">${formatHistoryTime(r.timestamp)}</td>
+      <td class="mono nowrap">${toggle}${formatHistoryTime(r.timestamp)}</td>
       ${scoped ? '' : `<td class="mono nowrap history-profile" title="${esc(r.pipelineKey)}">${esc(r.pipelineName || r.pipelineKey)}</td>`}
       <td class="nowrap"><span class="badge badge-purple">${esc(t('source.pipelineRun'))}</span></td>
       <td class="nowrap"><span class="badge history-mode ${r.mode === 'live' ? 'badge-danger is-live' : 'is-mock'}">${esc(r.mode || 'mock')}</span></td>
@@ -5937,6 +5965,23 @@ function clearHistoryFilters() {
   loadHistory();
 }
 
+function renderHistoryDecisionRow(e, i, scoped, colCount, child) {
+  return `
+            <tr class="history-row${child ? ' history-child-row' : ''}" onclick="toggleHistoryDetail(${i})">
+              <td class="mono nowrap">${formatHistoryTime(e.timestamp)}</td>
+              ${scoped ? '' : `<td class="mono nowrap history-profile" title="${esc(e.profileName || e.profileKey)}">${esc(e.profileKey)}</td>`}
+              <td class="nowrap">${esc(historySourceLabel(e.source))}</td>
+              <td class="nowrap"><span class="badge history-mode ${e.mode === 'live' ? 'badge-danger is-live' : 'is-mock'}">${esc(e.mode)}</span></td>
+              <td class="nowrap">${e.errorKind
+                ? `<span class="badge badge-danger">ERROR (${esc(e.errorKind)})</span>`
+                : `<span class="badge badge-${esc(e.routeColor || 'info')}">${esc(e.routeLabel || e.route)}</span>`}</td>
+              <td class="mono num">${formatPercent(e.primaryProbability)}</td>
+              <td class="mono num nowrap">${e.latencyMs} ms</td>
+              <td class="history-input" title="${esc((e.contextText || '').slice(0, 500))}">${e.sourceName ? `<span class="mono muted">${esc(e.sourceName)}</span> ` : ''}${esc((e.contextText || '').replace(/\s+/g, ' ').slice(0, 120))}</td>
+            </tr>
+            <tr id="historyDetail-${i}" class="history-detail hidden"><td colspan="${colCount}"></td></tr>`;
+}
+
 function renderHistoryTable() {
   const body = document.getElementById('historyBody');
   const rows = historyRows();
@@ -5964,21 +6009,10 @@ function renderHistoryTable() {
           </tr>
         </thead>
         <tbody>
-          ${rows.map(row => row.kind === 'run' ? renderHistoryRunRow(row.r, scoped) : ((e, i) => `
-            <tr class="history-row" onclick="toggleHistoryDetail(${i})">
-              <td class="mono nowrap">${formatHistoryTime(e.timestamp)}</td>
-              ${scoped ? '' : `<td class="mono nowrap history-profile" title="${esc(e.profileName || e.profileKey)}">${esc(e.profileKey)}</td>`}
-              <td class="nowrap">${esc(historySourceLabel(e.source))}</td>
-              <td class="nowrap"><span class="badge history-mode ${e.mode === 'live' ? 'badge-danger is-live' : 'is-mock'}">${esc(e.mode)}</span></td>
-              <td class="nowrap">${e.errorKind
-                ? `<span class="badge badge-danger">ERROR (${esc(e.errorKind)})</span>`
-                : `<span class="badge badge-${esc(e.routeColor || 'info')}">${esc(e.routeLabel || e.route)}</span>`}</td>
-              <td class="mono num">${formatPercent(e.primaryProbability)}</td>
-              <td class="mono num nowrap">${e.latencyMs} ms</td>
-              <td class="history-input" title="${esc((e.contextText || '').slice(0, 500))}">${e.sourceName ? `<span class="mono muted">${esc(e.sourceName)}</span> ` : ''}${esc((e.contextText || '').replace(/\s+/g, ' ').slice(0, 120))}</td>
-            </tr>
-            <tr id="historyDetail-${i}" class="history-detail hidden"><td colspan="${colCount}"></td></tr>
-          `)(row.e, row.i)).join('')}
+          ${rows.map(row => row.kind === 'run'
+            ? renderHistoryRunRow(row.r, scoped, row.children.length)
+              + (state.historyOpenRuns?.has(row.r.runId) ? row.children.map(c => renderHistoryDecisionRow(c.e, c.i, scoped, colCount, true)).join('') : '')
+            : renderHistoryDecisionRow(row.e, row.i, scoped, colCount, false)).join('')}
         </tbody>
       </table>
     </div>`;

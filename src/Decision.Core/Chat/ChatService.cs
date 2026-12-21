@@ -590,7 +590,8 @@ public sealed class ChatService
           script, optional Step 2 LLM structured extraction `preprocess.llm`, {{field}} contextTemplate, target
           profileKey OR deterministic conditional branches[] after Step 2
           that route records to multiple Step 3 profiles or AI-skip direct postActions without calling any model,
-          concurrency (records judged at once), postActions, tableConfig, and schedule).
+          concurrency (records judged at once), postActions, tableConfig (hiddenColumns, pinnedColumns: ids like "in:<field>" / "q:<question>"
+          pinned to the left of the results table), and schedule).
 
         # How the app works with you
         - When editing a profile opened from a pipeline, use get_decision_pipeline for its context.
