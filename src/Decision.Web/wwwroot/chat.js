@@ -323,7 +323,18 @@ function renderChatMarkdownBlocks(chunk) {
   return out.join('');
 }
 
+const chatMdCache = new Map();
 function renderChatMarkdown(text) {
+  const key = String(text ?? '');
+  const hit = chatMdCache.get(key);
+  if (hit !== undefined) return hit;
+  const html = renderChatMarkdownUncached(key);
+  if (chatMdCache.size >= 300) chatMdCache.delete(chatMdCache.keys().next().value);
+  chatMdCache.set(key, html);
+  return html;
+}
+
+function renderChatMarkdownUncached(text) {
   const blocks = String(text ?? '').split(/```/);
   return blocks.map((part, i) => {
     if (i % 2 === 1) {
@@ -387,7 +398,8 @@ function renderChatMessages() {
   const avatarSvg = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="5" cy="12" r="2.4"></circle><circle cx="12" cy="5.5" r="2.4"></circle><circle cx="12" cy="18.5" r="2.4"></circle><circle cx="19" cy="12" r="2.4"></circle><path d="M7.2 10.6L9.9 7.4M7.2 13.4L9.9 16.6M14.1 7.4L16.8 10.6M14.1 16.6L16.8 13.4"></path></svg>';
   const copySvg = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="8" height="8" rx="1.8"></rect><path d="M3.5 11H3a1.5 1.5 0 01-1.5-1.5v-6A1.5 1.5 0 013 2h6a1.5 1.5 0 011.5 1.5v.5"></path></svg>';
 
-  box.innerHTML = chat.messages.map((m, idx) => {
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const htmls = chat.messages.map((m, idx) => {
     if (m.role === 'user') return `<div class="chat-msg chat-user">${renderChatMarkdown(m.text)}${m.attachments?.length ? `<div class="chat-attachments">${m.attachments.map(a => attachmentChip(a)).join('')}</div>` : ''}</div>`;
     if (m.role === 'notice') return `<div class="chat-notice">${esc(m.text)}</div>`;
     if (m.role === 'error') return `<div class="chat-notice is-error">${esc(m.text)}</div>`;
@@ -426,8 +438,22 @@ function renderChatMessages() {
       parts.push(`<div class="chat-msg-actions"><button class="chat-action-btn" type="button" title="${esc(t('chat.copy'))}" aria-label="${esc(t('chat.copy'))}" onclick="copyChatMessage(${idx}, this)">${copySvg}</button></div>`);
     }
     return `<div class="chat-msg chat-assistant" data-idx="${idx}">${parts.join('')}</div>`;
-  }).join('');
-  box.scrollTop = box.scrollHeight;
+  });
+  // Only touch the DOM nodes whose HTML changed; rebuilding every message on each streamed delta froze the page.
+  const prev = box._renderedHtml || [];
+  if (prev.length !== box.children.length) { box.innerHTML = ''; prev.length = 0; }
+  const tmp = document.createElement('template');
+  for (let i = 0; i < htmls.length; i++) {
+    if (i < prev.length && prev[i] === htmls[i]) continue;
+    tmp.innerHTML = htmls[i];
+    const node = tmp.content.firstElementChild;
+    if (!node) continue;
+    if (i < box.children.length) box.children[i].replaceWith(node);
+    else box.appendChild(node);
+  }
+  while (box.children.length > htmls.length) box.lastElementChild.remove();
+  box._renderedHtml = htmls;
+  if (nearBottom) box.scrollTop = box.scrollHeight;
 }
 
 function proposalKindOf(p) {
