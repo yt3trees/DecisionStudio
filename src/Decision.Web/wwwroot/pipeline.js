@@ -2184,11 +2184,11 @@ output_records = rows`
       <th style="width:34px;"><input type="checkbox" onchange="toggleSelectAllFiltered(this.checked)" aria-label="Select all" /></th>
       <th style="width:42px;">#</th>
       ${pinnedTh}
-      ${hasBranches ? `<th>${esc(t('pipe.colBranch'))}</th>` : ''}
-      <th>${esc(t('pipe.colRoute'))}</th>
-      ${showChained ? `<th>${esc(t('pipe.colChained'))}</th>` : ''}
-      <th>${esc(t('pipe.colStatus'))}</th>
-      <th>${esc(t('pipe.colSource'))}</th>
+      ${hasBranches ? `<th>${esc(t('pipe.colBranch'))}${colFilterBtn('meta:branch')}</th>` : ''}
+      <th>${esc(t('pipe.colRoute'))}${colFilterBtn('meta:route')}</th>
+      ${showChained ? `<th>${esc(t('pipe.colChained'))}${colFilterBtn('meta:chained')}</th>` : ''}
+      <th>${esc(t('pipe.colStatus'))}${colFilterBtn('meta:status')}</th>
+      <th>${esc(t('pipe.colSource'))}${colFilterBtn('meta:source')}</th>
       ${restIn.map(thIn).join('')}
       ${restQ.map(thQ).join('')}
       <th style="width:136px;">${esc(t('tests.colActions'))}</th>
@@ -2315,37 +2315,37 @@ output_records = rows`
     return set;
   }
 
+  // Objects and arrays are shown as a short chip. The column filter lists the same text.
+  function jsonChip(raw) {
+    const trimmed = raw.trim();
+    if (!((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']')))) return null;
+    let parsed;
+    try { parsed = JSON.parse(trimmed); } catch { return null; }
+    if (!parsed || typeof parsed !== 'object') return null;
+    const title = JSON.stringify(parsed, null, 2);
+    if (Array.isArray(parsed)) {
+      const label = parsed.length ? `[${parsed.length}] ${parsed.slice(0, 2).map(x => typeof x === 'object' ? '{…}' : String(x)).join(', ')}` : '[]';
+      return { title, label, full: label, cls: 'mono' };
+    }
+    const entries = Object.entries(parsed);
+    const boolEntries = entries.filter(([, v]) => typeof v === 'boolean');
+    if (entries.length > 0 && boolEntries.length >= Math.ceil(entries.length / 2)) {
+      const flagged = boolEntries.filter(([, v]) => v === true).map(([k]) => k);
+      if (!flagged.length) return { title, label: t('pipe.checksAllOk'), full: t('pipe.checksAllOk'), cls: 'is-ok' };
+      const head = t('pipe.checksFlagged', { n: flagged.length });
+      const sample = flagged.slice(0, 2).join(', ') + (flagged.length > 2 ? '…' : '');
+      return { title, label: `${head}: ${sample}`, full: `${head}: ${flagged.join(', ')}`, cls: 'is-warn' };
+    }
+    const keys = Object.keys(parsed);
+    const label = `{${keys.slice(0, 3).join(', ')}${keys.length > 3 ? ` +${keys.length - 3}` : ''}}`;
+    return { title, label, full: label, cls: 'mono' };
+  }
+
   function renderFieldCellHtml(fields, key, isAiCol = false) {
     const raw = formatFieldVal(fields, key);
     if (!raw) return '<td></td>';
-    const trimmed = raw.trim();
-    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (parsed && typeof parsed === 'object') {
-          const pretty = JSON.stringify(parsed, null, 2);
-          if (Array.isArray(parsed)) {
-            const label = parsed.length ? `[${parsed.length}] ${parsed.slice(0, 2).map(x => typeof x === 'object' ? '{…}' : String(x)).join(', ')}` : '[]';
-            return `<td title="${esc(pretty)}"><span class="pipe-json-chip mono">${esc(label)}</span></td>`;
-          }
-          const entries = Object.entries(parsed);
-          const boolEntries = entries.filter(([, v]) => typeof v === 'boolean');
-          if (entries.length > 0 && boolEntries.length >= Math.ceil(entries.length / 2)) {
-            const flagged = boolEntries.filter(([, v]) => v === true).map(([k]) => k);
-            if (flagged.length > 0) {
-              const sample = flagged.slice(0, 2).join(', ') + (flagged.length > 2 ? '…' : '');
-              return `<td title="${esc(pretty)}"><span class="pipe-json-chip is-warn">${esc(t('pipe.checksFlagged', { n: flagged.length }))}: ${esc(sample)}</span></td>`;
-            }
-            return `<td title="${esc(pretty)}"><span class="pipe-json-chip is-ok">${esc(t('pipe.checksAllOk'))}</span></td>`;
-          }
-          const keys = Object.keys(parsed);
-          const summary = keys.slice(0, 3).join(', ') + (keys.length > 3 ? ` +${keys.length - 3}` : '');
-          return `<td title="${esc(pretty)}"><span class="pipe-json-chip mono">{${esc(summary)}}</span></td>`;
-        }
-      } catch {
-        // Fall through to plain text rendering
-      }
-    }
+    const chip = jsonChip(raw);
+    if (chip) return `<td title="${esc(chip.title)}"><span class="pipe-json-chip ${chip.cls}">${esc(chip.label)}</span></td>`;
     return `<td class="${isAiCol ? 'pipe-cell-wrap' : ''}" title="${esc(raw)}">${esc(raw)}</td>`;
   }
 
@@ -2439,8 +2439,25 @@ output_records = rows`
   // ---- Excel-style per-column value filters (view-only, not saved) ----
   const BLANK_LABEL = () => t('pipe.filterBlank');
   function columnCellValue(r, id) {
-    const v = id.startsWith('q:') ? formatQuestionCell(r.execution, id.slice(2)) : formatFieldVal(r.fields, id.slice(3));
+    let v;
+    if (id.startsWith('meta:')) v = metaCellValue(r, id.slice(5));
+    else if (id.startsWith('q:')) v = formatQuestionCell(r.execution, id.slice(2));
+    else {
+      v = formatFieldVal(r.fields, id.slice(3));
+      v = jsonChip(v)?.full ?? v;
+    }
     return (v == null || String(v).trim() === '') ? '' : String(v);
+  }
+  // Must match the text the built-in columns show in the table.
+  function metaCellValue(r, col) {
+    if (col === 'branch') return r.branchId ? (r.branchLabel || r.branchId) : t('pipe.branchUnmatched');
+    if (col === 'route') {
+      if (r.execution) return r.execution.routeLabel || r.execution.route;
+      return r.skippedAi ? t('pipe.branchSkipBadge') : r.status === 'unmatched' ? t('pipe.branchUnmatched') : '';
+    }
+    if (col === 'chained') return (r.chainedResults || []).map(c => c.execution?.routeLabel || c.execution?.route).join(' ');
+    if (col === 'status') return String(r.status || '').toUpperCase();
+    return r.source;
   }
   function passColumnFilters(r) {
     const f = pState.columnFilters || {};
@@ -2533,6 +2550,28 @@ output_records = rows`
     renderPipelineResultsTable();
     updatePipelineDirtyUi();
   }
+
+  // A table's own horizontal scrollbar sits below its last row, so a copy stays stuck to the bottom of the visible area.
+  function attachStickyHScroll(wrap) {
+    const table = wrap?.querySelector('table');
+    if (!table) return;
+    const bar = document.createElement('div');
+    bar.className = 'pipe-hscroll hidden';
+    bar.appendChild(document.createElement('div'));
+    wrap.after(bar);
+    wrap.classList.add('has-hscroll');
+    bar.addEventListener('scroll', () => { wrap.scrollLeft = bar.scrollLeft; });
+    wrap.addEventListener('scroll', () => { bar.scrollLeft = wrap.scrollLeft; });
+    const sync = () => {
+      bar.classList.toggle('hidden', wrap.scrollWidth <= wrap.clientWidth);
+      bar.firstChild.style.width = wrap.scrollWidth + 'px';
+      bar.scrollLeft = wrap.scrollLeft;
+    };
+    const observer = new ResizeObserver(sync);
+    observer.observe(wrap);
+    observer.observe(table);
+  }
+  ['pipePreviewWrap', 'batchResultsWrap'].forEach(id => attachStickyHScroll(document.getElementById(id)));
 
   function applyStickyColumns() {
     const table = document.querySelector('#batchResultsWrap table');

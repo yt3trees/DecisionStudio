@@ -2424,6 +2424,9 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 }
 .pipe-table th, .pipe-table td { white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
 .pipe-table th.pipe-sticky, .pipe-table td.pipe-sticky { position: sticky; z-index: 2; background: var(--bg-canvas); }
+.table-wrap.has-hscroll { scrollbar-width: none; }
+.pipe-hscroll { position: sticky; bottom: 0; z-index: 4; overflow-x: scroll; overflow-y: hidden; background: var(--bg-subtle); scrollbar-color: var(--fg-muted) var(--bg-inset); }
+.pipe-hscroll > div { height: 1px; }
 .pipe-table th.pipe-sticky { z-index: 3; }
 .pipe-table tr.batch-row-clickable:hover td.pipe-sticky { background: color-mix(in srgb, var(--accent-fg) 8%, var(--bg-canvas)); }
 .pipe-table .pipe-sticky-edge { box-shadow: 1px 0 0 var(--border-default); }

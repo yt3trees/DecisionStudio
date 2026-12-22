@@ -211,6 +211,23 @@ public sealed class PipelineTests(BrowserFixture fixture)
         await s.Page.Locator("#pipeResultSearchInput").FillAsync("");
         await Expect(s.Page.Locator("#batchResultsTbody tr.batch-row-clickable")).ToHaveCountAsync(processed);
 
+        // Built-in columns have value filters too.
+        await s.Page.Locator(".pipe-col-filter-btn[onclick*='meta:status']").ClickAsync();
+        await s.Page.Locator("#pipeColFilterPop [data-act=none]").ClickAsync();
+        await s.Page.Locator("#pipeColFilterPop [data-act=ok]").ClickAsync();
+        await Expect(s.Page.Locator("#batchResultsTbody tr.batch-row-clickable")).ToHaveCountAsync(0);
+        await s.Page.Locator(".pipe-col-filter-btn[onclick*='meta:status']").ClickAsync();
+        await s.Page.Locator("#pipeColFilterPop [data-act=reset]").ClickAsync();
+        await Expect(s.Page.Locator("#batchResultsTbody tr.batch-row-clickable")).ToHaveCountAsync(processed);
+
+        // A table wider than the view gets a scrollbar stuck under it.
+        await s.Page.SetViewportSizeAsync(900, 700);
+        var bar = s.Page.Locator("#batchResultsWrap + .pipe-hscroll");
+        await Expect(bar).ToBeVisibleAsync();
+        await bar.EvaluateAsync("b => b.scrollLeft = 120");
+        await s.Page.WaitForFunctionAsync("() => document.getElementById('batchResultsWrap').scrollLeft > 0");
+        await s.Page.SetViewportSizeAsync(1400, 900);
+
         // Record detail modal opens and closes.
         await s.Page.Locator("#batchResultsTbody tr.batch-row-clickable").First.ClickAsync();
         await s.Page.ExpectModalOpenAsync("recordDetailModal");
