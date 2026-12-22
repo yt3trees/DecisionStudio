@@ -609,6 +609,54 @@ public sealed class McpServerHost
             },
             new JsonObject
             {
+                ["name"] = "list_pending_reviews",
+                ["description"] = "Lists what waits for a person in the review inbox: records whose route asks for a human, and post-actions waiting for approval. Give runId and id for one item's input and answers. Read-only: only a person can decide, on the Reviews (確認待ち) screen.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject
+                    {
+                        ["mode"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("live", "mock") },
+                        ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Optional pipeline key filter" },
+                        ["includeClosed"] = new JsonObject { ["type"] = "boolean", ["description"] = "Also list decided items (default: false)" },
+                        ["runId"] = new JsonObject { ["type"] = "string", ["description"] = "With id: return that one item in full" },
+                        ["id"] = new JsonObject { ["type"] = "string", ["description"] = "Item id from the list" }
+                    }
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "list_definition_versions",
+                ["description"] = "Lists saved versions of a profile or pipeline, newest first: hash, savedAt, source (save, external edit, or unsaved draft that was run).",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject
+                    {
+                        ["kind"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("profile", "pipeline") },
+                        ["key"] = new JsonObject { ["type"] = "string", ["description"] = "profileKey or pipelineKey" }
+                    },
+                    ["required"] = new JsonArray("kind", "key")
+                }
+            },
+            new JsonObject
+            {
+                ["name"] = "get_definition_version",
+                ["description"] = "Returns one saved version of a profile or pipeline with its full definition. Use a hash from list_definition_versions, or profileHash / pipelineHash from a result.",
+                ["inputSchema"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject
+                    {
+                        ["kind"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("profile", "pipeline") },
+                        ["key"] = new JsonObject { ["type"] = "string", ["description"] = "profileKey or pipelineKey" },
+                        ["hash"] = new JsonObject { ["type"] = "string" }
+                    },
+                    ["required"] = new JsonArray("kind", "key", "hash")
+                }
+            },
+            new JsonObject
+            {
                 ["name"] = "check_script_dependencies",
                 ["description"] = "Lists the PowerShell modules (Import-Module, #Requires, cmdlets such as Import-Excel) or Python packages (import) a pipeline script uses, and whether each is installed for the engine that runs it. Read-only: it never installs. Give either script, or pipelineKey to check the saved preprocess and post-action scripts.",
                 ["inputSchema"] = new JsonObject
@@ -692,6 +740,7 @@ public sealed class McpServerHost
             "save_decision_pipeline" => HandleSavePipeline(id, args),
             "run_decision_pipeline" => await HandleRunPipelineAsync(id, args, cancellationToken),
             "list_pipeline_runs" => HandleListPipelineRuns(id, args),
+            "list_pending_reviews" or "list_definition_versions" or "get_definition_version" => HandleReadInbox(id, toolName, args),
             "check_script_dependencies" => await HandleCheckScriptDependenciesAsync(id, args, cancellationToken),
             "preview_pipeline_export" => HandlePreviewPipelineExport(id, args),
             // Writes to disk: never reachable from the in-app chat (also blocked by the ChatTools check above).
@@ -1138,6 +1187,18 @@ public sealed class McpServerHost
         catch (Exception ex)
         {
             return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+        }
+    }
+
+    private string HandleReadInbox(JsonNode? id, string name, JsonObject args)
+    {
+        try
+        {
+            return BuildToolTextSuccess(id, _authoring.ReadInbox(name, args)!, isError: false);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException or FormatException)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
     }
 

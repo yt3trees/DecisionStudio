@@ -4528,7 +4528,9 @@ output_records = rows`
       ? records.filter(r => (!parent && r.skippedAi && r.status === 'ok') || (resolveExec(r) && !resolveExec(r).errorKind))
       : records.filter(r => {
           const ex = resolveExec(r);
-          return ex && !ex.errorKind && (ex.route || '').toLowerCase() === (act.routeId || '').toLowerCase();
+          // A route a person chose in the review inbox counts at the level it was chosen for.
+          const route = r.review && (r.review.parentActionId || '') === (parent?.id || '') ? r.review.route : ex?.route;
+          return ex && !ex.errorKind && (route || '').toLowerCase() === (act.routeId || '').toLowerCase();
         });
     if ((act.actionType === 'script' || act.actionType === 'agent') && act.requireConfirmation !== false) {
       openScriptConfirmModal(act, targets, parent?.id || null, branchId || null);
@@ -4537,8 +4539,8 @@ output_records = rows`
     }
   }
 
-  function openScriptConfirmModal(action, targetRecords, parentActionId = null, branchId = null) {
-    pState.pendingScriptConfirm = { action, targetRecords, parentActionId, branchId };
+  function openScriptConfirmModal(action, targetRecords, parentActionId = null, branchId = null, approvesPending = false) {
+    pState.pendingScriptConfirm = { action, targetRecords, parentActionId, branchId, approvesPending };
     const meta = document.getElementById('scriptConfirmMeta');
     const code = document.getElementById('scriptConfirmCode');
     const title = document.getElementById('scriptConfirmTitle');
@@ -4566,7 +4568,7 @@ output_records = rows`
     if (!pending) return;
     closeModal('scriptConfirmModal');
     pState.pendingScriptConfirm = null;
-    await executePostActionDirect(pending.action, pending.targetRecords, pending.parentActionId || null, { branchId: pending.branchId || null });
+    await executePostActionDirect(pending.action, pending.targetRecords, pending.parentActionId || null, { branchId: pending.branchId || null, approvesPending: pending.approvesPending });
   }
 
   async function executePostActionDirect(action, targetRecords, parentActionId = null, opts = {}) {
@@ -4582,7 +4584,8 @@ output_records = rows`
           env: pState.pipeline?.env || null,
           runId: pState.currentRunId || null,
           parentActionId,
-          branchId: opts.branchId || null
+          branchId: opts.branchId || null,
+          approvesPending: !!opts.approvesPending
         })
       });
       if (pState.runResult) {
@@ -4602,8 +4605,15 @@ output_records = rows`
         if (pState.sel?.kind === 'action') renderPostActionsEditor();
       }
       if (!opts.silent) showToast(t('pipe.toastPostOk', { id: action.id, status: res.actionResult.status }));
+      window.refreshReviewBadge?.();
       return res.actionResult?.status === 'ok';
     } catch (e) {
+      // The review inbox handled this step or its records in the meantime: show the run as it is now.
+      if (e.status === 409 && pState.currentRunId) {
+        await loadSavedPipelineRun(pState.currentRunId);
+        if (!opts.silent) showToast(t('rev.conflict'), true);
+        return false;
+      }
       if (!opts.silent) showToast(e.message, true);
       return false;
     }
@@ -4820,7 +4830,7 @@ output_records = rows`
   function approvePendingPostAction(idx) {
     const entry = resolvePendingEntry(idx);
     if (!entry) return;
-    openScriptConfirmModal(entry.action, entry.targets, entry.parentActionId, entry.branchId);
+    openScriptConfirmModal(entry.action, entry.targets, entry.parentActionId, entry.branchId, true);
   }
 
   /* Bulk approval: review every pending post-action in one dialog and run the checked ones in order. */
@@ -4923,7 +4933,7 @@ output_records = rows`
       // Re-resolve targets from the latest records: an earlier step may have updated them.
       const idSet = new Set(e.targets.map(r => r.recordId));
       const targets = (pState.runResult?.records || []).filter(r => idSet.has(r.recordId));
-      const success = await executePostActionDirect(e.action, targets, e.parentActionId, { silent: true, branchId: e.branchId || null });
+      const success = await executePostActionDirect(e.action, targets, e.parentActionId, { silent: true, branchId: e.branchId || null, approvesPending: true });
       if (success) ok++; else failed++;
     }
     showToast(t('pipe.bulkApproveDone', { ok, failed }), failed > 0);
@@ -10914,6 +10924,12 @@ output_records = rows`
     },
     exists(key) {
       return !!pState.pipelines.find(d => d.pipelineKey === key);
+    },
+    // A stored definition in the shape the editor holds, so comparing the two shows real changes only.
+    normalize(key, pipeline) {
+      const { next } = pipelineFromProposal(key, pipeline);
+      next.concurrency = next.concurrency ?? 4;
+      return next;
     },
     getCurrentPipeline() {
       if (!pState.initialized) return null;

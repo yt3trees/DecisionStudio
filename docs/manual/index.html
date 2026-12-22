@@ -1441,6 +1441,9 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
               <tr><td><code>save_decision_pipeline</code></td><td>入力・前処理スクリプト・<code>{{field}}</code> テンプレート・後続処理を含むパイプラインを保存</td><td><code>pipelineKey</code>, <code>pipeline</code></td></tr>
               <tr><td><code>run_decision_pipeline</code></td><td>パイプラインを実行 (<code>dryRun=true</code> で前処理プレビューのみ)</td><td><code>pipelineKey</code>, <code>dryRun</code>, <code>mode</code>, <code>allowScripts</code></td></tr>
               <tr><td><code>list_pipeline_runs</code></td><td>保存されたパイプライン実行履歴のサマリー一覧を取得</td><td><code>pipelineKey</code>, <code>limit</code></td></tr>
+              <tr><td><code>list_pending_reviews</code></td><td><a href="#review-inbox">確認待ち</a>の一覧、または 1 件の内容を取得 (読み取りのみ。確定と承認は画面で人が行う)</td><td><code>pipelineKey</code>, <code>runId</code>, <code>id</code> (すべて任意)</td></tr>
+              <tr><td><code>list_definition_versions</code></td><td>プロファイルやパイプラインの<a href="#version-history">版の履歴</a>を取得</td><td><code>kind</code>, <code>key</code></td></tr>
+              <tr><td><code>get_definition_version</code></td><td>過去の版の定義 JSON を取得</td><td><code>kind</code>, <code>key</code>, <code>hash</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -1935,6 +1938,33 @@ dotnet test DecisionStudio.slnx</pre>
         <h3>実行履歴 (Ctrl+H / Ctrl+Shift+H / <code>history\pipeline-runs\</code>)</h3>
         <p>プロファイルの「履歴」モード (Ctrl+H) ではそのプロファイルの履歴を、サイドバーの「実行履歴 (全体)」(Ctrl+Shift+H) では全プロファイルの履歴を表示します。単発実行・一括実行・パイプライン・API 呼び出しの履歴 (日時・ルート・確率・判定時間・入力) を一覧・検索・CSV 出力できます。履歴は保存先フォルダと同じ階層の <code>history\execution-history.jsonl</code> に最大 10,000 件保存されます。また、パイプラインの実行スナップショットは <code>history\pipeline-runs\</code> に最大 100 件保存され、結果ドロワーの「実行履歴」セレクタから再表示や「前回結果」入力として再利用できます。</p>
         <p>全プロファイルの履歴では、パイプラインが行ったレコード単位の判定は、該当する「パイプライン実行」行の配下にまとめられます。既定では閉じており、時刻の左にある件数付きの ▸ で開閉します。実行との対応は開始時刻とプロファイルで判定します。</p>
+
+        <h3 id="review-inbox">確認待ち (人の判断をまとめて処理する)</h3>
+        <p>サイドバーの「確認待ち」には、すべてのパイプラインから人の判断が必要なものが集まります。並ぶのは次の 2 種類です。</p>
+        <ul>
+          <li><strong>判定の確認</strong>: 最後の判定のルートで「次の動作」が「人に確認」(<code>agentAction: "ask_human"</code>) になったレコード。プロファイルのどのルートにも「次の動作」がないときは、境界注意しきい値を使うルートが対象です。</li>
+          <li><strong>実行の承認</strong>: 「実行前に確認」が付いたスクリプトやエージェントなど、承認待ちで止まった後続処理。</li>
+        </ul>
+        <p>項目を選び、入力と回答を見てルートを決め、必要ならコメントを書いて「確定」を押します。</p>
+        <ul>
+          <li>AI のルートのままにすると、追加の処理は実行しません。そのルートの後続処理は、パイプラインの実行時に済んでいるためです。</li>
+          <li>別のルートに変えると、そのルートの後続処理だけを、そのレコードに対して実行します。承認が必要な処理は実行せず、「実行の承認」に追加します。変更前のルートで実行した処理と、全体の完了時に動く処理は、取り消しもやり直しもしません。</li>
+          <li>AI のルートは記録に残り、人の判断は別に保存します。後続のスクリプトでは <code>_route</code> が人の選んだルート、<code>_aiRoute</code> が AI のルート、<code>_reviewComment</code> がコメントです。</li>
+          <li>「この判断をプロファイルのテストに追加する」を選ぶと、入力と決めたルートがテストケースになります。</li>
+          <li>後続処理が失敗したときは「もう一度実行」で続けられます。成功済みの処理は繰り返しません。</li>
+          <li>処理は、パイプラインを実行した時点の定義で行います。あとから編集しても変わりません。スクリプトファイルの中身が変わっていたときは、内容を表示し直して承認を求めます。</li>
+          <li>同じ入力をもう一度実行すると、古い確認待ちは新しい実行に置き換わります。同じ入力と同じ版のプロファイルを判断済みなら、確認待ちには出しません。</li>
+        </ul>
+        <p>初期表示は Live だけで、サイドバーの件数も Live の分です。Mock の実行分は上の切り替えで表示します。確認待ちは <code>history\reviews\</code> に保存され、実行履歴を消したり古い履歴が 100 件を超えて消えたりしても残ります。確定と承認は人だけが行えます。AI チャットと MCP からは一覧と内容の読み取りしかできません。ポータブル版の実行は確認待ちに入りません。</p>
+
+        <h3 id="version-history">版の履歴 (以前の定義に戻す)</h3>
+        <p>プロファイルやパイプラインを保存するたびに、その内容を 1 つの版として残します。画面上部の「版の履歴」で一覧を開き、版を選ぶと現在の定義との差分が出ます。「この版を編集画面に読み込む」を押すと、未保存の変更として編集画面に入ります。保存するまでファイルは変わらず、テストケースはそのままです。</p>
+        <ul>
+          <li>保存した版は 1 つの定義につき直近 100 版まで残します。未保存のまま実行した下書きは、別枠で直近 20 版まで残します。</li>
+          <li>アプリの外でファイルを編集した場合は、次に保存したときに「ファイルから検出」として記録します。</li>
+          <li>名前の変更や移動をしても履歴は引き継がれます。実行履歴と確認待ちには、判定したときの版の番号が残ります。</li>
+          <li>保存先は <code>history\versions\</code> です。シークレットの環境変数の値は含まれません。</li>
+        </ul>
 
         <h3 id="portable-export">パイプラインをポータブル版で配布する</h3>
         <p>アプリをインストールしたくない人にパイプラインを渡すための機能です。1 つのパイプラインと、それに必要なものだけを 1 フォルダ (または zip) に書き出します。受け取った人は、zip を展開して <code>input/</code> にファイルを置き、<code>run.cmd</code> をダブルクリック (またはフォルダを <code>run.cmd</code> にドラッグ) するだけで実行できます。結果は <code>output/</code> に <code>.xlsx</code> と <code>.json</code> で出力されます。受け取る人は Claude Code または GitHub Copilot を使える前提です。</p>

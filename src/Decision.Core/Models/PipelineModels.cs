@@ -796,6 +796,11 @@ public sealed class PipelineRecordResult
 
     [JsonPropertyName("chainedResults")]
     public List<PipelineChainedResult> ChainedResults { get; set; } = [];
+
+    /// <summary>What a person decided about this record in the review inbox. Steps follow this route, not the AI's.</summary>
+    [JsonPropertyName("review")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PipelineRecordReview? Review { get; set; }
 }
 
 public sealed class PipelinePostActionRunResult
@@ -1035,6 +1040,16 @@ public sealed class PipelineRunResult
     [JsonPropertyName("branchSummaries")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<PipelineBranchRunSummary>? BranchSummaries { get; set; }
+
+    /// <summary>Version of the pipeline that ran (see DefinitionVersionStore).</summary>
+    [JsonPropertyName("pipelineHash")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PipelineHash { get; set; }
+
+    /// <summary>Version of every profile that judged records, by profile key.</summary>
+    [JsonPropertyName("profileHashes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? ProfileHashes { get; set; }
 }
 
 public sealed class PipelineBranchRunSummary
@@ -1191,6 +1206,13 @@ public sealed class PipelinePostActionExecuteRequest
 
     [JsonPropertyName("env")]
     public List<PipelineEnvVarDef>? Env { get; set; }
+
+    /// <summary>
+    /// The caller approves a waiting step (rather than running a configured step again on purpose), so the request is
+    /// refused when the review inbox already ran or rejected that step.
+    /// </summary>
+    [JsonPropertyName("approvesPending")]
+    public bool ApprovesPending { get; set; }
 }
 
 public sealed class PipelinePreprocessRequest

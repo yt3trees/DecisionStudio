@@ -1,0 +1,481 @@
+using System.Text.Json;
+using Decision.Core.Chat;
+using Decision.Core.Copilot;
+using Decision.Core.Engine;
+using Decision.Core.Models;
+using Decision.Core.Storage;
+using Decision.Mcp;
+using Xunit;
+
+namespace Decision.Tests;
+
+public sealed class ReviewInboxTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "decision-review-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly DecisionProfileStore _profiles;
+    private readonly PipelineStore _pipelines;
+    private readonly PipelineRunStore _runs;
+    private readonly DecisionExecutionService _decisions;
+    private readonly PipelineExecutionService _service;
+
+    public ReviewInboxTests()
+    {
+        _profiles = new DecisionProfileStore(Path.Combine(_dir, "profiles"));
+        _pipelines = new PipelineStore(Path.Combine(_dir, "pipelines"));
+        _runs = new PipelineRunStore(PipelineRunStore.DefaultDirectoryFor(_profiles.RootDirectory));
+        var mock = new MockDecisionBackend();
+        _decisions = new DecisionExecutionService(_profiles, mock, mock);
+        _service = NewService();
+        _profiles.SaveProfile("gate", Gate("lane"));
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); } catch { /* temp cleanup race */ }
+    }
+
+    private PipelineExecutionService NewService() => new(_profiles, _decisions, _pipelines, _runs, new ScriptExecutionService());
+
+    private string LogFile(string name) => Path.Combine(_dir, name + ".log");
+
+    private int Count(string name) => File.Exists(LogFile(name)) ? File.ReadAllLines(LogFile(name)).Length : 0;
+
+    /// <summary>Routes follow an input value, so no test depends on mock probabilities.</summary>
+    private static DecisionProfile Gate(string input) => new()
+    {
+        Id = "gate",
+        Name = "Gate",
+        ContextKind = "json",
+        PrimaryQuestion = "risky",
+        Questions = [new DecisionQuestionDef { Kind = "boolean", Name = "risky", Instructions = "Risky?", WhenTrue = "yes", WhenFalse = "no" }],
+        Routes =
+        [
+            new() { Id = "review", Label = "Review", AgentAction = "ask_human", Condition = new() { Input = input, Operator = "eq", StringValue = "review" } },
+            new() { Id = "block", Label = "Block", AgentAction = "stop", Condition = new() { Input = input, Operator = "eq", StringValue = "block" } },
+            new() { Id = "allow", Label = "Allow", AgentAction = "proceed", Condition = new() { IsDefault = true } }
+        ]
+    };
+
+    private PipelinePostActionDef Script(string id, string? route, bool confirm = false) => new()
+    {
+        Id = id,
+        Trigger = route is null ? "complete" : "route",
+        RouteId = route,
+        ActionType = "script",
+        RequireConfirmation = confirm,
+        Script = $"Add-Content -LiteralPath '{LogFile(id)}' -Value 'ran'"
+    };
+
+    private static PipelineDefinition Pipeline(params PipelinePostActionDef[] actions) => new()
+    {
+        Id = "p", Name = "Pipe", ProfileKey = "gate", PostActions = [.. actions]
+    };
+
+    private Task<PipelineRunResult> RunAsync(PipelineDefinition pipeline, params string[] lanes) => _service.ExecutePipelineAsync(new PipelineRunRequest
+    {
+        PipelineKey = "p",
+        Pipeline = pipeline,
+        Mode = "mock",
+        PreloadedRecords = lanes.Select((lane, i) =>
+        {
+            var parts = lane.Split('/');
+            var json = JsonSerializer.Serialize(new { lane = parts[0], second = parts.ElementAtOrDefault(1), n = i });
+            return new PipelineRecord
+            {
+                RecordId = $"R{i + 1}", Index = i, Source = $"file-{i + 1}.json", ContextKind = "json", ContextText = json, ContextPreview = json,
+                Fields = new() { ["lane"] = parts[0], ["n"] = i }
+            };
+        }).ToList()
+    });
+
+    [Fact]
+    public async Task OnlyRecordsWhoseRouteAsksForAPersonAreQueued_AndDryRunsAreNot()
+    {
+        var run = await RunAsync(Pipeline(), "review", "allow", "block");
+        var entry = Assert.Single(_service.Reviews.ListEntries());
+        Assert.Equal(("review", "file-1.json", "review"), (entry.Kind, entry.Title, entry.AiRoute));
+        Assert.NotNull(run.PipelineHash);
+        Assert.Equal(run.Records[0].Execution!.ProfileHash, run.ProfileHashes!["gate"]);
+
+        await _service.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            Pipeline = Pipeline(), DryRun = true,
+            PreloadedRecords = [new PipelineRecord { RecordId = "D", ContextKind = "json", ContextText = "{\"lane\":\"review\"}" }]
+        });
+        Assert.Single(_service.Reviews.ListEntries());
+    }
+
+    [Fact]
+    public async Task WithoutAgentActions_TheWarnBandRouteIsQueued()
+    {
+        var profile = Gate("lane");
+        foreach (var r in profile.Routes) r.AgentAction = null;
+        _profiles.SaveProfile("gate", profile);
+        await RunAsync(Pipeline(), "review");
+        Assert.Empty(_service.Reviews.ListEntries());
+
+        profile.Routes[0].Condition = new() { Any = [new() { Question = "risky", Operator = "gte", UseProfileWarnThreshold = true }, new() { Input = "lane", Operator = "eq", StringValue = "review" }] };
+        _profiles.SaveProfile("gate", profile);
+        await RunAsync(Pipeline(), "review");
+        Assert.Single(_service.Reviews.ListEntries());
+    }
+
+    [Fact]
+    public async Task ConfirmingRunsNothing_ChangingTheRouteRunsOnlyThatRoutesStepsForThatRecord()
+    {
+        var run = await RunAsync(Pipeline(Script("on-review", "review"), Script("on-block", "block"), Script("done", null)), "review", "review");
+        Assert.Equal((1, 0, 1), (Count("on-review"), Count("on-block"), Count("done")));
+
+        await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r1" });
+        Assert.Equal((1, 0, 1), (Count("on-review"), Count("on-block"), Count("done")));
+
+        var batch = await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r2", Route = "block", Comment = "bad vendor" });
+        Assert.Equal((1, 1, 1), (Count("on-review"), Count("on-block"), Count("done")));
+        Assert.All(batch.Items, i => Assert.Equal(ReviewStatus.Resolved, i.Status));
+        Assert.Equal(["R2"], batch.Items[1].ActionResults.Single().TargetRecordIds);
+
+        var saved = _runs.GetRun(run.RunId)!;
+        Assert.Equal(("review", "block", "bad vendor"), (saved.Records[1].Execution!.Route, saved.Records[1].Review!.Route, saved.Records[1].Review!.Comment));
+        Assert.Equal(2, saved.PostActionResults.Single(p => p.ActionId == "on-review").TargetRecordCount);
+        Assert.Empty(_service.Reviews.ListEntries());
+    }
+
+    [Fact]
+    public async Task TheSameItemCannotBeSettledTwice()
+    {
+        var run = await RunAsync(Pipeline(Script("on-block", "block")), "review");
+        var other = NewService(); // another process: shares nothing but the files
+        var request = new ReviewResolveRequest { RunId = run.RunId, ItemId = "r1", Route = "block" };
+        async Task<bool> Try(PipelineExecutionService s)
+        {
+            try { await s.ResolveReviewAsync(request); return true; }
+            catch (ReviewConflictException) { return false; }
+        }
+        var outcomes = await Task.WhenAll(Task.Run(() => Try(_service)), Task.Run(() => Try(other)));
+        Assert.Single(outcomes, x => x);
+        Assert.Equal(1, Count("on-block"));
+    }
+
+    [Fact]
+    public async Task ChangingTheRouteNeverRunsAStepThatNeedsConfirmation()
+    {
+        var run = await RunAsync(Pipeline(Script("pay", "allow", confirm: true)), "review", "allow");
+        Assert.Equal("a1", Assert.Single(_service.Reviews.Get(run.RunId)!.Approvals).Id);
+
+        var batch = await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r1", Route = "allow" });
+        Assert.Equal(0, Count("pay"));
+        Assert.Equal(2, batch.Approvals.Count);
+        Assert.All(batch.Approvals, a => Assert.Equal(ReviewStatus.Pending, a.Status));
+        // The run's own waiting step is still there, for its own record.
+        Assert.Equal(("pending_approval", 1), (_runs.GetRun(run.RunId)!.PostActionResults.Single().Status, batch.Approvals[0].RecordIndexes.Count));
+
+        await _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a2", Approve = true });
+        Assert.Equal(1, Count("pay"));
+        await _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = false, Comment = "no" });
+        Assert.Equal(1, Count("pay"));
+        await Assert.ThrowsAsync<ReviewConflictException>(() => _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true }));
+        Assert.Equal("skipped", _runs.GetRun(run.RunId)!.PostActionResults.Single().Status);
+    }
+
+    [Fact]
+    public async Task AnApprovalLeavesOutRecordsMovedToAnotherRoute()
+    {
+        var run = await RunAsync(Pipeline(Script("notify", "review", confirm: true)), "review", "review");
+        await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r1", Route = "allow" });
+        var batch = await _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true });
+        Assert.Equal(["R2"], batch.Approvals.Single().ActionResults.Single().TargetRecordIds);
+    }
+
+    [Fact]
+    public async Task DecisionsUseThePipelineThatRan_NotALaterEdit()
+    {
+        var pipeline = Pipeline(Script("old-step", "block"));
+        _pipelines.SavePipeline("p", pipeline);
+        var run = await RunAsync(pipeline, "review");
+        _pipelines.SavePipeline("p", Pipeline(Script("new-step", "block")));
+
+        await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r1", Route = "block" });
+        Assert.Equal((1, 0), (Count("old-step"), Count("new-step")));
+    }
+
+    [Fact]
+    public async Task AChangedScriptFileMustBeApprovedAgain()
+    {
+        var file = Path.Combine(_dir, "step.ps1");
+        File.WriteAllText(file, $"Add-Content -LiteralPath '{LogFile("file")}' -Value 'one'");
+        var action = Script("file", "allow", confirm: true);
+        action.Script = null;
+        action.ScriptFile = file;
+        var run = await RunAsync(Pipeline(action), "allow");
+        var seen = _service.Reviews.Get(run.RunId)!.Approvals.Single().ScriptPreview;
+        File.WriteAllText(file, $"Add-Content -LiteralPath '{LogFile("file")}' -Value 'two'");
+
+        await Assert.ThrowsAsync<ReviewConflictException>(() => _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true, ScriptPreview = seen }));
+        Assert.Equal(0, Count("file"));
+        await _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true, ScriptPreview = _service.Reviews.Get(run.RunId)!.Approvals.Single().ScriptPreview });
+        Assert.Equal(["two"], File.ReadAllLines(LogFile("file")));
+    }
+
+    [Fact]
+    public async Task ApprovingFromTheResultsDrawerClosesTheInboxItem()
+    {
+        var pay = Script("pay", "allow", confirm: true);
+        var run = await RunAsync(Pipeline(pay), "allow");
+        await _service.ExecutePostActionAsync(new() { RunId = run.RunId, PipelineKey = "p", Action = pay, Records = run.Records });
+        Assert.Equal(ReviewStatus.Resolved, _service.Reviews.Get(run.RunId)!.Approvals.Single().Status);
+        await Assert.ThrowsAsync<ReviewConflictException>(() => _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true }));
+        Assert.Equal(1, Count("pay"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStaleResultsDrawerCannotRunAStepTheInboxSettled(bool approved)
+    {
+        var pay = Script("pay", "allow", confirm: true);
+        var run = await RunAsync(Pipeline(pay), "allow");
+        await _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = approved });
+        var expected = approved ? 1 : 0;
+
+        // run.Records is what a drawer opened before the decision still holds.
+        await Assert.ThrowsAsync<ReviewConflictException>(() => _service.ExecutePostActionAsync(
+            new() { RunId = run.RunId, PipelineKey = "p", Action = pay, Records = run.Records, ApprovesPending = true }));
+        Assert.Equal(expected, Count("pay"));
+
+        // Running a configured step again on purpose stays possible.
+        await _service.ExecutePostActionAsync(new() { RunId = run.RunId, PipelineKey = "p", Action = pay, Records = run.Records });
+        Assert.Equal(expected + 1, Count("pay"));
+    }
+
+    [Fact]
+    public async Task AStaleResultsDrawerLeavesOutRecordsAPersonMoved()
+    {
+        var notify = Script("notify", "review", confirm: true);
+        var run = await RunAsync(Pipeline(notify), "review", "review");
+        List<PipelineRecordResult> Stale() => JsonSerializer.Deserialize<List<PipelineRecordResult>>(JsonSerializer.Serialize(run.Records))!;
+        var stale = Stale();
+        stale.ForEach(r => r.Review = null);
+        await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r1", Route = "allow" });
+        var (result, _, _) = await _service.ExecutePostActionAsync(
+            new() { RunId = run.RunId, PipelineKey = "p", Action = notify, Records = stale, ApprovesPending = true });
+        Assert.Equal(["R2"], result.TargetRecordIds);
+
+        var second = await RunAsync(Pipeline(notify), "block", "review");
+        await _service.ResolveReviewAsync(new() { RunId = second.RunId, ItemId = "r1", Route = "allow" });
+        await Assert.ThrowsAsync<ReviewConflictException>(() => _service.ExecutePostActionAsync(
+            new() { RunId = second.RunId, PipelineKey = "p", Action = notify, Records = second.Records, ApprovesPending = true }));
+        Assert.Equal(1, Count("notify"));
+    }
+
+    [Fact]
+    public async Task AFailedStepCanBeRetriedWithoutRepeatingTheOnesThatWorked()
+    {
+        var broken = Script("broken", "block");
+        broken.Script = $"if (-not (Test-Path '{LogFile("fixed")}')) {{ exit 3 }}; Add-Content -LiteralPath '{LogFile("broken")}' -Value 'ran'";
+        var run = await RunAsync(Pipeline(Script("first", "block"), broken), "review");
+        var batch = await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r1", Route = "block" });
+        Assert.Equal(ReviewStatus.Failed, batch.Items.Single().Status);
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r1", Route = "allow" }));
+
+        File.WriteAllText(LogFile("fixed"), "x");
+        batch = await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r1", Route = "block" });
+        Assert.Equal(ReviewStatus.Resolved, batch.Items.Single().Status);
+        Assert.Equal((1, 1), (Count("first"), Count("broken")));
+    }
+
+    [Fact]
+    public async Task TheLastChainedJudgementDecidesWhetherAPersonIsNeeded()
+    {
+        _profiles.SaveProfile("second", Gate("second"));
+        var chain = new PipelinePostActionDef
+        {
+            Id = "re-decide", Trigger = "route", RouteId = "review", ActionType = "profile", TargetProfileKey = "second",
+            PostActions = [Script("second-block", "block")]
+        };
+        var run = await RunAsync(Pipeline(chain, Script("main-block", "block")), "review/allow", "review/review");
+        var item = Assert.Single(_service.Reviews.Get(run.RunId)!.Items);
+        Assert.Equal(("re-decide", "second"), (item.ParentActionId, item.ProfileKey));
+
+        await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = item.Id, Route = "block" });
+        Assert.Equal((1, 0), (Count("second-block"), Count("main-block")));
+    }
+
+    [Fact]
+    public async Task AFollowUpProfileMayAskAgain()
+    {
+        _profiles.SaveProfile("second", Gate("second"));
+        var chain = new PipelinePostActionDef { Id = "check", Trigger = "route", RouteId = "block", ActionType = "profile", TargetProfileKey = "second" };
+        var run = await RunAsync(Pipeline(chain), "review/review");
+        var batch = await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r1", Route = "block" });
+        Assert.Equal([ReviewStatus.Resolved, ReviewStatus.Pending], batch.Items.Select(i => i.Status));
+        Assert.Equal("check", batch.Items[1].ParentActionId);
+    }
+
+    [Fact]
+    public async Task BranchedRunsResumeInsideTheirBranch()
+    {
+        var pipeline = new PipelineDefinition
+        {
+            Id = "p", Name = "Branched", PostActions = [Script("global", null)],
+            Branches =
+            [
+                new() { Label = "low", ProfileKey = "gate", Condition = new() { Input = "n", Operator = "lt", Value = 1 }, PostActions = [Script("low-block", "block")] },
+                new() { Label = "rest", ProfileKey = "gate", Condition = new() { IsDefault = true }, PostActions = [Script("rest-block", "block"), Script("rest-pay", "allow", confirm: true)] }
+            ]
+        };
+        var run = await RunAsync(pipeline, "review", "review", "allow");
+        var batch = _service.Reviews.Get(run.RunId)!;
+        Assert.Equal(2, batch.Items.Count);
+        Assert.Equal("branch-2", batch.Approvals.Single().BranchId);
+
+        await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = batch.Items[1].Id, Route = "block" });
+        await _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true });
+        Assert.Equal((0, 1, 1, 1), (Count("low-block"), Count("rest-block"), Count("rest-pay"), Count("global")));
+    }
+
+    [Fact]
+    public async Task RepeatedRunsAskOnce_AndRememberTheAnswer()
+    {
+        var first = await RunAsync(Pipeline(), "review");
+        var second = await RunAsync(Pipeline(), "review");
+        Assert.Equal(ReviewStatus.Superseded, _service.Reviews.Get(first.RunId)!.Items.Single().Status);
+        Assert.Equal(second.RunId, Assert.Single(_service.Reviews.ListEntries()).RunId);
+
+        await _service.ResolveReviewAsync(new() { RunId = second.RunId, ItemId = "r1", Route = "allow" });
+        var third = await RunAsync(Pipeline(), "review");
+        Assert.Empty(_service.Reviews.ListEntries());
+        Assert.Equal((ReviewStatus.Duplicate, "allow"), (_service.Reviews.Get(third.RunId)!.Items.Single().Status, _service.Reviews.Get(third.RunId)!.Items.Single().FinalRoute));
+
+        // A new version of the profile is a new question.
+        var edited = Gate("lane");
+        edited.Description = "changed";
+        _profiles.SaveProfile("gate", edited);
+        await RunAsync(Pipeline(), "review");
+        Assert.Single(_service.Reviews.ListEntries());
+    }
+
+    [Fact]
+    public void OpenLiveBatchesSurviveManyLaterRuns()
+    {
+        var store = _service.Reviews;
+        ReviewBatch Batch(int i, string mode) => new()
+        {
+            RunId = $"run-{mode}-{i}", Timestamp = DateTimeOffset.Now.AddMinutes(i), Mode = mode, PipelineKey = "p",
+            Records = [new() { RecordId = "R" }], Items = [new() { Id = "r1", Fingerprint = $"{mode}-{i}" }]
+        };
+        for (var i = 0; i < PipelineRunStore.MaxRuns + 5; i++) store.Add(Batch(i, "live"));
+        for (var i = 0; i < ReviewStore.MaxMockBatches + 5; i++) store.Add(Batch(i, "mock"));
+        Assert.Equal(PipelineRunStore.MaxRuns + 5, store.ListEntries("live").Count);
+        Assert.Equal(ReviewStore.MaxMockBatches, store.ListEntries("mock").Count);
+        Assert.Empty(Directory.GetFiles(store.RootDirectory, "*.lock"));
+    }
+
+    [Fact]
+    public async Task AnInterruptedItemIsNotRetriedUntilAPersonResetsIt()
+    {
+        var run = await RunAsync(Pipeline(), "review");
+        _service.Reviews.Update(run.RunId, b => b.Items[0].Status = ReviewStatus.Processing);
+        await Assert.ThrowsAsync<ReviewConflictException>(() => _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r1" }));
+        Assert.Equal(ReviewStatus.Failed, _service.ResetReview(new() { RunId = run.RunId, Id = "r1" }).Items[0].Status);
+        Assert.Equal(ReviewStatus.Resolved, (await _service.ResolveReviewAsync(new() { RunId = run.RunId, ItemId = "r1" })).Items[0].Status);
+    }
+
+    [Fact]
+    public void VersionsKeepEverySave_ExternalEditsAndRenames()
+    {
+        var versions = _service.Versions;
+        Assert.Single(versions.List("profile", "gate"));
+        _profiles.SaveProfile("gate", Gate("lane")); // unchanged
+        Assert.Single(versions.List("profile", "gate"));
+
+        var path = Path.Combine(_profiles.RootDirectory, "gate.decision.json");
+        File.WriteAllText(path, File.ReadAllText(path).Replace("Risky?", "Edited outside?"));
+        var next = Gate("lane");
+        next.Name = "Gate 2";
+        _profiles.SaveProfile("gate", next);
+        var list = versions.List("profile", "gate");
+        Assert.Equal(["save", "external", "save"], list.Select(v => v.Source));
+        Assert.Contains("Edited outside?", versions.Get("profile", "gate", list[1].Hash)!.Definition!.Value.GetRawText());
+
+        _profiles.MoveProfile("gate", "ops/renamed");
+        Assert.Equal(4, versions.List("profile", "ops/renamed").Count);
+        Assert.Empty(versions.List("profile", "gate"));
+        _profiles.RenameFolder("ops", "team/ops");
+        Assert.Equal(4, versions.List("profile", "team/ops/renamed").Count);
+        Assert.DoesNotContain(_profiles.ListAllProfiles(), p => p.ProfileKey.Contains("version"));
+
+        _pipelines.SavePipeline("a/p", Pipeline());
+        _pipelines.MovePipeline("a/p", "b/p");
+        _pipelines.RenameFolder("b", "c");
+        Assert.Single(versions.List("pipeline", "c/p"));
+    }
+
+    [Fact]
+    public void DraftsNeitherPushOutSavesNorDuplicateThem()
+    {
+        var versions = _service.Versions;
+        PipelineDefinition Named(string name) { var p = Pipeline(); p.Name = name; return p; }
+        _pipelines.SavePipeline("p", Named("one"));
+        for (var i = 0; i < DefinitionVersionStore.MaxDrafts + 5; i++) versions.Capture("p", Named("draft " + i), DefinitionVersionStore.SourceDraft);
+        Assert.Equal(DefinitionVersionStore.MaxDrafts + 1, versions.List("pipeline", "p").Count);
+
+        // The file still holds "one", so neither running it, saving it unchanged, nor overwriting it records it again.
+        versions.Capture("p", Named("one"), DefinitionVersionStore.SourceDraft);
+        _pipelines.SavePipeline("p", Named("one"));
+        _pipelines.SavePipeline("p", Named("two"));
+        Assert.Equal(["two", "one"], versions.List("pipeline", "p").Where(v => v.Source != "draft").Select(v => v.Name));
+        Assert.DoesNotContain(versions.List("pipeline", "p"), v => v.Source == "external");
+
+        for (var i = 0; i < DefinitionVersionStore.MaxVersions + 3; i++) _pipelines.SavePipeline("p", Named("save " + i));
+        var kept = versions.List("pipeline", "p").Where(v => v.Source == "save").ToList();
+        Assert.Equal(DefinitionVersionStore.MaxVersions, kept.Count);
+        Assert.Equal("save " + (DefinitionVersionStore.MaxVersions + 2), kept[0].Name);
+    }
+
+    [Fact]
+    public async Task SecretsNeverReachVersionsOrTheInbox_AndUnsavedDraftsAreMarked()
+    {
+        var pipeline = Pipeline();
+        pipeline.Env = [new() { Name = "TOKEN", Secret = true, Value = "s3cr3t-value" }];
+        var run = await RunAsync(pipeline, "review");
+        Assert.Equal("draft", _service.Versions.List("pipeline", "p").Single().Source);
+        foreach (var file in Directory.GetFiles(Path.Combine(_dir, "history"), "*", SearchOption.AllDirectories))
+        {
+            Assert.DoesNotContain("s3cr3t-value", File.ReadAllText(file));
+        }
+
+        _pipelines.SavePipeline("p", pipeline);
+        var saved = _service.Versions.List("pipeline", "p").Single();
+        Assert.Equal(("save", run.PipelineHash), (saved.Source, saved.Hash));
+    }
+
+    [Fact]
+    public async Task ChatAndMcpCanReadButNotDecide()
+    {
+        var run = await RunAsync(Pipeline(), "review");
+        var host = new McpServerHost(_profiles, _decisions, "mock", _pipelines, _service, _runs, chatMode: true);
+        async Task<string> Call(string name, object args) => (await host.HandleMessageAsync(JsonSerializer.Serialize(
+            new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name, arguments = args } })))!;
+
+        Assert.Contains("file-1.json", await Call("list_pending_reviews", new { }));
+        Assert.Contains("contextText", await Call("list_pending_reviews", new { runId = run.RunId, id = "r1" }));
+        var hash = _service.Versions.List("profile", "gate")[0].Hash;
+        Assert.Contains(hash, await Call("list_definition_versions", new { kind = "profile", key = "gate" }));
+        Assert.Contains("Risky?", await Call("get_definition_version", new { kind = "profile", key = "gate", hash }));
+        Assert.Contains("required", await Call("get_definition_version", new { kind = "profile" }));
+        Assert.DoesNotContain(ChatToolNames.AllowedChatTools, n => n.Contains("resolve") || n.Contains("approve"));
+
+        var prompt = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "why?",
+            Editor = new ChatEditorContext { View = "reviews", ReviewContext = "selected runId=" + run.RunId + "; id=r1", VersionContext = "kind=profile; key=gate" }
+        });
+        Assert.Contains("Active screen: reviews", prompt);
+        Assert.Contains(run.RunId, prompt);
+        Assert.Contains("version history dialog is OPEN", prompt);
+        Assert.Contains("list_pending_reviews", ChatService.BuildSystemPrompt());
+        var guide = new ChatAuthoring(_profiles, _decisions, _pipelines, _service).Guide("all");
+        Assert.Contains("reviewInbox", guide);
+        Assert.Contains("versionHistory", guide);
+    }
+}

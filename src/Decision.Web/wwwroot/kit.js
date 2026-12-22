@@ -1483,6 +1483,7 @@
     const ps = P()?.state;
     const rr = ps?.runResult;
     const has = !!rr && (run.active || rr.records?.length);
+    if (rr?.runId && rr.runId !== afterPipelineResults.counted) { afterPipelineResults.counted = rr.runId; window.refreshReviewBadge?.(); }
     const tools = $('kitResultsTools'), prog = $('kitRunProgress'), board = $('kitBoard'), hist = $('kitHist');
     if (!has) {
       [tools, prog, board, hist].forEach(el => { if (el) el.innerHTML = ''; });
@@ -1997,8 +1998,11 @@
 
   async function addLabelledTests() {
     const picked = lab.labels.filter(l => l.label !== 'skip' && l.expectedRoute);
-    if (!picked.length) return;
-    const key = lab.profileKey;
+    if (picked.length && await addCases(lab.profileKey, picked, lab.profile?.name)) closeKitModal($('kitLabelModal'));
+  }
+
+  // Also used by the review inbox (reviews.js). picked: [{ rec, expectedRoute }]
+  async function addCases(key, picked, profileName) {
     const mk = (cases) => {
       let max = 0;
       cases.forEach(c => { const m = /^TC-(\d+)$/.exec(c.id || ''); if (m) max = Math.max(max, Number(m[1])); });
@@ -2012,7 +2016,7 @@
         mockAnswers: l.rec.execution?.answers?.length ? l.rec.execution.answers : null
       }));
     };
-    const name = lab.profile?.name || key;
+    const name = profileName || key;
     try {
       if (state.doc && state.doc.profileKey === key) {
         const cases = state.doc.testSuite.cases;
@@ -2032,9 +2036,10 @@
         P().state.profileCache?.delete?.(key);
         showToast(t('kit.lab.addedSaved', { n: picked.length, profile: name }));
       }
-      closeKitModal($('kitLabelModal'));
+      return true;
     } catch (e) {
       showToast(t('kit.lab.addFailed', { msg: e.message }), true);
+      return false;
     }
   }
 
@@ -2067,6 +2072,7 @@
   Object.assign(window, {
     kitAfterPipelineResults: afterPipelineResults,
     kitAfterPreprocess: renderPreviewEstimate,
+    kitAddCases: addCases,
     kitRunPipelineStream: runPipelineStream,
     kitGateLiveRun: gateLiveRun
   });

@@ -96,7 +96,8 @@ public sealed class PipelineScheduleTests(BrowserFixture fixture)
         // Registering saves the unsaved schedule first, then asks the server with confirmed: true.
         await s.Page.Locator("#winSubmit").ClickAsync();
         await s.Page.ConfirmAsync();
-        Assert.Contains(await T(s, "pipe.winDone_create"), await s.Page.ToastAsync());
+        // The save shows its own toast just before this one.
+        await Expect(s.Page.Locator("#toast")).ToContainTextAsync(await T(s, "pipe.winDone_create"));
         await s.Page.WaitForFunctionAsync("() => !window.chatPipelineBridge.getContext().dirty");
         var saved = ReadPipeline(s, Key)["schedule"]!;
         Assert.True(saved["enabled"]!.GetValue<bool>());

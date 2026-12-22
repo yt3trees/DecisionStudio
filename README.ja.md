@@ -236,6 +236,7 @@ dotnet run --project src/Decision.Cli -- pipeline-run Sample/multi-branch-triage
 | `get_authoring_guide` / `get_decision_profile` / `save_decision_profile` | プロファイルを読み書きする |
 | `list_decision_profiles` / `ask_decision_adhoc` | 一覧取得、未登録の設問を直接実行 |
 | `list_decision_pipelines` / `get_decision_pipeline` / `save_decision_pipeline` / `run_decision_pipeline` / `list_pipeline_runs` | パイプライン定義の読み書き・実行・履歴参照 |
+| `list_pending_reviews` / `list_definition_versions` / `get_definition_version` | 確認待ちと、定義の過去の版の読み取り (読み取り専用) |
 | `check_script_dependencies` | パイプラインのスクリプトが使う PowerShell モジュール / Python パッケージと、インストール済みかを確認する (インストールはしない) |
 | `preview_pipeline_export` / `export_pipeline_portable` | ポータブル版の事前確認と書き出し |
 

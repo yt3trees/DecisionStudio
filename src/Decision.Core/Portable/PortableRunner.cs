@@ -86,7 +86,10 @@ public sealed class PortableRunner : IAsyncDisposable
         }
 
         var decision = new DecisionExecutionService(profileStore, liveBackend);
-        _pipelineService = new PipelineExecutionService(profileStore, decision, pipelineStore, runStore, new ScriptExecutionService(), aiRunner: aiRunner);
+        _pipelineService = new PipelineExecutionService(profileStore, decision, pipelineStore, runStore, new ScriptExecutionService(), aiRunner: aiRunner)
+        {
+            ReviewsEnabled = false
+        };
         ProfileStore = profileStore;
         PipelineStore = pipelineStore;
     }

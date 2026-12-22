@@ -50,6 +50,8 @@ public sealed partial class PipelineExecutionService
         _scriptService = scriptService;
         _historyStore = historyStore;
         _secretStore = secretStore ?? new PipelineSecretStore();
+        Reviews = new ReviewStore(() => DefinitionVersionStore.SiblingOfRuns(runStore.RootDirectory, "reviews"));
+        Versions = DefinitionVersionStore.Attach(profileStore, pipelineStore, runStore);
     }
 
     public (IReadOnlyDictionary<string, string> Env, IReadOnlyCollection<string> Secrets) ResolveScriptEnvironmentForTest(
@@ -919,6 +921,7 @@ public sealed partial class PipelineExecutionService
         logs.Add(Log("info", "decision", $"Pipeline completed in {result.DurationMs} ms (processed={result.ProcessedCount}, errors={result.ErrorCount})."));
 
         AppendRecordFieldColumns(result.Columns, result.Records);
+        FinishRun(result, pipeline, request, new Dictionary<string, DecisionProfile> { [profileKey] = profile });
         try
         {
             _runStore.SaveRun(result);
@@ -1472,6 +1475,9 @@ public sealed partial class PipelineExecutionService
         logs.Add(Log("info", "decision", $"Branched pipeline completed in {result.DurationMs} ms (processed={result.ProcessedCount}, unmatched={result.UnmatchedCount}, errors={result.ErrorCount})."));
 
         AppendRecordFieldColumns(result.Columns, result.Records);
+        FinishRun(result, pipeline, request,
+            branchProfiles.Values.DistinctBy(p => p.ProfileKey, StringComparer.OrdinalIgnoreCase).ToDictionary(p => p.ProfileKey, p => p.Profile),
+            allBranches.Select(b => branchRuntimeIds[b]).ToList());
         try
         {
             _runStore.SaveRun(result);
@@ -1510,6 +1516,7 @@ public sealed partial class PipelineExecutionService
     {
         var logs = new List<PipelineLogEntry>();
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        ApplyStoredReviews(request);
         var scopedRecords = !string.IsNullOrWhiteSpace(request.BranchId)
             ? request.Records.Where(r => string.Equals(r.BranchId, request.BranchId, StringComparison.OrdinalIgnoreCase)).ToList()
             : request.Records;
@@ -1530,10 +1537,10 @@ public sealed partial class PipelineExecutionService
             matching = scopedRecords
                 .Where(r =>
                 {
-                    var lastChained = r.ChainedResults.LastOrDefault()?.Execution;
-                    return lastChained is not null
+                    var last = r.ChainedResults.LastOrDefault();
+                    return last?.Execution is { } lastChained
                         && string.IsNullOrEmpty(lastChained.ErrorKind)
-                        && string.Equals(lastChained.Route, request.Action.RouteId, StringComparison.OrdinalIgnoreCase);
+                        && string.Equals(RouteAt(r, last.ActionId, lastChained.Route), request.Action.RouteId, StringComparison.OrdinalIgnoreCase);
                 })
                 .ToList();
         }
@@ -1551,18 +1558,33 @@ public sealed partial class PipelineExecutionService
 
         var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
         var concurrency = PipelineConcurrency.Resolve(request.Concurrency);
-        var actionResult = await RunSinglePostActionInternalAsync(
-            request.Action,
-            matching,
-            mode,
-            request.ThresholdOverride,
-            allowUnconfirmedScript: true,
-            visited,
-            chainDepth: 1,
-            logs,
-            cancellationToken,
-            concurrency,
-            branchId: request.BranchId);
+        if (matching.Count == 0 && request.ApprovesPending && scopedRecords.Any(r => r.Review is not null))
+        {
+            throw new ReviewConflictException("Every record was moved to another route in the review inbox.");
+        }
+        var approvalId = ClaimApprovalFromRun(request);
+        PipelinePostActionRunResult actionResult;
+        try
+        {
+            actionResult = await RunSinglePostActionInternalAsync(
+                request.Action,
+                matching,
+                mode,
+                request.ThresholdOverride,
+                allowUnconfirmedScript: true,
+                visited,
+                chainDepth: 1,
+                logs,
+                cancellationToken,
+                concurrency,
+                branchId: request.BranchId);
+        }
+        catch (Exception ex) when (approvalId is not null)
+        {
+            CompleteApprovalFromRun(request.RunId!, approvalId, matching, [], ex.Message);
+            throw;
+        }
+        if (approvalId is not null) CompleteApprovalFromRun(request.RunId!, approvalId, matching, [actionResult], null);
 
         var childResults = new List<PipelinePostActionRunResult>();
         if (string.Equals(actionResult.Status, "ok", StringComparison.OrdinalIgnoreCase)
@@ -1596,6 +1618,7 @@ public sealed partial class PipelineExecutionService
                 {
                     if (updatedMap.TryGetValue(savedRun.Records[i].RecordId, out var upd))
                     {
+                        upd.Review ??= savedRun.Records[i].Review;
                         savedRun.Records[i] = upd;
                     }
                 }
@@ -2473,9 +2496,11 @@ public sealed partial class PipelineExecutionService
             .Where(r =>
             {
                 var exec = ResolveExecution(r);
+                // A person's decision in the review inbox replaces the AI's route at the level it was made for.
+                var route = RouteAt(r, parentActionId, exec?.Route);
                 return exec is not null
                     && string.IsNullOrEmpty(exec.ErrorKind)
-                    && string.Equals(exec.Route, action.RouteId, StringComparison.OrdinalIgnoreCase);
+                    && string.Equals(route, action.RouteId, StringComparison.OrdinalIgnoreCase);
             })
             .ToList();
     }
@@ -2513,6 +2538,14 @@ public sealed partial class PipelineExecutionService
                 routeLabel = c.Execution.RouteLabel,
                 primaryProbability = c.Execution.PrimaryProbability
             }).ToList();
+        }
+        if (rec.Review is { } review)
+        {
+            var chained = !string.IsNullOrWhiteSpace(review.ParentActionId);
+            dict["_aiRoute"] = ReviewStore.ExecutionOf(rec, review.ParentActionId)?.Route;
+            dict["_reviewComment"] = review.Comment;
+            dict[chained ? "_chainedRoute" : "_route"] = review.Route;
+            dict[chained ? "_chainedRouteLabel" : "_routeLabel"] = review.RouteLabel;
         }
 
         return dict;

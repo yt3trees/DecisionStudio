@@ -24,6 +24,8 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 - `run_decision_tests`: 単体テストスイートの実行 (PASS / WARN / FAIL)
 - `run_decision_folder`: ローカルフォルダ配下のファイルを条件フィルタ付きで一括ループ判定 (`dryRun` 対応)
 - `ask_decision_adhoc`: 未登録の臨時設問を直接実行
+- `list_pending_reviews`: 確認待ち (人の判断待ち) の一覧と内容を取得。読み取り専用
+- `list_definition_versions` / `get_definition_version`: プロファイル・パイプラインの過去の版を取得
 
 ## プロファイル JSON スキーマ (`*.decision.json`)
 
@@ -171,6 +173,16 @@ AI エージェントから呼ぶプロファイルでは、各ルートに `age
 - 一部のルートにだけ書くと、残りのルートでエージェントに何も返らないため `save_decision_profile` が警告する。書くならすべてのルートに書く
 - ルートの `description` は結果の `routeDescription` に返り、エージェントがユーザーに見せる指示になる
 - 結果を受け取ったエージェントは、`inputWarnings` があれば入力を直して呼び直し、なければ `agentAction` に従う
+
+### 確認待ちと版の履歴
+
+パイプライン実行で `agentAction: "ask_human"` のルートになったレコード (最後の判定で見る。どのルートにも `agentAction` がないプロファイルでは `useProfileWarnThreshold` を使うルート) と、承認待ちで止まった後続処理は、サイドバーの「確認待ち」に入ります。ドライランとポータブル版の実行は入りません。
+
+- 人が AI のルートのまま確定すると何も実行しない。ルートを変えると、そのルートの `trigger: "route"` の後続処理だけをそのレコードに実行し、`requireConfirmation` の付いた処理は新しい承認待ちにする。`trigger: "complete"` は動かさない
+- 後続スクリプトのレコードでは `_route` が人の選んだルート、`_aiRoute` が AI のルート、`_reviewComment` がコメント
+- 実行時のパイプライン定義とレコードを `history/reviews/<runId>.json` に保存し、後の編集や実行履歴の削除に影響されない
+- 確定と承認は画面で人だけが行う。AI チャットと MCP に確定・承認のツールを追加しない
+- 保存した定義は `history/versions/` に版として残る (保存 100 版、未保存で実行した下書き 20 版)。以前の版に戻すときは `get_definition_version` で読み、`propose_*` で提案する。シークレットの値は含まれない
 
 ### 編集者向けのメモ (`note` / `stepNotes`)
 

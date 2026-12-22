@@ -1442,6 +1442,9 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
               <tr><td><code>save_decision_pipeline</code></td><td>Create or update a pipeline with input config, preprocess script, <code>{{field}}</code> template, and post-actions</td><td><code>pipelineKey</code>, <code>pipeline</code></td></tr>
               <tr><td><code>run_decision_pipeline</code></td><td>Run a pipeline (<code>dryRun=true</code> previews preprocessed records only)</td><td><code>pipelineKey</code>, <code>dryRun</code>, <code>mode</code>, <code>allowScripts</code></td></tr>
               <tr><td><code>list_pipeline_runs</code></td><td>List summaries of saved pipeline runs</td><td><code>pipelineKey</code>, <code>limit</code></td></tr>
+              <tr><td><code>list_pending_reviews</code></td><td>List the <a href="#review-inbox">reviews</a> that wait, or read one item (read-only; a person confirms and approves on the screen)</td><td><code>pipelineKey</code>, <code>runId</code>, <code>id</code> (all optional)</td></tr>
+              <tr><td><code>list_definition_versions</code></td><td>List the <a href="#version-history">version history</a> of a profile or pipeline</td><td><code>kind</code>, <code>key</code></td></tr>
+              <tr><td><code>get_definition_version</code></td><td>Get the definition JSON of an earlier version</td><td><code>kind</code>, <code>key</code>, <code>hash</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -1910,6 +1913,33 @@ dotnet test DecisionStudio.slnx</pre>
         <h3>Execution history (Ctrl+H / Ctrl+Shift+H / <code>history\pipeline-runs\</code>)</h3>
         <p>A profile's History mode (Ctrl+H) shows that profile's runs, and "Run history (all)" in the Sidebar (Ctrl+Shift+H) shows every profile. Both list, search, and export to CSV the history of single runs, batch runs, pipeline runs, and API calls (up to 10,000 entries in <code>history\execution-history.jsonl</code> alongside your configured storage folder). Full pipeline run snapshots (up to 100) are stored in <code>history\pipeline-runs\</code> and can be reloaded from the "Runs" dropdown or fed into another pipeline as a "Previous result" source.</p>
         <p>In the full-width history, the per-record decisions a pipeline made are grouped under their pipeline run row. Groups are collapsed by default; click the ▸ with the count next to the time to expand. Decisions are matched to a run by start time and profile.</p>
+
+        <h3 id="review-inbox">Reviews (settle what waits for a person)</h3>
+        <p>“Reviews” in the sidebar collects everything that needs a person, from every pipeline. It lists two kinds of items.</p>
+        <ul>
+          <li><strong>Review</strong>: a record whose last judgement took a route with the next action “Ask a human” (<code>agentAction: "ask_human"</code>). When no route of the profile sets a next action, the route that uses the warning threshold counts instead.</li>
+          <li><strong>Approval</strong>: a post-action that stopped for approval, such as a script or agent set to confirm before running.</li>
+        </ul>
+        <p>Select an item, read its input and answers, choose the route, add a comment if you like, and press “Confirm”.</p>
+        <ul>
+          <li>Keeping the AI's route runs nothing more, because the steps of that route already ran with the pipeline.</li>
+          <li>Changing the route runs only the steps of the new route, for that record. Steps that need approval do not run; they are added as approvals. Steps that ran for the old route, and steps that run when the whole pipeline completes, are neither undone nor repeated.</li>
+          <li>The AI's route stays on record and the person's decision is stored beside it. In later scripts <code>_route</code> is the route the person chose, <code>_aiRoute</code> the AI's route, and <code>_reviewComment</code> the comment.</li>
+          <li>“Add this decision to the profile's tests” turns the input and the chosen route into a test case.</li>
+          <li>If a step fails, “Try again” continues from there. Steps that succeeded are not repeated.</li>
+          <li>Steps use the pipeline as it was when it ran, even if you edited it later. If a script file has changed since, its content is shown again and needs a new approval.</li>
+          <li>Running the same input again replaces the older waiting item. If the same input was already decided with the same version of the profile, it is not queued again.</li>
+        </ul>
+        <p>The screen opens with Live items only, and the sidebar count covers Live only. Use the switch at the top to see Mock runs. Items are stored in <code>history\reviews\</code> and stay there when run history is cleared or older runs drop out of the last 100. Only a person can confirm or approve: AI chat and MCP can read the list and its items, nothing more. Runs of a portable version are not queued.</p>
+
+        <h3 id="version-history">Version history (bring back an earlier definition)</h3>
+        <p>Each time you save a profile or pipeline, its content is kept as a version. Open “Versions” at the top of the screen and select a version to see how it differs from the current definition. “Load into the editor” puts it in the editor as an unsaved change. The file does not change until you save, and test cases stay as they are.</p>
+        <ul>
+          <li>The last 100 saved versions of each definition are kept. Unsaved drafts that were run are kept separately, up to the last 20.</li>
+          <li>A file edited outside the app is recorded as “Found on disk” the next time you save.</li>
+          <li>The history follows a rename or move. Run history and reviews keep the number of the version that judged them.</li>
+          <li>Versions are stored in <code>history\versions\</code>. Values of secret environment variables are not included.</li>
+        </ul>
 
         <h3 id="portable-export">Distributing a pipeline as a portable bundle</h3>
         <p>This feature lets you hand a pipeline to people who do not want to install the app. It exports one pipeline with only what it needs into a single folder (or zip). The recipient unzips it, puts files in <code>input/</code>, and double-clicks <code>run.cmd</code> (or drags a folder onto <code>run.cmd</code>). Results are written to <code>output/</code> as <code>.xlsx</code> and <code>.json</code>. Recipients are assumed to have Claude Code or GitHub Copilot.</p>

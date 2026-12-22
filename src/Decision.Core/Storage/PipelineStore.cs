@@ -21,6 +21,9 @@ public sealed class PipelineStore
 
     public string RootDirectory { get; private set; } = string.Empty;
 
+    /// <summary>Past versions of the pipelines. Null keeps no history.</summary>
+    public DefinitionVersionStore? Versions { get; set; }
+
     public PipelineStore(string rootDirectory)
     {
         SetRootDirectory(rootDirectory);
@@ -126,7 +129,9 @@ public sealed class PipelineStore
         pipeline.Schedule ??= new PipelineScheduleConfig();
         pipeline.Env = PipelineEnvHelper.SanitizeForStorage(pipeline.Env);
 
+        CaptureOnDisk(normalizedKey, filePath);
         WriteJsonAtomic(filePath, pipeline);
+        Versions?.Capture(normalizedKey, pipeline, DefinitionVersionStore.SourceSave);
         return LoadDocumentByKey(normalizedKey)!;
     }
 
@@ -144,6 +149,7 @@ public sealed class PipelineStore
             return false;
         }
 
+        CaptureOnDisk(key, filePath);
         File.Delete(filePath);
         return true;
     }
@@ -189,6 +195,7 @@ public sealed class PipelineStore
             // Same file name, different folder: move the file as-is so its content and formatting stay untouched.
             Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
             File.Move(GetSafeAbsolutePath(source.PipelineKey + PipelineSuffix), targetPath);
+            Versions?.MoveKey(DefinitionVersionStore.PipelineKind, source.PipelineKey, normalizedTarget);
             return LoadDocumentByKey(normalizedTarget)!;
         }
 
@@ -196,6 +203,7 @@ public sealed class PipelineStore
         moved.Id = targetId;
         var saved = SavePipeline(normalizedTarget, moved);
         DeletePipeline(source.PipelineKey);
+        Versions?.MoveKey(DefinitionVersionStore.PipelineKind, source.PipelineKey, normalizedTarget);
         return saved;
     }
 
@@ -254,7 +262,25 @@ public sealed class PipelineStore
 
         Directory.CreateDirectory(Path.GetDirectoryName(targetAbs)!);
         Directory.Move(sourceAbs, targetAbs);
+        Versions?.MoveFolder(DefinitionVersionStore.PipelineKind, normalizedSource, normalizedTarget);
         return normalizedTarget;
+    }
+
+    /// <summary>Keeps what is on disk before it is overwritten or deleted: it may have been edited outside the app.</summary>
+    private void CaptureOnDisk(string key, string path)
+    {
+        if (Versions is null || !File.Exists(path)) return;
+        try
+        {
+            if (LoadDocumentByKey(key) is { } current)
+            {
+                Versions.Capture(key, current.Pipeline, DefinitionVersionStore.SourceExternal, File.GetLastWriteTime(path));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // An unreadable file must not block the save that repairs it.
+        }
     }
 
     private StoredPipelineDocument? LoadDocumentByKey(string normalizedKey)

@@ -98,6 +98,11 @@ public sealed class DecisionExecutionResult
     [JsonPropertyName("profileId")]
     public string ProfileId { get; set; } = string.Empty;
 
+    /// <summary>Version of the profile that judged the input (see DefinitionVersionStore).</summary>
+    [JsonPropertyName("profileHash")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProfileHash { get; set; }
+
     [JsonPropertyName("mode")]
     public string Mode { get; set; } = "live";
 

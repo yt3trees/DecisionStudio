@@ -123,6 +123,11 @@ namespace Decision.Web
             });
 
             var app = builder.Build();
+            // Attached here, not only by the pipeline service: a save may come before the first run.
+            DefinitionVersionStore.Attach(
+                app.Services.GetRequiredService<DecisionProfileStore>(),
+                app.Services.GetRequiredService<PipelineStore>(),
+                app.Services.GetRequiredService<PipelineRunStore>());
 
             MapEndpoints(app);
             return app;
@@ -994,6 +999,10 @@ namespace Decision.Web
                         PendingApprovals: (childActionResults ?? []).Append(actionResult).Count(r => r.Status == "pending_approval")));
                     return Results.Ok(new { actionResult, records = updatedRecords, childActionResults });
                 }
+                catch (ReviewConflictException ex)
+                {
+                    return Results.Conflict(new { error = ex.Message });
+                }
                 catch (Exception ex)
                 {
                     return Results.BadRequest(new { error = ex.Message });
@@ -1210,6 +1219,8 @@ namespace Decision.Web
                 var deleted = runStore.DeleteRun(runId);
                 return deleted ? Results.Ok(new { deleted = true }) : Results.NotFound(new { error = "Pipeline run not found." });
             });
+
+            ReviewEndpoints.Map(api);
 
             api.MapPost("/local/open-path", (HttpContext http, OpenLocalPathRequest req) =>
             {

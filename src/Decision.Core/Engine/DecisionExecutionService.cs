@@ -49,6 +49,7 @@ public sealed class DecisionExecutionService
         CancellationToken cancellationToken = default)
     {
         var mode = string.Equals(request.Mode, "mock", StringComparison.OrdinalIgnoreCase) ? "mock" : "live";
+        var profileHash = DefinitionVersionStore.HashOf(profile);
         var model = string.IsNullOrWhiteSpace(request.ModelOverride) ? profile.Model : request.ModelOverride;
         var resolvedInput = InputSchemaValidator.Resolve(profile, request.ContextKind, request.ContextText);
         var contextKind = resolvedInput.ContextKind;
@@ -93,6 +94,7 @@ public sealed class DecisionExecutionService
                 {
                     ProfileKey = profileKey,
                     ProfileId = profile.Id,
+                    ProfileHash = profileHash,
                     Mode = mode,
                     Model = model,
                     LatencyMs = 0,
@@ -178,6 +180,7 @@ public sealed class DecisionExecutionService
         {
             ProfileKey = profileKey,
             ProfileId = profile.Id,
+            ProfileHash = profileHash,
             Mode = mode,
             Model = resolvedModel,
             LatencyMs = latencyMs,

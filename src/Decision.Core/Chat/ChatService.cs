@@ -36,6 +36,10 @@ public sealed class ChatEditorContext
     [JsonPropertyName("portableExportOpen")] public bool PortableExportOpen { get; set; }
     /// <summary>Compact description of the dialog's selections, e.g. "mode=definitions; includeTests=true; ...".</summary>
     [JsonPropertyName("portableExportOptions")] public string? PortableExportOptions { get; set; }
+    /// <summary>Reviews screen: the filter and the selected item, e.g. "filter=live; selected runId=...; id=r1; ...".</summary>
+    [JsonPropertyName("reviewContext")] public string? ReviewContext { get; set; }
+    /// <summary>The version history dialog is open, e.g. "kind=profile; key=...; hash=...".</summary>
+    [JsonPropertyName("versionContext")] public string? VersionContext { get; set; }
 }
 
 /// <summary>A file the user attached in the chat; it is saved under the chat log folder's attachments/ first.</summary>
@@ -524,6 +528,15 @@ public sealed class ChatService
         sb.AppendLine("[Screen]");
         sb.AppendLine($"Active screen: {view}" + (view == "profile" && !string.IsNullOrWhiteSpace(editor?.ProfileTab) ? $" (tab: {editor!.ProfileTab})" : string.Empty));
 
+        if (view == "reviews")
+        {
+            sb.AppendLine($"Review inbox: {Truncate(string.IsNullOrWhiteSpace(editor?.ReviewContext) ? "nothing selected" : editor!.ReviewContext!, 1000)}");
+        }
+        if (!string.IsNullOrWhiteSpace(editor?.VersionContext))
+        {
+            sb.AppendLine($"The version history dialog is OPEN: {Truncate(editor!.VersionContext!, 500)}");
+        }
+
         if (view == "pipeline")
         {
             if (editor?.PipelineKey is { Length: > 0 } pKey)
@@ -653,7 +666,7 @@ public sealed class ChatService
     public static string BuildSystemPrompt() =>
         """
         You are the assistant built into Decision Studio, a desktop/web app for designing AI decision flows and pipelines.
-        The app has two main authoring screens (Profiles and Pipelines) plus Run History:
+        The app has two main authoring screens (Profiles and Pipelines) plus Run History and Reviews:
         - Profiles screen: asks parallel questions (boolean / choice / score) about an input, applies a gate
           (threshold / warnBand) to the primary question, picks the first matching route from top to bottom,
           manages unit tests (Tests tab), and lets users test single inputs (Try tab).
@@ -665,6 +678,14 @@ public sealed class ChatService
           injected only into preprocess/post-action scripts; for secret: true omit value because the user enters secrets
           in the Environment Variables modal where they are encrypted locally), postActions, tableConfig (hiddenColumns, pinnedColumns: ids like "in:<field>" / "q:<question>"
           pinned to the left of the results table), and schedule).
+
+        - Reviews screen (active screen "reviews"; named 「確認待ち」 in the Japanese UI, and Versions is 「版の履歴」 - use the names of the user's language): the inbox of records whose route asks for a person and of post-actions
+          waiting for approval, from all pipelines including scheduled runs. Read it with list_pending_reviews (runId and id
+          give one item's input and answers). Help the person judge by explaining the evidence, but you cannot decide,
+          approve or reject: only the person can, with the buttons there. Never claim you did.
+          To send a route to the inbox, set agentAction "ask_human" on it (and an agentAction on every other route).
+        - Version history (History of versions button on Profiles and Pipelines): list_definition_versions, then
+          get_definition_version. To restore one, propose its definition with the normal propose tool.
 
         # How the app works with you
         - When editing a profile opened from a pipeline, use get_decision_pipeline for its context.

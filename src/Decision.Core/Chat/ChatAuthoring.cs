@@ -33,8 +33,46 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
     public static readonly IReadOnlySet<string> DirectRequests = new HashSet<string>(StringComparer.Ordinal)
     {
         "list_decision_profiles", "list_decision_pipelines", "get_decision_profile", "get_decision_pipeline",
-        "read_local_file", "run_decision_profile", "run_decision_tests", "test_draft_profile"
+        "read_local_file", "run_decision_profile", "run_decision_tests", "test_draft_profile",
+        "list_pending_reviews", "list_definition_versions", "get_definition_version"
     };
+
+    /// <summary>Read-only tools for the review inbox and version history, or null for any other name.</summary>
+    public string? ReadInbox(string name, JsonObject args)
+    {
+        string? Text(string field) => args[field]?.GetValue<string>()?.Trim() is { Length: > 0 } value ? value : null;
+        string Need(string field) => Text(field) ?? throw new ArgumentException(field + " is required.");
+        switch (name)
+        {
+            case "list_pending_reviews":
+                if (Text("runId") is { } runId)
+                {
+                    var id = Need("id");
+                    var batch = _pipelineService.Reviews.Get(runId) ?? throw new FileNotFoundException($"Review batch not found: {runId}");
+                    if (batch.Items.FirstOrDefault(i => i.Id == id) is { } item)
+                    {
+                        var record = batch.Records[item.RecordIndex];
+                        return JsonSerializer.Serialize(new
+                        {
+                            batch.PipelineKey, batch.Mode, item, source = record.Source,
+                            contextText = record.ContextText.Length > 8000 ? record.ContextText[..8000] + "…" : record.ContextText,
+                            execution = ReviewStore.ExecutionOf(record, item.ParentActionId)
+                        }, JsonOptions);
+                    }
+                    var approval = batch.Approvals.FirstOrDefault(a => a.Id == id) ?? throw new FileNotFoundException($"Review item not found: {id}");
+                    return JsonSerializer.Serialize(new { batch.PipelineKey, batch.Mode, approval, sources = approval.RecordIndexes.Take(50).Select(i => batch.Records[i].Source) }, JsonOptions);
+                }
+                var entries = _pipelineService.Reviews.ListEntries(Text("mode"), args["includeClosed"]?.GetValue<bool>() == true, Text("pipelineKey"));
+                return JsonSerializer.Serialize(new { total = entries.Count, entries = entries.Take(100) }, JsonOptions);
+            case "list_definition_versions":
+                return JsonSerializer.Serialize(_pipelineService.Versions.List(Need("kind"), Need("key")), JsonOptions);
+            case "get_definition_version":
+                return JsonSerializer.Serialize(_pipelineService.Versions.Get(Need("kind"), Need("key"), Need("hash"))
+                    ?? throw new FileNotFoundException($"Version not found: {Need("hash")}"), JsonOptions);
+            default:
+                return null;
+        }
+    }
 
     internal async Task<string> QueryAsync(string name, JsonObject args, ChatSendRequest request,
         ChatFileService files, CancellationToken ct)
@@ -45,6 +83,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         var skip = Math.Max(0, args["offset"]?.GetValue<int>() ?? 0);
         var folder = args["folder"]?.GetValue<string>()?.Trim('/') ?? "";
         bool InFolder(string key) => folder.Length == 0 || key.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+        if (ReadInbox(name, args) is { } inbox) return inbox;
         if (name == "list_decision_profiles")
             return JsonSerializer.Serialize(_store.ListAllProfiles().Where(d => InFolder(d.ProfileKey)).Skip(skip).Take(100)
                 .Select(d => new { profileKey = d.ProfileKey, name = d.Profile.Name }), JsonOptions);
@@ -378,6 +417,19 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                         }
                     }
                 }
+            },
+            reviewInbox = new
+            {
+                purpose = "Review inbox (Reviews screen): records whose route asks for a person, and post-actions waiting for approval, from every pipeline run.",
+                whenARecordIsQueued = "The last judgement's route has agentAction 'ask_human'. When no route of the profile sets agentAction, the route that uses useProfileWarnThreshold is used instead. To send a route to the inbox, set agentAction on every route.",
+                whatADecisionDoes = "Keeping the AI's route runs nothing again. Changing the route runs that route's post-actions for this record only (never trigger 'complete'); scripts and agents with requireConfirmation wait as approvals.",
+                fieldsForLaterSteps = "Scripts and {{field}} templates see _route / _routeLabel (the person's choice), _aiRoute and _reviewComment.",
+                tools = "list_pending_reviews reads the inbox. Only a person can decide or approve, on the Reviews (確認待ち) screen."
+            },
+            versionHistory = new
+            {
+                purpose = "Every saved change of a profile or pipeline is kept (last 100). Runs record pipelineHash and profileHashes; single results record profileHash.",
+                tools = "list_definition_versions(kind 'profile'|'pipeline', key), then get_definition_version(kind, key, hash). To go back, propose the old definition with propose_decision_profile or propose_decision_pipeline; the user saves it."
             },
             pipelineSchema = new
             {

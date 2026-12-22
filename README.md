@@ -214,6 +214,7 @@ Other pipeline options and commands:
 | `get_authoring_guide` / `get_decision_profile` / `save_decision_profile` | Read and write profiles |
 | `list_decision_profiles` / `ask_decision_adhoc` | List profiles, ask unregistered questions directly |
 | `list_decision_pipelines` / `get_decision_pipeline` / `save_decision_pipeline` / `run_decision_pipeline` / `list_pipeline_runs` | Read, write, run, and inspect saved pipelines and runs |
+| `list_pending_reviews` / `list_definition_versions` / `get_definition_version` | Read items that wait for a person, and earlier versions of definitions (read-only) |
 | `check_script_dependencies` | Check which PowerShell modules / Python packages a pipeline script needs and whether they are installed (never installs) |
 | `preview_pipeline_export` / `export_pipeline_portable` | Preview and write a portable bundle of a pipeline |
 

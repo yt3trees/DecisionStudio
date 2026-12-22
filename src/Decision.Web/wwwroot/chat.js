@@ -173,6 +173,7 @@ function renderChatContext() {
   const el = chatEl('chatContext');
   if (!el) return;
   renderChatContextBase(el);
+  if (window.versionChatContext?.()) el.textContent += ' · ' + t('ver.title');
   if (state.view === 'profile' && state.pipelineOrigin) el.textContent += ' ← ' + state.pipelineOrigin.key;
   const n = chat.attachments.filter(a => a.path).length;
   if (n) el.textContent += ' · ' + t('chat.contextAttachments', { count: n });
@@ -191,6 +192,11 @@ function renderChatContextBase(el) {
     if (pCtx?.editorTitle) el.textContent = pCtx.editorTitle + ' · ' + el.textContent;
     if (pCtx?.selection?.startsWith('schedule')) el.textContent += ' · ' + t('pipe.scheduleModalTitle');
     if (portableDialogContext()) el.textContent += ' · ' + t('pipe.portableTitle');
+    return;
+  }
+  if (state.view === 'reviews') {
+    el.textContent = t('rev.context');
+    el.classList.remove('is-dirty');
     return;
   }
   if (state.view === 'history') {
@@ -643,6 +649,8 @@ function editorContext() {
     pipelineScriptDependencies: pCtx?.scriptDependencies || null,
     portableExportOpen: !!portableDialogContext(),
     portableExportOptions: portableDialogContext() || undefined,
+    reviewContext: window.reviewChatContext?.() || undefined,
+    versionContext: window.versionChatContext?.() || undefined,
     decisionProvider: state.providerSettings?.provider || null,
     jevDefaultModel: state.providerSettings?.jevDefaultModel || null,
     openAiDefaultModel: state.providerSettings?.openAiDefaultModel || null,

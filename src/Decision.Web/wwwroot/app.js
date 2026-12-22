@@ -436,7 +436,7 @@ async function api(url, options = {}) {
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
   if (!res.ok) {
-    throw new Error(data?.error || data?.message || `HTTP ${res.status}`);
+    throw Object.assign(new Error(data?.error || data?.message || `HTTP ${res.status}`), { status: res.status });
   }
   return data;
 }
@@ -1182,14 +1182,14 @@ function showEmptyState(empty) {
   document.getElementById('profileWorkspace').classList.toggle('hidden', !(onProfile && !empty));
 }
 
-/* ===== Views and hash routing: #/profile/<key>, #/pipeline/<key>, #/history ===== */
+/* ===== Views and hash routing: #/profile/<key>, #/pipeline/<key>, #/history, #/reviews ===== */
 function buildHash(view, key = '') {
   const tail = key ? '/' + key.split('/').map(encodeURIComponent).join('/') : '';
   return `#/${view}${tail}`;
 }
 
 function parseHash(hash = location.hash) {
-  const m = /^#\/(profile|pipeline|history)(?:\/(.+))?$/.exec(hash || '');
+  const m = /^#\/(profile|pipeline|history|reviews)(?:\/(.+))?$/.exec(hash || '');
   if (!m) return null;
   let key = '';
   try { key = m[2] ? m[2].split('/').map(decodeURIComponent).join('/') : ''; } catch { key = m[2] || ''; }
@@ -1198,7 +1198,7 @@ function parseHash(hash = location.hash) {
 
 function currentRouteHash() {
   if (state.view === 'pipeline') return buildHash('pipeline', window.currentPipelineKey?.() || '');
-  if (state.view === 'history') return buildHash('history');
+  if (state.view === 'history' || state.view === 'reviews') return buildHash(state.view);
   return buildHash('profile', state.selectedKey || '');
 }
 
@@ -1212,7 +1212,7 @@ function syncHash(replace = false) {
 function showView(view) {
   const changed = state.view !== view;
   state.view = view;
-  if (view !== 'history' && view !== state.sidebarList) {
+  if (view !== 'history' && view !== 'reviews' && view !== state.sidebarList) {
     const search = document.getElementById('treeFilterInput');
     state.sidebarSearch[state.sidebarList] = search.value;
     state.sidebarList = view;
@@ -1222,12 +1222,16 @@ function showView(view) {
   document.getElementById('pipelineWorkspace')?.classList.toggle('hidden', view !== 'pipeline');
   document.getElementById('historyWorkspace')?.classList.toggle('hidden', view !== 'history');
   document.getElementById('historyNavBtn')?.classList.toggle('active', view === 'history');
+  document.getElementById('reviewsWorkspace')?.classList.toggle('hidden', view !== 'reviews');
+  document.getElementById('reviewsNavBtn')?.classList.toggle('active', view === 'reviews');
   renderSidebarChrome();
   if (view === 'profile' && state.doc) {
     const p = state.doc.profile;
     document.title = `${p.name || p.id} — Decision Studio`;
   } else if (view === 'history') {
     document.title = `${t('tools.historyAll')} — Decision Studio`;
+  } else if (view === 'reviews') {
+    document.title = `${t('rev.title')} — Decision Studio`;
   }
   if (changed) document.querySelector('.workspace').scrollTop = 0;
   // The history panel is a single element shared by two hosts: move it to whichever one is visible.
@@ -1278,6 +1282,9 @@ async function navigateTo(view, key = '') {
   } else if (view === 'history') {
     showView('history');
     mountHistory('global');
+  } else if (view === 'reviews') {
+    showView('reviews');
+    window.openReviewsView?.();
   }
   syncHash();
   return true;
@@ -1301,6 +1308,9 @@ async function applyRoute(route) {
     showView('pipeline');
     await window.openPipelineView?.(route.key);
     window.renderPipelineTree?.();
+  } else if (route.view === 'reviews') {
+    showView('reviews');
+    window.openReviewsView?.();
   } else {
     showView('history');
     mountHistory('global');

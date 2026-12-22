@@ -21,6 +21,9 @@ public sealed class DecisionProfileStore
 
     public string RootDirectory { get; private set; } = string.Empty;
 
+    /// <summary>Past versions of the profiles. Null keeps no history.</summary>
+    public DefinitionVersionStore? Versions { get; set; }
+
     public DecisionProfileStore(string rootDirectory)
     {
         SetRootDirectory(rootDirectory);
@@ -113,7 +116,9 @@ public sealed class DecisionProfileStore
             profile.Name = profile.Id;
         }
 
+        CaptureOnDisk(normalizedKey, profilePath);
         WriteJsonAtomic(profilePath, profile);
+        Versions?.Capture(normalizedKey, profile, DefinitionVersionStore.SourceSave);
 
         var testPath = GetSafeAbsolutePath(normalizedKey + TestSuffix);
         if (testSuite is not null)
@@ -158,6 +163,7 @@ public sealed class DecisionProfileStore
         var deleted = false;
         if (File.Exists(profilePath))
         {
+            CaptureOnDisk(key, profilePath);
             File.Delete(profilePath);
             deleted = true;
         }
@@ -216,6 +222,7 @@ public sealed class DecisionProfileStore
 
         var saved = SaveProfile(normalizedTarget, movedProfile, movedTests);
         DeleteProfile(source.ProfileKey);
+        Versions?.MoveKey(DefinitionVersionStore.ProfileKind, source.ProfileKey, normalizedTarget);
         return saved;
     }
 
@@ -260,7 +267,25 @@ public sealed class DecisionProfileStore
 
         Directory.CreateDirectory(Path.GetDirectoryName(targetAbs)!);
         Directory.Move(sourceAbs, targetAbs);
+        Versions?.MoveFolder(DefinitionVersionStore.ProfileKind, normalizedSource, normalizedTarget);
         return normalizedTarget;
+    }
+
+    /// <summary>Keeps what is on disk before it is overwritten or deleted: it may have been edited outside the app.</summary>
+    private void CaptureOnDisk(string key, string path)
+    {
+        if (Versions is null || !File.Exists(path)) return;
+        try
+        {
+            if (LoadDocumentByKey(key) is { } current)
+            {
+                Versions.Capture(key, current.Profile, DefinitionVersionStore.SourceExternal, File.GetLastWriteTime(path));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // An unreadable file must not block the save that repairs it.
+        }
     }
 
     private List<ProfileTreeNode> BuildNodes(string currentDir, string relativePrefix)

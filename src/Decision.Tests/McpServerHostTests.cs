@@ -74,7 +74,7 @@ public sealed class McpServerHostTests : IDisposable
             .Select(tool => tool.GetProperty("name").GetString())
             .ToList();
 
-        Assert.Equal(16, names.Count);
+        Assert.Equal(19, names.Count);
         Assert.Contains("preview_pipeline_export", names);
         Assert.Contains("export_pipeline_portable", names);
         Assert.Contains("get_authoring_guide", names);
@@ -91,6 +91,9 @@ public sealed class McpServerHostTests : IDisposable
         Assert.Contains("run_decision_pipeline", names);
         Assert.Contains("list_pipeline_runs", names);
         Assert.Contains("check_script_dependencies", names);
+        Assert.Contains("list_pending_reviews", names);
+        Assert.Contains("list_definition_versions", names);
+        Assert.Contains("get_definition_version", names);
     }
 
     [Fact]
