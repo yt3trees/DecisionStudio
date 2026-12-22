@@ -1413,6 +1413,19 @@ public sealed class ChatTests : IDisposable
     }
 
     [Theory]
+    [InlineData("a\r\nb", "b", "# x\nb", "a\r\n# x\r\nb")]   // one line replaced by several
+    [InlineData("a\nb", "b", "# x\r\nb", "a\n# x\nb")]
+    [InlineData("a\r\nb", "a\r\nb", "a\nc", "a\r\nc")]
+    [InlineData("a", "a", "a\nb", "a\nb")]                    // no line break to follow
+    public void PipelineEdits_NewTextTakesTheLineBreaksOfTheField(string script, string oldText, string newText, string expected)
+    {
+        var edits = JsonSerializer.SerializeToNode(new[] { new { path = "script", oldText, newText } })!.AsArray();
+        var (result, error) = PipelineEdits.Apply(new System.Text.Json.Nodes.JsonObject { ["script"] = script }, edits);
+        Assert.Null(error);
+        Assert.Equal(expected, result!["script"]!.GetValue<string>());
+    }
+
+    [Theory]
     [InlineData("""[{"path":"preprocess.script","oldText":"missing","newText":"x"}]""", "not found")]
     [InlineData("""[{"path":"postActions[0].script","oldText":"x","newText":"y"},{"path":"preprocess.script","oldText":"$","newText":"%"}]""", "more than once")]
     [InlineData("""[{"path":"branches[id=nope].label","value":"x"}]""", "no item with id")]

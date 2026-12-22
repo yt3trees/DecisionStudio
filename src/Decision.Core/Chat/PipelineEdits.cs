@@ -114,7 +114,10 @@ public static class PipelineEdits
         return null;
     }
 
-    /// <summary>Replaces the single occurrence of oldText. Line breaks are matched as written first, then as CRLF/LF of the field.</summary>
+    /// <summary>
+    /// Replaces the single occurrence of oldText. Line breaks are matched as written first, then as CRLF/LF of the field.
+    /// The new text takes the line breaks of the text it replaces, or of the field when that is a single line.
+    /// </summary>
     private static string? ReplaceOnce(string text, string oldText, string newText, out string? error)
     {
         foreach (var (from, to) in Variants(text, oldText, newText))
@@ -127,10 +130,17 @@ public static class PipelineEdits
                 return null;
             }
             error = null;
-            return string.Concat(text.AsSpan(0, first), to, text.AsSpan(first + from.Length));
+            return string.Concat(text.AsSpan(0, first), WithLineBreaksOf(from.Contains('\n') ? from : text, to), text.AsSpan(first + from.Length));
         }
         error = "oldText was not found (edits apply to the current editor draft, not to proposals that were not applied)";
         return null;
+    }
+
+    private static string WithLineBreaksOf(string sample, string value)
+    {
+        if (!sample.Contains('\n')) return value;
+        var lf = value.Replace("\r\n", "\n");
+        return sample.Contains("\r\n") ? lf.Replace("\n", "\r\n") : lf;
     }
 
     private static IEnumerable<(string, string)> Variants(string text, string oldText, string newText)
