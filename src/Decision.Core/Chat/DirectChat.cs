@@ -121,9 +121,11 @@ internal static class DirectChat
         ChatSendRequest request, List<object> responses, bool allowRequests,
         ChatAuthoring authoring, ChatFileService files, [EnumeratorCancellation] CancellationToken ct)
     {
-        // Stream prose immediately. Buffer only a possible marker at line start and the drafts after it.
+        // Stream prose immediately. Buffer only a possible marker and the drafts after it. Some models open the block
+        // right after a sentence, without a line break, so the marker counts anywhere in a line.
         var pending = new StringBuilder();
-        bool lineStart = true, drafting = false, requested = false;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        bool drafting = false, requested = false;
         await foreach (var ev in source.WithCancellation(ct))
         {
             if (ev.Type == "text")
@@ -132,15 +134,23 @@ internal static class DirectChat
                 foreach (var c in ev.Text ?? "")
                 {
                     if (drafting) { pending.Append(c); continue; }
-                    if (lineStart && c == Marker[pending.Length])
+                    if (c == Marker[pending.Length])
                     {
                         pending.Append(c);
                         drafting = pending.Length == Marker.Length;
                         continue;
                     }
+                    if (c == '`')
+                    {
+                        // A longer run of backticks: its last ones may still open the marker.
+                        prose.Append(pending);
+                        var ticks = pending.ToString() == "```" ? 3 : 1;
+                        if (ticks == 3) prose.Length -= 2;
+                        pending.Clear().Append('`', ticks);
+                        continue;
+                    }
                     prose.Append(pending).Append(c);
                     pending.Clear();
-                    lineStart = c == '\n';
                 }
                 if (prose.Length > 0) yield return ChatEvent.TextDelta(prose.ToString());
                 continue;
@@ -152,14 +162,26 @@ internal static class DirectChat
                 if (drafting)
                 {
                     using var reader = new StringReader(pending.ToString());
-                    while (reader.ReadLine() is { } line)
+                    string? carried = null;
+                    while ((carried ?? reader.ReadLine()) is { } line)
                     {
+                        carried = null;
                         ct.ThrowIfCancellationRequested();
                         var marker = line.Trim();
-                        if (marker != Request && marker != Proposal) { yield return ChatEvent.TextDelta(line + "\n"); continue; }
+                        if (marker != Request && marker != Proposal)
+                        {
+                            // Prose between two blocks may also run straight into the next one.
+                            var next = line.IndexOf(Marker, StringComparison.Ordinal);
+                            if (next > 0) carried = line[next..];
+                            yield return ChatEvent.TextDelta(next > 0 ? line[..next] : line + "\n");
+                            continue;
+                        }
+                        // Strict JSON never has a line that starts with a fence, so one always closes the block.
                         var json = new StringBuilder();
-                        while ((line = reader.ReadLine()) != null && line.Trim() != "```") json.AppendLine(line);
+                        while ((line = reader.ReadLine()) != null && !line.TrimStart().StartsWith("```", StringComparison.Ordinal)) json.AppendLine(line);
+                        if (line?.TrimStart()[3..].TrimEnd() is { Length: > 0 } rest) carried = rest;
                         if (line == null) { yield return ChatEvent.Error("Incomplete proposal. Please regenerate it."); break; }
+                        if (!seen.Add(marker + json)) continue; // the same block twice in one reply
                         if (marker == Request)
                         {
                             if (!allowRequests || responses.Count >= 8)

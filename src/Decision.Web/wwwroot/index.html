@@ -91,14 +91,14 @@
 
       <nav class="sidebar-nav" aria-label="Workspace" data-i18n-aria-label="nav.workspace">
         <div class="sidebar-section-head"><span data-i18n="nav.workspace">Workspace</span></div>
-        <button id="historyNavBtn" class="nav-item" type="button" onclick="openGlobalHistory()" aria-keyshortcuts="Control+Shift+H">
-          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"></circle><path d="M10 6v4.2l2.8 1.8"></path></svg>
-          <span data-i18n="tools.historyAll">Run history (all)</span>
-        </button>
         <button id="reviewsNavBtn" class="nav-item" type="button" onclick="navigateTo('reviews')">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5l2-7h10l2 7v4a1 1 0 01-1 1H4a1 1 0 01-1-1z"></path><path d="M3 11.5h4l1.2 2h3.6l1.2-2h4"></path></svg>
           <span data-i18n="rev.nav">Reviews</span>
           <span id="reviewNavCount" class="counter hidden">0</span>
+        </button>
+        <button id="historyNavBtn" class="nav-item" type="button" onclick="openGlobalHistory()" aria-keyshortcuts="Control+Shift+H">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"></circle><path d="M10 6v4.2l2.8 1.8"></path></svg>
+          <span data-i18n="tools.historyAll">Run history (all)</span>
         </button>
       </nav>
 
@@ -2052,7 +2052,7 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/i18n.js?v=reviews1"></script>
+  <script src="/i18n.js?v=reviews2"></script>
   <script src="/chat-i18n.js?v=reviews1"></script>
   <script>applyI18n();</script>
   <script src="/app.js?v=reviews1"></script>

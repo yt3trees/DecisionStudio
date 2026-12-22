@@ -84,6 +84,7 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         await page.Locator("[data-review-mode='mock']").ClickAsync();
         await Expect(rows).ToHaveCountAsync(4);
         Assert.EndsWith("#/reviews", page.Url);
+        Assert.Equal("reviewsNavBtn", await s.EvalAsync<string>("document.getElementById('historyNavBtn').previousElementSibling.id"));
 
         // Confirm: nothing runs, the next item opens.
         await rows.Filter(new() { HasText = "file-1" }).ClickAsync();

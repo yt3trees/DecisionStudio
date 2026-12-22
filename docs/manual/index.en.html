@@ -1917,7 +1917,7 @@ dotnet test DecisionStudio.slnx</pre>
         <h3 id="review-inbox">Reviews (settle what waits for a person)</h3>
         <p>“Reviews” in the sidebar collects everything that needs a person, from every pipeline. It lists two kinds of items.</p>
         <ul>
-          <li><strong>Review</strong>: a record whose last judgement took a route with the next action “Ask a human” (<code>agentAction: "ask_human"</code>). When no route of the profile sets a next action, the route that uses the warning threshold counts instead.</li>
+          <li><strong>Review</strong>: a record whose last judgement took a route that asks for a person. To set this, open the profile's Edit tab and, on the route card in STEP 3, set “Instruction for the caller (optional)” to “Pause for human review (ask_human)”. When no route of the profile has an instruction, the route that uses the warning threshold counts instead.</li>
           <li><strong>Approval</strong>: a post-action that stopped for approval, such as a script or agent set to confirm before running.</li>
         </ul>
         <p>Select an item, read its input and answers, choose the route, add a comment if you like, and press “Confirm”.</p>

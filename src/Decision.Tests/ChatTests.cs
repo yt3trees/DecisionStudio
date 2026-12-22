@@ -1035,6 +1035,32 @@ public sealed class ChatTests : IDisposable
         Assert.Equal(ok, events.Last().Ok);
     }
 
+    [Theory]
+    [InlineData("Checking.```decision-request\n{0}\n```", "Checking.", 1)] // right after a sentence (GitHub Copilot does this)
+    [InlineData("Use `x` and ``y``.```decision-request\n{0}\n``````decision-request\n{0}\n```", "Use `x` and ``y``.", 1)] // repeated, fences touching
+    [InlineData("A```decision-request\n{0}\n```\nB```decision-request\n{1}\n```", "AB", 2)]
+    [InlineData("```json\n{0}\n```", "```json\n{0}\n```", 0)] // ordinary code stays text
+    [InlineData("``````decision-request\n{0}\n```", "```", 1)]
+    public async Task DirectChat_FindsBlocksThatDoNotStartALine(string template, string prose, int requests)
+    {
+        string Fill(string s) => s.Replace("{0}", """{"tool":"list_decision_profiles","input":{}}""").Replace("{1}", """{"tool":"list_decision_pipelines","input":{}}""");
+        var profiles = new DecisionProfileStore(ProfilesDir);
+        var mock = new MockDecisionBackend();
+        var execution = new DecisionExecutionService(profiles, mock, mock);
+        var pipelines = new PipelineStore(Path.Combine(_tempDirectory, "pipelines"));
+        var authoring = new ChatAuthoring(profiles, execution, pipelines, new PipelineExecutionService(
+            profiles, execution, pipelines, new PipelineRunStore(Path.Combine(_tempDirectory, "runs")), new ScriptExecutionService()));
+        var backend = new CapturingBackend(Fill(template), followUp: requests > 0 ? "|done" : null);
+        var service = new ChatService([backend], new ChatLogStore(ChatDir),
+            () => throw new InvalidOperationException("No MCP"), ChatDir, authoring);
+        var events = new List<ChatEvent>();
+        await foreach (var ev in service.SendAsync(new ChatSendRequest { Backend = backend.Id, Direct = true, Message = "test" }))
+            events.Add(ev);
+        Assert.Equal(requests, events.Count(e => e.Type == "tool"));
+        Assert.DoesNotContain(events, e => e.Type == "error" || e is { Type: "toolResult", Ok: false });
+        Assert.Equal(Fill(prose) + (requests > 0 ? "|done" : ""), string.Concat(events.Where(e => e.Type == "text").Select(e => e.Text)));
+    }
+
     [Fact]
     public async Task DirectChat_BrokenRequestJsonIsReturnedToTheModel()
     {
