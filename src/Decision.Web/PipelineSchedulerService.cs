@@ -20,9 +20,24 @@ public sealed class PipelineSchedulerService : BackgroundService
     public PipelineSchedulerService(
         PipelineStore pipelineStore,
         PipelineExecutionService pipelineService,
+        AppActivity activity,
         ILogger<PipelineSchedulerService> logger)
-        : this(pipelineStore, (req, ct) => pipelineService.ExecutePipelineAsync(req, ct), () => DateTimeOffset.UtcNow, logger)
+        : this(pipelineStore, (req, ct) => RunTrackedAsync(activity, pipelineService, req, ct), () => DateTimeOffset.UtcNow, logger)
     {
+    }
+
+    private static async Task RunTrackedAsync(AppActivity activity, PipelineExecutionService service, PipelineRunRequest request, CancellationToken ct)
+    {
+        ActivityReport? report = new(ActivityKind.Pipeline, request.Pipeline?.Name, Failed: true, Scheduled: true);
+        activity.Begin();
+        try
+        {
+            report = AppActivity.ForPipeline(await service.ExecutePipelineAsync(request, ct), scheduled: true);
+        }
+        finally
+        {
+            activity.End(ct.IsCancellationRequested ? null : report);
+        }
     }
 
     // Seam for tests: no real pipeline engine and a controllable clock.

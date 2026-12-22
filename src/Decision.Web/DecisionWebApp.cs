@@ -105,6 +105,7 @@ namespace Decision.Web
                 sp.GetRequiredService<ScriptExecutionService>(),
                 sp.GetRequiredService<ExecutionHistoryStore>(),
                 new PipelineAiRunner(builder.Configuration["ClaudePath"])));
+            builder.Services.AddSingleton<AppActivity>();
             builder.Services.AddHostedService<PipelineSchedulerService>();
             builder.Services.AddSingleton<WindowsPipelineTasks>();
             builder.Services.AddSingleton<IPipelineTaskCleaner>(sp => sp.GetRequiredService<WindowsPipelineTasks>());
@@ -617,7 +618,7 @@ namespace Decision.Web
                 {
                     return Results.BadRequest(new { error = ex.Message });
                 }
-            });
+            }).TracksActivity(ActivityKind.Decision);
 
             api.MapPost("/test-run/{*key}", async (string key, TestRunRequest? req, DecisionExecutionService service, CancellationToken ct) =>
             {
@@ -634,7 +635,7 @@ namespace Decision.Web
                 {
                     return Results.NotFound(new { error = ex.Message });
                 }
-            });
+            }).TracksActivity(ActivityKind.Test);
 
             api.MapPost("/execute-draft", async (DraftExecuteRequest req, DecisionExecutionService service, ExecutionHistoryStore history, CancellationToken ct) =>
             {
@@ -665,7 +666,7 @@ namespace Decision.Web
                 {
                     return Results.BadRequest(new { error = ex.Message });
                 }
-            });
+            }).TracksActivity(ActivityKind.Decision);
 
             // Compare gates on the same answers. This endpoint never asks a backend or writes history.
             api.MapPost("/gate-preview", (GatePreviewRequest req) =>
@@ -724,7 +725,7 @@ namespace Decision.Web
                 {
                     return Results.BadRequest(new { error = ex.Message });
                 }
-            });
+            }).TracksActivity(ActivityKind.Test);
 
             api.MapPost("/execute-folder-draft", async (DraftFolderExecuteRequest req, DecisionExecutionService service, ExecutionHistoryStore history, CancellationToken ct) =>
             {
@@ -770,13 +771,13 @@ namespace Decision.Web
                 {
                     return Results.BadRequest(new { error = ex.Message });
                 }
-            });
+            }).TracksActivity(ActivityKind.Batch);
 
             api.MapPost("/test-run-all", async (TestRunRequest? req, DecisionExecutionService service, CancellationToken ct) =>
             {
                 var results = await service.RunAllTestSuitesAsync(req?.Mode ?? "mock", ct);
                 return Results.Ok(results);
-            });
+            }).TracksActivity(ActivityKind.Test);
 
             // Pipelines & Pipeline Runs
             PortableExportEndpoints.Map(api);
@@ -887,7 +888,7 @@ namespace Decision.Web
                 {
                     return Results.BadRequest(new { error = ex.Message });
                 }
-            });
+            }).TracksActivity(ActivityKind.Preprocess);
 
             api.MapPost("/pipelines/run", async (PipelineRunRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
             {
@@ -904,7 +905,7 @@ namespace Decision.Web
                 {
                     return Results.BadRequest(new { error = ex.Message });
                 }
-            });
+            }).TracksActivity(ActivityKind.Pipeline);
 
             // Same run as /pipelines/run, streamed as NDJSON: start, working, record (one per input), then done or error.
             api.MapPost("/pipelines/run-stream", async (PipelineRunRequest req, PipelineExecutionService pipelineService, HttpContext http, CancellationToken ct) =>
@@ -925,6 +926,7 @@ namespace Decision.Web
                 try
                 {
                     var result = await pipelineService.ExecutePipelineAsync(req, ct, (type, data) => Write(type, data));
+                    http.ReportActivity(AppActivity.ForPipeline(result));
                     await Write("done", result);
                 }
                 catch (OperationCanceledException)
@@ -933,11 +935,12 @@ namespace Decision.Web
                 }
                 catch (Exception ex)
                 {
+                    http.ReportActivity(new ActivityReport(ActivityKind.Pipeline, Failed: true));
                     await Write("error", new { error = ex.Message });
                 }
 
                 return Results.Empty;
-            });
+            }).TracksActivity(ActivityKind.Pipeline);
 
             api.MapPost("/pipelines/rerun-records", async (PipelineRecordRerunRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
             {
@@ -954,7 +957,7 @@ namespace Decision.Web
                 {
                     return Results.BadRequest(new { error = ex.Message });
                 }
-            });
+            }).TracksActivity(ActivityKind.Pipeline);
 
             // Agent work folder: where a (relative) path points, and existing folders to pick from.
             api.MapGet("/pipelines/agent-work-folder", (string? path, string? picked, PipelineExecutionService pipelineService) =>
@@ -964,18 +967,23 @@ namespace Decision.Web
                 return Results.Ok(new { value, info.Root, info.Resolved, info.Exists, info.Folders });
             });
 
-            api.MapPost("/pipelines/post-action", async (PipelinePostActionExecuteRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
+            api.MapPost("/pipelines/post-action", async (PipelinePostActionExecuteRequest req, PipelineExecutionService pipelineService, HttpContext http, CancellationToken ct) =>
             {
                 try
                 {
                     var (actionResult, updatedRecords, childActionResults) = await pipelineService.ExecutePostActionAsync(req, ct);
+                    http.ReportActivity(new ActivityReport(
+                        ActivityKind.PostAction,
+                        actionResult.ActionId,
+                        Failed: actionResult.Status == "error",
+                        PendingApprovals: (childActionResults ?? []).Append(actionResult).Count(r => r.Status == "pending_approval")));
                     return Results.Ok(new { actionResult, records = updatedRecords, childActionResults });
                 }
                 catch (Exception ex)
                 {
                     return Results.BadRequest(new { error = ex.Message });
                 }
-            });
+            }).TracksActivity(ActivityKind.PostAction);
 
             api.MapPost("/pipelines/script-check", async (ScriptCheckRequest req, ScriptExecutionService scriptService, CancellationToken ct) =>
             {

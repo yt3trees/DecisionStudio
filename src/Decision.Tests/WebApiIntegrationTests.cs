@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Decision.Core.Models;
+using Decision.Web;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Decision.Tests;
@@ -424,6 +426,24 @@ public sealed class WebApiIntegrationTests : IDisposable
         var preJson = await ReadJsonAsync(preRes);
         Assert.True(preJson.GetProperty("success").GetBoolean());
         Assert.Equal(2, preJson.GetProperty("recordCount").GetInt32());
+
+        // Activity reported to the desktop host: a dry run stays silent, an approval-gated step is counted
+        var activity = _factory.Services.GetRequiredService<AppActivity>();
+        var reports = new List<ActivityReport>();
+        activity.Completed += reports.Add;
+        pipeline.PostActions.Add(new PipelinePostActionDef { Id = "note", Trigger = "complete", ActionType = "script", ExecutionMode = "batch", RequireConfirmation = true, Script = "Write-Output ok" });
+        using var dryRes = await _client.PostAsJsonAsync("/api/pipelines/run", new { pipeline, mode = "mock", dryRun = true });
+        await ReadJsonAsync(dryRes);
+        Assert.Empty(reports);
+        using var gatedRes = await _client.PostAsJsonAsync("/api/pipelines/run-stream", new { pipeline, mode = "mock" });
+        Assert.Contains("\"done\"", await gatedRes.Content.ReadAsStringAsync());
+        var report = Assert.Single(reports);
+        Assert.Equal((ActivityKind.Pipeline, 1, (int?)2, false), (report.Kind, report.PendingApprovals, report.Processed, report.Failed));
+        Assert.Equal(0, activity.Running);
+        activity.Completed -= reports.Add;
+        var gatedRunId = (await ReadJsonAsync(await _client.GetAsync("/api/pipeline-runs")))
+            .EnumerateArray().Select(r => r.GetProperty("runId").GetString()).Single();
+        using var cleanup = await _client.DeleteAsync($"/api/pipeline-runs/{gatedRunId}");
 
         // Run pipeline
         using var runRes = await _client.PostAsJsonAsync("/api/pipelines/run", new

@@ -65,4 +65,38 @@ internal static class Strings
     public static string TooManyFiles(int max) => L($"You can select up to {max} files at a time.", $"一度に選べるのは {max} ファイルまでです。");
     public static string SelectFolderToEvaluate => L("Select a Folder Containing Files to Evaluate", "判定するファイルがあるフォルダを選択");
     public static string SelectProfilesFolder => L("Select Profiles Storage Folder", "プロファイルの保存先フォルダを選択");
+
+    public static (string Title, string Body) Notification(Decision.Web.ActivityReport report)
+    {
+        var name = string.IsNullOrWhiteSpace(report.Name) ? Activity(report.Kind) : report.Name;
+        if (report.PendingApprovals > 0)
+        {
+            return (L("Approval needed before running", "実行前の確認が必要です"),
+                L($"{name}: {report.PendingApprovals} step(s) waiting for approval.", $"{name}: {report.PendingApprovals} 件の処理が承認待ちです。"));
+        }
+
+        if (report.Failed) return (L("Run failed", "実行に失敗しました"), name);
+
+        if (report.Proposals > 0)
+        {
+            return (L("Review the AI proposal", "AI の提案を確認してください"),
+                L($"{report.Proposals} proposal(s) waiting for review.", $"{report.Proposals} 件の提案が確認待ちです。"));
+        }
+
+        var body = report.Processed is { } count
+            ? L($"{name}: {count} processed, {report.Errors} error(s).", $"{name}: {count} 件を処理しました (エラー {report.Errors} 件)。")
+            : name;
+        return (L("Run completed", "実行が完了しました"), body);
+    }
+
+    private static string Activity(Decision.Web.ActivityKind kind) => kind switch
+    {
+        Decision.Web.ActivityKind.Decision => L("Decision", "判定"),
+        Decision.Web.ActivityKind.Batch => L("Folder batch", "フォルダ一括判定"),
+        Decision.Web.ActivityKind.Test => L("Tests", "テスト"),
+        Decision.Web.ActivityKind.Preprocess => L("Preprocess", "前処理"),
+        Decision.Web.ActivityKind.PostAction => L("Post-action", "後続処理"),
+        Decision.Web.ActivityKind.Chat => L("AI chat", "AI チャット"),
+        _ => L("Pipeline", "パイプライン")
+    };
 }

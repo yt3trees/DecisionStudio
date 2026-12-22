@@ -136,10 +136,14 @@ public static class ChatEndpoints
             http.Response.Headers.CacheControl = "no-cache";
             http.Response.Headers["X-Accel-Buffering"] = "no";
             var ct = http.RequestAborted;
+            var proposals = 0;
+            var failed = false;
             try
             {
                 await foreach (var ev in service.SendAsync(req, ct))
                 {
+                    if (ev.Type == "proposal") proposals++;
+                    if (ev.Type == "done") failed = ev.Ok == false;
                     await WriteEventAsync(http, ev);
                 }
             }
@@ -149,9 +153,12 @@ public static class ChatEndpoints
             }
             catch (Exception ex)
             {
+                failed = true;
                 if (!ct.IsCancellationRequested) await WriteEventAsync(http, new ChatEvent { Type = "done", Ok = false, Text = ex.Message });
             }
-        });
+
+            http.ReportActivity(new ActivityReport(ActivityKind.Chat, Failed: failed, Proposals: proposals));
+        }).TracksActivity(ActivityKind.Chat);
 
         chat.MapGet("/sessions", (ChatLogStore logs) => Results.Ok(logs.List()));
 

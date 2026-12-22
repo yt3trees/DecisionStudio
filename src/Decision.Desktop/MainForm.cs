@@ -502,6 +502,7 @@ internal sealed partial class MainForm : Form
             WebRootPath = Path.Combine(baseDir, "wwwroot"),
             Urls = [$"http://127.0.0.1:{port}"]
         });
+        WatchActivity(_webApp.Services);
         await _webApp.StartAsync();
         var address = DecisionWebApp.GetListeningAddress(_webApp)
             ?? throw new InvalidOperationException("Listening address is unavailable.");
