@@ -16,7 +16,7 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 
 ## 利用可能な MCP ツール (`decision-studio`)
 
-- `get_authoring_guide`: プロファイル・パイプライン JSON のスキーマ・規約・テンプレート取得
+- `get_authoring_guide`: プロファイル・パイプライン JSON のスキーマ・規約・テンプレート取得 (`section` で profile / pipeline の片方だけにできる)
 - `list_decision_profiles`: フォルダ・プロファイル一覧取得
 - `get_decision_profile`: 指定プロファイルの設定 JSON と単体テスト取得
 - `save_decision_profile`: プロファイル & 単体テストの作成・更新
@@ -235,7 +235,16 @@ Jev は日本語の品質が英語より低いため、テストで確かめて�
 
 パイプラインの拡大エディター、定期実行、ポータブル版の書き出し画面でも、右上の AI または Ctrl+J で同じチャットを開けます。拡大エディターでは、編集中のスクリプト、テンプレート、LLM プロンプト、エージェントの指示文のどれを開いているかが AI に伝わります。例えば「このスクリプトにエラー処理を追加して」と依頼し、差分を確認して適用すると、開いている欄に変更が反映されます。保存はパイプライン画面で行います。
 
-AI チャットの「MCP なし」(direct) では、AI はパイプラインの変更を `propose_decision_pipeline` の `edits` (変更する項目だけの差分) で提案できます。`{ "path": "preprocess.script", "oldText": "...", "newText": "..." }` は文字列項目の一部置換 (`oldText` は 1 か所だけ一致)、`{ "path": "branches[id=review].label", "value": ... }` は値の設定、`{ "path": "postActions[id=old]", "remove": true }` は削除です。パスはルートからのドット区切りで、配列は `[n]`・`[id=x]`・`[+]` (末尾に追加) で指定します。アプリは編集中のドラフト (同じキーでなければ保存済みファイル) に差分を当て、完全なパイプラインにしてから検証・提案カード表示・ログ保存を行います (`src/Decision.Core/Chat/PipelineEdits.cs`、`ChatAuthoring.ExpandPipelineEdits`)。当てられない差分はそのターン内で AI に返します。前回の送信から変わっていない定義のスナップショットは、同じ AI セッションが続いていれば送り直さず「unchanged」と伝えます (`ChatService.BuildPrompt` の `knownSnapshots`)。プロンプトに入れる JSON は日本語を `\uXXXX` にエスケープしない (`ChatJson.Prompt`)。MCP モードの `propose_decision_pipeline` は従来どおり完全なパイプラインだけを受け付けます。
+AI チャットでは「MCP なし」(direct) と MCP モードのどちらでも、AI は既存の定義の変更を `edits` (変更する項目だけの差分) で提案できます。パイプラインは `propose_decision_pipeline`、プロファイルは `propose_decision_profile` と `test_draft_profile` が受け付けます。`{ "path": "preprocess.script", "oldText": "...", "newText": "..." }` は文字列項目の一部置換 (`oldText` は 1 か所だけ一致)、`{ "path": "branches[id=review].label", "value": ... }` は値の設定、`{ "path": "postActions[id=old]", "remove": true }` は削除です。パスはドット区切りで、パイプラインはルートから、プロファイルは `profile.` または `testSuite.` から書きます (例 `profile.questions[name=hasRisk].instructions`)。配列は `[n]`・`[id=x]`・`[name=x]`・`[+]` (末尾に追加) で指定します。アプリは編集中のドラフト (同じキーでなければ保存済みファイル) に差分を当て、完全な定義にしてから検証・提案カード表示・ログ保存を行います (`src/Decision.Core/Chat/PipelineEdits.cs`、`ChatAuthoring.ExpandEdits`)。当てられない差分はそのターン内で AI に返します。前回の送信から変わっていない定義のスナップショットは、同じ AI セッションが続いていれば送り直さず「unchanged」と伝えます (`ChatService.BuildPrompt` の `knownSnapshots`)。プロンプトに入れる JSON は日本語を `\uXXXX` にエスケープしない (`ChatJson.Prompt`)。
+
+チャットのトークンを増やさないための決まり:
+
+- 新規プロファイルは `test_draft_profile` に 1 回だけ全文を書き、同じターンの提案は `fromTestedDraft: true` (必要なら `edits` を追加) で済ませる。提案がモックテストで不合格だったときの修正も同じ書き方にする (`edits` だけだと開いているドラフトからやり直しになり、最初の変更が消える)。テスト済み・提案済みの下書きは `ChatDrafts` が持ち、次のターンには引き継がない
+- MCP モードでは、未保存の編集内容をチャットごとの固定パスのファイル (`--chat-draft`、`ChatDraftFile`) で MCP プロセスに渡す。Copilot は MCP プロセスを使い回すため、ターンごとに変わる値を起動引数に入れない。ファイルはターン終了時に消す
+- システムプロンプト (`BuildSystemPrompt` / `DirectChat.SystemPrompt`) には日時・画面・選択中の項目など変わる値を入れない (プロンプトキャッシュが効かなくなる)。変わる値はメッセージ側に入れる。Claude Code には `--system-prompt-file` で渡し、標準のプロンプトは使わない
+- AI に返す JSON は `UnsafeRelaxedJsonEscaping` で書き、JSON を文字列として二重に包まない
+- チャット用のテスト結果は `ChatAuthoring.CompactTests` で短くし、合格したケースは 1 行にする。MCP モードの一覧ツールもキー・名前・説明だけを返す。外部の MCP クライアント向けの戻り値は変えない
+- `get_authoring_guide` は `section` (`profile` / `pipeline` / `all`) で必要な側だけを返せる。ガイドに項目を足したら、`ChatAuthoring` の `PipelineOnlyGuide` / `ProfileOnlyGuide` のどちらに入るかも決める
 
 ## パイプライン定義 (`pipelines/**/*.pipeline.json`)
 

@@ -129,7 +129,10 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
                  {
                      "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                      "--restricted", "--tools", "", "--strict-mcp-config",
-                     "--permission-mode", "dontAsk", "--append-system-prompt-file", promptFile
+                     "--permission-mode", "dontAsk",
+                     // Replaces Claude Code's own prompt: its coding instructions do not apply here, and its environment
+                     // section (date, folder) would change the cached prefix.
+                     "--system-prompt-file", promptFile
                  })
         {
             psi.ArgumentList.Add(a);

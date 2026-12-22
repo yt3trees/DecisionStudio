@@ -3,15 +3,15 @@ using System.Text.Json.Nodes;
 namespace Decision.Core.Chat;
 
 /// <summary>
-/// Applies small field-level edits to a pipeline definition so the chat does not have to write the whole pipeline
-/// (scripts included) again for a one-line change. Edits run in order on a copy; any failure rejects them all.
+/// Applies small field-level edits to a definition (a pipeline, or a profile with its tests) so the chat does not have to
+/// write all of it again for a one-line change. Edits run in order on a copy; any failure rejects them all.
 /// <list type="bullet">
 /// <item><c>{ "path": "preprocess.script", "oldText": "...", "newText": "..." }</c> replaces text inside a string field (oldText must occur exactly once).</item>
 /// <item><c>{ "path": "branches[id=review].label", "value": ... }</c> sets a field to any JSON value (missing object keys are created).</item>
 /// <item><c>{ "path": "postActions[id=old]", "remove": true }</c> deletes a field or array item.</item>
 /// </list>
-/// A path is dot separated from the pipeline root; an array step is <c>[n]</c> (index), <c>[id=x]</c> (the item whose id is x)
-/// or <c>[+]</c> (append, last step of a value edit only). Object keys match case-insensitively.
+/// A path is dot separated from the root; an array step is <c>[n]</c> (index), <c>[id=x]</c> / <c>[name=x]</c> (the item whose
+/// id / name is x; any text field works) or <c>[+]</c> (append, last step of a value edit only). Object keys match case-insensitively.
 /// </summary>
 public static class PipelineEdits
 {
@@ -20,7 +20,7 @@ public static class PipelineEdits
     public static (JsonObject? Pipeline, string? Error) Apply(JsonObject basePipeline, JsonArray edits)
     {
         if (edits.Count == 0) return (null, "edits is empty.");
-        if (edits.Count > MaxEdits) return (null, $"Too many edits ({edits.Count}); send at most {MaxEdits} or the complete pipeline.");
+        if (edits.Count > MaxEdits) return (null, $"Too many edits ({edits.Count}); send at most {MaxEdits} or the complete definition.");
         var root = (JsonObject)basePipeline.DeepClone();
         for (var i = 0; i < edits.Count; i++)
         {
@@ -30,7 +30,7 @@ public static class PipelineEdits
         return (root, null);
     }
 
-    private sealed record Step(string? Key, int? Index, string? Id, bool Append);
+    private sealed record Step(string? Key, int? Index, string? Field, string? Match, bool Append);
 
     private static string? ApplyOne(JsonObject root, JsonObject edit)
     {
@@ -166,13 +166,17 @@ public static class PipelineEdits
             error = $"index {i} is out of range (count {arr.Count})";
             return -1;
         }
-        if (step.Id is { } id)
+        if (step.Field is { } field)
         {
+            var found = -1;
             for (var k = 0; k < arr.Count; k++)
-                if (arr[k] is JsonObject item && item[FindKey(item, "id") ?? "id"] is JsonValue v && v.TryGetValue<string>(out var s) && s == id)
-                    return k;
-            error = $"no item with id '{id}'";
-            return -1;
+            {
+                if (arr[k] is not JsonObject item || item[FindKey(item, field) ?? field] is not JsonValue v || !v.TryGetValue<string>(out var s) || s != step.Match) continue;
+                if (found >= 0) { error = $"more than one item with {field} '{step.Match}'; use [n]"; return -1; }
+                found = k;
+            }
+            if (found < 0) error = $"no item with {field} '{step.Match}'";
+            return found;
         }
         error = "a key step was used on an array";
         return -1;
@@ -188,7 +192,7 @@ public static class PipelineEdits
 
     private static string Describe(List<Step> steps, int upTo) =>
         string.Concat(steps.Take(upTo + 1).Select((s, i) =>
-            s.Key is not null ? (i == 0 ? s.Key : "." + s.Key) : s.Append ? "[+]" : s.Id is not null ? $"[id={s.Id}]" : $"[{s.Index}]"));
+            s.Key is not null ? (i == 0 ? s.Key : "." + s.Key) : s.Append ? "[+]" : s.Field is not null ? $"[{s.Field}={s.Match}]" : $"[{s.Index}]"));
 
     private static (List<Step>? Steps, string? Error) Parse(string path)
     {
@@ -207,11 +211,11 @@ public static class PipelineEdits
                 var close = path.IndexOf(']', i);
                 if (close < 0) return (null, $"missing ] in path '{path}'");
                 var inner = path[(i + 1)..close].Trim();
-                if (inner == "+") steps.Add(new Step(null, null, null, true));
-                else if (inner.StartsWith("id=", StringComparison.OrdinalIgnoreCase) && inner.Length > 3)
-                    steps.Add(new Step(null, null, inner[3..].Trim().Trim('"', '\''), false));
-                else if (int.TryParse(inner, out var index)) steps.Add(new Step(null, index, null, false));
-                else return (null, $"invalid array step [{inner}] in path '{path}'; use [n], [id=x] or [+]");
+                if (inner == "+") steps.Add(new Step(null, null, null, null, true));
+                else if (int.TryParse(inner, out var index)) steps.Add(new Step(null, index, null, null, false));
+                else if (inner.IndexOf('=') is > 0 and var eq && eq < inner.Length - 1 && inner[..eq].Trim().All(char.IsAsciiLetterOrDigit))
+                    steps.Add(new Step(null, null, inner[..eq].Trim(), inner[(eq + 1)..].Trim().Trim('"', '\''), false));
+                else return (null, $"invalid array step [{inner}] in path '{path}'; use [n], [id=x], [name=x] or [+]");
                 i = close + 1;
                 continue;
             }
@@ -219,7 +223,7 @@ public static class PipelineEdits
             while (end < path.Length && path[end] != '.' && path[end] != '[') end++;
             var key = path[i..end].Trim();
             if (key.Length == 0) return (null, $"invalid path '{path}'");
-            steps.Add(new Step(key, null, null, false));
+            steps.Add(new Step(key, null, null, null, false));
             i = end;
         }
         return steps.Count == 0 ? (null, "path is required") : (steps, null);

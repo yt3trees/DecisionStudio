@@ -14,8 +14,9 @@ internal static class DirectChat
 
     public static string SystemPrompt(ChatAuthoring authoring)
     {
-        var guide = JsonNode.Parse(authoring.Guide())!.AsObject();
-        foreach (var key in new[] { "recommendedWorkflow", "profilesDirectory", "portableExport", "localFiles" })
+        // One template is enough next to the schema; the same text for every screen keeps the cached prefix shared.
+        var guide = JsonNode.Parse(authoring.Guide("safety-gate"))!.AsObject();
+        foreach (var key in new[] { "recommendedWorkflow", "profilesDirectory", "portableExport", "localFiles", "chatEdits" })
             guide.Remove(key);
         guide["pipelineSchema"]?.AsObject().Remove("pipelinesDirectory");
         return """
@@ -32,7 +33,7 @@ internal static class DirectChat
         - get_decision_profile: profileKey. get_decision_pipeline: pipelineKey.
         - read_local_file: path (folder for listing or file for content), optional offsetLine and maxChars.
           Use profiles/, pipelines/, samples/, attachments or paths supplied by the user.
-        - run_decision_tests: profileKey. test_draft_profile: profile, testSuite and optional profileKey.
+        - run_decision_tests: profileKey. test_draft_profile: profileKey and EITHER profile with testSuite OR edits.
         - run_decision_profile: profileKey, text or json, optional mockAnswers.
         - list_pending_reviews: optional mode, pipelineKey; add runId and id for one item's input and answers.
         - list_definition_versions: kind (profile/pipeline), key. get_definition_version: kind, key, hash.
@@ -44,27 +45,44 @@ internal static class DirectChat
         {"tool":"propose_try_input","input":{"summary":"Sample input","contextKind":"text","contextText":"example"}}
         ```
         Use strict JSON, no comments, no omissions or placeholders. Every input must include a summary.
-        - propose_decision_profile: profileKey, complete profile, testSuite (preserve existing tests).
+        - propose_decision_profile: profileKey and one of: edits, fromTestedDraft, or the complete profile with testSuite.
+          Propose changes that cannot affect a decision (labels, descriptions, notes) directly with edits.
+          For thresholds, conditions, questions or tests, first send the edits to test_draft_profile and fix what does not pass.
+          After test_draft_profile, propose with "fromTestedDraft": true (plus edits for fixes) instead of writing the profile again.
+          test_draft_profile accepts fromTestedDraft with edits too. Both work only within the same turn.
         - propose_decision_pipeline: pipelineKey and EITHER edits OR the complete pipeline (scripts, branches and notes).
-          To change an existing pipeline, prefer edits: they cost far less than rewriting the whole pipeline.
-          Send the complete pipeline only for a new pipeline or when most of it changes.
+        - edits: to change an existing profile or pipeline, prefer edits: they cost far less than rewriting it all.
+          Send a complete definition only for a new one or when most of it changes.
           edits is an ordered array; each item has a path and exactly one of:
             {"path":"preprocess.script","oldText":"exact text inside that string field","newText":"replacement"} (oldText must occur once)
             {"path":"branches[id=review].label","value":"any JSON value"} (sets the field; missing object keys are created)
             {"path":"postActions[id=old-step]","remove":true}
-          path is a dot path from the pipeline root. Array steps: [n] index, [id=x] item whose id is x, [+] append (value edits only).
-          Edits apply to the current pipeline in [Screen] (or the saved file), not to earlier proposals the user did not apply.
+          Pipeline paths start at the pipeline root. Profile paths start with profile. or testSuite., for example
+            profile.threshold, profile.questions[name=hasRisk].instructions, profile.routes[id=review].label, testSuite.cases[+].
+          Array steps: [n] index, [id=x] or [name=x] item with that field, [+] append (value edits only).
+          Edits apply to the current definition in [Screen] (or the saved file), not to earlier proposals the user did not apply.
         - propose_try_input: optional profileKey, contextKind (text/json), contextText (string).
         - propose_file_edit: path and exactly one of content, edits [{oldText,newText}], copyFrom.
         Never use file edits for definitions. Preserve unrelated fields. For questions without edits use plain text.
         Schema reference:
-        """ + "\n" + guide.ToJsonString();
+        """ + "\n" + guide.ToJsonString(ChatJson.Prompt);
     }
 
-    public static string WithContext(string prompt, ChatSendRequest request, ChatAuthoring authoring,
+    /// <summary>The saved keys, or a short note when this session already has the same list (see ChatService.BuildPrompt).</summary>
+    public static string CatalogBlock(ChatAuthoring authoring, IReadOnlyCollection<string>? known, ICollection<string> snapshots)
+    {
+        var catalog = authoring.Catalog();
+        var hash = ChatService.SnapshotHash(catalog);
+        snapshots.Add(hash);
+        return known?.Contains(hash) == true
+            ? "[Saved keys] (unchanged since your earlier message; list_decision_profiles / list_decision_pipelines return them again)"
+            : "[Saved keys, up to 200 each]\n" + catalog;
+    }
+
+    public static string WithContext(string prompt, string catalog, ChatSendRequest request,
         ChatFileService files, IReadOnlyList<JsonObject> history)
     {
-        var context = new StringBuilder("[Saved keys, up to 200 each]\n").AppendLine(authoring.Catalog());
+        var context = new StringBuilder().AppendLine(catalog);
         context.AppendLine(request.AllowLiveTests ? "Live testing enabled for this message." : "Mock tests only.");
         foreach (var a in request.Attachments ?? [])
         {
@@ -83,6 +101,7 @@ internal static class DirectChat
         ChatSendRequest request, ChatAuthoring authoring, ChatFileService files, [EnumeratorCancellation] CancellationToken ct)
     {
         const int maxRounds = 6;
+        var drafts = new ChatDrafts(request.Editor);
         var session = turn.BackendSessionId;
         double? cost = null;
         long? duration = null;
@@ -92,7 +111,7 @@ internal static class DirectChat
             var responses = new List<object>();
             ChatEvent? done = null;
             // Dispose the previous CLI process / SDK event subscription before resuming the session.
-            await foreach (var ev in ReadAsync(backend.RunTurnAsync(turn, ct), request, responses,
+            await foreach (var ev in ReadAsync(backend.RunTurnAsync(turn, ct), request, drafts, responses,
                 round < maxRounds, authoring, files, ct))
             {
                 session = ev.SessionId ?? session;
@@ -118,7 +137,7 @@ internal static class DirectChat
     }
 
     private static async IAsyncEnumerable<ChatEvent> ReadAsync(IAsyncEnumerable<ChatEvent> source,
-        ChatSendRequest request, List<object> responses, bool allowRequests,
+        ChatSendRequest request, ChatDrafts drafts, List<object> responses, bool allowRequests,
         ChatAuthoring authoring, ChatFileService files, [EnumeratorCancellation] CancellationToken ct)
     {
         // Stream prose immediately. Buffer only a possible marker and the drafts after it. Some models open the block
@@ -201,18 +220,18 @@ internal static class DirectChat
                                 continue;
                             }
                             yield return new ChatEvent { Type = "tool", Tool = name, ToolId = id, Input = JsonSerializer.SerializeToElement(input) };
-                            var answer = await QueryAsync(name, input, request, authoring, files, ct);
-                            responses.Add(new { tool = name, result = answer.Text, error = answer.IsError });
+                            var answer = await QueryAsync(name, input, request, drafts, authoring, files, ct);
+                            responses.Add(new { tool = name, result = Embed(answer.Text), error = answer.IsError });
                             yield return new ChatEvent { Type = "toolResult", ToolId = id, Text = answer.Text, Ok = !answer.IsError };
                             continue;
                         }
                         if (requested) continue;
-                        var (call, result, editError) = await CheckAsync(json.ToString(), request, authoring, files, ct);
+                        var (call, result, editError) = await CheckAsync(json.ToString(), drafts, authoring, files, ct);
                         if (call != null) yield return call;
                         yield return result;
-                        // Pipeline edits that do not apply are sent back once so the model can fix them in the same turn.
+                        // Edits that do not apply are sent back once so the model can fix them in the same turn.
                         if (editError != null && allowRequests)
-                            responses.Add(new { tool = "propose_decision_pipeline", result = editError + " Re-send only this proposal.", error = true });
+                            responses.Add(new { tool = call?.Tool, result = editError + " Re-send only this proposal.", error = true });
                     }
                 }
             }
@@ -220,11 +239,56 @@ internal static class DirectChat
         }
     }
 
+    /// <summary>JSON results go in as JSON. As a string every quote and line break would be escaped a second time.</summary>
+    private static object Embed(string text)
+    {
+        if (text.Length > 0 && text[0] is '{' or '[')
+        {
+            try { return JsonNode.Parse(text)!; }
+            catch (JsonException) { }
+        }
+        return text;
+    }
+
+    /// <summary>
+    /// Parses a block. Models sometimes close one brace too many inside a long definition. That puts the fields after it
+    /// (usually testSuite) next to "input" and leaves a surplus brace at the end. Nothing is lost, so the fields are moved
+    /// back and the surplus is dropped instead of making the model write everything again. Other errors are reported as is.
+    /// </summary>
+    private static JsonNode? ParseBlock(string json)
+    {
+        var node = ParseIgnoringSurplusBraces(json);
+        if (node is JsonObject block && block["input"] is JsonObject input)
+            foreach (var name in block.Select(p => p.Key).Where(k => k is not ("tool" or "input") && !input.ContainsKey(k)).ToList())
+            {
+                var value = block[name];
+                block.Remove(name);
+                input[name] = value;
+            }
+        return node;
+    }
+
+    private static JsonNode? ParseIgnoringSurplusBraces(string json)
+    {
+        var text = json.TrimEnd();
+        try { return JsonNode.Parse(text); }
+        catch (JsonException)
+        {
+            for (var extra = 0; extra < 3 && text.EndsWith('}'); extra++)
+            {
+                text = text[..^1].TrimEnd();
+                try { return JsonNode.Parse(text); }
+                catch (JsonException) { }
+            }
+            throw;
+        }
+    }
+
     private static (string?, JsonObject?, string?) ParseRequest(string json)
     {
         try
         {
-            if (JsonNode.Parse(json) is JsonObject obj && obj["tool"] is JsonValue tool &&
+            if (ParseBlock(json) is JsonObject obj && obj["tool"] is JsonValue tool &&
                 tool.TryGetValue<string>(out var name) && ChatAuthoring.DirectRequests.Contains(name) &&
                 obj["input"] is JsonObject input)
                 return (name, input, null);
@@ -233,12 +297,15 @@ internal static class DirectChat
         return (null, null, "Unsupported application request. Use a listed tool with an input object.");
     }
 
-    private static async Task<ProposalCheck> QueryAsync(string name, JsonObject input, ChatSendRequest request,
+    private static async Task<ProposalCheck> QueryAsync(string name, JsonObject input, ChatSendRequest request, ChatDrafts drafts,
         ChatAuthoring authoring, ChatFileService files, CancellationToken ct)
     {
         try
         {
-            var text = await authoring.QueryAsync(name, input, request, files, ct);
+            var (expanded, editError) = authoring.ExpandEdits(name, input, drafts);
+            if (expanded == null) return new(editError!, true);
+            var text = await authoring.QueryAsync(name, expanded, request, files, ct);
+            if (name == "test_draft_profile") drafts.Remember(expanded);
             if (text.Length > 100000) return new("Result too large. Request smaller sections using read_local_file.", true);
             if (name == "read_local_file" && JsonNode.Parse(text)?["error"] is JsonValue error)
                 return new(error.ToString(), true);
@@ -250,27 +317,25 @@ internal static class DirectChat
         }
     }
 
-    private static async Task<(ChatEvent?, ChatEvent, string?)> CheckAsync(string json, ChatSendRequest request,
+    private static async Task<(ChatEvent?, ChatEvent, string?)> CheckAsync(string json, ChatDrafts drafts,
         ChatAuthoring authoring, ChatFileService files, CancellationToken ct)
     {
         try
         {
-            var draft = JsonNode.Parse(json);
+            var draft = ParseBlock(json);
             var name = draft?["tool"]?.GetValue<string>();
             if (name == null || !ChatToolNames.ProposalTools.Contains(name) || draft?["input"] is not JsonObject input)
                 return (null, ChatEvent.Error("Invalid decision proposal. Please regenerate it."), null);
             _ = input["summary"]?.GetValue<string>();
             var id = Guid.NewGuid().ToString("N");
-            if (name == "propose_decision_pipeline")
-            {
-                // A pipeline proposal may carry only edits; the card and validation always get the whole pipeline.
-                var (expanded, editError) = authoring.ExpandPipelineEdits(input, request);
-                if (expanded == null)
-                    return (new ChatEvent { Type = "tool", ToolId = id, Tool = name, Input = JsonSerializer.SerializeToElement(input) },
-                        new ChatEvent { Type = "toolResult", ToolId = id, Ok = false, Text = editError }, editError);
-                input = expanded;
-            }
+            // A proposal may carry only edits; the card and validation always get the whole definition.
+            var (expanded, editError) = authoring.ExpandEdits(name, input, drafts);
+            if (expanded == null)
+                return (new ChatEvent { Type = "tool", ToolId = id, Tool = name, Input = JsonSerializer.SerializeToElement(input) },
+                    new ChatEvent { Type = "toolResult", ToolId = id, Ok = false, Text = editError }, editError);
+            input = expanded;
             var check = await authoring.CheckAsync(name, input, files, ct);
+            if (name == "propose_decision_profile" && !check.IsError) drafts.Remember(input);
             return (new ChatEvent { Type = "tool", ToolId = id, Tool = name, Input = JsonSerializer.SerializeToElement(input) },
                 new ChatEvent { Type = "toolResult", ToolId = id, Ok = !check.IsError, Text = check.Text }, null);
         }

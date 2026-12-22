@@ -19,6 +19,7 @@ public static class McpEntry
         var defaultMode = Environment.GetEnvironmentVariable("DECISION_MODE") ?? "live";
         var chatMode = false;
         string? chatAttachments = null;
+        string? chatDraft = null;
         var chatAllowed = new List<string>();
 
         for (var i = 0; i < args.Length; i++)
@@ -38,6 +39,10 @@ public static class McpEntry
             else if (args[i] is "--chat-attachments" && i + 1 < args.Length)
             {
                 chatAttachments = args[++i];
+            }
+            else if (args[i] is "--chat-draft" && i + 1 < args.Length)
+            {
+                chatDraft = args[++i];
             }
             else if (args[i] is "--chat-allow" && i + 1 < args.Length)
             {
@@ -60,7 +65,7 @@ public static class McpEntry
         await using var liveBackend = RoutingDecisionBackend.CreateDefault(settingsStore);
         var service = new DecisionExecutionService(store, liveBackend);
         var pipelineService = new PipelineExecutionService(store, service, pipelineStore, pipelineRunStore, scriptService);
-        var server = new McpServerHost(store, service, defaultMode, pipelineStore, pipelineService, pipelineRunStore, chatMode, chatAttachments, chatAllowed);
+        var server = new McpServerHost(store, service, defaultMode, pipelineStore, pipelineService, pipelineRunStore, chatMode, chatAttachments, chatAllowed, chatDraft);
 
         using var cts = new CancellationTokenSource();
         try

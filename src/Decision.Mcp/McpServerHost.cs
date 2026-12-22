@@ -14,7 +14,9 @@ public sealed class McpServerHost
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        // Tool results are read by a model: Japanese text as \uXXXX escapes costs several tokens per character.
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     private readonly ChatAuthoring _authoring;
@@ -31,6 +33,9 @@ public sealed class McpServerHost
     private readonly bool _chatMode;
     private readonly string? _chatAttachmentsDir;
     private readonly IReadOnlyList<string> _chatAllowedPaths;
+    private readonly string? _chatDraftPath;
+    private ChatDrafts? _chatDrafts;
+    private string? _chatDraftTurn;
 
     // Tools that the in-app chat may use. The chat never writes files: it proposes changes and
     // the user applies them in the GUI and saves there.
@@ -45,8 +50,10 @@ public sealed class McpServerHost
         PipelineRunStore? pipelineRunStore = null,
         bool chatMode = false,
         string? chatAttachmentsDir = null,
-        IReadOnlyList<string>? chatAllowedPaths = null)
+        IReadOnlyList<string>? chatAllowedPaths = null,
+        string? chatDraftPath = null)
     {
+        _chatDraftPath = chatDraftPath;
         _chatAttachmentsDir = chatAttachmentsDir;
         _chatAllowedPaths = chatAllowedPaths ?? [];
         _store = store;
@@ -142,7 +149,7 @@ public sealed class McpServerHost
                 ["serverInfo"] = new JsonObject { ["name"] = "decision-studio-mcp", ["version"] = "0.3.0" },
                 ["instructions"] =
                     "Decision Studio in-app chat. You cannot save files. Read profiles/pipelines with list/get tools, " +
-                    "check profile drafts with test_draft_profile (mode='mock'), and hand finished edits to the user with " +
+                    "check new profile drafts with test_draft_profile (mode='mock'), and hand finished edits to the user with " +
                     "propose_decision_profile, propose_decision_pipeline, or propose_try_input. " +
                     "Read attachments and local files with read_local_file and propose file changes or placements with propose_file_edit. " +
                     "The user reviews the diff in the GUI and saves it there."
@@ -182,15 +189,17 @@ public sealed class McpServerHost
         {
             if (ChatTools.Contains(tool!["name"]!.GetValue<string>()))
             {
-                tools.Add(tool.DeepClone());
+                tools.Add(ForChat(tool.DeepClone().AsObject()));
             }
         }
 
         var draftProperties = new Func<JsonObject>(() => new JsonObject
         {
             ["profileKey"] = new JsonObject { ["type"] = "string", ["description"] = "Key in folder/id form (e.g. finance/invoice-risk-check). Use the current key when editing an existing profile." },
-            ["profile"] = new JsonObject { ["type"] = "object", ["description"] = "Complete DecisionProfile JSON (id, name, description, primaryQuestion, threshold, warnBand, questions, routes)" },
-            ["testSuite"] = new JsonObject { ["type"] = "object", ["description"] = "Complete unit test suite (profileId, cases[]). Include the existing cases you keep." }
+            ["profile"] = new JsonObject { ["type"] = "object", ["description"] = "Complete DecisionProfile JSON (id, name, description, primaryQuestion, threshold, warnBand, questions, routes). For a new profile; leave it out when you send edits or fromTestedDraft." },
+            ["testSuite"] = new JsonObject { ["type"] = "object", ["description"] = "Complete unit test suite (profileId, cases[]), with the existing cases you keep. Leave it out with edits unless you replace the whole suite." },
+            ["edits"] = EditsSchema("Changes to the existing profile instead of profile, applied in order to the open draft (or the saved file). Paths start with profile. or testSuite., e.g. profile.threshold, profile.questions[name=hasRisk].instructions, profile.routes[id=review].label, testSuite.cases[+]."),
+            ["fromTestedDraft"] = new JsonObject { ["type"] = "boolean", ["description"] = "Start from this profile as last tested or proposed in this turn, instead of sending it again. Combine with edits to fix it." }
         });
 
         var testProps = draftProperties();
@@ -198,11 +207,11 @@ public sealed class McpServerHost
         tools.Add(new JsonObject
         {
             ["name"] = "test_draft_profile",
-            ["description"] = "Runs the unit tests against an unsaved draft profile and returns PASS / WARN / FAIL plus validation warnings. Nothing is written to disk.",
+            ["description"] = "Runs the unit tests against an unsaved draft profile and returns PASS / WARN / FAIL plus validation warnings. Give profileKey and one of profile, edits or fromTestedDraft. Nothing is written to disk.",
             ["inputSchema"] = new JsonObject
             {
                 ["type"] = "object",
-                ["required"] = new JsonArray("profile"),
+                ["required"] = new JsonArray("profileKey"),
                 ["properties"] = testProps
             }
         });
@@ -212,11 +221,11 @@ public sealed class McpServerHost
         tools.Add(new JsonObject
         {
             ["name"] = "propose_decision_profile",
-            ["description"] = "Hands a complete profile (and its unit tests) to the user as a proposal. The GUI shows the diff; the user applies and saves it. Nothing is written to disk. Call it once per finished proposal, after test_draft_profile.",
+            ["description"] = "Hands a profile (and its unit tests) to the user as a proposal. Give exactly one of edits (preferred for an existing profile), fromTestedDraft (after test_draft_profile) or the complete profile. It runs the mock tests and returns the cases that did not pass. The GUI shows the diff; the user applies and saves it. Nothing is written to disk. Call it once per finished proposal.",
             ["inputSchema"] = new JsonObject
             {
                 ["type"] = "object",
-                ["required"] = new JsonArray("profileKey", "profile", "summary"),
+                ["required"] = new JsonArray("profileKey", "summary"),
                 ["properties"] = proposeProps
             }
         });
@@ -224,15 +233,16 @@ public sealed class McpServerHost
         tools.Add(new JsonObject
         {
             ["name"] = "propose_decision_pipeline",
-            ["description"] = "Hands a complete pipeline definition (.pipeline.json: input, preprocess script/template, profileKey or conditional branches[], postActions, tableConfig, schedule) to the user as a proposal. The GUI shows the diff and applies it to the Pipeline editor as unsaved edits. Nothing is written to disk.",
+            ["description"] = "Hands a pipeline definition to the user as a proposal: edits (preferred for an existing pipeline) or the complete definition (.pipeline.json: input, preprocess script/template, profileKey or conditional branches[], postActions, tableConfig, schedule). The GUI shows the diff and applies it to the Pipeline editor as unsaved edits. Nothing is written to disk.",
             ["inputSchema"] = new JsonObject
             {
                 ["type"] = "object",
-                ["required"] = new JsonArray("pipelineKey", "pipeline", "summary"),
+                ["required"] = new JsonArray("pipelineKey", "summary"),
                 ["properties"] = new JsonObject
                 {
                     ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Pipeline key (e.g. design-review or folder/design-review). Use the current key when editing an existing pipeline." },
-                    ["pipeline"] = new JsonObject { ["type"] = "object", ["description"] = "Complete PipelineDefinition JSON (id, name, description, profileKey, optional branches[], input, preprocess, postActions, tableConfig, schedule, concurrency, stepNotes)" },
+                    ["pipeline"] = new JsonObject { ["type"] = "object", ["description"] = "Complete PipelineDefinition JSON (id, name, description, profileKey, optional branches[], input, preprocess, postActions, tableConfig, schedule, concurrency, stepNotes). For a new pipeline; leave it out when you send edits." },
+                    ["edits"] = EditsSchema("Changes to the existing pipeline instead of pipeline, applied in order to the open draft (or the saved file). Paths start at the pipeline root, e.g. preprocess.script, branches[id=review].label, postActions[+]."),
                     ["summary"] = new JsonObject { ["type"] = "string", ["description"] = "One or two sentences, in the user's language, on what changed and why" }
                 }
             }
@@ -310,6 +320,66 @@ public sealed class McpServerHost
         return new JsonObject { ["tools"] = tools };
     }
 
+    private static JsonObject EditsSchema(string description) => new()
+    {
+        ["type"] = "array",
+        ["description"] = description + " Each item has a path and exactly one of oldText with newText (inside a string field; oldText must occur once), value (any JSON) or remove. Array steps: [n], [id=x], [name=x], [+] (append a value). They do not build on earlier proposals the user has not applied.",
+        ["items"] = new JsonObject
+        {
+            ["type"] = "object",
+            ["required"] = new JsonArray("path"),
+            ["properties"] = new JsonObject
+            {
+                ["path"] = new JsonObject { ["type"] = "string" },
+                ["oldText"] = new JsonObject { ["type"] = "string" },
+                ["newText"] = new JsonObject { ["type"] = "string" },
+                ["value"] = new JsonObject { ["description"] = "Any JSON value" },
+                ["remove"] = new JsonObject { ["type"] = "boolean" }
+            }
+        }
+    };
+
+    /// <summary>The chat's list tools return keys and names only, so their descriptions point to the get tools for details.</summary>
+    private static JsonObject ForChat(JsonObject tool)
+    {
+        switch (tool["name"]!.GetValue<string>())
+        {
+            case "list_decision_profiles":
+                tool["description"] = "Lists saved profiles: profileKey, name, description, contextKind. Use get_decision_profile for questions, routes and inputSchema.";
+                break;
+            case "list_decision_pipelines":
+                tool["description"] = "Lists saved pipelines: pipelineKey, name, description, and referencedProfileKeys (every profile the pipeline uses).";
+                tool["inputSchema"]!["properties"]!["folder"] = new JsonObject { ["type"] = "string", ["description"] = "Optional folder path filter" };
+                break;
+            case "run_decision_profile":
+                tool["description"] = tool["description"]!.GetValue<string>().Replace("(list_decision_profiles)", "(get_decision_profile)");
+                break;
+        }
+        return tool;
+    }
+
+    /// <summary>The editor drafts of the current turn. Drafts tested in an earlier turn are dropped, as in ChatService.</summary>
+    private ChatDrafts Drafts()
+    {
+        var file = ChatDraftFile.Read(_chatDraftPath);
+        if (_chatDrafts is null || file?.TurnId != _chatDraftTurn)
+        {
+            _chatDrafts = new ChatDrafts(file?.Editor);
+            _chatDraftTurn = file?.TurnId;
+        }
+        return _chatDrafts;
+    }
+
+    private async Task<string> HandleProposeAsync(JsonNode? id, string name, JsonObject args, CancellationToken cancellationToken)
+    {
+        var drafts = Drafts();
+        var (input, error) = _authoring.ExpandEdits(name, args, drafts);
+        if (input is null) return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error }, JsonOptions), isError: true);
+        var check = await _authoring.CheckAsync(name, input, ChatFiles(), cancellationToken);
+        if (name == "propose_decision_profile" && !check.IsError) drafts.Remember(input);
+        return ProposalResponse(id, check);
+    }
+
     private ChatFileService ChatFiles() => new(ChatFileScope.Create(_store.RootDirectory, _pipelineStore.RootDirectory, _chatAttachmentsDir, _chatAllowedPaths));
 
     private string HandleReadLocalFile(JsonNode? id, JsonObject args)
@@ -327,7 +397,7 @@ public sealed class McpServerHost
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
     }
 
@@ -349,6 +419,12 @@ public sealed class McpServerHost
                             ["type"] = "string",
                             ["enum"] = new JsonArray("all", "safety-gate", "category-routing", "review-score-gate", "simple-yesno"),
                             ["description"] = "Template to return (default: all)"
+                        },
+                        ["section"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["enum"] = new JsonArray("all", "profile", "pipeline"),
+                            ["description"] = "Return only what profile or pipeline authoring needs (default: all). Prefer one section: it is much shorter."
                         }
                     }
                 }
@@ -718,16 +794,17 @@ public sealed class McpServerHost
 
         if (_chatMode && (toolName is null || !ChatTools.Contains(toolName)))
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Tool not available in the in-app chat: {toolName}" }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Tool not available in the in-app chat: {toolName}" }, JsonOptions), isError: true);
         }
 
         return toolName switch
         {
             "test_draft_profile" when _chatMode => await HandleTestDraftAsync(id, args, cancellationToken),
             string name when _chatMode && ChatToolNames.ProposalTools.Contains(name) =>
-                ProposalResponse(id, await _authoring.CheckAsync(name, args, ChatFiles(), cancellationToken)),
+                await HandleProposeAsync(id, name, args, cancellationToken),
             "read_local_file" when _chatMode => HandleReadLocalFile(id, args),
-            "get_authoring_guide" => BuildToolTextSuccess(id, _authoring.Guide((args["template"]?.GetValue<string>() ?? "all").Trim().ToLowerInvariant()), false),
+            "get_authoring_guide" => BuildToolTextSuccess(id, _authoring.Guide((args["template"]?.GetValue<string>() ?? "all").Trim().ToLowerInvariant(),
+                (args["section"]?.GetValue<string>() ?? "all").Trim().ToLowerInvariant()), false),
             "list_decision_profiles" => HandleListProfiles(id, args),
             "get_decision_profile" => HandleGetProfile(id, args),
             "save_decision_profile" => HandleSaveProfile(id, args),
@@ -735,7 +812,7 @@ public sealed class McpServerHost
             "run_decision_tests" => await HandleRunTestsAsync(id, args, cancellationToken),
             "run_decision_folder" => await HandleRunFolderAsync(id, args, cancellationToken),
             "ask_decision_adhoc" => await HandleAskAdhocAsync(id, args, cancellationToken),
-            "list_decision_pipelines" => HandleListPipelines(id),
+            "list_decision_pipelines" => HandleListPipelines(id, args),
             "get_decision_pipeline" => HandleGetPipeline(id, args),
             "save_decision_pipeline" => HandleSavePipeline(id, args),
             "run_decision_pipeline" => await HandleRunPipelineAsync(id, args, cancellationToken),
@@ -758,6 +835,14 @@ public sealed class McpServerHost
             all = all.Where(p =>
                 string.Equals(p.FolderPath, folderFilter, StringComparison.OrdinalIgnoreCase) ||
                 p.FolderPath.StartsWith(folderFilter + "/", StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        if (_chatMode)
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(all.Select(p => new
+            {
+                profileKey = p.ProfileKey, name = p.Profile.Name, description = p.Profile.Description, contextKind = p.Profile.ContextKind
+            }), JsonOptions), isError: false);
         }
 
         var payload = all.Select(p => new
@@ -814,9 +899,12 @@ public sealed class McpServerHost
         }
         catch (FileNotFoundException ex)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
     }
+
+    private static bool SameKey(string? a, string? b) =>
+        ChatDrafts.NormalizeKey(a) is { } key && string.Equals(key, ChatDrafts.NormalizeKey(b), StringComparison.OrdinalIgnoreCase);
 
     private string HandleGetProfile(JsonNode? id, JsonObject args)
     {
@@ -826,10 +914,16 @@ public sealed class McpServerHost
             return BuildToolTextSuccess(id, "{\"error\":\"profileId is required\"}", isError: true);
         }
 
+        // Edits apply to the unsaved draft, so a chat that reads the profile again must see that draft too.
+        if (_chatMode && Drafts().Editor is { Dirty: true, Profile: not null } editor && SameKey(editor.SelectedKey, _authoring.FullProfileKey(profileId, editor)))
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { profileKey = editor.SelectedKey, unsaved = true, profile = editor.Profile, testSuite = editor.TestSuite }, JsonOptions), isError: false);
+        }
+
         var doc = _store.GetProfile(profileId);
         if (doc is null)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Decision profile not found: {profileId}" }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Decision profile not found: {profileId}" }, JsonOptions), isError: true);
         }
 
         return BuildToolTextSuccess(id, JsonSerializer.Serialize(doc, JsonOptions), isError: false);
@@ -877,16 +971,18 @@ public sealed class McpServerHost
         }
         catch (Exception ex)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
     }
 
     private async Task<string> HandleTestDraftAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)
     {
-        var (profile, suite, error) = ChatAuthoring.ReadDraft(args);
+        var drafts = Drafts();
+        var (input, editError) = _authoring.ExpandEdits("test_draft_profile", args, drafts);
+        var (profile, suite, error) = input is null ? (null, new DecisionTestSuite(), editError) : ChatAuthoring.ReadDraft(input);
         if (profile is null)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error }, JsonOptions), isError: true);
         }
 
         var key = args["profileKey"]?.GetValue<string>();
@@ -895,11 +991,12 @@ public sealed class McpServerHost
         {
             var result = await _executionService.RunTestSuiteForDraftAsync(
                 string.IsNullOrWhiteSpace(key) ? profile.Id : key, profile, suite, mode, null, cancellationToken);
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { warnings = ChatAuthoring.ValidateProfile(profile, suite), result }, JsonOptions), isError: false);
+            drafts.Remember(input!);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { warnings = ChatAuthoring.ValidateProfile(profile, suite), result = ChatAuthoring.CompactTests(result), nextStep = ChatAuthoring.TestedDraftHint }, JsonOptions), isError: false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
     }
 
@@ -917,11 +1014,11 @@ public sealed class McpServerHost
         try
         {
             var result = await _executionService.RunTestSuiteAsync(profileId, mode, thresholdOverride, cancellationToken);
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: false);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(_chatMode ? ChatAuthoring.CompactTests(result) : result, JsonOptions), isError: false);
         }
         catch (FileNotFoundException ex)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
     }
 
@@ -937,7 +1034,7 @@ public sealed class McpServerHost
         var doc = _store.GetProfile(profileId);
         if (doc is null)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Decision profile not found: {profileId}" }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Decision profile not found: {profileId}" }, JsonOptions), isError: true);
         }
 
         try
@@ -966,7 +1063,7 @@ public sealed class McpServerHost
         }
         catch (Exception ex)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
     }
 
@@ -1013,8 +1110,20 @@ public sealed class McpServerHost
         foreach (var key in Chained(pipeline.PostActions)) yield return key;
     }
 
-    private string HandleListPipelines(JsonNode? id)
+    private string HandleListPipelines(JsonNode? id, JsonObject args)
     {
+        if (_chatMode)
+        {
+            var folder = ChatDrafts.NormalizeKey(args["folder"]?.GetValue<string>());
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(_pipelineStore.ListAllPipelines()
+                .Where(d => folder is null || d.PipelineKey.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))
+                .Select(d => new
+                {
+                    pipelineKey = d.PipelineKey, name = d.Pipeline.Name, description = d.Pipeline.Description,
+                    referencedProfileKeys = ProfileReferences(d.Pipeline).Distinct()
+                }), JsonOptions), isError: false);
+        }
+
         var payload = _pipelineStore.ListAllPipelines().Select(d => new
         {
             pipelineKey = d.PipelineKey,
@@ -1055,7 +1164,7 @@ public sealed class McpServerHost
         }
         catch (PortableExportException ex)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
     }
 
@@ -1094,11 +1203,11 @@ public sealed class McpServerHost
         }
         catch (PortableExportException ex)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
     }
 
@@ -1110,10 +1219,15 @@ public sealed class McpServerHost
             return BuildToolTextSuccess(id, "{\"error\":\"pipelineKey is required\"}", isError: true);
         }
 
+        if (_chatMode && Drafts().Editor is { PipelineDirty: true, Pipeline: not null } editor && SameKey(editor.PipelineKey, _authoring.FullPipelineKey(key, editor)))
+        {
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { pipelineKey = editor.PipelineKey, unsaved = true, pipeline = editor.Pipeline }, JsonOptions), isError: false);
+        }
+
         var doc = _pipelineStore.GetPipeline(key);
         if (doc is null)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Pipeline not found: {key}" }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Pipeline not found: {key}" }, JsonOptions), isError: true);
         }
 
         return BuildToolTextSuccess(id, JsonSerializer.Serialize(doc, JsonOptions), isError: false);
@@ -1139,7 +1253,7 @@ public sealed class McpServerHost
             var envErrors = PipelineEnvHelper.Validate(pipeline.Env, rejectSecretValue: true);
             if (envErrors.Count > 0)
             {
-                return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = string.Join(" ", envErrors) }), isError: true);
+                return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = string.Join(" ", envErrors) }, JsonOptions), isError: true);
             }
 
             var saved = _pipelineStore.SavePipeline(key, pipeline);
@@ -1156,7 +1270,7 @@ public sealed class McpServerHost
         }
         catch (Exception ex)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
     }
 
@@ -1186,7 +1300,7 @@ public sealed class McpServerHost
         }
         catch (Exception ex)
         {
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }), isError: true);
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
     }
 

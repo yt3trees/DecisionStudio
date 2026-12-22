@@ -582,8 +582,8 @@ public sealed class ChatTests : IDisposable
         var test = ToolPayload(await SendAsync(host, Call("test_draft_profile", new { profileKey = "finance/invoice-draft", profile = JsonDraftProfile(Escalation()), testSuite = JsonDraftSuite() })));
         var result = test.GetProperty("result");
         Assert.Equal(0, result.GetProperty("failed").GetInt32());
-        var unsure = result.GetProperty("cases").EnumerateArray().Single(c => c.GetProperty("caseId").GetString() == "TC-02");
-        Assert.True(unsure.GetProperty("execution").GetProperty("escalation").GetProperty("escalated").GetBoolean());
+        var unsure = result.GetProperty("cases").EnumerateArray().Single(c => c.GetProperty("id").GetString() == "TC-02");
+        Assert.True(unsure.GetProperty("escalated").GetBoolean());
         Assert.Equal(3, result.GetProperty("calibration").GetProperty("sampleSize").GetInt32());
 
         var propose = ToolPayload(await SendAsync(host, Call("propose_decision_profile", new { profileKey = "finance/invoice-draft", profile = JsonDraftProfile(Escalation()), testSuite = JsonDraftSuite(), summary = "cascade" })));
@@ -1081,6 +1081,35 @@ public sealed class ChatTests : IDisposable
         Assert.True(events[^1].Ok);
     }
 
+    [Theory]
+    [InlineData("}", true)]
+    [InlineData("}\n}", true)]
+    [InlineData(",", false)]
+    public async Task DirectChat_AcceptsSurplusClosingBraces(string tail, bool ok)
+    {
+        var backend = new CapturingBackend("~~~decision-proposal\n".Replace('~', '`') +
+            """{"tool":"propose_try_input","input":{"summary":"s","contextText":"sample"}}""" + tail + "\n~~~".Replace('~', '`'));
+        var service = new ChatService([backend], new ChatLogStore(ChatDir), () => throw new InvalidOperationException("No MCP"), ChatDir, NewAuthoring(out _));
+        var events = await Collect(service, new ChatSendRequest { Backend = backend.Id, Direct = true, Message = "sample" });
+        Assert.Equal(ok ? 1 : 0, events.Count(e => e.Type == "proposal" && e.ContextText == "sample"));
+        Assert.Equal(ok ? 0 : 1, events.Count(e => e.Type == "error"));
+    }
+
+    [Theory]
+    [InlineData(true)]  // one brace too many after the profile: testSuite lands next to input
+    [InlineData(false)] // one too few: testSuite lands inside the profile
+    public async Task DirectChat_KeepsTestsWhenTheProfileIsClosedAtTheWrongPlace(bool tooEarly)
+    {
+        var profile = JsonSerializer.Serialize(DraftProfile());
+        var json = """{"tool":"propose_decision_profile","input":{"profileKey":"risk/chat-draft","summary":"s","profile":"""
+            + (tooEarly ? profile + "}" : profile[..^1]) + ",\"testSuite\":" + JsonSerializer.Serialize(DraftSuite()) + (tooEarly ? "}}" : "}}}");
+        var backend = new CapturingBackend("~~~decision-proposal\n".Replace('~', '`') + json + "\n~~~".Replace('~', '`'));
+        var service = new ChatService([backend], new ChatLogStore(ChatDir), () => throw new InvalidOperationException("No MCP"), ChatDir, NewAuthoring(out _));
+        var events = await Collect(service, new ChatSendRequest { Backend = backend.Id, Direct = true, Message = "new" });
+        var card = Assert.Single(events, e => e.Type == "proposal");
+        Assert.Equal(2, card.TestSuite!.Value.GetProperty("cases").GetArrayLength());
+    }
+
     [Fact]
     public async Task DirectChat_ReadsAcrossScreensTestsAndProposesBothWithoutSaving()
     {
@@ -1490,6 +1519,259 @@ public sealed class ChatTests : IDisposable
         Assert.Equal("$out = 'D:\\docs'", card.Pipeline.Value.GetProperty("preprocess").GetProperty("script").GetString());
         Assert.Equal("saved-name", pipelines.GetPipeline("ops/flow")!.Pipeline.Name); // nothing written
         Assert.Contains("edits", DirectChatSystemPrompt(authoring));
+    }
+
+    private static object ConflictingSuite() => new
+    {
+        profileId = "chat-draft",
+        cases = new object[]
+        {
+            new { id = "TC-01", name = "risky", contextKind = "text", contextText = "削除します", expectedRoute = "stop",
+                  mockAnswers = new object[] { new { kind = "boolean", name = "isRisky", probability = 0.9 } } },
+            new { id = "TC-02", name = "wrong", contextKind = "text", contextText = "読むだけ", expectedRoute = "stop",
+                  mockAnswers = new object[] { new { kind = "boolean", name = "isRisky", probability = 0.1 } } }
+        }
+    };
+
+    /// <summary>Plays a fixed list of tool calls against a real chat-mode MCP host, launched with the arguments of the turn.</summary>
+    private sealed class McpPlayingBackend(Func<McpLaunchSpec, McpServerHost> launch, params (string Tool, object Input)[] calls) : IChatAgentBackend
+    {
+        private McpServerHost? _host; // kept between turns, as GitHub Copilot keeps its MCP process
+        public string Id => "fake-mcp";
+        public Task<ChatBackendStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ChatBackendStatus { Id = Id, Name = Id, Available = true });
+        public Task<IReadOnlyList<ChatModelInfo>> ListModelsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ChatModelInfo>>([]);
+        public async IAsyncEnumerable<ChatEvent> RunTurnAsync(ChatTurnRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            _host ??= launch(request.Mcp);
+            var n = 0;
+            foreach (var (tool, input) in calls)
+            {
+                var id = "call-" + n++;
+                yield return new ChatEvent { Type = "tool", ToolId = id, Tool = tool, Input = JsonSerializer.SerializeToElement(input) };
+                var result = (await SendAsync(_host, Call(tool, input))).GetProperty("result");
+                yield return new ChatEvent { Type = "toolResult", ToolId = id, Ok = !result.GetProperty("isError").GetBoolean(), Text = result.GetProperty("content")[0].GetProperty("text").GetString() };
+            }
+            yield return new ChatEvent { Type = "done", Ok = true, SessionId = "mcp-session" };
+        }
+    }
+
+    private McpServerHost LaunchChatHost(McpLaunchSpec spec, PipelineStore pipelines)
+    {
+        var args = spec.Args.ToList();
+        var store = new DecisionProfileStore(ProfilesDir);
+        var mock = new MockDecisionBackend();
+        return new McpServerHost(store, new DecisionExecutionService(store, mock, mock), "mock", pipelines, chatMode: true,
+            chatDraftPath: args[args.IndexOf("--chat-draft") + 1]);
+    }
+
+    private static async Task<List<ChatEvent>> Collect(ChatService service, ChatSendRequest request)
+    {
+        var list = new List<ChatEvent>();
+        await foreach (var ev in service.SendAsync(request)) list.Add(ev);
+        return list;
+    }
+
+    [Fact]
+    public async Task McpChat_EditsApplyToUnsavedDraftsAndCardsCarryWholeDefinitions()
+    {
+        var authoring = NewAuthoring(out var pipelines);
+        pipelines.SavePipeline("ops/flow", new PipelineDefinition { Id = "flow", Name = "saved-name" });
+        var saved = JsonSerializer.SerializeToElement(DraftProfile()).Deserialize<DecisionProfile>()!;
+        saved.Name = "saved-profile";
+        new DecisionProfileStore(ProfilesDir).SaveProfile("risk/chat-draft", saved, null);
+        var backend = new McpPlayingBackend(spec => LaunchChatHost(spec, pipelines),
+            ("get_decision_pipeline", new { pipelineKey = "ops/flow" }),
+            ("propose_decision_pipeline", new { pipelineKey = "ops/flow", summary = "s", edits = new object[] { new { path = "preprocess.script", oldText = @"C:\temp", newText = @"D:\docs" } } }),
+            ("propose_decision_profile", new { profileKey = "risk/chat-draft", summary = "s", edits = new object[]
+            {
+                new { path = "profile.questions[name=isRisky].instructions", value = "危険ですか?" },
+                new { path = "testSuite.cases[id=TC-02]", remove = true }
+            } }),
+            ("propose_decision_profile", new { profileKey = "risk/chat-draft", summary = "s", edits = new object[] { new { path = "profile.routes[id=nope].label", value = "x" } } }));
+        var service = new ChatService([backend], new ChatLogStore(ChatDir), () => new McpLaunchSpec("mcp", ["--chat"]), Path.Combine(ChatDir, "work"), authoring);
+        ChatSendRequest Request(string? chatId, string name) => new()
+        {
+            ChatId = chatId, Backend = backend.Id, Message = "edit both",
+            Editor = new ChatEditorContext
+            {
+                View = "pipeline", PipelineKey = "ops/flow", PipelineDirty = true,
+                Pipeline = JsonSerializer.SerializeToElement(new { id = "flow", name, preprocess = new { enabled = true, engine = "powershell", script = @"$out = 'C:\temp'" } }),
+                SelectedKey = "risk/chat-draft", Dirty = true,
+                Profile = JsonSerializer.SerializeToElement(DraftProfile()), TestSuite = JsonSerializer.SerializeToElement(DraftSuite())
+            }
+        };
+
+        var events = await Collect(service, Request(null, "draft-one"));
+        var results = events.Where(e => e.Type == "toolResult").ToList();
+        Assert.Contains("draft-one", results[0].Text); // the unsaved draft, not the saved file
+        Assert.Equal(new bool?[] { true, true, true, false }, results.Select(r => r.Ok));
+        Assert.Contains("no item with id 'nope'", results[3].Text);
+        var cards = events.Where(e => e.Type == "proposal").ToList();
+        Assert.Equal(2, cards.Count);
+        Assert.Equal("draft-one", cards[0].Pipeline!.Value.GetProperty("name").GetString());
+        Assert.Equal(@"$out = 'D:\docs'", cards[0].Pipeline!.Value.GetProperty("preprocess").GetProperty("script").GetString());
+        Assert.Equal("Chat draft", cards[1].Profile!.Value.GetProperty("name").GetString());
+        Assert.Equal("危険ですか?", cards[1].Profile!.Value.GetProperty("questions")[0].GetProperty("instructions").GetString());
+        Assert.Single(cards[1].TestSuite!.Value.GetProperty("cases").EnumerateArray());
+        Assert.Empty(Directory.GetFiles(Path.Combine(ChatDir, "work", "drafts"))); // removed after the turn
+
+        // The same MCP process serves the next turn and must see the new draft.
+        var next = await Collect(service, Request(events[0].ChatId, "draft-two"));
+        Assert.Equal("draft-two", next.First(e => e.Type == "proposal").Pipeline!.Value.GetProperty("name").GetString());
+        Assert.Contains("draft-two", next.First(e => e.Type == "toolResult").Text);
+        Assert.Equal("saved-name", pipelines.GetPipeline("ops/flow")!.Pipeline.Name);
+    }
+
+    [Fact]
+    public async Task McpChat_ProposesTheTestedDraftWithoutSendingItAgain()
+    {
+        var authoring = NewAuthoring(out var pipelines);
+        var backend = new McpPlayingBackend(spec => LaunchChatHost(spec, pipelines),
+            ("propose_decision_profile", new { profileKey = "risk/chat-draft", summary = "s", fromTestedDraft = true }),
+            ("test_draft_profile", new { profileKey = "risk/chat-draft", profile = DraftProfile(), testSuite = ConflictingSuite() }),
+            ("test_draft_profile", new { profileKey = "risk/chat-draft", fromTestedDraft = true, edits = new object[] { new { path = "testSuite.cases[id=TC-02].expectedRoute", value = "go" } } }),
+            ("propose_decision_profile", new { profileKey = "risk/chat-draft", summary = "s", fromTestedDraft = true }));
+        var service = new ChatService([backend], new ChatLogStore(ChatDir), () => new McpLaunchSpec("mcp", ["--chat"]), Path.Combine(ChatDir, "work"), authoring);
+        string? chatId = null;
+        for (var turn = 0; turn < 2; turn++)
+        {
+            var events = await Collect(service, new ChatSendRequest { ChatId = chatId, Backend = backend.Id, Message = "new profile" });
+            chatId = events[0].ChatId;
+            var results = events.Where(e => e.Type == "toolResult").ToList();
+            // The first call fails in the second turn too: tested drafts do not outlive their turn.
+            Assert.Equal(new bool?[] { false, true, true, true }, results.Select(r => r.Ok));
+            var failing = JsonDocument.Parse(results[1].Text!).RootElement.GetProperty("result");
+            Assert.Equal(1, failing.GetProperty("failed").GetInt32());
+            Assert.False(failing.GetProperty("cases")[0].TryGetProperty("answers", out _)); // passed: one short line
+            Assert.True(failing.GetProperty("cases")[1].TryGetProperty("answers", out _));
+            Assert.Equal(2, JsonDocument.Parse(results[2].Text!).RootElement.GetProperty("result").GetProperty("passed").GetInt32());
+            var card = Assert.Single(events, e => e.Type == "proposal");
+            Assert.Equal("Chat draft", card.Profile!.Value.GetProperty("name").GetString());
+            Assert.Equal("go", card.TestSuite!.Value.GetProperty("cases")[1].GetProperty("expectedRoute").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task DirectChat_ProfileEditsTestedDraftAndCatalogKeepPromptsSmall()
+    {
+        var authoring = NewAuthoring(out _);
+        var profile = JsonSerializer.SerializeToElement(DraftProfile()).Deserialize<DecisionProfile>()!;
+        profile.Name = "点検 'A'";
+        new DecisionProfileStore(ProfilesDir).SaveProfile("risk/chat-draft", profile, JsonSerializer.SerializeToElement(DraftSuite()).Deserialize<DecisionTestSuite>());
+        static string Block(string kind, string tool, object input) => $"~~~decision-{kind}\n".Replace('~', '`') + JsonSerializer.Serialize(new { tool, input }) + "\n~~~\n".Replace('~', '`');
+        var ask = Block("request", "get_decision_profile", new { profileKey = "risk/chat-draft" })
+            + Block("request", "test_draft_profile", new { profileKey = "risk/chat-draft", edits = new object[] { new { path = "profile.threshold", value = 0.8 } } });
+        var propose = Block("proposal", "propose_decision_profile", new { profileKey = "risk/chat-draft", summary = "s", fromTestedDraft = true });
+        var backend = new CapturingBackend(ask, followUp: propose);
+        var service = new ChatService([backend], new ChatLogStore(ChatDir), () => throw new InvalidOperationException("No MCP"), ChatDir, authoring);
+        var events = await Collect(service, new ChatSendRequest { Backend = backend.Id, Direct = true, Message = "raise it" });
+
+        // Results are embedded as JSON: readable Japanese and no second round of escaping.
+        Assert.Contains("""
+            "name":"点検 'A'"
+            """, backend.Last!.Prompt);
+        Assert.DoesNotContain('\\', backend.Last.Prompt);
+        var card = Assert.Single(events, e => e.Type == "proposal");
+        Assert.Equal(0.8, card.Profile!.Value.GetProperty("threshold").GetDouble());
+        Assert.Equal(2, card.TestSuite!.Value.GetProperty("cases").GetArrayLength());
+
+        // The saved keys go out once per session while they stay the same.
+        await Collect(service, new ChatSendRequest { ChatId = events[0].ChatId, Backend = backend.Id, Direct = true, Message = "thanks" });
+        Assert.Contains("[Saved keys] (unchanged", new ChatLogStore(ChatDir).ReadText(events[0].ChatId!, raw: true));
+
+        var system = DirectChatSystemPrompt(authoring);
+        Assert.DoesNotContain(@"\u" + "0022", system); // the schema reference is full of quoted JSON examples
+        Assert.Contains("fromTestedDraft", system);
+    }
+
+    [Fact]
+    public async Task ChatTools_ReturnShortReadableResultsAndGuideSections()
+    {
+        var profile = JsonSerializer.SerializeToElement(DraftProfile()).Deserialize<DecisionProfile>()!;
+        profile.Name = "点検";
+        new DecisionProfileStore(ProfilesDir).SaveProfile("risk/chat-draft", profile, JsonSerializer.SerializeToElement(DraftSuite()).Deserialize<DecisionTestSuite>());
+        async Task<string> Text(bool chat, string tool, object input) =>
+            (await SendAsync(CreateHost(chat), Call(tool, input))).GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+
+        Assert.Contains("点検", await Text(true, "get_decision_profile", new { profileId = "risk/chat-draft" }));
+        Assert.DoesNotContain("questions", await Text(true, "list_decision_profiles", new { }));
+        Assert.DoesNotContain("answers", await Text(true, "run_decision_tests", new { profileId = "risk/chat-draft" }));
+        // External MCP clients keep the full results.
+        Assert.Contains("questions", await Text(false, "list_decision_profiles", new { }));
+        Assert.Contains("answers", await Text(false, "run_decision_tests", new { profileId = "risk/chat-draft" }));
+
+        var all = await Text(true, "get_authoring_guide", new { });
+        var forProfile = await Text(true, "get_authoring_guide", new { section = "profile" });
+        var forPipeline = await Text(true, "get_authoring_guide", new { section = "pipeline" });
+        Assert.Contains("chatEdits", all);
+        Assert.Contains("testSuiteSchema", forProfile);
+        Assert.DoesNotContain("\"pipelineSchema\"", forProfile);
+        Assert.Contains("preprocessConventions", forPipeline);
+        Assert.Contains("routeConditions", forPipeline);
+        Assert.DoesNotContain("testSuiteSchema", forPipeline);
+    }
+
+    [Fact]
+    public async Task McpChat_FixingAProposalKeepsItsFirstChanges()
+    {
+        var authoring = NewAuthoring(out var pipelines);
+        new DecisionProfileStore(ProfilesDir).SaveProfile("risk/chat-draft", JsonSerializer.SerializeToElement(DraftProfile()).Deserialize<DecisionProfile>()!,
+            JsonSerializer.SerializeToElement(DraftSuite()).Deserialize<DecisionTestSuite>());
+        var backend = new McpPlayingBackend(spec => LaunchChatHost(spec, pipelines),
+            ("propose_decision_profile", new { profileKey = "risk/chat-draft", summary = "s", edits = new object[] { new { path = "profile.threshold", value = 0.95 } } }),
+            ("propose_decision_profile", new { profileKey = "risk/chat-draft", summary = "s", fromTestedDraft = true, edits = new object[] { new { path = "testSuite.cases[id=TC-01].expectedRoute", value = "go" } } }));
+        var service = new ChatService([backend], new ChatLogStore(ChatDir), () => new McpLaunchSpec("mcp", ["--chat"]), Path.Combine(ChatDir, "work"), authoring);
+        var events = await Collect(service, new ChatSendRequest { Backend = backend.Id, Message = "raise" });
+        var first = events.First(e => e.Type == "toolResult").Text!;
+        Assert.Contains("notPassed", first);
+        Assert.Contains("fromTestedDraft", first);
+        var last = events.Last(e => e.Type == "proposal");
+        Assert.Equal(0.95, last.Profile!.Value.GetProperty("threshold").GetDouble());
+        Assert.Equal("go", last.TestSuite!.Value.GetProperty("cases")[0].GetProperty("expectedRoute").GetString());
+        var second = events.Last(e => e.Type == "toolResult").Text!;
+        Assert.Contains("\"failed\":0", second);
+        Assert.DoesNotContain("nextStep", second); // only near the threshold (WARN): nothing to fix
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Edits_WithABareIdUseTheOpenDraft(bool direct)
+    {
+        var authoring = NewAuthoring(out var pipelines);
+        pipelines.SavePipeline("ops/flow", new PipelineDefinition { Id = "flow", Name = "saved-name" });
+        pipelines.SavePipeline("aaa/flow", new PipelineDefinition { Id = "flow", Name = "same-id" });
+        var saved = JsonSerializer.SerializeToElement(DraftProfile()).Deserialize<DecisionProfile>()!;
+        saved.Name = "saved-profile";
+        new DecisionProfileStore(ProfilesDir).SaveProfile("risk/chat-draft", saved, null);
+        object profileInput = new { profileKey = "chat-draft", summary = "s", edits = new object[] { new { path = "profile.description", value = "x" } } };
+        object pipelineInput = new { pipelineKey = "flow", summary = "s", edits = new object[] { new { path = "description", value = "x" } } };
+        static string Block(string tool, object input) => "~~~decision-proposal\n".Replace('~', '`') + JsonSerializer.Serialize(new { tool, input }) + "\n~~~\n".Replace('~', '`');
+        IChatAgentBackend backend = direct
+            ? new CapturingBackend(Block("propose_decision_profile", profileInput) + Block("propose_decision_pipeline", pipelineInput))
+            : new McpPlayingBackend(spec => LaunchChatHost(spec, pipelines), ("propose_decision_profile", profileInput), ("propose_decision_pipeline", pipelineInput),
+                ("get_decision_profile", new { profileId = "chat-draft" }), ("get_decision_pipeline", new { pipelineKey = "flow" }));
+        var service = new ChatService([backend], new ChatLogStore(ChatDir), () => new McpLaunchSpec("mcp", ["--chat"]), Path.Combine(ChatDir, "work"), authoring);
+        var events = await Collect(service, new ChatSendRequest
+        {
+            Backend = backend.Id, Direct = direct, Message = "describe",
+            Editor = new ChatEditorContext
+            {
+                View = "pipeline", PipelineKey = "ops/flow", PipelineDirty = true, Pipeline = JsonSerializer.SerializeToElement(new { id = "flow", name = "draft-name" }),
+                SelectedKey = "risk/chat-draft", Dirty = true, Profile = JsonSerializer.SerializeToElement(DraftProfile()), TestSuite = JsonSerializer.SerializeToElement(DraftSuite())
+            }
+        });
+        var cards = events.Where(e => e.Type == "proposal").ToList();
+        Assert.Equal("risk/chat-draft", cards[0].ProfileKey);
+        Assert.Equal("Chat draft", cards[0].Profile!.Value.GetProperty("name").GetString());
+        Assert.Equal("ops/flow", cards[1].PipelineKey);
+        Assert.Equal("draft-name", cards[1].Pipeline!.Value.GetProperty("name").GetString());
+        if (direct) return;
+        var reads = events.Where(e => e.Type == "toolResult").Skip(2).Select(e => e.Text!).ToList();
+        Assert.Contains("Chat draft", reads[0]);
+        Assert.Contains("draft-name", reads[1]);
     }
 
     private static string DirectChatSystemPrompt(ChatAuthoring authoring)

@@ -97,7 +97,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             var scope = files.Scope;
             if (scope.CheckRead(full) is { } denied) throw new UnauthorizedAccessException(denied);
             if (full.Equals(scope.BaseDirectory, StringComparison.OrdinalIgnoreCase))
-                return JsonSerializer.Serialize(new { folders = scope.WorkspaceRoots.Select(scope.Display) });
+                return JsonSerializer.Serialize(new { folders = scope.WorkspaceRoots.Select(scope.Display) }, JsonOptions);
             if (!scope.IsInWorkspace(full) && !scope.IsMentioned(full) &&
                 !(scope.AttachmentsDirectory is { } attachments && ChatFileScope.IsUnder(full, attachments)))
                 throw new UnauthorizedAccessException("Use profiles, pipelines, samples or a path provided by the user.");
@@ -111,14 +111,14 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         }
         if (name == "get_decision_pipeline")
         {
-            var key = Required(args, "pipelineKey");
+            var key = FullPipelineKey(Required(args, "pipelineKey"), editor);
             if (editor?.Pipeline != null && string.Equals(editor.PipelineKey, key, StringComparison.OrdinalIgnoreCase))
                 return JsonSerializer.Serialize(new { pipelineKey = key, pipeline = editor.Pipeline, unsaved = editor.PipelineDirty }, JsonOptions);
             var doc = _pipelineStore.GetPipeline(key) ?? throw new FileNotFoundException("Unknown pipeline: " + key);
             return JsonSerializer.Serialize(new { pipelineKey = doc.PipelineKey, pipeline = doc.Pipeline }, JsonOptions);
         }
 
-        var profileKey = name == "test_draft_profile" ? args["profileKey"]?.GetValue<string>() ?? "draft" : Required(args, "profileKey");
+        var profileKey = name == "test_draft_profile" ? args["profileKey"]?.GetValue<string>() ?? "draft" : FullProfileKey(Required(args, "profileKey"), editor);
         var useEditor = editor?.Profile != null && string.Equals(editor.SelectedKey, profileKey, StringComparison.OrdinalIgnoreCase);
         DecisionProfile profile;
         DecisionTestSuite suite;
@@ -157,7 +157,123 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             return JsonSerializer.Serialize(result, JsonOptions);
         }
         var tests = await _executionService.RunTestSuiteForDraftAsync(profileKey, profile, suite, mode, threshold, ct);
-        return JsonSerializer.Serialize(new { warnings = ValidateProfile(profile, suite), result = tests }, JsonOptions);
+        return JsonSerializer.Serialize(new { warnings = ValidateProfile(profile, suite), result = CompactTests(tests),
+            nextStep = name == "test_draft_profile" ? TestedDraftHint : null }, JsonOptions);
+    }
+
+    /// <summary>Returned with every draft test: models follow it more reliably than the same rule in the system prompt.</summary>
+    public const string TestedDraftHint = "The app keeps this draft for this turn. To propose it, call propose_decision_profile with profileKey, summary and fromTestedDraft: true (add edits for fixes). Do not write the profile or tests again.";
+
+    /// <summary>
+    /// Test results for the chat: counts, one line per passed case, and answers only for the cases that need a look.
+    /// The full result repeats every answer and the profile's settings for each case. External MCP clients still get that one.
+    /// </summary>
+    public static object CompactTests(DecisionTestSuiteResult r) => new
+    {
+        mode = r.Mode, threshold = r.Threshold, passed = r.Passed, warned = r.Warned, failed = r.Failed, errors = r.Errors,
+        cases = r.Cases.Select(c => CompactCase(c, r.Mode)),
+        calibration = r.Calibration
+    };
+
+    private static bool IsPass(DecisionTestCaseResult c) => string.Equals(c.Status, "pass", StringComparison.OrdinalIgnoreCase);
+
+    private static object CompactCase(DecisionTestCaseResult c, string mode) => IsPass(c)
+        ? new { id = c.CaseId, status = c.Status, route = c.ActualRoute, confidence = mode == "mock" ? null : c.Execution.DecisionConfidence, inputWarnings = c.Execution.InputWarnings,
+                escalated = c.Execution.Escalation?.Escalated == true ? true : (bool?)null }
+        : new
+        {
+            id = c.CaseId, name = c.CaseName, status = c.Status, expected = c.ExpectedRoute, route = c.ActualRoute, message = c.Message,
+            confidence = c.Execution.DecisionConfidence, answers = c.Execution.Answers, inputValues = c.Execution.InputValues,
+            escalation = c.Execution.Escalation, inputWarnings = c.Execution.InputWarnings,
+            errorKind = c.Execution.ErrorKind, errorMessage = c.Execution.ErrorMessage
+        };
+
+    /// <summary>
+    /// Completes a proposal or draft test that carries only <c>edits</c> (or <c>fromTestedDraft</c>), so validation, the
+    /// proposal card and the chat log keep working on whole definitions. Input that is already complete comes back as is.
+    /// </summary>
+    public (JsonObject? Input, string? Error) ExpandEdits(string tool, JsonObject input, ChatDrafts drafts) => tool switch
+    {
+        "propose_decision_pipeline" => ExpandPipelineEdits(input, drafts.Editor),
+        "propose_decision_profile" or "test_draft_profile" => ExpandProfileEdits(input, drafts),
+        _ => (input, null)
+    };
+
+    /// <summary>
+    /// The full key of a profile the model named. Tools also accept a bare id, and comparing that with the editor's key
+    /// would miss the open draft and silently edit the saved file instead. The open definition wins over others with the same id.
+    /// </summary>
+    public string FullProfileKey(string key, ChatEditorContext? editor) => FullKey(key, editor?.SelectedKey, _store.ResolveProfileKey);
+
+    public string FullPipelineKey(string key, ChatEditorContext? editor) => FullKey(key, editor?.PipelineKey, _pipelineStore.ResolvePipelineKey);
+
+    private static string FullKey(string rawKey, string? rawEditorKey, Func<string, string?> resolve)
+    {
+        static bool Same(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        var key = ChatDrafts.NormalizeKey(rawKey) ?? rawKey;
+        if (key.Contains('/')) return key;
+        var resolved = resolve(key);
+        if (Same(resolved, key)) return key;
+        return ChatDrafts.NormalizeKey(rawEditorKey) is { } open && Same(open.Split('/')[^1], key) ? open : resolved ?? key;
+    }
+
+    private (JsonObject? Input, string? Error) ExpandProfileEdits(JsonObject input, ChatDrafts drafts)
+    {
+        var fromTested = input["fromTestedDraft"] is JsonValue flag && flag.TryGetValue<bool>(out var on) && on;
+        var edits = input["edits"] as JsonArray;
+        if (input["profile"] is JsonObject whole && whole["testSuite"] is JsonObject nested && input["testSuite"] is null)
+        {
+            // A profile has no testSuite field: the model closed the profile too late. Without this its tests vanish silently.
+            var moved = (JsonObject)input.DeepClone();
+            moved["profile"]!.AsObject().Remove("testSuite");
+            moved["testSuite"] = nested.DeepClone();
+            return (moved, null);
+        }
+        if (input["profile"] is JsonObject || (edits is null && !fromTested)) return (input, null);
+        if (ChatDrafts.NormalizeKey(input["profileKey"]?.GetValue<string>()) is not { } key)
+            return (null, "profileKey is required with edits or fromTestedDraft.");
+        key = FullProfileKey(key, drafts.Editor);
+
+        var definition = fromTested ? drafts.Tested(key) : ProfileBase(key, drafts.Editor);
+        if (definition is null)
+            return (null, fromTested
+                ? $"No draft of '{key}' was tested in this turn. Send edits or the complete profile instead of fromTestedDraft."
+                : $"Profile '{key}' has no draft or saved file to edit. Send the complete profile instead of edits.");
+        if (edits is not null)
+        {
+            // testSuite.cases[+] must work for a profile that has no tests yet.
+            if (definition["testSuite"] is not JsonObject) definition["testSuite"] = new JsonObject();
+            if (definition["testSuite"]!["cases"] is not JsonArray) definition["testSuite"]!["cases"] = new JsonArray();
+            var (edited, error) = PipelineEdits.Apply(definition, edits);
+            if (edited is null) return (null, error + " Nothing was changed. Fix the edits or send the complete profile. Paths start with profile. or testSuite.");
+            definition = edited;
+        }
+        if (definition["profile"] is not JsonObject profile) return (null, "The edits removed the profile. Nothing was changed.");
+
+        var expanded = (JsonObject)input.DeepClone();
+        expanded.Remove("edits");
+        expanded.Remove("fromTestedDraft");
+        expanded["profileKey"] = key;
+        expanded["profile"] = profile.DeepClone();
+        if (expanded["testSuite"] is not JsonObject) expanded["testSuite"] = definition["testSuite"]?.DeepClone();
+        return (expanded, null);
+    }
+
+    /// <summary>{ profile, testSuite } from the editor when it shows this profile (or an unnamed draft), otherwise the saved files.</summary>
+    private JsonObject? ProfileBase(string key, ChatEditorContext? editor)
+    {
+        var draftKey = ChatDrafts.NormalizeKey(editor?.SelectedKey);
+        JsonObject? result = null;
+        if (editor?.Profile is { ValueKind: JsonValueKind.Object } && string.Equals(draftKey, key, StringComparison.OrdinalIgnoreCase))
+            result = FromEditor(editor);
+        else if (_store.GetProfile(key) is { } saved)
+            result = JsonSerializer.SerializeToNode(new { profile = saved.Profile, testSuite = saved.TestSuite }, JsonOptions) as JsonObject;
+        else if (editor?.Profile is { ValueKind: JsonValueKind.Object } && draftKey is null)
+            result = FromEditor(editor);
+        return result;
+
+        static JsonObject? FromEditor(ChatEditorContext e) =>
+            JsonSerializer.SerializeToNode(new { profile = e.Profile, testSuite = e.TestSuite }, JsonOptions) as JsonObject;
     }
 
     /// <summary>
@@ -165,12 +281,12 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
     /// the chat log keep working on whole definitions. The base is the editor draft when it is the same pipeline (or an
     /// unnamed draft), otherwise the saved file. Returns the input unchanged when it already carries a pipeline.
     /// </summary>
-    internal (JsonObject? Input, string? Error) ExpandPipelineEdits(JsonObject input, ChatSendRequest request)
+    private (JsonObject? Input, string? Error) ExpandPipelineEdits(JsonObject input, ChatEditorContext? editor)
     {
         if (input["pipeline"] is JsonObject || input["edits"] is not JsonArray edits) return (input, null);
         var key = (input["pipelineKey"] ?? input["id"])?.GetValue<string>()?.Trim().Replace('\\', '/').Trim('/');
         if (string.IsNullOrWhiteSpace(key)) return (null, "pipelineKey is required with edits.");
-        var editor = request.Editor;
+        key = FullPipelineKey(key, editor);
         var draftKey = editor?.PipelineKey?.Trim().Replace('\\', '/').Trim('/');
         JsonObject? basePipeline = null;
         if (editor?.Pipeline is { ValueKind: JsonValueKind.Object } draft && string.Equals(draftKey, key, StringComparison.OrdinalIgnoreCase))
@@ -186,6 +302,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         if (pipeline is null) return (null, error + " Nothing was proposed. Fix the edits or send the complete pipeline.");
         var expanded = (JsonObject)input.DeepClone();
         expanded.Remove("edits");
+        expanded["pipelineKey"] = key;
         expanded["pipeline"] = pipeline;
         expanded["editCount"] = edits.Count;
         return (expanded, null);
@@ -201,7 +318,13 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             _ => throw new ArgumentException("Unknown proposal type")
         };
 
-    public string Guide(string templateFilter = "all")
+    private static readonly string[] PipelineOnlyGuide = ["pipelineBranches", "pipelineSchema", "portableExport"];
+    private static readonly string[] ProfileOnlyGuide =
+        ["recommendedWorkflow", "questionKinds", "escalation", "inputContract", "agentContract", "decisionEngines", "testSuiteSchema", "templates"];
+
+    /// <param name="templateFilter">One template name, or "all".</param>
+    /// <param name="section">"profile" or "pipeline" leaves out what only the other one needs; anything else returns everything.</param>
+    public string Guide(string templateFilter = "all", string section = "all")
     {
         var templates = new Dictionary<string, object>
         {
@@ -580,6 +703,18 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                     }
                 }
             },
+            chatEdits = new
+            {
+                summary = "In-app chat only: change an existing definition by sending edits instead of writing it all again. propose_decision_pipeline, propose_decision_profile and test_draft_profile accept edits in place of the complete pipeline / profile. The app applies them to the open draft (or the saved file) and the user still reviews the whole result.",
+                forms = new[]
+                {
+                    "{ \"path\": \"preprocess.script\", \"oldText\": \"exact text, once\", \"newText\": \"replacement\" } inside a string field",
+                    "{ \"path\": \"profile.routes[id=review].label\", \"value\": <any JSON> } sets a field",
+                    "{ \"path\": \"postActions[id=old]\", \"remove\": true }"
+                },
+                paths = "Pipelines: from the pipeline root. Profiles: profile.* or testSuite.* (e.g. profile.questions[name=hasRisk].instructions, testSuite.cases[+]). Array steps: [n], [id=x], [name=x], [+] to append a value.",
+                fromTestedDraft = "propose_decision_profile / test_draft_profile with fromTestedDraft: true start from the draft last tested in this turn, so a tested profile is never written twice; edits may be added on top."
+            },
             localFiles = new
             {
                 summary = "In-app chat only: read_local_file reads text/CSV/JSON (decoded), xlsx (cell text) and folder listings; propose_file_edit proposes a file change that the user approves in a diff dialog before anything is written.",
@@ -612,7 +747,11 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             templates = selectedTemplates
         };
 
-        return JsonSerializer.Serialize(guide, JsonOptions);
+        var unused = section switch { "profile" => PipelineOnlyGuide, "pipeline" => ProfileOnlyGuide, _ => [] };
+        if (unused.Length == 0) return JsonSerializer.Serialize(guide, JsonOptions);
+        var part = (JsonObject)JsonSerializer.SerializeToNode(guide, JsonOptions)!;
+        foreach (var name in unused) part.Remove(name);
+        return part.ToJsonString(JsonOptions);
     }
 
     public static List<string> ValidateProfile(DecisionProfile profile, DecisionTestSuite suite)
@@ -850,7 +989,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return new ProposalCheck(JsonSerializer.Serialize(new { error = ex.Message }), IsError: true);
+            return new ProposalCheck(JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), IsError: true);
         }
     }
 
@@ -860,17 +999,20 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         var key = args["profileKey"]?.GetValue<string>();
         if (profile is null || string.IsNullOrWhiteSpace(key))
         {
-            return new ProposalCheck(JsonSerializer.Serialize(new { error = error ?? "profileKey is required" }), IsError: true);
+            return new ProposalCheck(JsonSerializer.Serialize(new { error = error ?? "profileKey is required" }, JsonOptions), IsError: true);
         }
 
         var warnings = ValidateProfile(profile, suite);
         object? tests = null;
+        var failing = false;
         if (suite.Cases.Count > 0)
         {
             try
             {
                 var r = await _executionService.RunTestSuiteForDraftAsync(key, profile, suite, "mock", null, cancellationToken);
-                tests = new { passed = r.Passed, warned = r.Warned, failed = r.Failed, errors = r.Errors, total = r.Cases.Count };
+                var open = r.Cases.Where(c => !IsPass(c)).Select(c => CompactCase(c, r.Mode)).ToList();
+                failing = r.Failed + r.Errors > 0; // a warning (near the threshold) is not something to fix
+                tests = new { passed = r.Passed, warned = r.Warned, failed = r.Failed, errors = r.Errors, total = r.Cases.Count, notPassed = open.Count > 0 ? open : null };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -885,6 +1027,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             exists = _store.ResolveProfileKey(key) is not null,
             warnings,
             mockTests = tests,
+            nextStep = failing ? "To fix this proposal, propose again with fromTestedDraft: true plus edits: that keeps the changes made here. edits alone start again from the open draft and lose them." : null,
             note = "Shown to the user as a proposal. Nothing is saved until the user applies and saves it in the GUI."
         }, JsonOptions), IsError: false);
     }
@@ -913,7 +1056,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             var envErrors = PipelineEnvHelper.Validate(pipeline.Env, rejectSecretValue: true);
             if (envErrors.Count > 0)
             {
-                return new ProposalCheck(JsonSerializer.Serialize(new { error = string.Join(" ", envErrors) }), IsError: true);
+                return new ProposalCheck(JsonSerializer.Serialize(new { error = string.Join(" ", envErrors) }, JsonOptions), IsError: true);
             }
 
             var warnings = _pipelineService.ValidatePipeline(pipeline);
@@ -928,7 +1071,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         }
         catch (Exception ex)
         {
-            return new ProposalCheck(JsonSerializer.Serialize(new { error = ex.Message }), IsError: true);
+            return new ProposalCheck(JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), IsError: true);
         }
     }
 
