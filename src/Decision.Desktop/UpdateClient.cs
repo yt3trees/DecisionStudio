@@ -82,7 +82,8 @@ internal sealed class UpdateClient
         return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<string> DownloadAsync(UpdateManifest manifest, CancellationToken ct)
+    public async Task<string> DownloadAsync(UpdateManifest manifest, CancellationToken ct,
+        IProgress<(long Received, long? Total)>? progress = null)
     {
         if (_build is null) throw new InvalidOperationException();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -103,12 +104,18 @@ internal sealed class UpdateClient
             {
                 await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
                 var buffer = new byte[81920];
+                var total = response.Content.Headers.ContentLength;
+                long reported = 0;
                 int read;
+                progress?.Report((0, total));
                 while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
                 {
                     if (output.Position + read > 2L * 1024 * 1024 * 1024)
                         throw new InvalidDataException("Update package exceeds 2 GiB.");
                     await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                    // Report once per MiB (and at the end) so the UI thread is not flooded.
+                    if (output.Position - reported >= 1024 * 1024 || output.Position == total)
+                        progress?.Report((reported = output.Position, total));
                 }
             }
             if (!await MatchesAsync(temp, manifest.Sha256, token).ConfigureAwait(false))

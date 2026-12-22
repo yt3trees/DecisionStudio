@@ -54,6 +54,21 @@ public sealed class UpdateClientTests : IDisposable
     }
 
     [Fact]
+    public async Task ReportsDownloadProgress()
+    {
+        Publish();
+        var manifest = Assert.IsType<UpdateManifest>(await _client.CheckAsync("stable", default));
+        var reports = new List<(long, long?)>();
+        await _client.DownloadAsync(manifest, default, new ListProgress(reports));
+        Assert.Equal([(0L, 3L), (3L, 3L)], reports);
+    }
+
+    private sealed class ListProgress(List<(long, long?)> reports) : IProgress<(long Received, long? Total)>
+    {
+        public void Report((long Received, long? Total) value) => reports.Add(value);
+    }
+
+    [Fact]
     public async Task RejectsTamperingAndWrongChannelOrFile()
     {
         Publish();

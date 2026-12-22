@@ -17,6 +17,7 @@ internal sealed partial class MainForm
     private UpdateManifest? _availableUpdate;
     private string? _updatePackage;
     private string _updateStatus = "";
+    private int? _updatePercent;
     private bool _checkingUpdate, _closingForUpdate, _preparingExit;
     private System.Windows.Forms.Timer? _updateTimer;
     private event Action? UpdateChanged;
@@ -104,12 +105,13 @@ internal sealed partial class MainForm
         var apply = new CheckBox { AutoSize = true, Checked = _updateSettings.ApplyOnExit,
             Text = UpdateText("Apply on exit (no startup rollback)", "終了時に適用する（起動失敗時の自動復元なし）") };
         var status = new Label { AutoSize = true, MaximumSize = new Size(460, 0), Padding = new Padding(0, 8, 0, 8) };
+        var bar = new ProgressBar { Width = 380, Visible = false };
         var check = new Button { Text = UpdateText("Check now", "今すぐ確認"), AutoSize = true };
         var notes = new Button { Text = UpdateText("Release notes", "リリースノート"), AutoSize = true };
         var restart = new Button { AutoSize = true };
         var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         actions.Controls.AddRange([check, notes, restart]);
-        layout.Controls.AddRange([version, channel, download, apply, status, actions]);
+        layout.Controls.AddRange([version, channel, download, apply, status, bar, actions]);
 
         void RefreshControls()
         {
@@ -121,6 +123,8 @@ internal sealed partial class MainForm
             restart.Text = _updatePackage == null ? UpdateText("Download and restart", "ダウンロードして再起動")
                 : UpdateText("Restart to update", "再起動して更新");
             status.Text = _updateStatus;
+            bar.Visible = _updatePercent != null;
+            bar.Value = _updatePercent ?? 0;
         }
 
         void Save(object? sender, EventArgs args)
@@ -189,9 +193,26 @@ internal sealed partial class MainForm
             }
             if (_updatePackage == null && (downloadCurrent || (channel != "off" && _updateSettings.AutoDownload)))
             {
-                _updateStatus = UpdateText("Downloading ", "ダウンロード中　") + next.Version;
+                var label = UpdateText("Downloading ", "ダウンロード中　") + next.Version;
+                _updateStatus = label;
                 UpdateChanged?.Invoke();
-                _updatePackage = await _updates.DownloadAsync(next, ct);
+                var downloading = true;
+                var progress = new Progress<(long Received, long? Total)>(p =>
+                {
+                    if (!downloading) return; // A queued report can arrive after the download ended.
+                    const double MB = 1024 * 1024;
+                    _updatePercent = p.Total > 0 ? (int)Math.Min(100, p.Received * 100 / p.Total.Value) : null;
+                    _updateStatus = label + (p.Total > 0
+                        ? $"\n{_updatePercent}% ({p.Received / MB:0} / {p.Total.Value / MB:0} MB)"
+                        : $"\n{p.Received / MB:0} MB");
+                    UpdateChanged?.Invoke();
+                });
+                try { _updatePackage = await _updates.DownloadAsync(next, ct, progress); }
+                finally
+                {
+                    downloading = false;
+                    _updatePercent = null;
+                }
             }
             _updateStatus = (_updatePackage == null ? UpdateText("Available: ", "更新あり　")
                 : UpdateText("Ready to install: ", "更新の準備完了　")) + next.Version;
