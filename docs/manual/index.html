@@ -1780,7 +1780,7 @@ dotnet test DecisionStudio.slnx</pre>
           </div>
           <div class="card">
             <h4>STEP 2 · 前処理・AI 入力</h4>
-            <p>PowerShell / <code>pwsh</code> / Python で検算・日付比較・重複検出・マスタ照合などを実行し、結果 JSON (<code>checks</code> など) とテンプレートから AI への入力を組み立てます。変数のチップ挿入・<code>/</code> 補完・拡大モーダル編集に対応します。</p>
+            <p>PowerShell / <code>pwsh</code> / Python で検算・日付比較・重複検出・マスタ照合などを実行し、結果 JSON (<code>checks</code> など) とテンプレートから AI への入力を組み立てます。スクリプトの制限時間は STEP 2 の「タイムアウト (秒)」(<code>preprocess.timeoutSec</code>、既定 60、5〜3600) で変えられます。クラウドの一覧取得など時間のかかる処理では長くしてください。スクリプトの後続処理にも同じ設定があります。変数のチップ挿入・<code>/</code> 補完・拡大モーダル編集に対応します。</p>
           </div>
           <div class="card">
             <h4>STEP 3 · 判定 (単一 / 条件で分岐)</h4>

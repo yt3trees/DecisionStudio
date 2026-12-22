@@ -387,6 +387,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                 preprocessConventions = new
                 {
                     variables = "$InputFolder, $InputFiles, $InputRecords (Python: InputFolder, InputFiles, InputRecords, assign output_records = [...])",
+                    timeout = "preprocess.timeoutSec (script run limit in seconds, default 60, 5..3600). Script post-actions use their own timeoutSec with the same default and range. Raise it for slow cloud or API queries.",
                     output = "Emit PSCustomObject / dict objects. Use {{fieldName}} placeholders in preprocess.contextTemplate so only minimal fields are sent to the AI.",
                     preprocessLlm = new
                     {

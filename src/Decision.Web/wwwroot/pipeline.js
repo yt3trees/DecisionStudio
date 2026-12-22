@@ -1340,6 +1340,7 @@ output_records = rows`
     setChecked('pipePreEnabled', !!pre.enabled);
     setVal('pipePreEngine', pre.engine || 'powershell');
     setVal('pipePreScript', pre.script || '');
+    setVal('pipePreTimeout', String(pre.timeoutSec ?? 60));
     setVal('pipeContextKind', pre.contextKind || 'text');
     setVal('pipeContextTemplate', pre.contextTemplate || '');
     onPreprocessEnabledChanged(false);
@@ -1434,6 +1435,7 @@ output_records = rows`
     p.preprocess.enabled = !!document.getElementById('pipePreEnabled')?.checked;
     p.preprocess.engine = document.getElementById('pipePreEngine')?.value || 'powershell';
     p.preprocess.script = document.getElementById('pipePreScript')?.value || '';
+    p.preprocess.timeoutSec = Math.min(3600, Math.max(5, Math.round(Number(document.getElementById('pipePreTimeout')?.value || 60))));
     p.preprocess.contextKind = document.getElementById('pipeContextKind')?.value || 'text';
     p.preprocess.contextTemplate = document.getElementById('pipeContextTemplate')?.value || '';
 
@@ -3401,6 +3403,7 @@ output_records = rows`
                     <input type="checkbox" ${act.requireConfirmation !== false ? 'checked' : ''} onchange="updatePostActionField('${jsAttr(safePath)}', 'requireConfirmation', this.checked)" />
                     <span>${esc(t('pipe.confirmBeforeRun'))}</span>
                   </label>
+                  <label class="pipe-ai-inline"><input type="number" min="5" max="3600" class="input input-sm" value="${esc(String(act.timeoutSec ?? 60))}" oninput="updatePostActionTimeout('${jsAttr(safePath)}', this.value)" /> <span class="muted small">${esc(t('pipe.aiTimeoutUnit'))}</span></label>
                   <span class="pipe-toolbar-end">
                     <button class="pipe-icon-btn" type="button" onclick="pickScriptFile('post', '${jsAttr(safePath)}')" title="${esc(t('pipe.loadScriptFile'))}" aria-label="${esc(t('pipe.loadScriptFile'))}">
                       <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V4.5a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1V15.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"></path><path d="M10 14V9M7.8 11.2 10 9l2.2 2.2"></path></svg>

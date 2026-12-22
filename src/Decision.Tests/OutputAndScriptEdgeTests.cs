@@ -81,6 +81,13 @@ public sealed class XlsxExportEdgeTests
 /// <summary>Script wrappers must pass paths to the user's script exactly, whatever characters the path holds.</summary>
 public sealed class ScriptWrapperQuotingTests : IDisposable
 {
+    [Theory]
+    [InlineData(0, 60)]
+    [InlineData(600, 600)]
+    [InlineData(99999, 3600)]
+    public void ScriptTimeoutHonoursConfiguredSeconds(int configured, int expected) =>
+        Assert.Equal(expected, ScriptExecutionService.ResolveTimeoutSec(configured));
+
     private readonly List<string> _dirs = [];
 
     public void Dispose()

@@ -685,6 +685,7 @@ public sealed class ChatService
         - To edit or create a **Pipeline** (Input / Preprocess / Decision / Post-actions / Schedule):
           For schedules use schedule.enabled (while Decision Studio runs), intervalMinutes (1–10080),
           mode (mock/live) and allowAutoScripts (scripts only, never agent approval). Preserve the full folder key.
+          Script time limits are preprocess.timeoutSec and a script post-action's timeoutSec (seconds, default 60, 5..3600).
           When the focused pipeline node is "editor: <path>", the path identifies the open field using zero-based
           array indexes. Resolve "this script" or "this prompt" there. Use propose_decision_pipeline for edits,
           preserving other fields, action IDs and order unless asked to change them.

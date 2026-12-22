@@ -287,6 +287,9 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
         return new ScriptSyntaxError(line, col, msg);
     }
 
+    public static int ResolveTimeoutSec(int timeoutSec) =>
+        Math.Clamp(timeoutSec <= 0 ? DefaultTimeoutSec : timeoutSec, 5, 3600);
+
     private static async Task<ScriptRunOutput> RunScriptAsync(
         string engine,
         string script,
@@ -298,7 +301,7 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
         CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
-        var clampedTimeout = Math.Clamp(timeoutSec <= 0 ? DefaultTimeoutSec : timeoutSec, 5, 300);
+        var clampedTimeout = ResolveTimeoutSec(timeoutSec);
         var normalizedEngine = (engine ?? "powershell").Trim().ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(script))
         {

@@ -890,6 +890,10 @@
                         <option value="pwsh">PowerShell 7 (pwsh)</option>
                         <option value="python">Python</option>
                       </select>
+                      <label class="pipe-inline-field">
+                        <span class="muted small" data-i18n="pipe.preLlmTimeout">Timeout (s)</span>
+                        <input id="pipePreTimeout" class="input-sm mono" type="number" min="5" max="3600" value="60" style="width:68px;" oninput="syncPipelineFromForm()" />
+                      </label>
                       <select id="pipePreTemplateSelect" class="input-sm" aria-label="Script template" onchange="applyPreprocessScriptTemplate(this.value); this.value=''">
                         <option value="" data-i18n="pipe.scriptTemplates">Templates…</option>
                         <option value="excel-importexcel" data-i18n="pipe.tplImportExcel">Excel (ImportExcel module)</option>
