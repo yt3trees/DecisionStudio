@@ -2056,6 +2056,8 @@ async function runCurrentTests(silent = false) {
   try {
     const res = await api('/api/test-run-draft', {
       method: 'POST',
+      // Automatic re-runs (silent) must not raise a desktop notification.
+      headers: { 'Content-Type': 'application/json', ...(silent ? { 'X-Silent-Activity': '1' } : {}) },
       body: JSON.stringify({
         profileKey: state.doc.profileKey,
         profile: state.doc.profile,

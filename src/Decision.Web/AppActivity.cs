@@ -61,6 +61,7 @@ public sealed class AppActivity
 internal static class AppActivityEndpoints
 {
     private const string ReportKey = "Decision.ActivityReport";
+    private const string SilentHeader = "X-Silent-Activity";
 
     /// <summary>For streaming handlers, whose outcome is not in the returned result.</summary>
     public static void ReportActivity(this HttpContext http, ActivityReport report) => http.Items[ReportKey] = report;
@@ -70,6 +71,7 @@ internal static class AppActivityEndpoints
         {
             var http = context.HttpContext;
             var activity = http.RequestServices.GetRequiredService<AppActivity>();
+            var silent = http.Request.Headers.ContainsKey(SilentHeader);
             var dryRun = context.Arguments.Any(a => a is PipelineRunRequest { DryRun: true } or DraftFolderExecuteRequest { DryRun: true });
             ActivityReport? report = new(kind, Failed: true);
             activity.Begin();
@@ -81,7 +83,7 @@ internal static class AppActivityEndpoints
             }
             finally
             {
-                activity.End(dryRun || http.RequestAborted.IsCancellationRequested ? null : report);
+                activity.End(silent || dryRun || http.RequestAborted.IsCancellationRequested ? null : report);
             }
         });
 
