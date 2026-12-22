@@ -244,6 +244,7 @@
   width: 100%; max-width: 100%; min-width: 0; overflow: hidden; flex: none;
   background: var(--kit-raised); border: 1px solid var(--border-muted); color: inherit; font: inherit; cursor: pointer;
   transition: border-color 150ms, background-color 150ms;
+  content-visibility: auto; contain-intrinsic-size: auto 104px;
 }
 .kit-bcard:hover { border-color: var(--border-strong); }
 .kit-bcard:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 1px; }

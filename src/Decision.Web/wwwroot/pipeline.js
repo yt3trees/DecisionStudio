@@ -2031,6 +2031,9 @@ output_records = rows`
     try { window.kitAfterPipelineResults?.(); } catch (e) { console.warn('[kit] results', e); }
   }
 
+  const ROW_CHUNK = 40;
+  let rowRenderJob = 0;
+
   function renderPipelineResultsTableCore() {
     const run = pState.runResult;
     const records = run?.records || [];
@@ -2177,8 +2180,8 @@ output_records = rows`
 
     const allFilteredSelected = filtered.length > 0 && filtered.every(({ r }) => pState.selectedRecordIds.has(r.recordId));
 
-    thead.innerHTML = `<tr>
-      <th style="width:34px;"><input type="checkbox" ${allFilteredSelected ? 'checked' : ''} onchange="toggleSelectAllFiltered(this.checked)" aria-label="Select all" /></th>
+    const headHtml = `<tr>
+      <th style="width:34px;"><input type="checkbox" onchange="toggleSelectAllFiltered(this.checked)" aria-label="Select all" /></th>
       <th style="width:42px;">#</th>
       ${pinnedTh}
       ${hasBranches ? `<th>${esc(t('pipe.colBranch'))}</th>` : ''}
@@ -2190,12 +2193,26 @@ output_records = rows`
       ${restQ.map(thQ).join('')}
       <th style="width:136px;">${esc(t('tests.colActions'))}</th>
     </tr>`;
+    // Rewriting an unchanged header would lay the whole table out again.
+    if (thead.rowHtml !== headHtml || !thead.rows.length) {
+      thead.innerHTML = headHtml;
+      thead.rowHtml = headHtml;
+    }
+    thead.querySelector('input[type="checkbox"]').checked = allFilteredSelected;
 
     pState.tableOrder = filtered.map(({ idx }) => idx);
-    tbody.innerHTML = filtered.map(({ r, idx }) => {
+    const resTable = document.querySelector('#batchResultsWrap table');
+    if (resTable) resTable.dataset.pinCount = String(pinOrder.length);
+    const job = ++rowRenderJob;
+    if (window.kitResultsView?.() === 'board') {
+      // The table is hidden behind the board: switching back renders it again.
+      tbody.innerHTML = '';
+      updateSelectionBar();
+      return;
+    }
+    const rowHtml = ({ r, idx }) => {
       const exec = r.execution;
       const checked = pState.selectedRecordIds.has(r.recordId);
-      const selected = idx === pState.selectedRecordIndex ? 'batch-row-selected' : '';
       const branchCell = hasBranches
         ? (r.branchId
           ? `<td><span class="badge badge-${esc(r.branchColor || 'info')}">${esc(r.branchLabel || r.branchId)}</span></td>`
@@ -2213,7 +2230,7 @@ output_records = rows`
         .join(' ');
       const statusBadge = r.status === 'ok' ? 'badge-pass' : (r.status === 'ready' || r.status === 'unmatched') ? 'badge-warn' : 'badge-fail';
 
-      return `<tr class="batch-row-clickable ${selected}" onclick="openPipelineRecordFromTable(${idx})">
+      return `<tr class="batch-row-clickable" onclick="openPipelineRecordFromTable(${idx})">
         <td onclick="event.stopPropagation()"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleSelectPipelineRecord('${jsAttr(esc(r.recordId))}', this.checked)" /></td>
         <td class="mono">${r.index}</td>
         ${pinOrder.map(id => id.startsWith('in:')
@@ -2231,12 +2248,50 @@ output_records = rows`
           ${exec ? `<button class="btn btn-default btn-sm" type="button" onclick="addPipelineRecordAsTest(${idx})">${esc(t('batch.addTest'))}</button>` : (r.skippedAi ? '' : '-')}
         </td>
       </tr>`;
-    }).join('');
+    };
 
-    const resTable = document.querySelector('#batchResultsWrap table');
-    if (resTable) resTable.dataset.pinCount = String(pinOrder.length);
+    // Only rows whose markup changed are replaced, and missing rows are added in slices so input is handled in between.
+    const template = document.createElement('template');
+    const toRow = html => {
+      template.innerHTML = html.trim();
+      const tr = template.content.firstElementChild;
+      tr.rowHtml = html;
+      return tr;
+    };
+    while (tbody.rows.length > filtered.length) tbody.deleteRow(-1);
+    let shown = tbody.rows.length;
+    [...tbody.rows].forEach((tr, i) => {
+      const html = rowHtml(filtered[i]);
+      if (tr.rowHtml !== html) tr.replaceWith(toRow(html));
+    });
+    const syncRows = from => {
+      for (let i = from; i < shown; i++) {
+        const { r, idx } = filtered[i];
+        const tr = tbody.rows[i];
+        tr.dataset.recordIdx = idx;
+        tr.classList.toggle('batch-row-selected', idx === pState.selectedRecordIndex);
+        const box = tr.querySelector('input[type="checkbox"]');
+        if (box) box.checked = pState.selectedRecordIds.has(r.recordId);
+      }
+    };
+    const addRows = () => {
+      const from = shown;
+      const rows = filtered.slice(shown, shown + ROW_CHUNK);
+      tbody.append(...rows.map(item => toRow(rowHtml(item))));
+      shown += rows.length;
+      syncRows(from);
+    };
+    syncRows(0);
+    if (shown < Math.min(filtered.length, ROW_CHUNK)) addRows();
     applyStickyColumns();
     updateSelectionBar();
+    const appendRows = () => {
+      if (job !== rowRenderJob) return;
+      addRows();
+      if (shown < filtered.length) setTimeout(appendRows, 0);
+      else applyStickyColumns();
+    };
+    if (shown < filtered.length) setTimeout(appendRows, 0);
   }
 
   function collectAiOutputFields() {
@@ -2484,11 +2539,12 @@ output_records = rows`
     if (!table) return;
     const head = table.querySelector('thead tr');
     if (!head) return;
-    const n = 2 + (table.dataset.pinCount ? Number(table.dataset.pinCount) : 0);
+    const n = Math.min(head.children.length, 2 + (table.dataset.pinCount ? Number(table.dataset.pinCount) : 0));
     const rows = [head, ...table.querySelectorAll('tbody tr')];
+    // Read every width before writing: alternating makes the browser lay the whole table out once per column.
+    const widths = Array.from({ length: n }, (_, i) => head.children[i].getBoundingClientRect().width);
     let left = 0;
     for (let i = 0; i < n; i++) {
-      const w = head.children[i]?.getBoundingClientRect().width || 0;
       rows.forEach(tr => {
         const c = tr.children[i];
         if (!c) return;
@@ -2496,7 +2552,7 @@ output_records = rows`
         c.classList.toggle('pipe-sticky-edge', i === n - 1);
         c.style.left = left + 'px';
       });
-      left += w;
+      left += widths[i];
     }
   }
 
@@ -2554,7 +2610,12 @@ output_records = rows`
       if (typeof renderFlowDiagram === 'function') renderFlowDiagram();
       if (typeof renderExecutionSummary === 'function') renderExecutionSummary();
     }
-    renderPipelineResultsTable();
+    if (window.kitResultsView?.() === 'board') renderPipelineResultsTable();
+    else {
+      // Only the highlight moves, so the table is not rebuilt.
+      document.querySelectorAll('#batchResultsTbody tr').forEach(tr =>
+        tr.classList.toggle('batch-row-selected', Number(tr.dataset.recordIdx) === idx));
+    }
     renderRecordTrail();
   }
 

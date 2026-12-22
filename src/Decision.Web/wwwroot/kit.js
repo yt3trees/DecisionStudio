@@ -1171,6 +1171,7 @@
   const P = () => window.kitPipeline;
   const run = { active: false, total: 0, order: [], working: new Set(), startedAt: 0, endedAt: 0, done: 0 };
   let resultsView = localStorage.getItem('ds.pipeResultsView') === 'board' ? 'board' : 'table';
+  window.kitResultsView = () => resultsView;
 
   function activePipelineBranchProfileKey() {
     const ps = P()?.state;
@@ -1251,12 +1252,20 @@
     const dec = new TextDecoder();
     let buf = '';
     let final = null;
-    let pending = false;
+    let paintTimer = 0;
+    let paintedAt = 0;
+    let paintCost = 0;
     const pre = { lines: [], shown: false };
+    /* A redraw rebuilds every row and card, so space redraws by what the last one cost: input stays responsive. */
     const paint = () => {
-      if (pending) return;
-      pending = true;
-      requestAnimationFrame(() => { pending = false; P().renderPipelineResultsTable(); });
+      if (paintTimer) return;
+      const wait = Math.max(0, paintedAt + Math.max(250, paintCost * 5) - performance.now());
+      paintTimer = setTimeout(() => {
+        paintTimer = 0;
+        const t0 = performance.now();
+        P().renderPipelineResultsTable();
+        requestAnimationFrame(() => setTimeout(() => { paintedAt = performance.now(); paintCost = paintedAt - t0; }, 0));
+      }, wait);
     };
     const handle = ev => {
       const d = ev.data;
@@ -1343,6 +1352,10 @@
       run.active = false;
       run.working = new Set();
       run.endedAt = performance.now();
+      if (paintTimer) {
+        clearTimeout(paintTimer);
+        P().renderPipelineResultsTable();
+      }
     }
     if (!final) throw new Error('The run ended before it finished.');
     return final;
