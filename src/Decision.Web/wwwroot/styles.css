@@ -2977,7 +2977,9 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
 
 .pipe-drawer { padding: 0; position: relative; }
 #pipeResultsExpand[aria-pressed="false"] path:last-child,
-#pipeResultsExpand[aria-pressed="true"] path:first-child { display: none; }
+#pipeResultsExpand[aria-pressed="true"] path:first-child,
+#pipeFocus[aria-pressed="false"] path:last-child,
+#pipeFocus[aria-pressed="true"] path:first-child { display: none; }
 .height-resizer {
   display: none; position: absolute; inset: -11px 0 auto; height: 10px; z-index: 5;
   cursor: row-resize; user-select: none; touch-action: none; align-items: center; justify-content: center;

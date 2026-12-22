@@ -378,12 +378,17 @@ namespace Decision.Web
 
         private static void MapEndpoints(WebApplication app)
         {
-            app.UseDefaultFiles();
-            // index.html and its scripts must always match after an update, so the browser revalidates them every time.
-            app.UseStaticFiles(new StaticFileOptions
+            var staticFileOptions = new StaticFileOptions
             {
-                OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache"
-            });
+                OnPrepareResponse = ctx =>
+                {
+                    ctx.Context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+                    ctx.Context.Response.Headers.Pragma = "no-cache";
+                }
+            };
+            app.UseDefaultFiles();
+            // index.html and its scripts must always match after an update, so disable caching on both static files and fallback.
+            app.UseStaticFiles(staticFileOptions);
             app.MapGet("/favicon.ico", () => Results.Redirect("/favicon.svg", permanent: true));
 
             var api = app.MapGroup("/api");
@@ -1353,7 +1358,7 @@ namespace Decision.Web
                     : Results.NotFound();
             });
 
-            app.MapFallbackToFile("index.html");
+            app.MapFallbackToFile("index.html", staticFileOptions);
         }
     }
 }

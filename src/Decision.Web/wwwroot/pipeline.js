@@ -1012,7 +1012,7 @@ output_records = rows`
     empty?.classList.toggle('hidden', !on);
     shell?.classList.toggle('hidden', on);
     // Header actions that only make sense for an open pipeline: hidden, and the ones that act on it are disabled too.
-    for (const sel of ['#pipelineWorkspace .page-actions .split-btn', '#pipelineWorkspace .page-actions .head-mode-switch', '#pipelineMetaMenu', '#pipelineScheduleBtn', '#pipelineWorkspace .pipe-more']) {
+    for (const sel of ['#pipelineWorkspace .page-actions .split-btn', '#pipelineWorkspace .page-actions .head-mode-switch', '#pipelineMetaMenu', '#pipelineEnvBtn', '#pipelineScheduleBtn', '#pipelineWorkspace .pipe-more']) {
       document.querySelectorAll(sel).forEach(el => el.classList.toggle('hidden', !!on));
     }
     for (const id of ['pipelineSaveBtn', 'pipelineDupBtn', 'pipelineDelBtn']) {
@@ -6898,8 +6898,10 @@ output_records = rows`
     const on = studio.classList.toggle('is-focusing');
     const btn = document.getElementById('pipeFocus');
     btn.setAttribute('aria-pressed', String(on));
-    btn.dataset.i18n = on ? 'pipe.exitFocus' : 'pipe.focus';
-    btn.textContent = t(btn.dataset.i18n);
+    const key = on ? 'pipe.exitFocus' : 'pipe.focus';
+    btn.dataset.i18nTitle = btn.dataset.i18nAriaLabel = key;
+    btn.title = t(key);
+    btn.setAttribute('aria-label', btn.title);
     if (on) setPipelineDrawerOpen(false);
     else requestAnimationFrame(updatePipelineMinimap);
   }

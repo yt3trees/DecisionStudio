@@ -160,6 +160,15 @@ internal sealed partial class MainForm : Form
                 catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or InvalidOperationException or System.Runtime.InteropServices.COMException) { }
             };
         }
+        // Clear only the HTTP disk cache on startup so stale cached index.html from prior versions never masks an update.
+        try
+        {
+            await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
+        }
+        catch
+        {
+            // Non-fatal; Cache-Control headers on the embedded server still prevent stale responses.
+        }
         _webView.Source = new Uri(_baseUrl);
         _webView.Visible = true;
         _statusLabel.Visible = false;

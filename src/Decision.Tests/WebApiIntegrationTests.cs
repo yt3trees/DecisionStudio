@@ -30,6 +30,16 @@ public sealed class WebApiIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task RootIndexFallback_DisablesCachingSoUpdatesApplyWithoutManualReload()
+    {
+        using var response = await _client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(response.Headers.CacheControl);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        Assert.True(response.Headers.CacheControl!.NoCache);
+    }
+
+    [Fact]
     public async Task GatePreview_ComparesSavedAndDraftWithoutRunningTheModel()
     {
         var profile = CreateProfile();
