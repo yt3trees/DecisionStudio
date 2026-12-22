@@ -147,6 +147,7 @@ output_records = rows`
     hiddenColumns: new Set(),
     pinnedColumns: [],
     columnFilters: {},
+    tableSort: null,
     resultBranchFilter: '',
     previewBranchesStale: false,
     activeSubTab: 'setup',
@@ -1058,6 +1059,7 @@ output_records = rows`
     pState.hiddenColumns = new Set();
     pState.pinnedColumns = [];
     pState.columnFilters = {};
+    pState.tableSort = null;
     pState.openSteps = new Set(['input', 'decision', 'post']);
     pState.expandedPostActions.clear();
     pState.canvasRoot = '';
@@ -1113,6 +1115,8 @@ output_records = rows`
     fetchPipelineSecrets(doc.pipelineKey);
     pState.hiddenColumns = new Set(pState.pipeline.tableConfig.hiddenColumns || []);
     pState.pinnedColumns = [...(pState.pipeline.tableConfig.pinnedColumns || [])];
+    pState.columnFilters = {};
+    pState.tableSort = null;
     pState.previewResult = null;
     pState.runResult = null;
     pState.selectedRecordIds.clear();
@@ -2197,8 +2201,8 @@ output_records = rows`
     const pinOrder = pState.pinnedColumns.filter(id => pinnedIn.some(c => `in:${c}` === id) || pinnedQ.some(q => `q:${q.name}` === id));
     const restIn = visibleInputCols.filter(c => !pinnedIn.includes(c));
     const restQ = visibleQCols.filter(q => !pinnedQ.includes(q));
-    const thIn = c => `<th>${aiOutputFields.has(c.toLowerCase()) ? '<span class="pipe-col-ai-tag" title="AI">✦</span>' : ''}${esc(c)}${colFilterBtn(`in:${c}`)}</th>`;
-    const thQ = q => `<th>${esc(q.name)}${colFilterBtn(`q:${q.name}`)}</th>`;
+    const thIn = c => `<th>${colSortBtn(`in:${c}`, `${aiOutputFields.has(c.toLowerCase()) ? '<span class="pipe-col-ai-tag" title="AI">✦</span>' : ''}${esc(c)}`)}${colFilterBtn(`in:${c}`)}</th>`;
+    const thQ = q => `<th>${colSortBtn(`q:${q.name}`, esc(q.name))}${colFilterBtn(`q:${q.name}`)}</th>`;
     const pinnedTh = pinOrder.map(id => id.startsWith('in:') ? thIn(id.slice(3)) : thQ({ name: id.slice(2) })).join('');
     const showChained = hasChained && !pState.hiddenColumns.has('meta:chained');
 
@@ -2220,17 +2224,19 @@ output_records = rows`
         return blob.includes(keyword);
       });
 
+    sortPipelineRecords(filtered);
+
     const allFilteredSelected = filtered.length > 0 && filtered.every(({ r }) => pState.selectedRecordIds.has(r.recordId));
 
     const headHtml = `<tr>
       <th style="width:34px;"><input type="checkbox" onchange="toggleSelectAllFiltered(this.checked)" aria-label="Select all" /></th>
-      <th style="width:42px;">#</th>
+      <th style="width:42px;">${colSortBtn('meta:index', '#')}</th>
       ${pinnedTh}
-      ${hasBranches ? `<th>${esc(t('pipe.colBranch'))}${colFilterBtn('meta:branch')}</th>` : ''}
-      <th>${esc(t('pipe.colRoute'))}${colFilterBtn('meta:route')}</th>
-      ${showChained ? `<th>${esc(t('pipe.colChained'))}${colFilterBtn('meta:chained')}</th>` : ''}
-      <th>${esc(t('pipe.colStatus'))}${colFilterBtn('meta:status')}</th>
-      <th>${esc(t('pipe.colSource'))}${colFilterBtn('meta:source')}</th>
+      ${hasBranches ? `<th>${colSortBtn('meta:branch', esc(t('pipe.colBranch')))}${colFilterBtn('meta:branch')}</th>` : ''}
+      <th>${colSortBtn('meta:route', esc(t('pipe.colRoute')))}${colFilterBtn('meta:route')}</th>
+      ${showChained ? `<th>${colSortBtn('meta:chained', esc(t('pipe.colChained')))}${colFilterBtn('meta:chained')}</th>` : ''}
+      <th>${colSortBtn('meta:status', esc(t('pipe.colStatus')))}${colFilterBtn('meta:status')}</th>
+      <th>${colSortBtn('meta:source', esc(t('pipe.colSource')))}${colFilterBtn('meta:source')}</th>
       ${restIn.map(thIn).join('')}
       ${restQ.map(thQ).join('')}
       <th style="width:136px;">${esc(t('tests.colActions'))}</th>
@@ -2478,6 +2484,95 @@ output_records = rows`
     updatePipelineDirtyUi();
   }
 
+  // ---- Per-column sort (numeric-aware, empty values always last) ----
+  function parseSortNumber(raw) {
+    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+    if (typeof raw !== 'string') return null;
+    const s = raw.trim();
+    if (!s) return null;
+    // Match optional sign, plain or comma-grouped digits, optional decimal, optional trailing %.
+    // Avoids misparsing ISO dates (e.g. "2026-11") or IDs as numbers.
+    const m = s.match(/^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[+-]?\.\d+)(%?)$/);
+    if (!m) return null;
+    const n = Number(m[1].replace(/,/g, ''));
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function columnSortValue(r, id) {
+    if (id === 'meta:index') return { num: Number(r.index), text: String(r.index ?? ''), empty: r.index == null };
+    if (id.startsWith('meta:')) {
+      const text = metaCellValue(r, id.slice(5)) || '';
+      const trimmed = String(text).trim();
+      return { num: parseSortNumber(trimmed), text: trimmed, empty: trimmed === '' };
+    }
+    if (id.startsWith('q:')) {
+      const qName = id.slice(2);
+      const ans = r.execution?.answers?.find(a => (a.name || '').toLowerCase() === qName.toLowerCase());
+      if (!ans) return { num: null, text: '', empty: true };
+      const kind = (ans.kind || '').toLowerCase();
+      if (kind === 'boolean' && ans.probability != null) return { num: Number(ans.probability), text: String(ans.probability), empty: false };
+      if (kind === 'score' && ans.score != null) return { num: Number(ans.score), text: String(ans.score), empty: false };
+      const text = String(ans.value ?? ans.level ?? '').trim();
+      return { num: parseSortNumber(text), text, empty: text === '' };
+    }
+    if (id.startsWith('in:')) {
+      const key = id.slice(3);
+      const fields = r.fields || {};
+      const matchKey = Object.keys(fields).find(k => k.toLowerCase() === key.toLowerCase());
+      const raw = matchKey ? fields[matchKey] : null;
+      if (raw == null || raw === '') return { num: null, text: '', empty: true };
+      if (typeof raw === 'number') return Number.isFinite(raw) ? { num: raw, text: String(raw), empty: false } : { num: null, text: '', empty: true };
+      if (typeof raw === 'boolean') return { num: raw ? 1 : 0, text: String(raw), empty: false };
+      if (typeof raw === 'object') {
+        const s = JSON.stringify(raw);
+        const text = jsonChip(s)?.full ?? s;
+        return { num: null, text, empty: text === '' };
+      }
+      const trimmed = String(raw).trim();
+      return { num: parseSortNumber(trimmed), text: trimmed, empty: trimmed === '' };
+    }
+    return { num: null, text: '', empty: true };
+  }
+
+  function sortPipelineRecords(list) {
+    const sort = pState.tableSort;
+    if (!sort || !sort.col) return;
+    const dir = sort.dir === 'desc' ? -1 : 1;
+    const keyed = list.map((item, pos) => ({ item, pos, v: columnSortValue(item.r, sort.col) }));
+    keyed.sort((a, b) => {
+      if (a.v.empty && b.v.empty) return a.pos - b.pos;
+      if (a.v.empty) return 1;
+      if (b.v.empty) return -1;
+      let cmp = 0;
+      if (a.v.num != null && b.v.num != null) cmp = a.v.num - b.v.num;
+      else cmp = a.v.text.localeCompare(b.v.text, undefined, { numeric: true, sensitivity: 'base' });
+      return cmp !== 0 ? cmp * dir : a.pos - b.pos;
+    });
+    for (let i = 0; i < keyed.length; i++) list[i] = keyed[i].item;
+  }
+
+  function colSortBtn(id, labelHtml) {
+    const active = pState.tableSort && pState.tableSort.col === id;
+    const dir = active ? pState.tableSort.dir : '';
+    const ind = active ? `<span class="pipe-col-sort-ind" aria-hidden="true">${dir === 'asc' ? '▲' : '▼'}</span>` : '';
+    return `<button type="button" class="pipe-col-sort-btn ${active ? 'is-on' : ''}" title="${esc(t('pipe.sortBtn'))}" onclick="event.stopPropagation();toggleColumnSort('${jsAttr(esc(id))}')"><span>${labelHtml}</span>${ind}</button>`;
+  }
+
+  function toggleColumnSort(id) {
+    const cur = pState.tableSort;
+    if (!cur || cur.col !== id) pState.tableSort = { col: id, dir: 'asc' };
+    else if (cur.dir === 'asc') pState.tableSort = { col: id, dir: 'desc' };
+    else pState.tableSort = null;
+    renderPipelineResultsTable();
+  }
+
+  function setColumnSort(id, dir) {
+    if (pState.tableSort && pState.tableSort.col === id && pState.tableSort.dir === dir) pState.tableSort = null;
+    else pState.tableSort = { col: id, dir };
+    closeColumnFilter();
+    renderPipelineResultsTable();
+  }
+
   // ---- Excel-style per-column value filters (view-only, not saved) ----
   const BLANK_LABEL = () => t('pipe.filterBlank');
   function columnCellValue(r, id) {
@@ -2550,7 +2645,13 @@ output_records = rows`
       }));
       pop._shown = shown;
     };
+    const sortAscOn = pState.tableSort?.col === id && pState.tableSort?.dir === 'asc';
+    const sortDescOn = pState.tableSort?.col === id && pState.tableSort?.dir === 'desc';
     pop.innerHTML = `
+      <div class="pipe-col-filter-sort">
+        <button type="button" class="btn btn-default btn-sm ${sortAscOn ? 'is-on' : ''}" data-act="sort-asc">▲ ${esc(t('pipe.sortAsc'))}</button>
+        <button type="button" class="btn btn-default btn-sm ${sortDescOn ? 'is-on' : ''}" data-act="sort-desc">▼ ${esc(t('pipe.sortDesc'))}</button>
+      </div>
       <input type="search" placeholder="${esc(t('pipe.filterSearch'))}" />
       <div class="pipe-col-filter-actions">
         <button type="button" class="btn btn-default btn-sm" data-act="all">${esc(t('pipe.filterSelectAll'))}</button>
@@ -2563,7 +2664,7 @@ output_records = rows`
       </div>`;
     document.body.appendChild(pop);
     const r = btn.getBoundingClientRect();
-    pop.style.top = Math.min(r.bottom + 4, window.innerHeight - 340) + 'px';
+    pop.style.top = Math.min(r.bottom + 4, window.innerHeight - 380) + 'px';
     pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 270)) + 'px';
     render();
     pop.querySelector('input[type=search]').addEventListener('input', render);
@@ -2571,6 +2672,8 @@ output_records = rows`
     pop.addEventListener('click', e => {
       const act = e.target.closest('[data-act]')?.dataset.act;
       if (!act) return;
+      if (act === 'sort-asc') { setColumnSort(id, 'asc'); return; }
+      if (act === 'sort-desc') { setColumnSort(id, 'desc'); return; }
       if (act === 'all') { (pop._shown || []).forEach(v => selected.add(v)); render(); return; }
       if (act === 'none') { (pop._shown || []).forEach(v => selected.delete(v)); render(); return; }
       if (act === 'reset') delete pState.columnFilters[id];
@@ -2594,6 +2697,8 @@ output_records = rows`
   }
 
   // A table's own horizontal scrollbar sits below its last row, so a copy stays stuck to the bottom of the visible area.
+  // Also keeps thead cells pinned to the top of the vertical scroll container (.pipe-drawer-body) even though .table-wrap has overflow-x: auto.
+  const stickyTheadSyncers = [];
   function attachStickyHScroll(wrap) {
     const table = wrap?.querySelector('table');
     if (!table) return;
@@ -2604,16 +2709,44 @@ output_records = rows`
     wrap.classList.add('has-hscroll');
     bar.addEventListener('scroll', () => { wrap.scrollLeft = bar.scrollLeft; });
     wrap.addEventListener('scroll', () => { bar.scrollLeft = wrap.scrollLeft; });
+    const syncThead = () => {
+      const thead = table.querySelector('thead');
+      if (!thead || wrap.classList.contains('hidden') || !table.offsetHeight) {
+        table.style.setProperty('--pipe-thead-y', '0px');
+        return;
+      }
+      const scroller = wrap.closest('.pipe-drawer-body');
+      const clipTop = (scroller && scroller.scrollHeight > scroller.clientHeight + 1)
+        ? scroller.getBoundingClientRect().top
+        : (document.querySelector('#pipelineWorkspace .page-head')?.getBoundingClientRect().bottom || 0);
+      const tRect = table.getBoundingClientRect();
+      const maxOffset = Math.max(0, tRect.height - thead.offsetHeight);
+      const offset = Math.max(0, Math.min(maxOffset, clipTop - tRect.top));
+      table.style.setProperty('--pipe-thead-y', `${Math.round(offset)}px`);
+    };
     const sync = () => {
       bar.classList.toggle('hidden', wrap.scrollWidth <= wrap.clientWidth);
       bar.firstChild.style.width = wrap.scrollWidth + 'px';
       bar.scrollLeft = wrap.scrollLeft;
+      syncThead();
     };
     const observer = new ResizeObserver(sync);
     observer.observe(wrap);
     observer.observe(table);
+    const scroller = wrap.closest('.pipe-drawer-body');
+    if (scroller) {
+      scroller.addEventListener('scroll', syncThead, { passive: true });
+      observer.observe(scroller);
+    }
+    window.addEventListener('scroll', syncThead, { passive: true });
+    window.addEventListener('resize', syncThead, { passive: true });
+    stickyTheadSyncers.push(syncThead);
   }
   ['pipePreviewWrap', 'batchResultsWrap'].forEach(id => attachStickyHScroll(document.getElementById(id)));
+
+  function syncStickyTheads() {
+    for (const fn of stickyTheadSyncers) fn();
+  }
 
   function applyStickyColumns() {
     const table = document.querySelector('#batchResultsWrap table');
@@ -2635,6 +2768,7 @@ output_records = rows`
       });
       left += widths[i];
     }
+    syncStickyTheads();
   }
 
   function toggleSelectPipelineRecord(recordId, checked) {
@@ -2805,21 +2939,93 @@ output_records = rows`
     }).join('');
 
     const formatPrettyJson = raw => {
-      if (raw == null) return { text: '', isJson: false };
+      if (raw == null) return { text: '', isJson: false, parsed: null };
       if (typeof raw === 'object') {
-        try { return { text: JSON.stringify(raw, null, 2), isJson: true }; } catch { return { text: String(raw), isJson: false }; }
+        try { return { text: JSON.stringify(raw, null, 2), isJson: true, parsed: raw }; } catch { return { text: String(raw), isJson: false, parsed: null }; }
       }
       const s = String(raw);
       const t0 = s.trim();
       if ((t0.startsWith('{') && t0.endsWith('}')) || (t0.startsWith('[') && t0.endsWith(']'))) {
         try {
           const parsed = JSON.parse(t0);
-          if (parsed && typeof parsed === 'object') return { text: JSON.stringify(parsed, null, 2), isJson: true };
+          if (parsed && typeof parsed === 'object') return { text: JSON.stringify(parsed, null, 2), isJson: true, parsed };
         } catch {
           // Not valid JSON; keep raw text
         }
       }
-      return { text: s, isJson: false };
+      return { text: s, isJson: false, parsed: null };
+    };
+
+    const highlightJsonHtml = text => {
+      const tokenRe = /("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}[\],:]/g;
+      let out = '';
+      let last = 0;
+      for (const m of text.matchAll(tokenRe)) {
+        if (m.index > last) out += esc(text.slice(last, m.index));
+        const tok = m[0];
+        if (m[1]) {
+          out += `<span class="${m[2] ? 'j-key' : 'j-str'}">${esc(m[1])}</span>${m[2] ? `<span class="j-punc">${esc(m[2])}</span>` : ''}`;
+        } else if (m[3] === 'true') {
+          out += '<span class="j-bool-t">true</span>';
+        } else if (m[3] === 'false') {
+          out += '<span class="j-bool-f">false</span>';
+        } else if (m[3] === 'null') {
+          out += '<span class="j-null">null</span>';
+        } else if (/^[{}[\],:]$/.test(tok)) {
+          out += `<span class="j-punc">${esc(tok)}</span>`;
+        } else {
+          out += `<span class="j-num">${esc(tok)}</span>`;
+        }
+        last = m.index + tok.length;
+      }
+      if (last < text.length) out += esc(text.slice(last));
+      return out;
+    };
+
+    const renderJsonPrimitive = v => {
+      if (v === null) return '<span class="rec-json-val is-null">null</span>';
+      if (typeof v === 'boolean') return `<span class="rec-json-bool ${v ? 'is-true' : 'is-false'}">${v}</span>`;
+      if (typeof v === 'number') return `<span class="rec-json-val is-num">${esc(String(v))}</span>`;
+      if (typeof v === 'string') {
+        if (v === '') return '<span class="rec-json-val is-empty">""</span>';
+        return `<span class="rec-json-val is-str">${esc(v)}</span>`;
+      }
+      return `<span class="rec-json-val">${esc(String(v))}</span>`;
+    };
+
+    const renderJsonNode = (val, key, depth = 0) => {
+      if (val === null || typeof val !== 'object') {
+        return `<div class="rec-json-row"><span class="rec-json-key">${esc(key)}</span>${renderJsonPrimitive(val)}</div>`;
+      }
+      if (Array.isArray(val)) {
+        if (!val.length) return `<div class="rec-json-row"><span class="rec-json-key">${esc(key)}</span><span class="rec-json-val is-empty">[]</span></div>`;
+        const bodyHtml = val.map((item, idx) => {
+          if (item !== null && typeof item === 'object') return renderJsonNode(item, `[${idx}]`, depth + 1);
+          return `<div class="rec-json-arr-item"><span class="rec-json-arr-idx">${idx + 1}.</span>${renderJsonPrimitive(item)}</div>`;
+        }).join('');
+        return `<details class="rec-json-group" ${depth < 2 ? 'open' : ''}>
+          <summary><span class="rec-json-key">${esc(key)}</span><span class="rec-json-count">[${val.length}]</span></summary>
+          <div class="rec-json-children">${bodyHtml}</div>
+        </details>`;
+      }
+      const entries = Object.entries(val);
+      if (!entries.length) return `<div class="rec-json-row"><span class="rec-json-key">${esc(key)}</span><span class="rec-json-val is-empty">{}</span></div>`;
+      const boolVals = entries.filter(([, v]) => typeof v === 'boolean');
+      const trueCount = boolVals.length >= Math.ceil(entries.length / 2) ? boolVals.filter(([, v]) => v === true).length : 0;
+      const bodyHtml = entries.map(([k, v]) => renderJsonNode(v, k, depth + 1)).join('');
+      return `<details class="rec-json-group" ${depth < 2 ? 'open' : ''}>
+        <summary><span class="rec-json-key">${esc(key)}</span><span class="rec-json-count">${entries.length}</span>${trueCount ? `<span class="rec-json-hit">${trueCount} true</span>` : ''}</summary>
+        <div class="rec-json-children">${bodyHtml}</div>
+      </details>`;
+    };
+
+    const renderJsonTreeHtml = parsed => {
+      if (Array.isArray(parsed)) {
+        return parsed.map((item, idx) => item !== null && typeof item === 'object'
+          ? renderJsonNode(item, `[${idx}]`, 0)
+          : `<div class="rec-json-arr-item"><span class="rec-json-arr-idx">${idx + 1}.</span>${renderJsonPrimitive(item)}</div>`).join('');
+      }
+      return Object.entries(parsed).map(([k, v]) => renderJsonNode(v, k, 0)).join('');
     };
 
     const fieldEntries = Object.entries(rec.fields || {}).filter(([k]) => !/^(content|text|body|contextText)$/i.test(k));
@@ -2828,7 +3034,8 @@ output_records = rows`
         <div class="rec-detail-label">${esc(t('pipe.detailFields'))}</div>
         <table class="rec-detail-fields">${fieldEntries.map(([k, v]) => {
           const formatted = formatPrettyJson(v);
-          return `<tr><th class="mono">${esc(k)}</th><td class="mono${formatted.isJson ? ' is-json' : ''}">${esc(formatted.text)}</td></tr>`;
+          const cellHtml = formatted.isJson ? highlightJsonHtml(formatted.text) : esc(formatted.text);
+          return `<tr><th class="mono">${esc(k)}</th><td class="mono${formatted.isJson ? ' is-json' : ''}">${cellHtml}</td></tr>`;
         }).join('')}</table>
       </div>` : '';
 
@@ -2840,12 +3047,31 @@ output_records = rows`
     }).join('');
 
     const inputFormatted = formatPrettyJson(rec.contextText || rec.contextPreview || '');
+    const jsonView = localStorage.getItem('ds.recDetailJsonView') === 'raw' ? 'raw' : 'tree';
+    pState.recordDetailInputText = inputFormatted.text;
+
+    const inputBodyHtml = inputFormatted.isJson
+      ? (jsonView === 'tree'
+        ? `<div class="rec-json-tree">${renderJsonTreeHtml(inputFormatted.parsed)}</div>`
+        : `<pre class="code-pre rec-detail-text">${highlightJsonHtml(inputFormatted.text)}</pre>`)
+      : `<pre class="code-pre rec-detail-text">${esc(inputFormatted.text)}</pre>`;
+
+    const inputToolsHtml = `<div class="rec-detail-input-tools">
+      ${inputFormatted.isJson ? `<div class="rec-detail-view-seg" role="group">
+        <button type="button" class="${jsonView === 'tree' ? 'is-on' : ''}" onclick="setRecordDetailJsonView('tree')">${esc(t('pipe.detailViewTree'))}</button>
+        <button type="button" class="${jsonView === 'raw' ? 'is-on' : ''}" onclick="setRecordDetailJsonView('raw')">${esc(t('pipe.detailViewRaw'))}</button>
+      </div>` : ''}
+      <button type="button" class="btn btn-default btn-sm" onclick="copyRecordDetailInput(this)">${esc(t('common.copy'))}</button>
+    </div>`;
 
     body.innerHTML = `
       <div class="rec-detail-grid">
         <div class="rec-detail-col">
-          <div class="rec-detail-label">${esc(t('pipe.detailInput'))}${inputFormatted.isJson ? ' <span class="badge">JSON</span>' : ''}${rec.truncated ? ` <span class="badge badge-warn">truncated</span>` : ''}</div>
-          <pre class="code-pre rec-detail-text">${esc(inputFormatted.text)}</pre>
+          <div class="rec-detail-label-row">
+            <div class="rec-detail-label">${esc(t('pipe.detailInput'))}${inputFormatted.isJson ? ' <span class="badge">JSON</span>' : ''}${rec.truncated ? ` <span class="badge badge-warn">truncated</span>` : ''}</div>
+            ${inputToolsHtml}
+          </div>
+          ${inputBodyHtml}
         </div>
         <div class="rec-detail-col">
           ${gauge}
@@ -2860,6 +3086,22 @@ output_records = rows`
         ${state?.doc && ex ? `<button class="btn btn-default btn-sm" type="button" onclick="addPipelineRecordAsTest(${d.idx})">${esc(t('pipe.detailAddTest'))}</button>` : ''}
         <button class="btn btn-default btn-sm" type="button" onclick="closeModal('recordDetailModal')">${esc(t('common.close'))}</button>
       </div>`;
+  }
+
+  function setRecordDetailJsonView(mode) {
+    localStorage.setItem('ds.recDetailJsonView', mode === 'raw' ? 'raw' : 'tree');
+    renderPipelineRecordDetail();
+  }
+
+  function copyRecordDetailInput(btn) {
+    const text = pState.recordDetailInputText || '';
+    if (!navigator.clipboard?.writeText) return;
+    navigator.clipboard.writeText(text).then(() => {
+      if (!btn) return;
+      const prev = btn.textContent;
+      btn.textContent = t('pipe.detailCopied');
+      setTimeout(() => { if (btn.isConnected) btn.textContent = prev; }, 1200);
+    }).catch(() => {});
   }
 
   document.addEventListener('keydown', e => {
@@ -11245,7 +11487,10 @@ output_records = rows`
     toggleColumnPickerPopover,
     toggleColumnVisibility,
     toggleColumnPin,
+    toggleColumnSort,
     openColumnFilter,
+    setRecordDetailJsonView,
+    copyRecordDetailInput,
     toggleSelectPipelineRecord,
     toggleSelectAllFiltered,
     selectPipelineRecord,
