@@ -1036,6 +1036,26 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public async Task DirectChat_BrokenRequestJsonIsReturnedToTheModel()
+    {
+        var profiles = new DecisionProfileStore(ProfilesDir);
+        var mock = new MockDecisionBackend();
+        var execution = new DecisionExecutionService(profiles, mock, mock);
+        var pipelines = new PipelineStore(Path.Combine(_tempDirectory, "pipelines"));
+        var authoring = new ChatAuthoring(profiles, execution, pipelines, new PipelineExecutionService(
+            profiles, execution, pipelines, new PipelineRunStore(Path.Combine(_tempDirectory, "runs")), new ScriptExecutionService()));
+        var backend = new CapturingBackend("```decision-request\n{\"tool\":\"test_draft_profile\",}}\n```\n", followUp: "fixed");
+        var service = new ChatService([backend], new ChatLogStore(ChatDir),
+            () => throw new InvalidOperationException("No MCP"), ChatDir, authoring);
+        var events = new List<ChatEvent>();
+        await foreach (var ev in service.SendAsync(new ChatSendRequest { Backend = backend.Id, Direct = true, Message = "test" }))
+            events.Add(ev);
+        Assert.Contains("Invalid request JSON", backend.Last!.Prompt);
+        Assert.DoesNotContain(events, e => e.Type == "error");
+        Assert.True(events[^1].Ok);
+    }
+
+    [Fact]
     public async Task DirectChat_ReadsAcrossScreensTestsAndProposesBothWithoutSaving()
     {
         var profiles = new DecisionProfileStore(ProfilesDir);

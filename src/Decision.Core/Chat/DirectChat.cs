@@ -165,14 +165,17 @@ internal static class DirectChat
                                 yield return ChatEvent.Error("Application request limit reached.");
                                 break;
                             }
-                            var (name, input) = ParseRequest(json.ToString());
-                            if (name == null || input == null)
-                            {
-                                yield return ChatEvent.Error("Unsupported application request.");
-                                continue;
-                            }
+                            var (name, input, parseError) = ParseRequest(json.ToString());
                             requested = true;
                             var id = Guid.NewGuid().ToString("N");
+                            if (name == null || input == null)
+                            {
+                                // Sent back so the model can fix the request in the same turn.
+                                responses.Add(new { tool = "decision-request", result = parseError, error = true });
+                                yield return new ChatEvent { Type = "tool", Tool = "decision-request", ToolId = id };
+                                yield return new ChatEvent { Type = "toolResult", ToolId = id, Text = parseError, Ok = false };
+                                continue;
+                            }
                             yield return new ChatEvent { Type = "tool", Tool = name, ToolId = id, Input = JsonSerializer.SerializeToElement(input) };
                             var answer = await QueryAsync(name, input, request, authoring, files, ct);
                             responses.Add(new { tool = name, result = answer.Text, error = answer.IsError });
@@ -193,16 +196,17 @@ internal static class DirectChat
         }
     }
 
-    private static (string?, JsonObject?) ParseRequest(string json)
+    private static (string?, JsonObject?, string?) ParseRequest(string json)
     {
         try
         {
             if (JsonNode.Parse(json) is JsonObject obj && obj["tool"] is JsonValue tool &&
-                tool.TryGetValue<string>(out var name) && ChatAuthoring.DirectRequests.Contains(name))
-                return (name, obj["input"] as JsonObject);
+                tool.TryGetValue<string>(out var name) && ChatAuthoring.DirectRequests.Contains(name) &&
+                obj["input"] is JsonObject input)
+                return (name, input, null);
         }
-        catch (JsonException) { }
-        return (null, null);
+        catch (JsonException ex) { return (null, null, "Invalid request JSON. Fix it and re-send: " + ex.Message); }
+        return (null, null, "Unsupported application request. Use a listed tool with an input object.");
     }
 
     private static async Task<ProposalCheck> QueryAsync(string name, JsonObject input, ChatSendRequest request,
