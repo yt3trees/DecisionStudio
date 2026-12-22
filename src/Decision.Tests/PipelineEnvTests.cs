@@ -1,0 +1,348 @@
+using System.Text.Json;
+using Decision.Core.Chat;
+using Decision.Core.Copilot;
+using Decision.Core.Engine;
+using Decision.Core.Models;
+using Decision.Core.Portable;
+using Decision.Core.Storage;
+using Decision.Mcp;
+using Xunit;
+
+namespace Decision.Tests;
+
+public sealed class PipelineEnvTests : IDisposable
+{
+    private readonly string _tempDir = Path.Combine(
+        Path.GetTempPath(),
+        "decision-pipeline-env-tests-" + Guid.NewGuid().ToString("N"));
+
+    public PipelineEnvTests()
+    {
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    [Fact]
+    public void PipelineSecretStore_RoundTripEncryption_Move_And_FolderCleanup()
+    {
+        var secretsPath = Path.Combine(_tempDir, "pipeline-secrets.json");
+        var store = new PipelineSecretStore(secretsPath);
+
+        store.ApplyUpdates(
+            "finance/monthly",
+            new Dictionary<string, string?>
+            {
+                ["API_TOKEN"] = "super-secret-token-123",
+                ["DB_PASS"] = "another-secret-456"
+            },
+            keepSecretNames: ["API_TOKEN", "DB_PASS"]);
+
+        // On Windows the raw file must not contain plaintext secrets.
+        var rawFile = File.ReadAllText(secretsPath);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.DoesNotContain("super-secret-token-123", rawFile);
+            Assert.DoesNotContain("another-secret-456", rawFile);
+            Assert.Contains("dpapi:", rawFile);
+        }
+
+        var loaded = store.GetSecrets("finance/monthly");
+        Assert.Equal("super-secret-token-123", loaded["API_TOKEN"]);
+        Assert.Equal("another-secret-456", loaded["DB_PASS"]);
+
+        // Prune removed secret names via keepSecretNames.
+        store.ApplyUpdates("finance/monthly", new Dictionary<string, string?>(), keepSecretNames: ["API_TOKEN"]);
+        Assert.Equal(["API_TOKEN"], store.GetSecretNames("finance/monthly"));
+
+        // Move pipeline and folder.
+        store.MovePipeline("finance/monthly", "finance/monthly-v2");
+        Assert.Empty(store.GetSecretNames("finance/monthly"));
+        Assert.Equal("super-secret-token-123", store.GetSecrets("finance/monthly-v2")["API_TOKEN"]);
+
+        store.MoveFolder("finance", "accounting");
+        Assert.Empty(store.GetSecretNames("finance/monthly-v2"));
+        Assert.Equal("super-secret-token-123", store.GetSecrets("accounting/monthly-v2")["API_TOKEN"]);
+
+        store.DeleteFolder("accounting");
+        Assert.Empty(store.GetSecretNames("accounting/monthly-v2"));
+    }
+
+    [Fact]
+    public void PipelineEnvHelper_ValidatesNamesReservedDuplicates_And_SanitizesSecrets()
+    {
+        var validErrors = PipelineEnvHelper.Validate(
+        [
+            new PipelineEnvVarDef { Name = "TARGET_MONTH", Value = "2026-04" },
+            new PipelineEnvVarDef { Name = "API_TOKEN", Secret = true }
+        ]);
+        Assert.Empty(validErrors);
+
+        var invalidErrors = PipelineEnvHelper.Validate(
+        [
+            new PipelineEnvVarDef { Name = "1INVALID", Value = "x" },
+            new PipelineEnvVarDef { Name = "DECISION_INPUT_FOLDER", Value = "x" },
+            new PipelineEnvVarDef { Name = "DUP_KEY", Value = "1" },
+            new PipelineEnvVarDef { Name = "dup_key", Value = "2" }
+        ]);
+        Assert.True(invalidErrors.Count >= 3);
+
+        var store = new PipelineStore(Path.Combine(_tempDir, "pipelines"));
+        var saved = store.SavePipeline("env/sample", new PipelineDefinition
+        {
+            Name = "Env Sample",
+            ProfileKey = "demo/profile",
+            Env =
+            [
+                new PipelineEnvVarDef { Name = "TARGET_MONTH", Value = "2026-04" },
+                new PipelineEnvVarDef { Name = "API_TOKEN", Value = "should-be-stripped", Secret = true }
+            ]
+        });
+
+        Assert.NotNull(saved.Pipeline.Env);
+        var secretDef = saved.Pipeline.Env!.Single(v => v.Name == "API_TOKEN");
+        Assert.True(secretDef.Secret);
+        Assert.Null(secretDef.Value);
+
+        var rawJson = File.ReadAllText(Path.Combine(_tempDir, "pipelines", "env", "sample.pipeline.json"));
+        Assert.DoesNotContain("should-be-stripped", rawJson);
+    }
+
+    [Fact]
+    public async Task ScriptExecutionService_InjectsEnv_ProtectsReserved_And_MasksSecrets()
+    {
+        var service = new ScriptExecutionService();
+        var inputDir = Path.Combine(_tempDir, "in");
+        Directory.CreateDirectory(inputDir);
+
+        var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["TARGET_MONTH"] = "2026-04",
+            ["API_TOKEN"] = "tok_live_987654321",
+            ["DECISION_INPUT_FOLDER"] = "C:\\hijacked"
+        };
+
+        var script = """
+            Write-Host "month=$env:TARGET_MONTH token=$env:API_TOKEN folder=$env:DECISION_INPUT_FOLDER"
+            [PSCustomObject]@{
+                month = $env:TARGET_MONTH
+                tokenLen = ($env:API_TOKEN).Length
+                folderMatches = ($env:DECISION_INPUT_FOLDER -eq $InputFolder)
+            }
+            """;
+
+        var result = await service.RunPreprocessAsync(
+            engine: "powershell",
+            script: script,
+            inputFolder: inputDir,
+            inputFiles: [],
+            environmentVariables: env,
+            secretValues: ["tok_live_987654321"]);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        var record = Assert.Single(result.Records);
+        Assert.Equal("2026-04", record["month"]?.ToString());
+        Assert.Equal("18", record["tokenLen"]?.ToString());
+        Assert.Equal("True", record["folderMatches"]?.ToString(), ignoreCase: true);
+
+        // Secret value must be masked in stdout and logs.
+        Assert.DoesNotContain("tok_live_987654321", result.Stdout);
+        Assert.Contains("token=***", result.Stdout);
+        Assert.All(result.Logs, line => Assert.DoesNotContain("tok_live_987654321", line));
+    }
+
+    [Fact]
+    public async Task PipelineExecutionService_ResolvesPlainAndSecretEnv_InPreprocess()
+    {
+        var profilesDir = Path.Combine(_tempDir, "profiles");
+        var pipelinesDir = Path.Combine(_tempDir, "pipelines");
+        var secretsFile = Path.Combine(_tempDir, "pipeline-secrets.json");
+        var inputDir = Path.Combine(_tempDir, "input");
+        Directory.CreateDirectory(inputDir);
+
+        var profileStore = new DecisionProfileStore(profilesDir);
+        var pipelineStore = new PipelineStore(pipelinesDir);
+        var secretStore = new PipelineSecretStore(secretsFile);
+        var backend = new MockDecisionBackend();
+        var exec = new DecisionExecutionService(profileStore, backend, backend);
+        var service = new PipelineExecutionService(
+            profileStore,
+            exec,
+            pipelineStore,
+            new PipelineRunStore(Path.Combine(_tempDir, "runs")),
+            new ScriptExecutionService(),
+            secretStore: secretStore);
+
+        secretStore.SetSecret("monthly/report", "REPORT_KEY", "secret-val-xyz");
+
+        var pipeline = new PipelineDefinition
+        {
+            Id = "report",
+            Name = "Monthly Report",
+            ProfileKey = "demo/profile",
+            Env =
+            [
+                new PipelineEnvVarDef { Name = "TARGET_MONTH", Value = "2026-04" },
+                new PipelineEnvVarDef { Name = "REPORT_KEY", Secret = true }
+            ],
+            Input = new PipelineInputConfig { SourceType = "folder", FolderPath = inputDir },
+            Preprocess = new PipelinePreprocessConfig
+            {
+                Enabled = true,
+                Engine = "powershell",
+                Script = """
+                    Write-Host "using $env:REPORT_KEY"
+                    [PSCustomObject]@{ month = $env:TARGET_MONTH; hasKey = [bool]$env:REPORT_KEY }
+                    """
+            }
+        };
+
+        var preview = await service.PreprocessAsync(pipeline, pipelineKey: "monthly/report");
+        Assert.True(preview.Success, preview.ErrorMessage);
+        var rec = Assert.Single(preview.Records);
+        Assert.Equal("2026-04", rec.Fields["month"]?.ToString());
+        Assert.Equal("True", rec.Fields["hasKey"]?.ToString(), ignoreCase: true);
+        Assert.All(preview.Logs, l => Assert.DoesNotContain("secret-val-xyz", l.Message));
+    }
+
+    [Fact]
+    public async Task PortableExporter_WarnsWhenSecretEnvIsDefined_AndOmitsSecretValues()
+    {
+        var profilesDir = Path.Combine(_tempDir, "profiles");
+        var pipelinesDir = Path.Combine(_tempDir, "pipelines");
+        var outDir = Path.Combine(_tempDir, "out");
+        var profileStore = new DecisionProfileStore(profilesDir);
+        var pipelineStore = new PipelineStore(pipelinesDir);
+
+        profileStore.SaveProfile("demo/check", new DecisionProfile
+        {
+            Id = "check",
+            Name = "Check",
+            PrimaryQuestion = "ok",
+            Questions = [new DecisionQuestionDef { Kind = "boolean", Name = "ok", Instructions = "Is it ok?" }],
+            Routes = [new DecisionRouteDef { Id = "pass", Label = "Pass", Condition = new DecisionRouteCondition { IsDefault = true } }]
+        });
+
+        pipelineStore.SavePipeline("demo/env-pipe", new PipelineDefinition
+        {
+            Id = "env-pipe",
+            Name = "Env Pipe",
+            ProfileKey = "demo/check",
+            Env =
+            [
+                new PipelineEnvVarDef { Name = "TARGET_MONTH", Value = "2026-04" },
+                new PipelineEnvVarDef { Name = "API_SECRET", Secret = true }
+            ]
+        });
+
+        var exporter = new PipelinePortableExporter(profileStore, pipelineStore);
+        var analysis = exporter.Analyze("demo/env-pipe");
+        Assert.Contains(analysis.Warnings, w => w.Code == "SECRET_ENV_REQUIRED" && w.Message.Contains("API_SECRET"));
+
+        var exported = await exporter.ExportAsync("demo/env-pipe", new PortableExportOptions
+        {
+            OutputDirectory = outDir,
+            IncludeRuntime = false,
+            CreateZip = false
+        });
+        var exportedPipelineJson = File.ReadAllText(Path.Combine(exported.OutputDirectory, "pipelines", "demo", "env-pipe.pipeline.json"));
+        Assert.Contains("TARGET_MONTH", exportedPipelineJson);
+        Assert.Contains("API_SECRET", exportedPipelineJson);
+    }
+
+    [Fact]
+    public async Task ChatAndMcp_AcceptPlainEnv_RejectSecretValue_And_GuideMentionsEnv()
+    {
+        var profilesDir = Path.Combine(_tempDir, "profiles");
+        var profileStore = new DecisionProfileStore(profilesDir);
+        var backend = new MockDecisionBackend();
+        var host = new McpServerHost(
+            profileStore,
+            new DecisionExecutionService(profileStore, backend, backend),
+            defaultMode: "mock",
+            chatMode: true);
+
+        var guideResp = await host.HandleMessageAsync(JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0",
+            id = 0,
+            method = "tools/call",
+            @params = new { name = "get_authoring_guide", arguments = new { } }
+        }));
+        Assert.NotNull(guideResp);
+        Assert.Contains("env", guideResp!);
+
+        // Valid env proposal (plain value + secret without value) succeeds.
+        var okReq = JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0",
+            id = 1,
+            method = "tools/call",
+            @params = new
+            {
+                name = "propose_decision_pipeline",
+                arguments = new
+                {
+                    pipelineKey = "env/chat-test",
+                    summary = "Add TARGET_MONTH and API_TOKEN",
+                    pipeline = new
+                    {
+                        id = "chat-test",
+                        name = "Chat Test",
+                        profileKey = "demo/profile",
+                        env = new object[]
+                        {
+                            new { name = "TARGET_MONTH", value = "2026-04", note = "Target month" },
+                            new { name = "API_TOKEN", secret = true }
+                        }
+                    }
+                }
+            }
+        });
+        var okResp = await host.HandleMessageAsync(okReq);
+        Assert.NotNull(okResp);
+        using (var doc = JsonDocument.Parse(okResp!))
+        {
+            var result = doc.RootElement.GetProperty("result");
+            Assert.False(result.GetProperty("isError").GetBoolean());
+            var text = result.GetProperty("content")[0].GetProperty("text").GetString()!;
+            Assert.Contains("\"proposed\":true", text);
+        }
+
+        // Proposal with a value on a secret variable must be rejected.
+        var badReq = JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0",
+            id = 2,
+            method = "tools/call",
+            @params = new
+            {
+                name = "propose_decision_pipeline",
+                arguments = new
+                {
+                    pipelineKey = "env/chat-test",
+                    summary = "Leak secret",
+                    pipeline = new
+                    {
+                        id = "chat-test",
+                        name = "Chat Test",
+                        profileKey = "demo/profile",
+                        env = new object[]
+                        {
+                            new { name = "API_TOKEN", value = "leaked-secret", secret = true }
+                        }
+                    }
+                }
+            }
+        });
+        var badResp = await host.HandleMessageAsync(badReq);
+        Assert.NotNull(badResp);
+        using (var doc = JsonDocument.Parse(badResp!))
+        {
+            Assert.True(doc.RootElement.GetProperty("result").GetProperty("isError").GetBoolean());
+        }
+    }
+
+    public void Dispose()
+    {
+        try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true); } catch { }
+    }
+}

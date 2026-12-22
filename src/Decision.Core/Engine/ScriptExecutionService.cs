@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Decision.Core.Models;
 
 namespace Decision.Core.Engine;
 
@@ -57,7 +58,9 @@ public sealed class ScriptExecutionService
         IReadOnlyList<string>? inputFiles = null,
         IReadOnlyList<Dictionary<string, object?>>? inputRecords = null,
         int timeoutSec = DefaultTimeoutSec,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyDictionary<string, string>? environmentVariables = null,
+        IReadOnlyCollection<string>? secretValues = null)
     {
         return await RunScriptAsync(
             engine,
@@ -67,7 +70,9 @@ public sealed class ScriptExecutionService
             inputRecords,
             expectRecords: true,
             timeoutSec,
-            cancellationToken);
+            cancellationToken,
+            environmentVariables,
+            secretValues);
     }
 
     public async Task<ScriptRunOutput> RunPostActionAsync(
@@ -75,7 +80,9 @@ public sealed class ScriptExecutionService
         string script,
         IReadOnlyList<Dictionary<string, object?>> records,
         int timeoutSec = DefaultTimeoutSec,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyDictionary<string, string>? environmentVariables = null,
+        IReadOnlyCollection<string>? secretValues = null)
     {
         return await RunScriptAsync(
             engine,
@@ -85,7 +92,9 @@ public sealed class ScriptExecutionService
             inputRecords: records,
             expectRecords: false,
             timeoutSec,
-            cancellationToken);
+            cancellationToken,
+            environmentVariables,
+            secretValues);
     }
 
     public async Task<ScriptSyntaxCheckResult> CheckSyntaxAsync(
@@ -298,7 +307,9 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
         IReadOnlyList<Dictionary<string, object?>>? inputRecords,
         bool expectRecords,
         int timeoutSec,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? environmentVariables = null,
+        IReadOnlyCollection<string>? secretValues = null)
     {
         var sw = Stopwatch.StartNew();
         var clampedTimeout = ResolveTimeoutSec(timeoutSec);
@@ -364,12 +375,43 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 StandardErrorEncoding = Encoding.UTF8
             };
 
+            if (environmentVariables is { Count: > 0 })
+            {
+                foreach (var (envKey, envVal) in environmentVariables)
+                {
+                    if (PipelineEnvHelper.IsValidName(envKey) && !PipelineEnvHelper.IsReservedName(envKey))
+                    {
+                        psi.Environment[envKey.Trim()] = envVal ?? string.Empty;
+                    }
+                }
+            }
+
             psi.Environment["DECISION_INPUT_FOLDER"] = inputFolder ?? string.Empty;
             psi.Environment["DECISION_INPUT_FILES_JSON"] = inputFilesJsonPath;
             psi.Environment["DECISION_INPUT_RECORDS_JSON"] = inputRecordsJsonPath;
             psi.Environment["DECISION_OUT_JSON"] = outJsonPath;
             psi.Environment["PYTHONUTF8"] = "1";
             psi.Environment["PYTHONIOENCODING"] = "utf-8";
+
+            var orderedSecrets = (secretValues ?? [])
+                .Where(s => !string.IsNullOrEmpty(s) && s.Length >= 3)
+                .Distinct(StringComparer.Ordinal)
+                .OrderByDescending(s => s.Length)
+                .ToList();
+
+            string Mask(string text)
+            {
+                if (orderedSecrets.Count == 0 || string.IsNullOrEmpty(text)) return text;
+                var masked = text;
+                foreach (var s in orderedSecrets)
+                {
+                    if (masked.Contains(s, StringComparison.Ordinal))
+                    {
+                        masked = masked.Replace(s, "***", StringComparison.Ordinal);
+                    }
+                }
+                return masked;
+            }
 
             using var process = new Process { StartInfo = psi };
             var stdoutBuilder = new StringBuilder();
@@ -381,26 +423,28 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
             process.OutputDataReceived += (_, e) =>
             {
                 if (e.Data is null) return;
-                live?.Invoke(e.Data);
+                var line = Mask(e.Data);
+                live?.Invoke(line);
                 lock (logLock)
                 {
-                    stdoutBuilder.AppendLine(e.Data);
+                    stdoutBuilder.AppendLine(line);
                     if (logs.Count < 300)
                     {
-                        logs.Add(e.Data);
+                        logs.Add(line);
                     }
                 }
             };
             process.ErrorDataReceived += (_, e) =>
             {
                 if (e.Data is null) return;
-                live?.Invoke("[stderr] " + e.Data);
+                var line = Mask(e.Data);
+                live?.Invoke("[stderr] " + line);
                 lock (logLock)
                 {
-                    stderrBuilder.AppendLine(e.Data);
+                    stderrBuilder.AppendLine(line);
                     if (logs.Count < 300)
                     {
-                        logs.Add("[stderr] " + e.Data);
+                        logs.Add("[stderr] " + line);
                     }
                 }
             };

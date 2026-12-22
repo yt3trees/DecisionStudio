@@ -130,6 +130,20 @@ public sealed class PipelinePortableExporter
             }
         }
 
+        work.Env = PipelineEnvHelper.SanitizeForStorage(work.Env);
+        if (work.Env is { Count: > 0 })
+        {
+            var secretNames = work.Env.Where(e => e.Secret && !string.IsNullOrWhiteSpace(e.Name)).Select(e => e.Name).ToList();
+            if (secretNames.Count > 0)
+            {
+                plan.Warnings.Add(new PortableWarning
+                {
+                    Code = "SECRET_ENV_REQUIRED",
+                    Message = $"秘密環境変数 ({string.Join(", ", secretNames)}) の値はポータブル版に同梱されません。配布先で実行前に OS 環境変数として設定してください。"
+                });
+            }
+        }
+
         RewriteInput(work, original, plan, options);
         RewritePreprocess(work, plan);
 

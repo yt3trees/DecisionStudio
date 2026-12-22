@@ -1,6 +1,25 @@
+const PROFILE_EXPANDED_FOLDERS_KEY = 'ds.profileExpandedFolders';
+
+function loadExpandedProfileFolders() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROFILE_EXPANDED_FOLDERS_KEY) || 'null');
+    return Array.isArray(raw) ? new Set(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveExpandedProfileFolders() {
+  try {
+    if (state.expandedFolders instanceof Set) {
+      localStorage.setItem(PROFILE_EXPANDED_FOLDERS_KEY, JSON.stringify([...state.expandedFolders]));
+    }
+  } catch { /* ignore */ }
+}
+
 const state = {
   tree: [],
-  expandedFolders: new Set(),
+  expandedFolders: loadExpandedProfileFolders(),
   selectedKey: null,
   doc: null,
   mode: 'mock',
@@ -951,7 +970,8 @@ async function applyProfilesDirChange(pathOrNull) {
     state.flowSelection = null;
     state.doc = null;
     state.dirty = false;
-    state.expandedFolders.clear();
+    state.expandedFolders = null;
+    try { localStorage.removeItem(PROFILE_EXPANDED_FOLDERS_KEY); } catch { /* ignore */ }
 
     await loadTree(true);
     await window.kitPipeline?.reloadPipelineList?.();
@@ -1094,7 +1114,9 @@ function focusThresholdSlider() {
 
 async function loadTree(autoSelectFirst = false, preferredKey = '') {
   state.tree = await api('/api/tree');
-  collectFolderPaths(state.tree).forEach(p => state.expandedFolders.add(p));
+  if (state.expandedFolders === null) {
+    state.expandedFolders = new Set(collectFolderPaths(state.tree));
+  }
   renderTree();
 
   if (autoSelectFirst && !state.selectedKey) {
@@ -1397,7 +1419,7 @@ function renderTreeNodes(nodes, depth, filter) {
     const indent = depth * 14 + 8;
 
     if (node.kind === 'folder') {
-      const expanded = filter ? true : state.expandedFolders.has(node.path);
+      const expanded = filter ? true : (state.expandedFolders ? state.expandedFolders.has(node.path) : true);
       const safePath = esc(node.path);
       html += `
         <div class="tree-item" style="padding-left:${indent}px;" role="treeitem" aria-expanded="${expanded}"
@@ -1439,11 +1461,15 @@ function renderTreeNodes(nodes, depth, filter) {
 }
 
 function toggleFolder(path) {
+  if (!state.expandedFolders) {
+    state.expandedFolders = new Set(collectFolderPaths(state.tree));
+  }
   if (state.expandedFolders.has(path)) {
     state.expandedFolders.delete(path);
   } else {
     state.expandedFolders.add(path);
   }
+  saveExpandedProfileFolders();
   renderTree();
 }
 
@@ -1493,8 +1519,10 @@ async function submitFolderModal(e) {
       const res = await api('/api/folders', { method: 'POST', body: JSON.stringify({ path: val }) });
       state.tree = res.tree;
       // Open every parent too, or "team/inbox" stays hidden under a collapsed "team".
+      if (!state.expandedFolders) state.expandedFolders = new Set(collectFolderPaths(state.tree));
       const parts = res.path.split('/');
       for (let i = 1; i <= parts.length; i++) state.expandedFolders.add(parts.slice(0, i).join('/'));
+      saveExpandedProfileFolders();
       renderTree();
       closeModal('folderModal');
       showToast(t('toast.folderCreated', { path: res.path }));
@@ -1508,7 +1536,10 @@ async function submitFolderModal(e) {
         body: JSON.stringify({ sourcePath: state.folderModalSource, targetPath: val })
       });
       state.tree = res.tree;
+      if (!state.expandedFolders) state.expandedFolders = new Set(collectFolderPaths(state.tree));
+      state.expandedFolders.delete(state.folderModalSource);
       state.expandedFolders.add(res.path);
+      saveExpandedProfileFolders();
       if (state.selectedKey && state.selectedKey.startsWith(state.folderModalSource + '/')) {
         state.selectedKey = res.path + state.selectedKey.slice(state.folderModalSource.length);
         // The open profile moved with its folder: later saves must go to the new file, not recreate the old one.
@@ -5227,7 +5258,7 @@ function openMcpModal() {
 function closeModal(id) {
   if (id === 'pipeCodeEditorModal') return window.closeCodeEditorModal();
   document.getElementById(id).classList.add('hidden');
-  if (id === 'pipelineScheduleModal') window.renderChatContext?.();
+  if (id === 'pipelineScheduleModal' || id === 'pipelineEnvModal') window.renderChatContext?.();
 }
 
 function closeModalOnBackdrop(e, id) {

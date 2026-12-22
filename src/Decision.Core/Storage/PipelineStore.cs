@@ -124,6 +124,7 @@ public sealed class PipelineStore
         pipeline.PostActions ??= [];
         pipeline.TableConfig ??= new PipelineTableConfig();
         pipeline.Schedule ??= new PipelineScheduleConfig();
+        pipeline.Env = PipelineEnvHelper.SanitizeForStorage(pipeline.Env);
 
         WriteJsonAtomic(filePath, pipeline);
         return LoadDocumentByKey(normalizedKey)!;

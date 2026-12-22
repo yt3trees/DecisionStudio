@@ -1087,6 +1087,12 @@ public sealed class McpServerHost
                 return BuildToolTextSuccess(id, "{\"error\":\"Invalid pipeline object\"}", isError: true);
             }
 
+            var envErrors = PipelineEnvHelper.Validate(pipeline.Env, rejectSecretValue: true);
+            if (envErrors.Count > 0)
+            {
+                return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = string.Join(" ", envErrors) }), isError: true);
+            }
+
             var saved = _pipelineStore.SavePipeline(key, pipeline);
             var warnings = _pipelineService.ValidatePipeline(saved.Pipeline);
             return BuildToolTextSuccess(id, JsonSerializer.Serialize(new

@@ -54,6 +54,124 @@ public sealed class PipelineDefinition
     [JsonPropertyName("stepNotes")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PipelineStepNotes? StepNotes { get; set; }
+
+    /// <summary>
+    /// Pipeline-scoped environment variables injected only into preprocess and post-action scripts during execution.
+    /// Entries marked <see cref="PipelineEnvVarDef.Secret"/> never store their value in the pipeline JSON;
+    /// the actual secret value is stored encrypted locally via <c>PipelineSecretStore</c>.
+    /// </summary>
+    [JsonPropertyName("env")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<PipelineEnvVarDef>? Env { get; set; }
+}
+
+/// <summary>One environment variable entry for a pipeline's script steps.</summary>
+public sealed class PipelineEnvVarDef
+{
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Plain value for non-secret variables. Always null on disk when <see cref="Secret"/> is true.</summary>
+    [JsonPropertyName("value")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Value { get; set; }
+
+    /// <summary>When true, the value is stored locally encrypted in PipelineSecretStore instead of .pipeline.json.</summary>
+    [JsonPropertyName("secret")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Secret { get; set; }
+
+    /// <summary>Optional memo explaining what this variable is used for. Never sent to scripts.</summary>
+    [JsonPropertyName("note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; set; }
+}
+
+public static class PipelineEnvHelper
+{
+    public static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DECISION_INPUT_FOLDER",
+        "DECISION_INPUT_FILES_JSON",
+        "DECISION_INPUT_RECORDS_JSON",
+        "DECISION_OUT_JSON",
+        "PYTHONUTF8",
+        "PYTHONIOENCODING"
+    };
+
+    public static bool IsValidName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var s = name.Trim();
+        if (s.Length > 128) return false;
+        if (!(char.IsAsciiLetter(s[0]) || s[0] == '_')) return false;
+        for (var i = 1; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (!(char.IsAsciiLetterOrDigit(c) || c == '_')) return false;
+        }
+        return true;
+    }
+
+    public static bool IsReservedName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && ReservedNames.Contains(name.Trim());
+
+    /// <summary>
+    /// Cleans env definitions for persistence in .pipeline.json.
+    /// Guarantees secret entries never persist plain values on disk.
+    /// </summary>
+    public static List<PipelineEnvVarDef>? SanitizeForStorage(List<PipelineEnvVarDef>? env)
+    {
+        if (env is null || env.Count == 0) return null;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cleaned = new List<PipelineEnvVarDef>();
+        foreach (var item in env)
+        {
+            if (item is null) continue;
+            var name = (item.Name ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(name) || !seen.Add(name)) continue;
+            cleaned.Add(new PipelineEnvVarDef
+            {
+                Name = name,
+                Value = item.Secret ? null : (item.Value ?? string.Empty),
+                Secret = item.Secret,
+                Note = string.IsNullOrWhiteSpace(item.Note) ? null : item.Note.Trim()
+            });
+        }
+        return cleaned.Count == 0 ? null : cleaned;
+    }
+
+    /// <summary>Validates pipeline env definitions and returns error messages (empty when valid).</summary>
+    public static List<string> Validate(List<PipelineEnvVarDef>? env, bool rejectSecretValue = false)
+    {
+        var errors = new List<string>();
+        if (env is null || env.Count == 0) return errors;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < env.Count; i++)
+        {
+            var item = env[i];
+            if (item is null) continue;
+            var name = (item.Name ?? string.Empty).Trim();
+            if (!IsValidName(name))
+            {
+                errors.Add($"env[{i}].name '{item.Name}' is invalid. Use letters, digits, and underscores starting with a letter or '_'.");
+                continue;
+            }
+            if (IsReservedName(name))
+            {
+                errors.Add($"env[{i}].name '{name}' is reserved by Decision Studio.");
+            }
+            if (!seen.Add(name))
+            {
+                errors.Add($"env[{i}].name '{name}' is duplicated.");
+            }
+            if (rejectSecretValue && item.Secret && !string.IsNullOrEmpty(item.Value))
+            {
+                errors.Add($"env[{i}] ('{name}') is marked secret; do not put secret values in pipeline JSON.");
+            }
+        }
+        return errors;
+    }
 }
 
 /// <summary>Memos people leave on the pipeline's fixed steps. Display only: the run ignores them.</summary>
@@ -1070,12 +1188,18 @@ public sealed class PipelinePostActionExecuteRequest
 
     [JsonPropertyName("branchId")]
     public string? BranchId { get; set; }
+
+    [JsonPropertyName("env")]
+    public List<PipelineEnvVarDef>? Env { get; set; }
 }
 
 public sealed class PipelinePreprocessRequest
 {
     [JsonPropertyName("pipeline")]
     public PipelineDefinition Pipeline { get; set; } = new();
+
+    [JsonPropertyName("pipelineKey")]
+    public string? PipelineKey { get; set; }
 
     [JsonPropertyName("inlineFiles")]
     public List<PipelineInlineFile>? InlineFiles { get; set; }

@@ -434,6 +434,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                         }
                     },
                     libraries = "A script that needs a PowerShell module (ImportExcel for Import-Excel / Open-ExcelPackage) or a Python package (openpyxl, pandas) only runs where it is installed. check_script_dependencies reports what is missing; the GUI script editor shows a libraries bar with an Install button (Install-Module -Scope CurrentUser / python -m pip install). Excel COM needs Excel itself but no module.",
+                    env = "Optional top-level array env: [{ name, value?, secret?, note? }]. Injected only into preprocess and post-action script child processes (PowerShell $env:NAME / Python os.environ.get('NAME')). Valid names match ^[A-Za-z_][A-Za-z0-9_]*$ and must not be reserved (DECISION_INPUT_FOLDER, DECISION_INPUT_FILES_JSON, DECISION_INPUT_RECORDS_JSON, DECISION_OUT_JSON, PYTHONUTF8, PYTHONIOENCODING). For secrets (tokens, API keys, passwords), set secret: true and OMIT value — the user enters the actual secret in the Pipeline GUI's Environment Variables modal, where it is stored locally encrypted outside .pipeline.json and masked in logs. Never put real secret values in pipeline JSON.",
                     concurrency = $"Optional top-level integer: how many records the decision step (and chained profiles) judge at the same time. Omit for the default ({PipelineConcurrency.Default}); clamped to 1..{PipelineConcurrency.Max}. Raise it for large batches on fast decision models such as Jev; lower it when the decision API returns rateLimited errors. Records stay in input order in the saved run."
                 },
                 referencedProfileKeys = "list_decision_pipelines returns distinct saved profile references from the main decision or branches and nested profile post-actions. Unused in the sidebar means no saved pipeline references, regardless of CLI or MCP use.",
@@ -855,6 +856,12 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             if (string.IsNullOrWhiteSpace(pipeline.Id))
             {
                 pipeline.Id = key.Split('/').Last();
+            }
+
+            var envErrors = PipelineEnvHelper.Validate(pipeline.Env, rejectSecretValue: true);
+            if (envErrors.Count > 0)
+            {
+                return new ProposalCheck(JsonSerializer.Serialize(new { error = string.Join(" ", envErrors) }), IsError: true);
             }
 
             var warnings = _pipelineService.ValidatePipeline(pipeline);

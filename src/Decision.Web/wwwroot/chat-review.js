@@ -83,7 +83,9 @@ function chatChangeTarget(kind, path, preview) {
       const focus = window.chatPipelineBridge?.getContext()?.selection;
       const prop = path.map(k => typeof k === 'number' ? '[' + k + ']' : '.' + k).join('').slice(1);
       if (focus === 'editor: ' + prop) return find('pipeCodeEditorTextarea');
-      return root === 'schedule' && modal.id === 'pipelineScheduleModal' ? modal.querySelector('.modal-dialog') : null;
+      if (root === 'schedule' && modal.id === 'pipelineScheduleModal') return modal.querySelector('.modal-dialog');
+      if (root === 'env' && modal.id === 'pipelineEnvModal') return modal.querySelector('.modal-dialog');
+      return null;
     }
     if (!preview && ['id', 'name', 'description'].includes(root)) {
       const details = chatEl('pipelineMetaMenu');
@@ -92,6 +94,7 @@ function chatChangeTarget(kind, path, preview) {
     if (root === 'id') return find('pipelineKeyInput');
     if (root === 'name') return find('pipelineNameInput');
     if (root === 'description') return find('pipelineDescInput');
+    if (root === 'env') return find('pipelineEnvBtn');
     if (root === 'schedule') return find('pipelineScheduleBtn');
     const node = k => find('pipeCanvas')?.querySelector('[data-node="' + CSS.escape(k) + '"]');
     const ids = [];

@@ -136,6 +136,8 @@ output_records = rows`
     pipelines: [],
     currentKey: '',
     pipeline: createBlankPipeline(),
+    savedSecretNames: new Set(),
+    pendingSecrets: {},
     runs: [],
     currentRunId: '',
     previewResult: null,
@@ -1048,6 +1050,8 @@ output_records = rows`
   function fillNewPipelineDraftState() {
     pState.currentKey = '';
     pState.pipeline = createBlankPipeline();
+    pState.savedSecretNames = new Set();
+    pState.pendingSecrets = {};
     pState.previewResult = null;
     pState.runResult = null;
     pState.selectedRecordIds.clear();
@@ -1098,13 +1102,15 @@ output_records = rows`
 
   function fillPipelineState(doc) {
     pState.currentKey = doc.pipelineKey;
-    if (pState.expandedFolders && doc.folderPath) expandPipelineFolderPath(doc.folderPath);
     pState.pipeline = cloneJson(doc.pipeline);
     pState.pipeline.input = pState.pipeline.input || createBlankPipeline().input;
     pState.pipeline.preprocess = pState.pipeline.preprocess || createBlankPipeline().preprocess;
     pState.pipeline.postActions = pState.pipeline.postActions || [];
     pState.pipeline.tableConfig = pState.pipeline.tableConfig || { hiddenColumns: [], columnOrder: [] };
     pState.pipeline.schedule = pState.pipeline.schedule || { enabled: false, intervalMinutes: 60, mode: 'mock', allowAutoScripts: false };
+    pState.savedSecretNames = new Set();
+    pState.pendingSecrets = {};
+    fetchPipelineSecrets(doc.pipelineKey);
     pState.hiddenColumns = new Set(pState.pipeline.tableConfig.hiddenColumns || []);
     pState.pinnedColumns = [...(pState.pipeline.tableConfig.pinnedColumns || [])];
     pState.previewResult = null;
@@ -1134,8 +1140,11 @@ output_records = rows`
     syncPipelineFromForm();
     return buildRawSnapshot();
   }
+  function hasPendingSecretChanges() {
+    return Object.keys(pState.pendingSecrets || {}).length > 0;
+  }
   function updatePipelineDirtyUi() {
-    const dirty = pState.savedSnapshot != null && buildRawSnapshot() !== pState.savedSnapshot;
+    const dirty = (pState.savedSnapshot != null && buildRawSnapshot() !== pState.savedSnapshot) || hasPendingSecretChanges();
     document.getElementById('pipelineDirtyBadge')?.classList.toggle('hidden', !dirty);
     const saveBtn = document.getElementById('pipelineSaveBtn');
     if (saveBtn) {
@@ -1288,7 +1297,7 @@ output_records = rows`
   });
   window.decisionPipelineUpdateState = () => ({ dirty: isPipelineDirty(), running: !!pState.abortController });
   function isPipelineDirty() {
-    return pState.savedSnapshot != null && pipelineSnapshot() !== pState.savedSnapshot;
+    return (pState.savedSnapshot != null && pipelineSnapshot() !== pState.savedSnapshot) || hasPendingSecretChanges();
   }
   function confirmLeavePipeline() {
     if (!isPipelineDirty()) return Promise.resolve(true);
@@ -1367,6 +1376,7 @@ output_records = rows`
     setVal('pipeSchedInterval', String(sched.intervalMinutes || 60));
     setVal('pipeSchedMode', sched.mode || 'mock');
     updateScheduleButton();
+    updateEnvButton();
 
     refreshProfileSelects();
     renderStep3DecisionUi();
@@ -1516,6 +1526,7 @@ output_records = rows`
     else if (!Number.isInteger(p.schedule.intervalMinutes) || p.schedule.intervalMinutes < 1) p.schedule.intervalMinutes = 60;
     p.schedule.mode = document.getElementById('pipeSchedMode')?.value || 'mock';
     updateScheduleButton();
+    updateEnvButton();
 
     updateProfileSummaryLabel();
     updateStepperBadges();
@@ -1603,13 +1614,38 @@ output_records = rows`
     syncPipelineFromForm();
     const targetKey = pipelineSaveKey();
     pState.pipeline.id = targetKey.split('/').pop();
+    if (Array.isArray(pState.pipeline.env)) {
+      const cleaned = pState.pipeline.env
+        .map(v => ({
+          name: String(v?.name || '').trim(),
+          ...(v?.secret ? { secret: true } : { value: v?.value ?? '' }),
+          ...(String(v?.note || '').trim() ? { note: String(v.note).trim() } : {})
+        }))
+        .filter(v => v.name || (!v.secret && v.value));
+      pState.pipeline.env = cleaned.length ? cleaned : null;
+    }
     try {
       const res = await api(`/api/pipelines/${encodeURIComponent(targetKey)}`, {
         method: 'PUT',
         body: JSON.stringify(pState.pipeline)
       });
+      const savedKey = res.document.pipelineKey;
+      const secretNamesInDef = (res.document.pipeline?.env || [])
+        .filter(v => v && v.secret && v.name)
+        .map(v => v.name);
+      if (hasPendingSecretChanges() || pState.savedSecretNames.size > 0 || secretNamesInDef.length > 0) {
+        const secRes = await api(`/api/pipelines/secrets/${encodeURIComponent(savedKey)}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            updates: hasPendingSecretChanges() ? pState.pendingSecrets : {},
+            keepSecretNames: secretNamesInDef
+          })
+        });
+        pState.savedSecretNames = new Set(secRes?.secretNames || []);
+        pState.pendingSecrets = {};
+      }
       pState.pipelines = res.pipelines || [];
-      pState.currentKey = res.document.pipelineKey;
+      pState.currentKey = savedKey;
       pState.pipeline = res.document.pipeline;
       // The server sends back its normalised copy: that is the same edit state, not a new step to undo.
       rebasePipelineHistory(() => {
@@ -1617,6 +1653,9 @@ output_records = rows`
         renderPipelineForm();
         markPipelineClean();
       });
+      if (document.getElementById('pipelineEnvModal')?.classList.contains('hidden') === false) {
+        renderPipelineEnvModal();
+      }
       showToast(t('pipe.toastSaved', { key: pState.currentKey }));
       if (res.warnings?.length) {
         showToast(res.warnings[0], true);
@@ -1799,6 +1838,7 @@ output_records = rows`
         signal: pState.abortController.signal,
         body: JSON.stringify({
           pipeline: pState.pipeline,
+          pipelineKey: pState.currentKey || pipelineSaveKey(),
           inlineFiles: pState.inlineFiles.length ? pState.inlineFiles : null,
           mode: preMode
         })
@@ -3003,6 +3043,7 @@ output_records = rows`
           mode: state?.mode || 'mock',
           concurrency: pipelineConcurrency(),
           pipelineKey: pState.currentKey || pState.pipeline.id,
+          env: pState.pipeline?.env || null,
           runId: pState.currentRunId || null
         })
       });
@@ -4296,6 +4337,7 @@ output_records = rows`
           mode: state?.mode || 'mock',
           concurrency: pipelineConcurrency(),
           pipelineKey: pState.currentKey || pState.pipeline.id,
+          env: pState.pipeline?.env || null,
           runId: pState.currentRunId || null,
           parentActionId,
           branchId: opts.branchId || null
@@ -9238,7 +9280,9 @@ output_records = rows`
           records,
           inputFolder,
           inputFiles,
-          timeoutSec: 30
+          timeoutSec: 30,
+          pipelineKey: pState.currentKey || pipelineSaveKey(),
+          env: pState.pipeline?.env || null
         })
       });
       const syntaxErrors = Array.isArray(res?.syntaxErrors) ? res.syntaxErrors : [];
@@ -10279,6 +10323,198 @@ output_records = rows`
     btn?.classList.toggle('is-on', !!sch.enabled);
   }
 
+  function updateEnvButton() {
+    const label = document.getElementById('pipelineEnvLabel');
+    const btn = document.getElementById('pipelineEnvBtn');
+    if (!label) return;
+    const count = (pState.pipeline?.env || []).filter(v => v && String(v.name || '').trim()).length;
+    label.textContent = count > 0 ? t('pipe.envBtnCount', { n: count }) : t('pipe.envBtn');
+    btn?.classList.toggle('is-on', count > 0);
+  }
+
+  async function fetchPipelineSecrets(pipelineKey) {
+    if (!pipelineKey) {
+      pState.savedSecretNames = new Set();
+      return;
+    }
+    try {
+      const res = await api(`/api/pipelines/secrets/${encodeURIComponent(pipelineKey)}`);
+      if (pState.currentKey === pipelineKey) {
+        pState.savedSecretNames = new Set(res?.secretNames || []);
+        if (document.getElementById('pipelineEnvModal')?.classList.contains('hidden') === false) {
+          renderPipelineEnvModal();
+        }
+      }
+    } catch { /* ignore when new/unsaved */ }
+  }
+
+  async function openPipelineEnvModal() {
+    if (pState.emptyState) return;
+    syncPipelineFromForm();
+    if (pState.currentKey) {
+      await fetchPipelineSecrets(pState.currentKey);
+    }
+    renderPipelineEnvModal();
+    openModal('pipelineEnvModal');
+    window.renderChatContext?.();
+  }
+
+  function ensurePipelineEnvList() {
+    if (!Array.isArray(pState.pipeline.env)) pState.pipeline.env = [];
+    return pState.pipeline.env;
+  }
+
+  function renderPipelineEnvModal() {
+    const host = document.getElementById('pipeEnvList');
+    if (!host) return;
+    const list = Array.isArray(pState.pipeline?.env) ? pState.pipeline.env : [];
+    if (!list.length) {
+      host.innerHTML = `<div class="small muted">${esc(t('pipe.envEmpty'))}</div>`;
+      return;
+    }
+    const head = `<div class="pipe-env-head">
+      <span>${esc(t('pipe.envColName'))}</span>
+      <span>${esc(t('pipe.envColValue'))}</span>
+      <span style="text-align:center;">${esc(t('pipe.envColSecret'))}</span>
+      <span>${esc(t('pipe.envColNote'))}</span>
+      <span></span>
+    </div>`;
+    const rows = list.map((item, idx) => {
+      const name = String(item?.name || '');
+      const isSecret = !!item?.secret;
+      const note = String(item?.note || '');
+      const hasPending = isSecret && name && Object.prototype.hasOwnProperty.call(pState.pendingSecrets, name);
+      const pendingVal = hasPending ? pState.pendingSecrets[name] : undefined;
+      const isSaved = isSecret && name && pState.savedSecretNames.has(name);
+
+      let valueCell;
+      if (isSecret) {
+        let badgeHtml;
+        if (hasPending && pendingVal === null) {
+          badgeHtml = `<span class="pipe-env-badge is-pending">${esc(t('pipe.envSecretCleared'))}</span>`;
+        } else if (hasPending && pendingVal) {
+          badgeHtml = `<span class="pipe-env-badge is-pending">${esc(t('pipe.envSecretPending'))}</span>`;
+        } else if (isSaved) {
+          badgeHtml = `<span class="pipe-env-badge is-saved">${esc(t('pipe.envSecretSaved'))}</span>`;
+        } else {
+          badgeHtml = `<span class="pipe-env-badge">${esc(t('pipe.envSecretUnset'))}</span>`;
+        }
+        const ph = isSaved ? t('pipe.envSecretSavedPh') : t('pipe.envSecretUnsetPh');
+        const currentInput = hasPending && typeof pendingVal === 'string' ? pendingVal : '';
+        const clearBtn = (isSaved || (hasPending && pendingVal))
+          ? `<button type="button" class="btn btn-ghost btn-xs" onclick="clearPipelineEnvSecret(${idx})">${esc(t('pipe.envSecretClear'))}</button>`
+          : '';
+        valueCell = `<div class="pipe-env-val-wrap">
+          <input type="password" class="input input-sm mono" value="${esc(currentInput)}" placeholder="${esc(ph)}" autocomplete="new-password" oninput="onPipelineEnvSecretInput(${idx}, this.value)" />
+          ${badgeHtml}
+          ${clearBtn}
+        </div>`;
+      } else {
+        valueCell = `<input type="text" class="input input-sm mono" value="${esc(String(item?.value ?? ''))}" placeholder="${esc(t('pipe.envValuePh'))}" oninput="onPipelineEnvFieldChanged(${idx}, 'value', this.value)" />`;
+      }
+
+      return `<div class="pipe-env-row">
+        <input type="text" class="input input-sm mono" value="${esc(name)}" placeholder="${esc(t('pipe.envNamePh'))}" oninput="onPipelineEnvFieldChanged(${idx}, 'name', this.value)" />
+        ${valueCell}
+        <label class="pipe-env-secret-cell"><input type="checkbox" ${isSecret ? 'checked' : ''} onchange="onPipelineEnvSecretToggle(${idx}, this.checked)" /></label>
+        <input type="text" class="input input-sm" value="${esc(note)}" placeholder="${esc(t('pipe.envNotePh'))}" oninput="onPipelineEnvFieldChanged(${idx}, 'note', this.value)" />
+        <button type="button" class="icon-btn" onclick="removePipelineEnvRow(${idx})" title="${esc(t('common.delete'))}">✕</button>
+      </div>`;
+    }).join('');
+    host.innerHTML = head + rows;
+  }
+
+  function addPipelineEnvRow() {
+    const list = ensurePipelineEnvList();
+    list.push({ name: '', value: '', secret: false });
+    renderPipelineEnvModal();
+    updateEnvButton();
+    updatePipelineDirtyUi();
+    const inputs = document.querySelectorAll('#pipeEnvList .pipe-env-row input[type="text"]');
+    inputs[inputs.length - 3]?.focus();
+  }
+
+  function removePipelineEnvRow(idx) {
+    const list = ensurePipelineEnvList();
+    const removed = list[idx];
+    if (removed?.secret && removed.name) {
+      delete pState.pendingSecrets[removed.name];
+    }
+    list.splice(idx, 1);
+    if (!list.length) pState.pipeline.env = null;
+    renderPipelineEnvModal();
+    updateEnvButton();
+    updatePipelineDirtyUi();
+  }
+
+  function onPipelineEnvFieldChanged(idx, field, val) {
+    const list = ensurePipelineEnvList();
+    const item = list[idx];
+    if (!item) return;
+    if (field === 'name') {
+      const oldName = String(item.name || '').trim();
+      const newName = String(val || '').trim();
+      if (item.secret && oldName && oldName !== newName && Object.prototype.hasOwnProperty.call(pState.pendingSecrets, oldName)) {
+        pState.pendingSecrets[newName] = pState.pendingSecrets[oldName];
+        delete pState.pendingSecrets[oldName];
+      }
+      item.name = newName;
+    } else if (field === 'value') {
+      item.value = val;
+    } else if (field === 'note') {
+      if (String(val || '').trim()) item.note = val;
+      else delete item.note;
+    }
+    updateEnvButton();
+    updatePipelineDirtyUi();
+  }
+
+  function onPipelineEnvSecretToggle(idx, checked) {
+    const list = ensurePipelineEnvList();
+    const item = list[idx];
+    if (!item) return;
+    item.secret = !!checked;
+    if (checked) {
+      const existingVal = String(item.value || '');
+      delete item.value;
+      if (existingVal && item.name) {
+        pState.pendingSecrets[item.name] = existingVal;
+      }
+    } else {
+      if (item.name) delete pState.pendingSecrets[item.name];
+      item.value = '';
+    }
+    renderPipelineEnvModal();
+    updateEnvButton();
+    updatePipelineDirtyUi();
+  }
+
+  function onPipelineEnvSecretInput(idx, val) {
+    const list = ensurePipelineEnvList();
+    const item = list[idx];
+    if (!item || !item.name) return;
+    if (val === '') {
+      delete pState.pendingSecrets[item.name];
+    } else {
+      pState.pendingSecrets[item.name] = val;
+    }
+    updatePipelineDirtyUi();
+  }
+
+  function clearPipelineEnvSecret(idx) {
+    const list = ensurePipelineEnvList();
+    const item = list[idx];
+    if (!item || !item.name) return;
+    pState.pendingSecrets[item.name] = null;
+    renderPipelineEnvModal();
+    updatePipelineDirtyUi();
+  }
+
+  async function savePipelineEnvFromModal() {
+    const ok = await saveCurrentPipeline();
+    if (ok) closeModal('pipelineEnvModal');
+  }
+
   function applyRunScopeUi() {
     document.querySelectorAll('[data-run-scope]').forEach(b => {
       const on = b.dataset.runScope === pState.runScope;
@@ -10399,6 +10635,15 @@ output_records = rows`
     next.postActions = Array.isArray(next.postActions) ? next.postActions : [];
     next.tableConfig = Object.assign({}, blank.tableConfig, next.tableConfig || {});
     next.schedule = Object.assign({}, blank.schedule, next.schedule || {});
+    if (Array.isArray(next.env) && next.env.length) {
+      next.env = next.env.map(v => ({
+        name: String(v?.name || '').trim(),
+        ...(v?.secret ? { secret: true } : { value: v?.value ?? '' }),
+        ...(String(v?.note || '').trim() ? { note: String(v.note).trim() } : {})
+      }));
+    } else {
+      delete next.env;
+    }
 
     return { next, cleanKey };
   }
@@ -10416,6 +10661,8 @@ output_records = rows`
         dirty: !pState.currentKey || isPipelineDirty(),
         pipeline: cloneJson(pState.pipeline),
         selection: editor ? 'editor: ' + editorFieldPath(editor)
+          : document.getElementById('pipelineEnvModal')?.classList.contains('hidden') === false
+          ? 'env'
           : document.getElementById('pipelineScheduleModal')?.classList.contains('hidden') === false
           ? 'schedule / Windows: ' + taskSummary(winTask) : formatPipelineSelection(pState.sel),
         scriptDependencies: scriptDependenciesForChat()
@@ -10471,6 +10718,7 @@ output_records = rows`
         }
       }
       if (!document.getElementById('pipelineScheduleModal').classList.contains('hidden')) renderScheduleCommands();
+      if (!document.getElementById('pipelineEnvModal').classList.contains('hidden')) renderPipelineEnvModal();
       // A new pipeline starts its own history, as a new draft does: undoing into the previous pipeline's
       // content under the new key would mix the two.
       if (isNew) resetPipelineHistory();
@@ -10914,6 +11162,14 @@ output_records = rows`
     submitPipelineTransfer,
     confirmDeletePipelineKey,
     setPipelineRunScope,
+    openPipelineEnvModal,
+    addPipelineEnvRow,
+    removePipelineEnvRow,
+    onPipelineEnvFieldChanged,
+    onPipelineEnvSecretToggle,
+    onPipelineEnvSecretInput,
+    clearPipelineEnvSecret,
+    savePipelineEnvFromModal,
     openPipelineScheduleModal,
     loadWindowsTask: () => loadWindowsTask(),
     confirmWindowsTask,
@@ -11065,6 +11321,7 @@ output_records = rows`
       renderRecordTrail();
       updateStepSummaries();
       updateScheduleButton();
+      updateEnvButton();
       updatePortableButton();
       applyRunScopeUi();
     }

@@ -24,6 +24,13 @@ public sealed partial class PipelineExecutionService
     private readonly ScriptExecutionService _scriptService;
     private readonly ExecutionHistoryStore? _historyStore;
     private readonly IPipelineAiRunner _aiRunner;
+    private readonly PipelineSecretStore _secretStore;
+
+    private sealed record ResolvedScriptEnv(
+        IReadOnlyDictionary<string, string> Env,
+        IReadOnlyCollection<string> Secrets);
+
+    private static readonly AsyncLocal<ResolvedScriptEnv?> ActiveScriptEnv = new();
 
     public PipelineExecutionService(
         DecisionProfileStore profileStore,
@@ -32,7 +39,8 @@ public sealed partial class PipelineExecutionService
         PipelineRunStore runStore,
         ScriptExecutionService scriptService,
         ExecutionHistoryStore? historyStore = null,
-        IPipelineAiRunner? aiRunner = null)
+        IPipelineAiRunner? aiRunner = null,
+        PipelineSecretStore? secretStore = null)
     {
         _aiRunner = aiRunner ?? new PipelineAiRunner();
         _profileStore = profileStore;
@@ -41,18 +49,67 @@ public sealed partial class PipelineExecutionService
         _runStore = runStore;
         _scriptService = scriptService;
         _historyStore = historyStore;
+        _secretStore = secretStore ?? new PipelineSecretStore();
+    }
+
+    public (IReadOnlyDictionary<string, string> Env, IReadOnlyCollection<string> Secrets) ResolveScriptEnvironmentForTest(
+        List<PipelineEnvVarDef>? envDefs,
+        string? pipelineKey)
+    {
+        var resolved = ResolveScriptEnvironment(envDefs, pipelineKey);
+        return (resolved.Env, resolved.Secrets);
+    }
+
+    private ResolvedScriptEnv ResolveScriptEnvironment(List<PipelineEnvVarDef>? envDefs, string? pipelineKey)
+    {
+        var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var secrets = new List<string>();
+        if (envDefs is not { Count: > 0 })
+        {
+            return new ResolvedScriptEnv(env, secrets);
+        }
+
+        Dictionary<string, string>? savedSecrets = null;
+        if (!string.IsNullOrWhiteSpace(pipelineKey) && envDefs.Any(e => e is { Secret: true }))
+        {
+            savedSecrets = _secretStore.GetSecrets(pipelineKey);
+        }
+
+        foreach (var entry in envDefs)
+        {
+            if (entry is null) continue;
+            var name = (entry.Name ?? string.Empty).Trim();
+            if (!PipelineEnvHelper.IsValidName(name) || PipelineEnvHelper.IsReservedName(name)) continue;
+
+            if (entry.Secret)
+            {
+                if (savedSecrets is not null && savedSecrets.TryGetValue(name, out var secretVal) && !string.IsNullOrEmpty(secretVal))
+                {
+                    env[name] = secretVal;
+                    secrets.Add(secretVal);
+                }
+            }
+            else
+            {
+                env[name] = entry.Value ?? string.Empty;
+            }
+        }
+
+        return new ResolvedScriptEnv(env, secrets);
     }
 
     public async Task<PipelinePreprocessResult> PreprocessAsync(
         PipelineDefinition pipeline,
         IReadOnlyList<PipelineInlineFile>? inlineFiles = null,
         CancellationToken cancellationToken = default,
-        string mode = "mock")
+        string mode = "mock",
+        string? pipelineKey = null)
     {
         var sw = Stopwatch.StartNew();
         var logs = new List<PipelineLogEntry>();
         var input = pipeline.Input ?? new PipelineInputConfig();
         var pre = pipeline.Preprocess ?? new PipelinePreprocessConfig();
+        var scriptEnv = ActiveScriptEnv.Value ?? ResolveScriptEnvironment(pipeline.Env, pipelineKey);
         var maxRecords = Math.Clamp(input.MaxRecords <= 0 ? 500 : input.MaxRecords, 1, 5000);
         var maxChars = Math.Clamp(input.MaxCharsPerRecord <= 0 ? 32000 : input.MaxCharsPerRecord, 500, 200000);
         var sourceType = (input.SourceType ?? "folder").Trim().ToLowerInvariant();
@@ -79,7 +136,9 @@ public sealed partial class PipelineExecutionService
                     input.FilePaths,
                     null,
                     pre.TimeoutSec,
-                    cancellationToken);
+                    cancellationToken,
+                    scriptEnv.Env,
+                    scriptEnv.Secrets);
 
                 AppendScriptLogs(logs, "preprocess", scriptOut.Logs);
                 if (!scriptOut.Success)
@@ -148,7 +207,9 @@ public sealed partial class PipelineExecutionService
                             null,
                             rawRecords,
                             pre.TimeoutSec,
-                            cancellationToken);
+                            cancellationToken,
+                            scriptEnv.Env,
+                            scriptEnv.Secrets);
                         AppendScriptLogs(logs, "preprocess", scriptOut.Logs);
                         if (!scriptOut.Success)
                         {
@@ -190,7 +251,9 @@ public sealed partial class PipelineExecutionService
                         diskPaths,
                         scriptInputRecords,
                         pre.TimeoutSec,
-                        cancellationToken);
+                        cancellationToken,
+                        scriptEnv.Env,
+                        scriptEnv.Secrets);
 
                     AppendScriptLogs(logs, "preprocess", scriptOut.Logs);
                     if (!scriptOut.Success)
@@ -278,7 +341,9 @@ public sealed partial class PipelineExecutionService
                             matchedFiles,
                             null,
                             pre.TimeoutSec,
-                            cancellationToken);
+                            cancellationToken,
+                            scriptEnv.Env,
+                            scriptEnv.Secrets);
 
                         AppendScriptLogs(logs, "preprocess", scriptOut.Logs);
                         if (!scriptOut.Success)
@@ -543,8 +608,13 @@ public sealed partial class PipelineExecutionService
         Func<string, object, Task>? onProgress = null)
     {
         Interlocked.Increment(ref _activeRuns);
+        var prevEnv = ActiveScriptEnv.Value;
         try { return await ExecutePipelineCoreAsync(request, cancellationToken, onProgress); }
-        finally { Interlocked.Decrement(ref _activeRuns); }
+        finally
+        {
+            ActiveScriptEnv.Value = prevEnv;
+            Interlocked.Decrement(ref _activeRuns);
+        }
     }
 
     private async Task<PipelineRunResult> ExecutePipelineCoreAsync(
@@ -563,6 +633,8 @@ public sealed partial class PipelineExecutionService
         var pipelineKey = !string.IsNullOrWhiteSpace(request.PipelineKey)
             ? request.PipelineKey
             : (storedPipeline?.PipelineKey ?? pipeline.Id);
+
+        ActiveScriptEnv.Value = ResolveScriptEnvironment(pipeline.Env, pipelineKey);
 
         // 実行時の AI エンジン指定は、定義の複製に反映する (保存済みの定義や呼び出し元のオブジェクトは変えない)
         pipeline = ApplyAiEngineOverride(pipeline, request.AiEngineOverride);
@@ -1416,6 +1488,26 @@ public sealed partial class PipelineExecutionService
         PipelinePostActionExecuteRequest request,
         CancellationToken cancellationToken = default)
     {
+        var prevEnv = ActiveScriptEnv.Value;
+        var envDefs = request.Env
+            ?? (!string.IsNullOrWhiteSpace(request.PipelineKey)
+                ? _pipelineStore.GetPipeline(request.PipelineKey)?.Pipeline.Env
+                : null);
+        ActiveScriptEnv.Value = ResolveScriptEnvironment(envDefs, request.PipelineKey);
+        try
+        {
+            return await ExecutePostActionCoreAsync(request, cancellationToken);
+        }
+        finally
+        {
+            ActiveScriptEnv.Value = prevEnv;
+        }
+    }
+
+    private async Task<(PipelinePostActionRunResult ActionResult, List<PipelineRecordResult> UpdatedRecords, List<PipelinePostActionRunResult> ChildActionResults)> ExecutePostActionCoreAsync(
+        PipelinePostActionExecuteRequest request,
+        CancellationToken cancellationToken = default)
+    {
         var logs = new List<PipelineLogEntry>();
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var scopedRecords = !string.IsNullOrWhiteSpace(request.BranchId)
@@ -1604,6 +1696,8 @@ public sealed partial class PipelineExecutionService
         {
             warnings.Add("Pipeline id is empty.");
         }
+
+        warnings.AddRange(PipelineEnvHelper.Validate(pipeline.Env));
 
         var sourceType = (pipeline.Input?.SourceType ?? "folder").Trim().ToLowerInvariant();
         if (sourceType is "script" || (pipeline.Preprocess?.Enabled ?? false))
@@ -2207,6 +2301,7 @@ public sealed partial class PipelineExecutionService
             var isPerItem = string.Equals(action.ExecutionMode, "per-item", StringComparison.OrdinalIgnoreCase);
             var combinedLogs = new List<string>();
             var lastExit = 0;
+            var activeEnv = ActiveScriptEnv.Value;
 
             if (isPerItem)
             {
@@ -2218,7 +2313,9 @@ public sealed partial class PipelineExecutionService
                         scriptText,
                         [itemPayload],
                         action.TimeoutSec,
-                        cancellationToken);
+                        cancellationToken,
+                        activeEnv?.Env,
+                        activeEnv?.Secrets);
                     combinedLogs.AddRange(outRes.Logs);
                     lastExit = outRes.ExitCode;
                     if (!outRes.Success)
@@ -2252,7 +2349,9 @@ public sealed partial class PipelineExecutionService
                     scriptText,
                     payloadList,
                     action.TimeoutSec,
-                    cancellationToken);
+                    cancellationToken,
+                    activeEnv?.Env,
+                    activeEnv?.Secrets);
                 combinedLogs.AddRange(outRes.Logs);
                 lastExit = outRes.ExitCode;
                 if (!outRes.Success)

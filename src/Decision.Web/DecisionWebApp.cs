@@ -17,6 +17,7 @@ namespace Decision.Web
         public string? PipelinesDir { get; init; }
         public string? PipelineRunsDir { get; init; }
         public string? SettingsFilePath { get; init; }
+        public string? PipelineSecretsFilePath { get; init; }
         public IReadOnlyList<string>? Urls { get; init; }
     }
 
@@ -61,6 +62,7 @@ namespace Decision.Web
             }
 
             var settingsStore = new UserSettingsStore(options?.SettingsFilePath ?? builder.Configuration["SettingsFile"]);
+            var pipelineSecretStore = new PipelineSecretStore(options?.PipelineSecretsFilePath ?? builder.Configuration["PipelineSecretsFile"]);
             var explicitProfilesDir = options?.ProfilesDir ?? builder.Configuration["ProfilesDir"];
             var profilesDir = ProfilesPathResolver.Resolve(explicitProfilesDir, settingsStore);
             var defaultProfilesDir = ProfilesPathResolver.ResolveDefault(explicitProfilesDir);
@@ -84,6 +86,7 @@ namespace Decision.Web
                 followHistory: string.IsNullOrWhiteSpace(explicitHistoryFile));
 
             builder.Services.AddSingleton(settingsStore);
+            builder.Services.AddSingleton(pipelineSecretStore);
             builder.Services.AddSingleton(coordinator);
             builder.Services.AddSingleton(_ => new DecisionProfileStore(profilesDir));
             builder.Services.AddSingleton(_ => new PipelineStore(pipelinesDir));
@@ -104,7 +107,8 @@ namespace Decision.Web
                 sp.GetRequiredService<PipelineRunStore>(),
                 sp.GetRequiredService<ScriptExecutionService>(),
                 sp.GetRequiredService<ExecutionHistoryStore>(),
-                new PipelineAiRunner(builder.Configuration["ClaudePath"])));
+                new PipelineAiRunner(builder.Configuration["ClaudePath"]),
+                sp.GetRequiredService<PipelineSecretStore>()));
             builder.Services.AddSingleton<AppActivity>();
             builder.Services.AddHostedService<PipelineSchedulerService>();
             builder.Services.AddSingleton<WindowsPipelineTasks>();
@@ -797,12 +801,16 @@ namespace Decision.Web
                 }
             });
 
-            api.MapPost("/pipelines/move", (PipelineTransferRequest req, PipelineStore store, IPipelineTaskCleaner cleaner) =>
+            api.MapPost("/pipelines/move", (PipelineTransferRequest req, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner) =>
             {
                 try
                 {
                     var sourceKey = store.ResolvePipelineKey(req.SourceKey);
                     var moved = store.MovePipeline(req.SourceKey, req.TargetKey);
+                    if (sourceKey is not null)
+                    {
+                        secretStore.MovePipeline(sourceKey, moved.PipelineKey);
+                    }
                     // The old key's Windows task would otherwise keep running (and later hit a new pipeline saved at that key).
                     var cleanup = sourceKey is not null && !string.Equals(sourceKey, moved.PipelineKey, StringComparison.OrdinalIgnoreCase)
                         ? cleaner.RemoveForKeys([sourceKey])
@@ -835,12 +843,13 @@ namespace Decision.Web
                 }
             });
 
-            api.MapPost("/pipeline-folders/rename", (FolderRenameRequest req, PipelineStore store, IPipelineTaskCleaner cleaner) =>
+            api.MapPost("/pipeline-folders/rename", (FolderRenameRequest req, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner) =>
             {
                 try
                 {
                     var affected = PipelineKeysUnderFolder(store, req.SourcePath);
                     var target = store.RenameFolder(req.SourcePath, req.TargetPath);
+                    secretStore.MoveFolder(req.SourcePath, target);
                     var cleanup = cleaner.RemoveForKeys(affected);
                     return Results.Ok(new
                     {
@@ -855,12 +864,13 @@ namespace Decision.Web
                 }
             });
 
-            api.MapDelete("/pipeline-folders", (string path, bool? recursive, PipelineStore store, IPipelineTaskCleaner cleaner) =>
+            api.MapDelete("/pipeline-folders", (string path, bool? recursive, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner) =>
             {
                 try
                 {
                     var affected = PipelineKeysUnderFolder(store, path);
                     var deleted = store.DeleteFolder(path, recursive ?? false);
+                    if (deleted) secretStore.DeleteFolder(path);
                     var cleanup = deleted ? cleaner.RemoveForKeys(affected) : PipelineTaskCleanup.None;
                     return deleted
                         ? Results.Ok(new
@@ -881,7 +891,7 @@ namespace Decision.Web
             {
                 try
                 {
-                    var result = await pipelineService.PreprocessAsync(req.Pipeline, req.InlineFiles, ct, req.Mode ?? "mock");
+                    var result = await pipelineService.PreprocessAsync(req.Pipeline, req.InlineFiles, ct, req.Mode ?? "mock", req.PipelineKey);
                     return Results.Ok(result);
                 }
                 catch (Exception ex)
@@ -999,7 +1009,7 @@ namespace Decision.Web
             api.MapPost("/pipelines/script-dependencies/install", async (ScriptDependencyInstallRequest req, ScriptDependencyService deps, CancellationToken ct) =>
                 Results.Ok(await deps.InstallAsync(req.Engine, req.Name, 300, ct)));
 
-            api.MapPost("/pipelines/script-test", async (ScriptTestRequest req, ScriptExecutionService scriptService, CancellationToken ct) =>
+            api.MapPost("/pipelines/script-test", async (ScriptTestRequest req, ScriptExecutionService scriptService, PipelineExecutionService pipelineService, PipelineStore pipelineStore, CancellationToken ct) =>
             {
                 var engine = string.IsNullOrWhiteSpace(req.Engine) ? "powershell" : req.Engine;
                 var script = req.Script ?? string.Empty;
@@ -1023,6 +1033,8 @@ namespace Decision.Web
                 var isPre = string.Equals(req.Kind, "preprocess", StringComparison.OrdinalIgnoreCase);
                 var timeout = Math.Clamp(req.TimeoutSec ?? 30, 5, 120);
                 var records = req.Records ?? [];
+                var envDefs = req.Env ?? (!string.IsNullOrWhiteSpace(req.PipelineKey) ? pipelineStore.GetPipeline(req.PipelineKey)?.Pipeline.Env : null);
+                var (envMap, secretValues) = pipelineService.ResolveScriptEnvironmentForTest(envDefs, req.PipelineKey);
                 ScriptRunOutput runOut;
                 if (isPre)
                 {
@@ -1033,7 +1045,9 @@ namespace Decision.Web
                         inputFiles: req.InputFiles,
                         inputRecords: records,
                         timeoutSec: timeout,
-                        cancellationToken: ct);
+                        cancellationToken: ct,
+                        environmentVariables: envMap,
+                        secretValues: secretValues);
                 }
                 else
                 {
@@ -1045,7 +1059,9 @@ namespace Decision.Web
                         script,
                         payload,
                         timeoutSec: timeout,
-                        cancellationToken: ct);
+                        cancellationToken: ct,
+                        environmentVariables: envMap,
+                        secretValues: secretValues);
                 }
 
                 return Results.Ok(new
@@ -1072,6 +1088,43 @@ namespace Decision.Web
                     $"{safeId}.xlsx");
             });
 
+            // Secret env var status / updates per pipeline. Secret values are NEVER returned by GET.
+            api.MapGet("/pipelines/secrets/{*key}", (string key, PipelineSecretStore secretStore) =>
+            {
+                var normalized = PipelineSecretStore.NormalizePipelineKey(Uri.UnescapeDataString(key));
+                var names = secretStore.GetSecretNames(normalized).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+                return Results.Ok(new { pipelineKey = normalized, secretNames = names });
+            });
+
+            api.MapPut("/pipelines/secrets/{*key}", (string key, PipelineSecretsUpdateRequest req, PipelineSecretStore secretStore) =>
+            {
+                try
+                {
+                    var normalized = PipelineSecretStore.NormalizePipelineKey(Uri.UnescapeDataString(key));
+                    if (string.IsNullOrEmpty(normalized))
+                    {
+                        return Results.BadRequest(new { error = "Pipeline key is required." });
+                    }
+                    if (req.Updates is not null)
+                    {
+                        foreach (var varName in req.Updates.Keys)
+                        {
+                            if (!PipelineEnvHelper.IsValidName(varName) || PipelineEnvHelper.IsReservedName(varName))
+                            {
+                                return Results.BadRequest(new { error = $"Invalid or reserved environment variable name: {varName}" });
+                            }
+                        }
+                    }
+                    secretStore.ApplyUpdates(normalized, req.Updates, req.KeepSecretNames);
+                    var names = secretStore.GetSecretNames(normalized).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+                    return Results.Ok(new { pipelineKey = normalized, secretNames = names });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
             api.MapGet("/pipelines/{*key}", (string key, PipelineStore store) =>
             {
                 var doc = store.GetPipeline(Uri.UnescapeDataString(key));
@@ -1082,6 +1135,11 @@ namespace Decision.Web
             {
                 try
                 {
+                    var envErrors = PipelineEnvHelper.Validate(pipeline.Env);
+                    if (envErrors.Count > 0)
+                    {
+                        return Results.BadRequest(new { error = string.Join(" ", envErrors) });
+                    }
                     var saved = store.SavePipeline(Uri.UnescapeDataString(key), pipeline);
                     var warnings = pipelineService.ValidatePipeline(saved.Pipeline);
                     return Results.Ok(new { document = saved, warnings, pipelines = store.ListAllPipelines() });
@@ -1092,12 +1150,13 @@ namespace Decision.Web
                 }
             });
 
-            api.MapDelete("/pipelines/{*key}", (string key, PipelineStore store, IPipelineTaskCleaner cleaner) =>
+            api.MapDelete("/pipelines/{*key}", (string key, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner) =>
             {
                 var idOrKey = Uri.UnescapeDataString(key);
                 var resolved = store.ResolvePipelineKey(idOrKey);
                 var deleted = store.DeletePipeline(idOrKey);
                 if (!deleted) return Results.NotFound(new { error = "Pipeline not found." });
+                if (resolved is not null) secretStore.DeletePipeline(resolved);
                 var cleanup = resolved is null ? PipelineTaskCleanup.None : cleaner.RemoveForKeys([resolved]);
                 return Results.Ok(new
                 {
@@ -1310,7 +1369,12 @@ public sealed record ScriptTestRequest(
     List<Dictionary<string, object?>>? Records = null,
     string? InputFolder = null,
     List<string>? InputFiles = null,
-    int? TimeoutSec = null);
+    int? TimeoutSec = null,
+    string? PipelineKey = null,
+    List<PipelineEnvVarDef>? Env = null);
+public sealed record PipelineSecretsUpdateRequest(
+    Dictionary<string, string?>? Updates = null,
+    List<string>? KeepSecretNames = null);
 public sealed record ProfilesDirUpdateRequest(string? Path);
 public sealed record OpenLocalPathRequest(string? Path, bool? Reveal = false);
 public sealed record DecisionProviderSettingsRequest(

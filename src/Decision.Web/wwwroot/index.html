@@ -588,6 +588,7 @@
                     </div>
                   </div>
                 </details>
+                <button id="pipelineEnvBtn" class="meta-menu-btn pipe-env-pill" type="button" onclick="openPipelineEnvModal()"><span id="pipelineEnvLabel">⚙</span></button>
                 <button id="pipelineScheduleBtn" class="meta-menu-btn pipe-schedule-pill" type="button" onclick="openPipelineScheduleModal()"><span id="pipelineScheduleLabel">⏱</span></button>
               </div>
             </div>
@@ -1786,6 +1787,27 @@
           <button class="btn btn-primary btn-sm" type="button" onclick="copyTextById('pipeAiPromptPre')" data-i18n="common.copy">Copy</button>
         </div>
         <pre id="pipeAiPromptPre" class="code-pre" style="max-height:190px;"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pipeline Environment Variables Modal -->
+  <div id="pipelineEnvModal" data-chat-modal class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'pipelineEnvModal')">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3 data-i18n="pipe.envModalTitle">Environment variables</h3>
+        <button class="icon-btn" type="button" onclick="closeModal('pipelineEnvModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="small muted" data-i18n="pipe.envDesc" style="margin:0 0 12px;"></p>
+        <div id="pipeEnvList" class="pipe-env-list"></div>
+        <div class="pipe-env-toolbar">
+          <button type="button" class="btn btn-default btn-sm" onclick="addPipelineEnvRow()" data-i18n="pipe.envAdd">+ Add variable</button>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-default" onclick="closeModal('pipelineEnvModal')" data-i18n="common.close">Close</button>
+        <button type="button" class="btn btn-primary" onclick="savePipelineEnvFromModal()" data-i18n="pipe.envSaveBtn">Save</button>
       </div>
     </div>
   </div>
