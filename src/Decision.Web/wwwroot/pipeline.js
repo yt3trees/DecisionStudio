@@ -10609,7 +10609,7 @@ output_records = rows`
       await fetchPipelineSecrets(pState.currentKey);
     }
     renderPipelineEnvModal();
-    openModal('pipelineEnvModal');
+    openModalById('pipelineEnvModal');
     window.renderChatContext?.();
   }
 
