@@ -861,7 +861,12 @@ output_records = rows`
       pipeSel.innerHTML = profiles.map(p => `<option value="${esc(p.key)}">${esc(p.name)} (${esc(p.key)})</option>`).join('');
       if (cur && !profiles.some(item => item.key === cur)) pipeSel.add(new Option(cur, cur));
       if (cur) pipeSel.value = cur;
-      if (!isBranchedPipeline() && !pState.pipeline.profileKey && pipeSel.value) pState.pipeline.profileKey = pipeSel.value;
+      if (!isBranchedPipeline() && !pState.pipeline.profileKey && pipeSel.value) {
+        // Filling in the default is not an edit. While a pipeline is loading, the snapshot is still the previous one.
+        const wasClean = !pState.formSyncSuspended && buildRawSnapshot() === pState.savedSnapshot;
+        pState.pipeline.profileKey = pipeSel.value;
+        if (wasClean) rebasePipelineHistory(() => { pState.savedSnapshot = buildRawSnapshot(); });
+      }
     }
 
     const chainSel = document.getElementById('chainModalProfileSelect');
@@ -1307,6 +1312,13 @@ output_records = rows`
   function isPipelineDirty() {
     return (pState.savedSnapshot != null && pipelineSnapshot() !== pState.savedSnapshot) || hasPendingSecretChanges();
   }
+  // Reload or close with unsaved pipeline edits, whichever screen is showing (app.js covers the profile editor).
+  window.addEventListener('beforeunload', e => {
+    if (isPipelineDirty()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
   function confirmLeavePipeline() {
     if (!isPipelineDirty()) return Promise.resolve(true);
     return new Promise(resolve => {
@@ -2065,7 +2077,7 @@ output_records = rows`
     if (countEl) countEl.textContent = String(records.length);
     if (hintEl) {
       hintEl.textContent = pre
-        ? (pre.success ? `${pre.recordCount} record(s) · ${pre.durationMs} ms` : `Error: ${pre.errorMessage}`)
+        ? (pre.success ? `${t('pipe.recordsCountUnit', { n: pre.recordCount })} · ${pre.durationMs} ms` : t('pipe.previewError', { msg: pre.errorMessage }))
         : '';
     }
 
@@ -2186,48 +2198,66 @@ output_records = rows`
         ? {}
         : (run.routeCounts || {});
 
+    // Labels as judged win over the current profile, which may have been edited since the run.
+    const routeLabels = new Map((targetProf?.routes || []).map(r => [r.id, r.label || r.id]));
+    for (const r of records) {
+      if (r.execution?.route && r.execution.routeLabel) routeLabels.set(r.execution.route, r.execution.routeLabel);
+    }
+
     const routeSelect = document.getElementById('pipeRouteFilterSelect');
     const prevFilter = routeSelect?.value || '';
     if (routeSelect) {
-      const routeOpts = Object.keys(scopedRouteCounts).map(rid => `<option value="${esc(rid)}">${esc(rid)} (${scopedRouteCounts[rid]})</option>`);
+      const routeOpts = Object.keys(scopedRouteCounts).map(rid => `<option value="${esc(rid)}">${esc(routeLabels.get(rid) || rid)} (${scopedRouteCounts[rid]})</option>`);
       routeSelect.innerHTML = `<option value="">${esc(t('pipe.allRoutes'))}</option>` + routeOpts.join('');
       routeSelect.value = Object.keys(scopedRouteCounts).some(k => k.toLowerCase() === prevFilter.toLowerCase()) ? prevFilter : '';
     }
 
+    const pickedRoute = routeSelect?.value || '';
     const routeBadges = Object.entries(scopedRouteCounts).map(([rid, cnt]) => {
       const col = routeColors.get(rid) || 'info';
-      return `<button type="button" class="pipe-route-chip-btn" onclick="filterByRouteBadge('${jsAttr(esc(rid))}')"><span class="badge badge-${esc(col)}">${esc(rid)}: ${cnt}</span></button>`;
+      const on = pickedRoute.toLowerCase() === rid.toLowerCase();
+      return `<button type="button" class="pipe-route-chip-btn" data-route="${esc(rid)}" aria-pressed="${on}" onclick="filterByRouteBadge('${jsAttr(esc(rid))}')"><span class="badge badge-${esc(col)}">${esc(routeLabels.get(rid) || rid)}: ${cnt}</span></button>`;
     }).join('');
 
     let branchBarHtml = '';
     if (hasBranches) {
       const summaries = run.branchSummaries || [];
       const bChips = [
-        `<button type="button" class="pipe-branch-chip-btn ${!activeBranchId ? 'is-active' : ''}" onclick="setPipelineResultBranchFilter('')">${esc(t('pipe.branchAllFilter'))} <span class="mono small">${records.length}</span></button>`,
+        `<button type="button" data-branch="" class="pipe-branch-chip-btn ${!activeBranchId ? 'is-active' : ''}" onclick="setPipelineResultBranchFilter('')">${esc(t('pipe.branchAllFilter'))} <span class="mono small">${records.length}</span></button>`,
         ...summaries.map(s => {
           const isAct = activeBranchId.toLowerCase() === (s.branchId || '').toLowerCase();
           const dotColor = LANE_COLOR[s.color] || 'var(--accent-fg)';
           const rawLabel = s.label || s.branchId;
           const alreadyMentionsNoAi = /AI\s*なし|no\s*ai/i.test(rawLabel);
           const skipTxt = s.skippedAi && !alreadyMentionsNoAi ? ` · ${t('pipe.branchSkipKicker')}` : '';
-          return `<button type="button" class="pipe-branch-chip-btn ${isAct ? 'is-active' : ''}" onclick="setPipelineResultBranchFilter('${jsAttr(esc(s.branchId))}')"><span class="pipe-branch-chip-dot" style="background:${dotColor}"></span>${esc(rawLabel)}${esc(skipTxt)} <span class="mono small">${s.recordCount || 0}</span></button>`;
+          return `<button type="button" data-branch="${esc(s.branchId)}" class="pipe-branch-chip-btn ${isAct ? 'is-active' : ''}" onclick="setPipelineResultBranchFilter('${jsAttr(esc(s.branchId))}')"><span class="pipe-branch-chip-dot" style="background:${dotColor}"></span>${esc(rawLabel)}${esc(skipTxt)} <span class="mono small">${s.recordCount || 0}</span></button>`;
         })
       ];
       const unmatchedN = run.unmatchedCount || records.filter(r => r.status === 'unmatched').length;
       if (unmatchedN > 0) {
-        bChips.push(`<button type="button" class="pipe-branch-chip-btn ${activeBranchId === '__unmatched__' ? 'is-active' : ''}" onclick="setPipelineResultBranchFilter('__unmatched__')"><span class="pipe-branch-chip-dot" style="background:var(--warn-fg)"></span>${esc(t('pipe.branchUnmatched'))} <span class="mono small">${unmatchedN}</span></button>`);
+        bChips.push(`<button type="button" data-branch="__unmatched__" class="pipe-branch-chip-btn ${activeBranchId === '__unmatched__' ? 'is-active' : ''}" onclick="setPipelineResultBranchFilter('__unmatched__')"><span class="pipe-branch-chip-dot" style="background:var(--warn-fg)"></span>${esc(t('pipe.branchUnmatched'))} <span class="mono small">${unmatchedN}</span></button>`);
       }
-      branchBarHtml = `<div class="pipe-branch-filter-bar" style="width:100%;">${bChips.join('')}</div>`;
+      branchBarHtml = `<div class="pipe-branch-filter-bar">${bChips.join('')}</div>`;
     }
 
+    // The bar is rebuilt below: keep where it was scrolled to and which chip had the keyboard.
+    const oldBar = summaryBar.querySelector('.pipe-branch-filter-bar');
+    const barScroll = oldBar?.scrollLeft || 0;
+    const focusedBranch = oldBar?.contains(document.activeElement) ? document.activeElement.dataset.branch : undefined;
+    const duration = run.durationMs ? ` · ${window.kitFmtDuration ? window.kitFmtDuration(run.durationMs) : `${run.durationMs} ms`}` : '';
     summaryBar.innerHTML = `
       ${branchBarHtml}
       <span class="badge">${esc(t('pipe.totalCount', { n: run.totalRecords }))}</span>
-      <span class="badge">${esc(t('batch.processed'))}: ${run.processedCount}</span>
+      ${run.processedCount !== run.totalRecords ? `<span class="badge">${esc(t('batch.processed'))}: ${run.processedCount}</span>` : ''}
       ${run.errorCount > 0 ? `<span class="badge badge-fail">${esc(t('batch.errors'))}: ${run.errorCount}</span>` : ''}
       ${routeBadges}
-      <span class="muted small mono" style="margin-left:auto;">${esc(run.mode)} · ${run.durationMs} ms</span>
+      <span class="pipe-summary-end"><span class="muted small mono">${esc(run.mode)}${esc(duration)}</span></span>
     `;
+    const newBar = summaryBar.querySelector('.pipe-branch-filter-bar');
+    if (newBar) {
+      newBar.scrollLeft = barScroll;
+      if (focusedBranch !== undefined) newBar.querySelector(`[data-branch="${CSS.escape(focusedBranch)}"]`)?.focus({ preventScroll: true });
+    }
 
     const inputCols = (run.columns || []).filter(c => c.toLowerCase() !== 'content' || (run.columns || []).length === 1);
     const qCols = activeBranchSummary
@@ -2473,8 +2503,11 @@ output_records = rows`
   function filterByRouteBadge(routeId) {
     const sel = document.getElementById('pipeRouteFilterSelect');
     if (!sel) return;
+    const hadFocus = !!document.activeElement?.closest('#batchSummaryBar');
     sel.value = sel.value === routeId ? '' : routeId;
     renderPipelineResultsTable();
+    // The summary is rebuilt: keep keyboard users on the chip they pressed.
+    if (hadFocus) document.querySelector(`#batchSummaryBar [data-route="${CSS.escape(routeId)}"]`)?.focus();
   }
 
   function setPipelineResultBranchFilter(branchId) {
@@ -2940,6 +2973,37 @@ output_records = rows`
     return `${q.instructions ? `<p class="criteria-q">${esc(q.instructions)}</p>` : ''}${items ? `<ul class="criteria-list">${items}</ul>` : ''}`;
   }
 
+  // Profile definitions as judged, by key and hash. null means that version is no longer kept.
+  const judgedProfiles = new Map();
+
+  // The reason comes from the version that judged the record: the current profile may say something else.
+  function recordReasonHtml(rec) {
+    const ex = rec.execution;
+    if (!ex || ex.errorKind || rec.status !== 'ok' || !ex.profileKey || !ex.profileHash) return '';
+    const cacheKey = `${ex.profileKey}|${ex.profileHash}`;
+    if (!judgedProfiles.has(cacheKey)) {
+      judgedProfiles.set(cacheKey, undefined);
+      const path = ex.profileKey.split('/').map(encodeURIComponent).join('/');
+      api(`/api/versions/profile/${path}?hash=${encodeURIComponent(ex.profileHash)}`)
+        .then(res => {
+          judgedProfiles.set(cacheKey, res.definition || null);
+          // The dialog may show another record by now: fill it from whatever it shows.
+          const current = pState.runResult?.records?.[pState.recordDetail?.idx];
+          const box = document.getElementById('recordDetailReason');
+          if (current && box) box.innerHTML = recordReasonHtml(current);
+        })
+        .catch(e => {
+          if (e.status === 404) judgedProfiles.set(cacheKey, null);
+          else judgedProfiles.delete(cacheKey);
+        });
+    }
+    const profile = judgedProfiles.get(cacheKey);
+    const reason = profile ? explainRoute(ex, profile) : null;
+    return reason?.text
+      ? `<div class="rec-detail-section"><div class="rec-detail-label">${esc(t('pipe.detailReason'))}</div><div class="rec-detail-reason">${esc(reason.text)}</div></div>`
+      : '';
+  }
+
   function renderPipelineRecordDetail() {
     const d = pState.recordDetail;
     const rec = pState.runResult?.records?.[d?.idx];
@@ -3126,6 +3190,7 @@ output_records = rows`
           ${inputBodyHtml}
         </div>
         <div class="rec-detail-col">
+          <div id="recordDetailReason">${recordReasonHtml(rec)}</div>
           ${gauge}
           ${ex?.errorMessage || rec.note ? `<div class="small" style="color:var(--danger-fg);">${esc(ex?.errorMessage || rec.note)}</div>` : ''}
           ${answers ? `<div class="rec-detail-section"><div class="rec-detail-label">${esc(t('pipe.detailAnswers'))}</div><div class="rec-detail-answers">${answers}</div></div>` : ''}
@@ -4980,7 +5045,7 @@ output_records = rows`
       : `<span class="pipe-post-ctx mono">${pr.branchId ? `[${esc(pr.branchId)}] ` : ''}${esc(pr.trigger)}${pr.routeId ? `=${esc(pr.routeId)}` : ''}</span>`;
     const kind = pr.actionType === 'profile'
       ? `↗ ${esc(getProfileByKey(pr.targetProfileKey || act?.targetProfileKey)?.name || pr.targetProfileKey || act?.targetProfileKey || 'profile')}`
-      : pr.actionType === 'script' ? '⚙ script'
+      : pr.actionType === 'script' ? `⚙ ${esc(t('pipe.actScript'))}`
       : pr.actionType === 'llm' ? `✦ ${esc(t('pipe.actLlm'))}${pr.outputField ? ` → ${esc(pr.outputField)}` : ''}`
       : pr.actionType === 'agent' ? `⚑ ${esc(t('pipe.actAgent'))}`
       : pr.actionType === 'connector' ? `⇄ ${esc(act?.connector ? connectorName(act.connector) : t('pipe.actConnector'))}` : esc(pr.actionType);
@@ -4994,7 +5059,7 @@ output_records = rows`
           <div class="pipe-post-result-title">
             ${ctx}
             <strong>${esc(pr.description || pr.actionId)}</strong>
-            <span class="muted small mono">${kind} · ${pr.targetRecordCount} record(s)</span>
+            <span class="muted small mono">${kind} · ${esc(t('pipe.recordsCountUnit', { n: pr.targetRecordCount }))}</span>
           </div>
           <div class="panel-head-actions">
             <span class="badge ${badgeCls}">${esc(statusTxt)}</span>
@@ -5005,8 +5070,8 @@ output_records = rows`
         </div>
         ${(pr.actionType === 'llm' || pr.actionType === 'agent') && aiMeta ? `<div class="muted small mono">${esc(aiMeta)}</div>` : ''}
         ${pr.workDirectory ? `<div class="pipe-output-path-row muted small mono"><span class="pipe-output-path-text" title="${esc(pr.workDirectory)}">${esc(t('pipe.agentRunDir'))}: ${esc(pr.workDirectory)}</span><span class="pipe-output-path-actions"><button type="button" class="btn btn-default btn-xs" data-path="${esc(pr.workDirectory)}" onclick="openPostOutputPath(this, true)">${esc(t('pipe.revealFolder'))}</button></span></div>` : ''}
-        ${renderOutputPathsHtml(pr.outputText || pr.outputPreview)}
-        ${pr.outputText || pr.outputPreview ? `<pre class="code-pre" style="max-height:${pr.outputText ? 320 : 140}px; white-space:pre-wrap;">${esc(pr.outputText || pr.outputPreview)}</pre>` : ''}
+        ${renderOutputPathsHtml(pr.outputText || window.postPreviewText(pr))}
+        ${pr.outputText || window.postPreviewText(pr) ? `<pre class="code-pre" style="max-height:${pr.outputText ? 320 : 140}px; white-space:pre-wrap;">${esc(pr.outputText || window.postPreviewText(pr))}</pre>` : ''}
         ${pr.errorMessage ? `<div class="small" style="color:var(--danger-fg);">${esc(pr.errorMessage)}</div>` : ''}
         ${['agent', 'llm', 'connector'].includes(pr.actionType) && pr.logs?.length ? `<details class="small"><summary class="muted">${esc(t('pipe.aiLogs'))} (${pr.logs.length})</summary><pre class="code-pre" style="max-height:200px; white-space:pre-wrap;">${esc(pr.logs.join('\n'))}</pre></details>` : ''}
       </div>`;
@@ -5068,7 +5133,7 @@ output_records = rows`
       banner.classList.toggle('hidden', n === 0);
       if (n > 0) {
         banner.innerHTML = `
-          <span class="pipe-pending-banner-msg">⚠ ${esc(t('pipe.pendingBannerText', { n }))}</span>
+          <span class="pipe-pending-banner-msg" title="${esc(t('pipe.pendingBannerText', { n }))}">⚠ ${esc(t('pipe.pendingBannerText', { n }))}</span>
           <span class="panel-head-actions">
             <button type="button" class="btn btn-primary btn-xs" onclick="openBulkApproveModal()">${esc(t('pipe.pendingBannerReview'))}</button>
             <button type="button" class="btn btn-default btn-xs" onclick="openPendingApprovals()">${esc(t('pipe.inspOpenPostTab'))}</button>
@@ -5209,7 +5274,7 @@ output_records = rows`
             <div class="bulk-approve-body">
               ${ctx}
               <strong>${esc(pr.description || pr.actionId)}</strong>
-              <span class="muted small mono">${action.actionType === 'connector' ? `⇄ ${esc(connectorName(action.connector))} · ${esc(action.executionMode || 'batch')}` : action.actionType === 'agent' ? `⚑ ${esc(aiEngineName(action.agent?.engine))} · ${esc(action.agent?.workDirectory || '-')}` : `${esc(action.scriptEngine || 'powershell')} · ${esc(action.executionMode || 'batch')}`} · ${e.targets.length} record(s)</span>
+              <span class="muted small mono">${action.actionType === 'connector' ? `⇄ ${esc(connectorName(action.connector))} · ${esc(action.executionMode || 'batch')}` : action.actionType === 'agent' ? `⚑ ${esc(aiEngineName(action.agent?.engine))} · ${esc(action.agent?.workDirectory || '-')}` : `${esc(action.scriptEngine || 'powershell')} · ${esc(action.executionMode || 'batch')}`} · ${esc(t('pipe.recordsCountUnit', { n: e.targets.length }))}</span>
               <details class="bulk-approve-details" onclick="event.stopPropagation()">
                 <summary class="small">${esc(t('pipe.bulkApproveDetails'))}</summary>
                 <div class="bulk-approve-records small mono">${shown.map(ri => `<button type="button" class="bulk-approve-rec" title="${esc(allRecs[ri].execution?.routeLabel || '')}" onclick="event.preventDefault(); openPipelineRecordDetail(${ri}, [${idxs.join(',')}])">${esc(allRecs[ri].source || allRecs[ri].recordId)}</button>`).join('')}${ids.length > shown.length ? `<span class="muted">… +${ids.length - shown.length}</span>` : ''}</div>
@@ -5468,6 +5533,13 @@ output_records = rows`
     }
     return null;
   }
+
+  // The server's preview for a held step is English (CLI, MCP and saved runs read it), so the screen words its own.
+  window.postPreviewText = pr => {
+    if (pr.status !== 'pending_approval') return pr.outputPreview || '';
+    const n = pr.targetRecordCount ?? pr.targetRecordIds?.length;
+    return n == null ? t('pipe.pendingPreviewNoCount') : t('pipe.pendingPreview', { n });
+  };
 
   function postResultEntryFor(actionId, branchId = null) {
     const list = pState.runResult?.postActionResults || [];
@@ -6316,7 +6388,7 @@ output_records = rows`
     const { pr, idx } = entry;
     const badgeCls = pr.status === 'ok' ? 'badge-pass' : pr.status === 'pending_approval' ? 'badge-warn' : pr.status === 'skipped' ? '' : 'badge-fail';
     const statusTxt = pr.status === 'pending_approval' ? t('pipe.pendingApproval') : String(pr.status || '').toUpperCase();
-    const outText = pr.outputText || pr.outputPreview || '';
+    const outText = pr.outputText || window.postPreviewText(pr);
     const pathsHtml = renderOutputPathsHtml(outText);
     const aiMeta = [
       pr.costUsd != null ? `$${Number(pr.costUsd).toFixed(4)}` : '',
@@ -6538,7 +6610,7 @@ output_records = rows`
       if (pr.errorMessage) {
         resultLineHtml = `<span class="pc-result-line is-error" title="${esc(pr.errorMessage)}">⚠ ${esc(pr.errorMessage)}</span>`;
       } else {
-        const outText = pr.outputText || pr.outputPreview || '';
+        const outText = pr.outputText || window.postPreviewText(pr);
         const outPaths = extractFilePathsFromOutput(outText);
         if (outPaths.length) {
           const firstBase = outPaths[0].split(/[\\/]/).pop() || outPaths[0];
@@ -6639,7 +6711,7 @@ output_records = rows`
         const lane = indexed.filter(({ act }) => (act.trigger || 'route') === 'route' && (act.routeId || '').toLowerCase() === r.id.toLowerCase());
         const key = `route:${prefix}|${r.id.toLowerCase()}`;
         if (lane.length) {
-          cols.push(laneColumnHtml(routeHead(r, key), LANE_COLOR[r.color] || 'var(--border-strong)', lane, prefix, ctx, 'route', r.id, 'route', r.id));
+          cols.push(laneColumnHtml(routeHead(r, key), LANE_COLOR[r.color] || 'var(--fg-subtle)', lane, prefix, ctx, 'route', r.id, 'route', r.id));
         } else {
           // Rule A: routes without actions collapse into chips.
           const cnt = counts ? (counts.get(r.id.toLowerCase()) || 0) : null;
@@ -6669,7 +6741,7 @@ output_records = rows`
       const routeActs = indexed.filter(({ act }) => (act.trigger || 'route') === 'route');
       if (routeActs.length) {
         const head = `<span class="pc-route is-static"><span class="badge">${esc(t('pipe.cvNoRoutes'))}</span></span>`;
-        cols.push(laneColumnHtml(head, 'var(--border-strong)', routeActs, prefix, ctx, 'route', '', 'none', ''));
+        cols.push(laneColumnHtml(head, 'var(--fg-subtle)', routeActs, prefix, ctx, 'route', '', 'none', ''));
       }
     }
 
@@ -6716,7 +6788,7 @@ output_records = rows`
     return `
       <div class="pc-branch-sub">
         <div class="pc-fan is-single">
-          ${laneColumnHtml(head, laneColor || 'var(--border-strong)', acts, branchPath, ctx, 'complete', '', 'complete', '')}
+          ${laneColumnHtml(head, laneColor || 'var(--fg-subtle)', acts, branchPath, ctx, 'complete', '', 'complete', '')}
         </div>
       </div>`;
   }
@@ -6729,7 +6801,7 @@ output_records = rows`
       const selected = selKey(pState.sel) === key;
       const onTrail = pState.trail?.branches?.has(bp);
       const isSkip = !b.profileKey;
-      const laneColor = LANE_COLOR[b.color] || 'var(--border-strong)';
+      const laneColor = LANE_COLOR[b.color] || 'var(--fg-subtle)';
       const orderLbl = b.condition?.isDefault ? t('pipe.branchDefaultBadge') : `#${bi + 1}`;
       const condSum = formatBranchConditionSummary(b.condition);
       const cnt = branchRecordCountFor(b.id);

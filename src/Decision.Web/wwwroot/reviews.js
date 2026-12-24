@@ -29,15 +29,19 @@
     if (inbox.mode) query.set('mode', inbox.mode);
     if (inbox.closed) query.set('all', 'true');
     const res = await api('/api/reviews?' + query);
-    if (seq !== inbox.seq) return;
+    if (seq !== inbox.seq) return false;
     Object.assign(inbox, { entries: res.entries, openLive: res.openLive, openMock: res.openMock });
     renderBadge();
+    return true;
   }
 
-  async function reload(keep = true) {
+  async function reload(autoSelect = true) {
     try {
-      await load();
-      if (keep && selected()) await openEntry(inbox.sel, false);
+      // A newer load owns the selection; going on from here would pick from the old list.
+      if (!await load()) return;
+      if (selected()) return void await openEntry(inbox.sel, false);
+      const first = autoSelect && (visible().find(e => e.status === 'pending') || visible()[0]);
+      if (first) await openEntry(entryKey(first));
       else { inbox.sel = null; inbox.shown = null; inbox.batch = null; render(); }
     } catch (e) { showToast(e.message, true); }
   }
@@ -56,7 +60,11 @@
       const item = batch.items.find(i => i.id === entry.id);
       // A failed decision can only continue with the same route.
       if (item?.status === 'failed') inbox.choice = item.finalRoute;
-    } catch (e) { inbox.batch = null; showToast(e.message, true); }
+    } catch (e) {
+      if (inbox.sel !== key) return;
+      inbox.batch = null;
+      showToast(e.message, true);
+    }
     render();
   }
 
@@ -67,9 +75,10 @@
     window.renderChatContext?.();
   }
 
-  function statusChip(status) {
+  function statusChip(status, kind) {
     const tone = { pending: 'warn', processing: 'info', resolved: 'success', failed: 'danger' }[status] || 'muted';
-    return '<span class="kit-chip" data-tone="' + tone + '">' + esc(t('rev.st.' + status)) + '</span>';
+    const label = status === 'pending' && kind === 'approval' ? 'awaiting' : status;
+    return '<span class="kit-chip" data-tone="' + tone + '">' + esc(t('rev.st.' + label)) + '</span>';
   }
 
   function renderList() {
@@ -81,13 +90,16 @@
     });
     const rows = visible();
     if (!rows.length) {
-      const mock = inbox.mode === 'live' && !inbox.q && inbox.openMock;
-      host.innerHTML = '<div class="rev-empty"><strong>' + esc(mock ? t('rev.emptyMock', { n: inbox.openMock }) : t('rev.empty')) + '</strong><p>' + esc(t('rev.emptyHint')) + '</p></div>';
+      const other = inbox.q ? null : inbox.mode === 'live' && inbox.openMock ? { mode: 'mock', n: inbox.openMock, title: 'rev.emptyMock', button: 'rev.showMock' }
+        : inbox.mode === 'mock' && inbox.openLive ? { mode: 'live', n: inbox.openLive, title: 'rev.emptyLive', button: 'rev.showLive' } : null;
+      host.innerHTML = '<div class="rev-empty"><strong>' + esc(other ? t(other.title, { n: other.n }) : t('rev.empty')) + '</strong><p>' + esc(t('rev.emptyHint')) + '</p>'
+        + (other ? '<button type="button" class="btn btn-default btn-sm" data-show-mode="' + other.mode + '">' + esc(t(other.button, { n: other.n })) + '</button>' : '') + '</div>';
       return;
     }
     host.innerHTML = rows.map(e => {
       const key = entryKey(e);
-      const sub = e.kind === 'approval' ? (e.actionType === 'connector' ? t('pipe.actConnector') : e.actionType) + ' · ' + t('rev.records', { n: e.recordCount })
+      const act = { connector: 'pipe.actConnector', script: 'pipe.actScript', agent: 'pipe.actAgent', llm: 'pipe.actLlm', profile: 'pipe.actProfile' }[e.actionType];
+      const sub = e.kind === 'approval' ? (act ? t(act) : e.actionType) + ' · ' + t('rev.records', { n: e.recordCount })
         : e.aiRouteLabel + (e.probability != null ? ' · ' + Math.round(e.probability * 100) + '%' : '');
       return '<button type="button" class="rev-row' + (key === inbox.sel ? ' active' : '') + '" data-key="' + esc(key) + '"' + (key === inbox.sel ? ' aria-current="true"' : '') + '>'
         + '<span class="rev-row-top"><span class="rev-kind">' + esc(t('rev.kind.' + e.kind)) + '</span>'
@@ -106,9 +118,11 @@
 
   function resultsHtml(results) {
     if (!results?.length) return '';
-    return section(t('rev.results'), '<ul class="rev-results">' + results.map(r =>
-      '<li><span class="badge badge-' + (r.status === 'ok' ? 'pass' : r.status === 'error' ? 'fail' : 'warn') + '">' + esc(r.status) + '</span> '
-      + esc(r.description || r.actionId) + (r.errorMessage || r.outputPreview ? '<div class="muted small">' + esc(r.errorMessage || r.outputPreview) + '</div>' : '') + '</li>').join('') + '</ul>');
+    return section(t('rev.results'), '<ul class="rev-results">' + results.map(r => {
+      const note = r.errorMessage || window.postPreviewText(r);
+      return '<li><span class="badge badge-' + (r.status === 'ok' ? 'pass' : r.status === 'error' ? 'fail' : 'warn') + '">' + esc(r.status === 'pending_approval' ? t('pipe.pendingApproval') : r.status) + '</span> '
+        + esc(r.description || r.actionId) + (note ? '<div class="muted small">' + esc(note) + '</div>' : '') + '</li>';
+    }).join('') + '</ul>');
   }
 
   function renderDetail() {
@@ -116,7 +130,7 @@
     const entry = selected();
     if (!entry || !inbox.batch) { host.innerHTML = '<div class="rev-empty"><p>' + esc(t('rev.pick')) + '</p></div>'; return; }
     const head = title => '<header class="rev-head"><div><h2>' + esc(title) + '</h2><p class="muted small">' + esc(inbox.batch.pipelineName || inbox.batch.pipelineKey) + ' · ' + esc(when(inbox.batch.timestamp)) + '</p></div>'
-      + '<div class="rev-head-actions">' + statusChip(entry.status) + '<button type="button" class="btn btn-ghost btn-sm" data-act="pipeline">' + esc(t('rev.openPipeline')) + '</button></div></header>'
+      + '<div class="rev-head-actions">' + statusChip(entry.status, entry.kind) + '<button type="button" class="btn btn-ghost btn-sm" data-act="pipeline">' + esc(t('rev.openPipeline')) + '</button></div></header>'
       + (inbox.batch.mode === 'live' ? '' : '<p class="rev-note">' + esc(t('rev.mockNote')) + '</p>');
     const approval = inbox.batch.approvals.find(a => a.id === entry.id);
     const item = inbox.batch.items.find(i => i.id === entry.id);
@@ -216,7 +230,8 @@
     } catch (e) {
       inbox.busy = false;
       showToast(e.status === 409 ? t('rev.conflict') : e.message, true);
-      await reload();
+      // Picking another item here would put its approve button where the next click lands.
+      await reload(false);
     }
   }
 
@@ -311,7 +326,23 @@
   window.versionChatContext = () => verOpen() ? 'kind=' + ver.kind + '; key=' + ver.key + (ver.hash ? '; selected hash=' + ver.hash : '') : null;
 
   /* ---------- Wiring ---------- */
-  $('reviewList').addEventListener('click', e => { const row = e.target.closest('[data-key]'); if (row) openEntry(row.dataset.key); });
+  // The button goes away with the empty state, so hand the focus to what replaced it.
+  async function showMode(mode) {
+    inbox.mode = mode;
+    await reload();
+    const list = $('reviewList');
+    if (document.activeElement !== document.body && !list.contains(document.activeElement)) return;
+    const row = list.querySelector('.rev-row.active') || list.querySelector('.rev-row');
+    if (!row) list.tabIndex = -1;
+    (row || list).focus();
+  }
+
+  $('reviewList').addEventListener('click', e => {
+    const show = e.target.closest('[data-show-mode]');
+    if (show) return void showMode(show.dataset.showMode);
+    const row = e.target.closest('[data-key]');
+    if (row) openEntry(row.dataset.key);
+  });
   $('reviewDetail').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act); });
   $('reviewDetail').addEventListener('input', e => { if (e.target.id === 'reviewComment') inbox.comment = e.target.value; });
   $('reviewDetail').addEventListener('change', e => {

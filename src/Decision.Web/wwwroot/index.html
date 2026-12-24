@@ -376,14 +376,6 @@
               </div>
               <textarea id="playContextText" oninput="playInputChanged()" class="code-textarea" rows="5" placeholder="" data-i18n-placeholder="inspector.placeholder"></textarea>
             </details>
-            <div id="runRow" class="run-row">
-              <button id="playRunBtn" class="btn btn-primary btn-block" type="button" onclick="runPlayground()">
-                <span class="run-spinner" aria-hidden="true"></span>
-                <span class="btn-label">Run decision</span><kbd>Ctrl Enter</kbd>
-              </button>
-              <button id="playCancelBtn" class="btn btn-danger hidden" type="button" title="" data-i18n-title="run.cancelTitle" onclick="cancelPlayground()" data-i18n="run.cancel">Cancel</button>
-            </div>
-            <p id="liveModeNote" class="live-note hidden" data-i18n="run.liveNote"></p>
           </div>
         </section>
 
@@ -562,6 +554,20 @@
           </div>
         </section>
         </section>
+
+        <!-- Direct grid items so the run button can stick to the bottom across the flow and the input card. -->
+        <div id="runBar" class="run-bar">
+          <div id="runRow" class="run-row">
+            <button id="playRunBtn" class="btn btn-primary btn-block" type="button" onclick="runPlayground()">
+              <span class="run-spinner" aria-hidden="true"></span>
+              <span class="btn-label">Run decision</span><kbd>Ctrl Enter</kbd>
+            </button>
+            <button id="playCancelBtn" class="btn btn-danger hidden" type="button" title="" data-i18n-title="run.cancelTitle" onclick="cancelPlayground()" data-i18n="run.cancel">Cancel</button>
+          </div>
+        </div>
+        <div id="runExtra" class="run-extra">
+          <p id="liveModeNote" class="live-note hidden" data-i18n="run.liveNote"></p>
+        </div>
         </div>
       </div>
 
@@ -1158,7 +1164,7 @@
           <div id="pipeSubPanel-results" class="pipe-subpanel hidden">
             <div class="panel-card">
               <div class="panel-head">
-                <span data-i18n="pipe.subResults">Results</span>
+                <div id="kitResultsTools" class="kit-results-tools"></div>
                 <div class="panel-head-actions">
                   <label class="pipeline-select-wrap">
                     <span class="muted small" data-i18n="pipe.runHistory">Runs</span>
@@ -1192,7 +1198,6 @@
                   <button class="btn btn-default btn-sm" type="button" onclick="useSelectedAsNextInput()" data-i18n="pipe.useAsInput">Use as next input</button>
                 </div>
               </div>
-              <div id="pipeTrail" class="pipe-trail hidden"></div>
               <div id="pipeResultsEmpty" class="muted small" style="padding:18px 0;" data-i18n="pipe.resultsEmpty">No decision results yet. Click "Run pipeline" in Step 3.</div>
               <div id="batchResultsWrap" class="table-wrap hidden">
                 <table class="gh-table pipe-table">
@@ -1200,6 +1205,7 @@
                   <tbody id="batchResultsTbody"></tbody>
                 </table>
               </div>
+              <div id="pipeTrail" class="pipe-trail hidden"></div>
             </div>
           </div>
 

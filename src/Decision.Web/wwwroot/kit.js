@@ -59,6 +59,7 @@
     'kit.cal.mock': 'Mock answers are synthetic. Measure in Live, and measure again whenever the model changes.',
     'kit.cal.axisX': 'share automated',
     'kit.cal.axisY': 'accuracy',
+    'kit.insights.jump': 'View analysis',
     'kit.grid.button': 'Compare with saved',
     'kit.grid.title': 'Saved vs draft',
     'kit.grid.titlePrev': 'Previous run vs this run',
@@ -103,7 +104,6 @@
     'kit.view.board': 'Board',
     'kit.view.aria': 'Result view',
     'kit.run.progress': '{done} / {total}',
-    'kit.run.done': 'Done · {n} records in {s}',
     'kit.pre.running': 'Preprocessing… {s} elapsed (limit {limit})',
     'kit.pre.noOutput': 'No script output yet. Lines the script prints (Write-Host, print) show up here as it runs.',
     'kit.step.preprocess.start': '▶ Preprocess script started',
@@ -210,6 +210,7 @@
     'kit.cal.mock': 'Mock の回答は擬似値です。Live で測り、モデルを変えたら測り直してください。',
     'kit.cal.axisX': '自動化率',
     'kit.cal.axisY': '正答率',
+    'kit.insights.jump': '分析を見る',
     'kit.grid.button': '保存版と比較',
     'kit.grid.title': '保存版と編集中の比較',
     'kit.grid.titlePrev': '前回の実行と今回の比較',
@@ -254,7 +255,6 @@
     'kit.view.board': 'ボード',
     'kit.view.aria': '結果の表示',
     'kit.run.progress': '{done} / {total}',
-    'kit.run.done': '完了 · {n} 件 · {s}',
     'kit.pre.running': '前処理を実行中 · 経過 {s} / 上限 {limit}',
     'kit.pre.noOutput': 'スクリプトの出力はまだありません。Write-Host や print で出した行が、実行中にここへ表示されます。',
     'kit.step.preprocess.start': '▶ 前処理スクリプトを開始しました',
@@ -496,7 +496,7 @@
     const row = document.createElement('div');
     row.id = 'kitRepeatRow';
     row.className = 'kit-repeat-row';
-    runRow.insertAdjacentElement('afterend', row);
+    $('runExtra').prepend(row);
     const panel = document.createElement('section');
     panel.id = 'kitAttempts';
     panel.className = 'kit-attempts hidden';
@@ -696,13 +696,22 @@
     ins.id = 'kitTestsInsights';
     ins.className = 'kit-tests-insights';
     head.insertAdjacentElement('afterend', grid);
-    head.insertAdjacentElement('afterend', ins);
+    // The case list comes first; the analysis follows it and is reached with the button.
+    card.querySelector('.table-wrap').insertAdjacentElement('afterend', ins);
     const btn = document.createElement('button');
     btn.id = 'kitGridBtn';
     btn.type = 'button';
     btn.className = 'btn btn-default btn-sm';
     btn.addEventListener('click', openEvalGrid);
-    head.querySelector('.panel-head-actions')?.prepend(btn);
+    const jump = document.createElement('button');
+    jump.id = 'kitInsightsBtn';
+    jump.type = 'button';
+    jump.className = 'btn btn-default btn-sm hidden';
+    jump.addEventListener('click', () => {
+      ins.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' });
+      $('kitScoreTitle')?.focus({ preventScroll: true });
+    });
+    head.querySelector('.panel-head-actions')?.prepend(btn, jump);
   }
 
   let lastInsightsSuite = null;
@@ -711,11 +720,15 @@
     const host = $('kitTestsInsights');
     const btn = $('kitGridBtn');
     if (btn) btn.textContent = t('kit.grid.button');
+    const jump = $('kitInsightsBtn');
+    if (jump) jump.textContent = t('kit.insights.jump');
     if (!host) return;
     trackSuite();
     const s = state.lastSuiteResult;
     const cases = state.doc?.testSuite?.cases || [];
-    if (!s?.cases?.length || !state.doc) { host.innerHTML = ''; return; }
+    const hasInsights = !!(s?.cases?.length && state.doc);
+    jump?.classList.toggle('hidden', !hasInsights);
+    if (!hasInsights) { host.innerHTML = ''; return; }
     const routes = state.doc.profile.routes || [];
     const st = suiteStats(s);
     const prev = suiteTrack.prev && suiteTrack.prev.cases?.length ? suiteStats(suiteTrack.prev) : null;
@@ -744,7 +757,7 @@
 
     host.innerHTML = `
       <section class="kit-card" aria-labelledby="kitScoreTitle">
-        <div class="kit-card-title"><span id="kitScoreTitle">${esc(t('kit.score.title'))}</span>
+        <div class="kit-card-title"><span id="kitScoreTitle" role="heading" aria-level="3" tabindex="-1">${esc(t('kit.score.title'))}</span>
           ${delta != null ? `<span class="kit-chip" data-tone="${delta > 0 ? 'success' : delta < 0 ? 'danger' : 'muted'}">${esc(t('kit.grid.pts', { d: `${delta > 0 ? '+' : delta < 0 ? '−' : '±'}${Math.abs(delta)}` }))}<span class="kit-sr">${delta > 0 ? esc(t('kit.grid.fixed')) : delta < 0 ? esc(t('kit.grid.reg')) : ''}</span></span>` : ''}
         </div>
         <div class="kit-score-big"><span class="kit-num" ${animate ? `data-roll="${st.rate}" data-roll-fmt="pct"` : ''}>${pct(st.rate)}</span>
@@ -1461,18 +1474,14 @@
 
   function mountResultsHosts() {
     const card = $('pipeSubPanel-results')?.querySelector('.panel-card');
-    if (!card || $('kitResultsTools')) return;
+    if (!card || $('kitHist')) return;
     const summary = $('batchSummaryBar');
-    const tools = document.createElement('div');
-    tools.id = 'kitResultsTools';
-    tools.className = 'kit-results-tools';
     const prog = document.createElement('div');
     prog.id = 'kitRunProgress';
     const hist = document.createElement('div');
     hist.id = 'kitHist';
     const board = document.createElement('div');
     board.id = 'kitBoard';
-    summary.insertAdjacentElement('beforebegin', tools);
     summary.insertAdjacentElement('beforebegin', prog);
     summary.insertAdjacentElement('afterend', hist);
     hist.insertAdjacentElement('afterend', board);
@@ -1500,6 +1509,31 @@
     if (!isBoard && !run.active) ['batchResultsWrap', 'pipeResultsToolbar'].forEach(id => $(id)?.classList.remove('hidden'));
     if (isBoard) renderBoard(); else board.innerHTML = '';
     if (!run.active) renderHistogram(); else hist.innerHTML = '';
+    renderHistToggle();
+  }
+
+  // The distribution starts closed; its button sits in the summary row and only when there is something to open.
+  function renderHistToggle() {
+    const host = $('kitHist'), end = $('batchSummaryBar')?.querySelector('.pipe-summary-end');
+    if (!host) return;
+    const open = localStorage.getItem('ds.histOpen') === '1';
+    host.hidden = !open;
+    let btn = $('kitHistToggle');
+    if (!end || !host.innerHTML) { btn?.remove(); return; }
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'kitHistToggle';
+      btn.className = 'btn btn-default btn-sm';
+      btn.setAttribute('aria-controls', 'kitHist');
+      btn.addEventListener('click', () => {
+        localStorage.setItem('ds.histOpen', localStorage.getItem('ds.histOpen') === '1' ? '0' : '1');
+        renderHistToggle();
+      });
+      end.prepend(btn);
+    }
+    btn.textContent = t('pipe.histToggle');
+    btn.setAttribute('aria-expanded', String(open));
   }
 
   function renderResultsTools() {
@@ -1527,9 +1561,8 @@
     const done = rr.records.length;
     const routes = pipelineProfile()?.routes || [];
     const routeIds = [...routes.map(r => r.id), ...Object.keys(rr.routeCounts || {}).filter(id => !routes.some(r => r.id === id))];
-    const showDone = !run.active && run.endedAt && run.done === done && done > 0;
-    if (!run.active && !showDone) { host.innerHTML = ''; return; }
-    const secs = !run.active && rr.durationMs ? rr.durationMs : ((run.endedAt || performance.now()) - run.startedAt);
+    // Only while running: afterwards the summary row says the same.
+    if (!run.active) { host.innerHTML = ''; return; }
     const existing = host.querySelector('.kit-progress');
     if (!existing) {
       host.innerHTML = `<div class="kit-progress" role="status" aria-live="polite">
@@ -1538,7 +1571,7 @@
         <div class="kit-progress-routes"></div></div>`;
     }
     const box = host.querySelector('.kit-progress');
-    box.querySelector('.kit-progress-count').textContent = run.active ? t('kit.run.progress', { done, total }) : t('kit.run.done', { n: done, s: fmtDuration(secs) });
+    box.querySelector('.kit-progress-count').textContent = t('kit.run.progress', { done, total });
     const bar = box.querySelector('.kit-progress-track');
     bar.setAttribute('aria-valuemax', String(total));
     bar.setAttribute('aria-valuenow', String(done));
@@ -2070,6 +2103,7 @@
   });
 
   Object.assign(window, {
+    kitFmtDuration: fmtDuration,
     kitAfterPipelineResults: afterPipelineResults,
     kitAfterPreprocess: renderPreviewEstimate,
     kitAddCases: addCases,

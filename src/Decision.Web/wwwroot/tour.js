@@ -100,7 +100,7 @@
     { id: 'tree', target: '#folderTree', view: 'profile', placement: 'right' },
     { id: 'tabs', target: '#profileWorkspace .mode-tabs', view: 'profile', placement: 'bottom' },
     { id: 'flow', target: '#profileWorkspace .canvas-card', view: 'profile', mode: 'try', placement: 'bottom' },
-    { id: 'try', target: '#tab-try', view: 'profile', mode: 'try', placement: 'top' },
+    { id: 'try', target: '#tab-try, #runBar', view: 'profile', mode: 'try', placement: 'top' },
     { id: 'mode', target: '#profileWorkspace .head-mode-switch', view: 'profile', placement: 'bottom' },
     { id: 'tests', target: '#profileWorkspace .split-btn', view: 'profile', placement: 'bottom' },
     { id: 'editor', target: '#tabbtn-editor', view: 'profile', mode: 'editor', placement: 'bottom' },

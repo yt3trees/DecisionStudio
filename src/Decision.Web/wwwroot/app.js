@@ -1093,21 +1093,36 @@ function setMode(mode, silent = false) {
   document.getElementById('liveModeNote')?.classList.toggle('hidden', !isLive);
   const runLabel = document.querySelector('#playRunBtn .btn-label');
   if (runLabel && !state.playAbort) runLabel.textContent = t(isLive ? 'run.live' : 'run.button');
+  // Results from the other mode stay on screen, so the badges have to say where they came from.
+  if (state.lastSuiteResult) {
+    renderSuiteBadges();
+    renderTestCasesTable(); // also enables or disables "rerun failed"
+  }
   if (!silent) {
     loadModelSuggestions();
     showToast(t('toast.modeSwitched', { mode: state.mode.toUpperCase() }));
-    if (state.selectedKey) {
+    // Live costs quota, so only the free Mock run starts by itself.
+    if (!isLive && state.selectedKey) {
       runCurrentTests(true);
     }
   }
 }
 
-/* Switching to Live calls Copilot (and reruns the suite), so it always asks first. */
+function isOtherMode(mode, than = state.mode) {
+  return Boolean(mode && than) && String(mode).toLowerCase() !== String(than).toLowerCase();
+}
+
+/* Live calls Copilot, so switching always asks first. Tests run only if the user picks that choice. */
 function requestMode(mode) {
   if (mode !== 'live' || state.mode === 'live') return setMode(mode);
+  const n = state.view === 'profile' ? state.doc?.testSuite?.cases?.length || 0 : 0;
   openConfirmModal(t('mode.confirmLiveTitle'), t('mode.confirmLiveMessage'), () => setMode('live'), {
     okLabel: t('mode.confirmLiveOk'),
-    okVariant: 'primary'
+    okVariant: 'primary',
+    ...(n ? {
+      altLabel: t('mode.confirmLiveAndTest', { n }),
+      altCallback: () => { setMode('live'); return runCurrentTests(); }
+    } : {})
   });
 }
 
@@ -2380,9 +2395,9 @@ function metricSuffix(field) {
 }
 
 // Explain the route selected by the server, including conditions on non-primary answers.
-function explainRoute(exec) {
+function explainRoute(exec, profile = state.doc.profile) {
   if (!exec || exec.errorKind) return null;
-  const routes = state.doc.profile.routes || [];
+  const routes = profile.routes || [];
   const index = routes.findIndex(r => r.id === exec.route);
   const c = routes[index]?.condition;
   if (!c) return null;
@@ -2901,6 +2916,11 @@ function renderSuiteBadges() {
   if (s.warned > 0) parts.push(`<span class="badge badge-warn">${esc(t('suite.nearBoundary', { n: s.warned }))}</span>`);
   if (s.failed > 0) parts.push(`<span class="badge badge-fail">FAIL ${s.failed}</span>`);
   if (s.errors > 0) parts.push(`<span class="badge badge-error">ERROR ${s.errors}</span>`);
+  if (isOtherMode(s.mode)) {
+    const name = mode => mode.toLowerCase() === 'live' ? 'Live' : 'Mock';
+    const tip = t('suite.otherMode', { result: name(s.mode), current: name(state.mode) });
+    parts.unshift(`<span class="badge badge-info" title="${esc(tip)}">${name(s.mode)}</span>`);
+  }
   el.innerHTML = parts.join('');
 }
 
@@ -3439,7 +3459,7 @@ function toggleFlowFocus(on = !state.flowFocused) {
   btn.title = t(btn.dataset.i18nTitle);
   btn.setAttribute('aria-label', btn.title);
   document.querySelector('.canvas-card').classList.toggle('flow-focused', on);
-  for (const item of document.querySelectorAll('.sidebar, .page-head, .editor-area, #inspector')) item.inert = on;
+  for (const item of document.querySelectorAll('.sidebar, .page-head, .editor-area, #inspector, #runBar, #runExtra')) item.inert = on;
   if (on) toggleFlowCollapsed(false);
   else renderFlowDiagram();
 }
@@ -3483,7 +3503,8 @@ async function rerunFailedTests() {
     .map((_, i) => i)
     .filter(i => ['fail', 'error'].includes(state.lastSuiteResult?.cases?.[i]?.status));
   const button = document.getElementById('rerunFailedTestsBtn');
-  if (!indexes.length || !button) return;
+  // Never merge Live results into Mock ones, or the other way round.
+  if (!indexes.length || !button || isOtherMode(state.lastSuiteResult.mode)) return;
   button.disabled = true;
   button.classList.add('is-busy');
   try {
@@ -3499,7 +3520,7 @@ async function rerunFailedTests() {
         thresholdOverride: Number(state.doc.profile.threshold ?? 0.75)
       })
     });
-    if (suite !== state.lastSuiteResult) return;
+    if (suite !== state.lastSuiteResult || isOtherMode(res.mode, suite.mode)) return;
     state.previewSeq++;
     indexes.forEach(i => { state.suiteInputs[i] = caseInput(cases[i]); });
     const merged = state.lastSuiteResult?.cases ? [...state.lastSuiteResult.cases] : [];
@@ -3524,7 +3545,7 @@ async function rerunFailedTests() {
     showToast(t('toast.rerunFailed', { msg: err.message }), true);
   } finally {
     button.classList.remove('is-busy');
-    button.disabled = !['fail', 'error'].some(status =>
+    button.disabled = isOtherMode(state.lastSuiteResult?.mode) || !['fail', 'error'].some(status =>
       state.lastSuiteResult?.cases?.some(item => item?.status === status)
     );
   }
@@ -3609,7 +3630,7 @@ function renderTestCasesTable() {
   if (allCountEl) allCountEl.textContent = cases.length;
   if (failCountEl) failCountEl.textContent = failCount;
   if (warnCountEl) warnCountEl.textContent = warnCount;
-  if (rerunButton && !rerunButton.classList.contains('is-busy')) rerunButton.disabled = failCount === 0;
+  if (rerunButton && !rerunButton.classList.contains('is-busy')) rerunButton.disabled = failCount === 0 || isOtherMode(state.lastSuiteResult?.mode);
   const rerunCount = document.getElementById('rerunFailedCount');
   if (rerunCount) rerunCount.textContent = failCount;
   if (!cases.length) {

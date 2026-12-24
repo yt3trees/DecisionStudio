@@ -123,6 +123,8 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         // Approve one, reject the other.
         await rows.Filter(new() { HasText = "pay" }).First.ClickAsync();
         await Expect(detail.Locator(".rev-input")).ToContainTextAsync("Add-Content");
+        await Expect(detail.Locator(".kit-chip")).ToHaveTextAsync("承認待ち");
+        await Expect(rows.Filter(new() { HasText = "pay" }).First).ToContainTextAsync("後続処理の承認");
         await ShotAsync(s, "inbox-approval");
         await detail.Locator("[data-act='approve']").ClickAsync();
         await Expect(rows).ToHaveCountAsync(1, new() { Timeout = 30_000 });
@@ -174,6 +176,14 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         await s.WaitForAppReadyAsync();
         await Expect(s.Page.Locator("#reviewNavCount")).ToHaveTextAsync("2");
         await s.Page.Locator("#reviewsNavBtn").ClickAsync();
+        await Expect(s.Page.Locator("#reviewList .rev-row")).ToHaveCountAsync(2);
+        // Mock is empty here, so the empty state leads back to Live.
+        await s.Page.Locator("[data-review-mode='mock']").ClickAsync();
+        var back = s.Page.Locator("#reviewList [data-show-mode='live']");
+        await Expect(back).ToHaveTextAsync("Live の 2 件を表示");
+        await back.ClickAsync();
+        await Expect(s.Page.Locator("[data-review-mode='live']")).ToHaveAttributeAsync("aria-pressed", "true");
+        await Expect(s.Page.Locator("#reviewList .rev-row").First).ToBeFocusedAsync();
         await s.Page.Locator("#reviewList .rev-row").First.ClickAsync();
         var id = await s.EvalAsync<string>("document.querySelector('#reviewList .rev-row.active').dataset.key.split(':').pop()");
         await s.Page.Locator("#reviewDetail input[value='block']").CheckAsync();
@@ -186,6 +196,87 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#reviewList .rev-row")).ToHaveCountAsync(1);
         await Expect(s.Page.Locator("#reviewNavCount")).ToHaveTextAsync("1");
         Assert.Equal(0, Count(s, "notify"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task EmptyLive_LeadsToMock_AndTheSelectionSticksWithItsComment()
+    {
+        await using var s = await AppSession.StartAsync(fixture, withSamples: false);
+        await SeedAsync(s, "review", "review");
+        var page = s.Page;
+        var rows = page.Locator("#reviewList .rev-row");
+        var comment = page.Locator("#reviewComment");
+
+        await page.Locator("#reviewsNavBtn").ClickAsync();
+        var show = page.Locator("#reviewList [data-show-mode='mock']");
+        await Expect(show).ToHaveTextAsync("Mock の 2 件を表示");
+        await show.ClickAsync();
+        await Expect(page.Locator("[data-review-mode='mock']")).ToHaveAttributeAsync("aria-pressed", "true");
+        await Expect(rows).ToHaveCountAsync(2);
+        await Expect(rows.First).ToHaveAttributeAsync("aria-current", "true");
+        await Expect(rows.First).ToBeFocusedAsync();
+        await Expect(comment).ToBeVisibleAsync();
+
+        await rows.Nth(1).ClickAsync();
+        await comment.FillAsync("書きかけ");
+        // Wait for the selected batch to come back, so the checks see the screen after the reload.
+        static bool IsBatch(IResponse r) => r.Url.Contains("/api/reviews/");
+        await page.RunAndWaitForResponseAsync(() => page.Locator("#reviewReload").ClickAsync(), IsBatch);
+        await Expect(rows.Nth(1)).ToHaveAttributeAsync("aria-current", "true");
+        await Expect(comment).ToHaveValueAsync("書きかけ");
+        await page.RunAndWaitForResponseAsync(() => page.Locator("[data-review-mode='']").ClickAsync(), IsBatch);
+        await Expect(rows.Nth(1)).ToHaveAttributeAsync("aria-current", "true");
+        await Expect(comment).ToHaveValueAsync("書きかけ");
+
+        // Typing in the search box never moves the selection.
+        await page.Locator("#reviewSearch").FillAsync("file-1");
+        await Expect(rows).ToHaveCountAsync(1);
+        await Expect(comment).ToHaveValueAsync("書きかけ");
+        await page.Locator("#reviewSearch").FillAsync("");
+
+        // Live has nothing; back on Mock the first item opens with an empty comment.
+        await page.Locator("[data-review-mode='live']").ClickAsync();
+        await Expect(comment).ToHaveCountAsync(0);
+        await page.Locator("[data-review-mode='mock']").ClickAsync();
+        await Expect(rows.First).ToHaveAttributeAsync("aria-current", "true");
+        await Expect(comment).ToHaveValueAsync("");
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task ConflictOnApproval_LeavesNothingSelected()
+    {
+        await using var s = await AppSession.StartAsync(fixture, withSamples: false);
+        s.AllowProblem(@"^http 409: POST \S+/api/reviews/approve$");
+        s.AllowProblem(@"^console\.error: Failed to load resource: .*status of 409");
+        var runId = await SeedAsync(s, "allow", "review");
+        var page = s.Page;
+        var rows = page.Locator("#reviewList .rev-row");
+        var detail = page.Locator("#reviewDetail");
+
+        // Turning the reviewed record into "allow" queues a second approval.
+        var batch = JsonNode.Parse(File.ReadAllText(Path.Combine(s.Root, "history", "reviews", runId + ".json")))!;
+        var itemId = batch["items"]![0]!["id"]!.GetValue<string>();
+        Assert.True((await page.APIRequest.PostAsync(s.BaseUrl + "/api/reviews/resolve", new() { DataObject = new { runId, itemId, route = "allow" } })).Ok);
+
+        await page.Locator("#reviewsNavBtn").ClickAsync();
+        await page.Locator("[data-review-mode='mock']").ClickAsync();
+        await Expect(rows).ToHaveCountAsync(2);
+        await Expect(detail.Locator("[data-act='approve']")).ToBeVisibleAsync();
+        var approvalId = await s.EvalAsync<string>("document.querySelector('#reviewList .rev-row.active').dataset.key.split(':').pop()");
+
+        // Rejected elsewhere while it is open here.
+        Assert.True((await page.APIRequest.PostAsync(s.BaseUrl + "/api/reviews/approve", new() { DataObject = new { runId, approvalId, approve = false } })).Ok);
+        await detail.Locator("[data-act='approve']").ClickAsync();
+
+        await Expect(page.Locator("#toast")).ToContainTextAsync("先に変更されていました");
+        await Expect(rows).ToHaveCountAsync(1);
+        await Expect(page.Locator("#reviewList [aria-current]")).ToHaveCountAsync(0);
+        await Expect(detail).ToContainTextAsync("項目を選ぶと");
+        await Expect(detail.Locator("[data-act='approve']")).ToHaveCountAsync(0);
+        await Expect(rows.Locator(".kit-chip")).ToHaveCountAsync(0); // the other one still waits
+        Assert.Equal(0, Count(s, "pay"));
         await s.AssertNoProblemsAsync();
     }
 
