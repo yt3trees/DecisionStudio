@@ -1781,6 +1781,13 @@ dotnet test DecisionStudio.slnx</pre>
           </div>
           <div class="card">
             <h4>STEP 2 · Preprocess &amp; AI input</h4>
+            <p>The three tabs run from left to right. Set up only what you need (a green dot means the tab is in use).</p>
+            <ul>
+              <li><strong>1 Script</strong>: load, split, calculate, or check data with code.</li>
+              <li><strong>2 LLM extraction</strong>: AI reads free-form text and pulls out the fields you define. It does not decide the route.</li>
+              <li><strong>3 Template</strong>: builds the text the Step 3 decision reads. <code>{{field}}</code> is replaced with values from the script or LLM extraction. Leave it blank to pass all fields automatically.</li>
+            </ul>
+            <p>Extracted fields appear as template suggestions even before you test the preprocess step. Fields missing from the template do not reach the decision, so they are listed below it.</p>
             <p>Run PowerShell, <code>pwsh</code>, or Python to compute deterministic checks (totals, tax, dates, duplicates, master lookups) and format the AI payload via templates. Set the script time limit with "Timeout (s)" in Step 2 (<code>preprocess.timeoutSec</code>, default 60, 5 to 3600); raise it for slow work such as listing cloud resources. Script post-actions have the same setting. Includes variable chips, <code>/</code> autocomplete, syntax highlighting, and an expanded modal editor.</p>
           </div>
           <div class="card">

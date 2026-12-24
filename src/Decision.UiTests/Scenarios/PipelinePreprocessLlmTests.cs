@@ -78,6 +78,36 @@ public sealed class PipelinePreprocessLlmTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task Template_OffersExtractedFieldsBeforeAnyRun_AndListsTheOnesLeftOut()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, Key);
+        await s.EvalAsync<object?>("(window.selectPipelineNode('step', 'preprocess'), null)");
+        await s.Page.Locator(".pre-tabs [data-pre=llm]").ClickAsync();
+        await Expect(s.Page.Locator("#pipePreLlmFields")).ToContainTextAsync("{{topic}}");
+
+        await s.Page.Locator(".pre-tabs [data-pre=template]").ClickAsync();
+        var unused = s.Page.Locator("#pipeTplUnused");
+        var template = s.Page.Locator("#pipeContextTemplate");
+        await Expect(unused).ToBeHiddenAsync();
+
+        await template.FillAsync("{{ Topic }} {{content}}");
+        await Expect(unused).ToContainTextAsync("{{summary}}");
+        await Expect(unused).Not.ToContainTextAsync("{{topic}}");
+        await s.Page.Locator("#pipeFieldChips .pipe-field-chip", new() { HasTextString = "{{summary}}" }).ClickAsync();
+        await Expect(unused).Not.ToContainTextAsync("{{summary}}");
+
+        // {{_json}} and a blank template both pass every field.
+        await template.FillAsync("{{_json}}");
+        await Expect(unused).ToBeHiddenAsync();
+        await template.FillAsync("");
+        await Expect(unused).ToBeHiddenAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task EditingTheExtraction_RejectsBadSchema_AndSavesTheSettings()
     {
         await using var s = await AppSession.StartAsync(fixture);

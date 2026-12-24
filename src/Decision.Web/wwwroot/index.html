@@ -888,10 +888,11 @@
               </button>
               <div class="pipe-acc-body">
                 <div class="mode-switch pre-tabs">
-                  <button type="button" class="mode-btn" data-pre="script" onclick="showPreTab('script')" data-i18n="pipe.srcScript">Script</button>
-                  <button type="button" class="mode-btn" data-pre="llm" onclick="showPreTab('llm')" data-i18n="pipe.extract">LLM</button>
-                  <button type="button" class="mode-btn" data-pre="template" onclick="showPreTab('template')" data-i18n="pipe.templateShort">Template</button>
+                  <button type="button" class="mode-btn" data-pre="script" onclick="showPreTab('script')"><span class="pre-tab-no">1</span><span data-i18n="pipe.srcScript">Script</span></button>
+                  <button type="button" class="mode-btn" data-pre="llm" onclick="showPreTab('llm')"><span class="pre-tab-no">2</span><span data-i18n="pipe.extract">LLM extraction</span></button>
+                  <button type="button" class="mode-btn" data-pre="template" onclick="showPreTab('template')"><span class="pre-tab-no">3</span><span data-i18n="pipe.templateShort">Template</span></button>
                 </div>
+                <p class="muted small pre-flow-hint" data-i18n="pipe.preFlowHint"></p>
                 <div class="pipe-subblock" data-pre-panel="script">
                   <div class="pipe-subblock-head">
                     <div>
@@ -985,6 +986,7 @@
                         <textarea id="pipePreLlmOutputSchema" class="code-textarea mono" rows="5" spellcheck="false" placeholder='{"type":"object","required":["category"],"additionalProperties":false,"properties":{"category":{"type":"string"}}}' oninput="syncPipelineFromForm()"></textarea>
                       </div>
                     </div>
+                    <div id="pipePreLlmFields" class="muted small pre-llm-fields hidden"></div>
                     <div id="pipePreLlmSchemaErr" class="muted small hidden" style="color:var(--danger);margin-top:4px;"></div>
                     <details class="pipe-vars-help" style="margin-top:8px;">
                       <summary data-i18n="pipe.preLlmAdvanced">Advanced (output field, system prompt, mock output, note)</summary>
@@ -1024,6 +1026,7 @@
                   <span class="muted small pipe-template-desc" data-i18n="pipe.templateDesc">Insert fields with {{field}}. Leave blank to auto-format all fields.</span>
                   <div id="pipeFieldChips" class="pipe-field-chips"></div>
                   <textarea id="pipeContextTemplate" class="code-textarea" rows="4" placeholder="" data-i18n-placeholder="pipe.templatePh" oninput="syncPipelineFromForm()"></textarea>
+                  <div id="pipeTplUnused" class="small pre-tpl-unused hidden"></div>
                   <div id="pipeTplSample" class="pipe-tpl-sample hidden"></div>
                 </div>
 

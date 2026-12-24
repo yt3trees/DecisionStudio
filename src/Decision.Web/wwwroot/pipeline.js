@@ -1605,13 +1605,57 @@ output_records = rows`
     syncPipelineFromForm();
   }
 
-  function renderDetectedFieldChips(columns) {
+  /** Record fields the Step 2 LLM extraction adds, known from its settings before any run. */
+  function preLlmFields() {
+    const llm = pState.pipeline?.preprocess?.llm;
+    if (!llm?.enabled) return [];
+    const out = Object.keys(llm.outputSchema?.properties || {});
+    const field = (llm.outputField || '').trim() || (llm.outputSchema ? '' : 'llmOutput');
+    if (field && !out.includes(field)) out.push(field);
+    return out;
+  }
+
+  /** Extracted fields the template leaves out. A blank template and {{_json}} already pass every field. */
+  function unusedPreLlmFields() {
+    const tpl = pState.pipeline?.preprocess?.contextTemplate || '';
+    if (!tpl.trim()) return [];
+    const used = new Set();
+    for (const m of tpl.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)) {
+      used.add(m[1].toLowerCase());
+      used.add(m[1].split('.')[0].toLowerCase());
+    }
+    const llm = pState.pipeline.preprocess.llm;
+    const whole = (llm?.outputField || '').trim().toLowerCase();
+    if (used.has('_json') || (whole && used.has(whole))) return [];
+    return preLlmFields().filter(f => f.toLowerCase() !== whole && !used.has(f.toLowerCase()));
+  }
+
+  function renderTemplateFieldChips() {
     const box = document.getElementById('pipeFieldChips');
     if (!box) return;
-    const cols = [...(columns || []), '_source'];
-    box.innerHTML = cols.map(c =>
-      `<button type="button" class="pipe-field-chip" onclick="insertTemplateField('${jsAttr(esc(c))}')">{{${esc(c)}}}</button>`
-    ).join('');
+    const extracted = preLlmFields();
+    const token = f => `<code>{{${esc(f)}}}</code>`;
+    const cols = [...new Set([...extracted, ...(pState.previewResult?.columns || pState.runResult?.columns || []), '_source'])];
+    box.innerHTML = cols.map(c => {
+      const fromLlm = extracted.includes(c);
+      return `<button type="button" class="pipe-field-chip${fromLlm ? ' is-upstream' : ''}"${fromLlm ? ` title="${esc(t('pipe.preLlmFieldTip'))}"` : ''} onclick="insertTemplateField('${jsAttr(esc(c))}')">{{${esc(c)}}}</button>`;
+    }).join('');
+
+    const list = document.getElementById('pipePreLlmFields');
+    if (list) {
+      list.classList.toggle('hidden', !extracted.length);
+      list.innerHTML = extracted.length ? `${esc(t('pipe.preLlmFieldsHint'))} ${extracted.map(token).join(' ')}` : '';
+    }
+    const unused = unusedPreLlmFields();
+    const note = document.getElementById('pipeTplUnused');
+    if (note) {
+      note.classList.toggle('hidden', !unused.length);
+      note.innerHTML = unused.length ? `${esc(t('pipe.tplUnusedLlm'))} ${unused.map(token).join(' ')}` : '';
+    }
+  }
+
+  function renderDetectedFieldChips() {
+    renderTemplateFieldChips();
     renderPostActionsEditor();
   }
 
@@ -1863,7 +1907,7 @@ output_records = rows`
       } else {
         showToast(t('pipe.toastPreOk', { n: res.recordCount, ms: res.durationMs }));
       }
-      renderDetectedFieldChips(res.columns || []);
+      renderDetectedFieldChips();
       renderPreviewTable();
       renderPipelineLogs(res);
       renderPipelineFlowDiagram();
@@ -1937,7 +1981,7 @@ output_records = rows`
         showToast(t('pipe.toastRunOk', { n: res.processedCount, e: res.errorCount, ms: res.durationMs }));
       }
 
-      renderDetectedFieldChips(res.columns || []);
+      renderDetectedFieldChips();
       renderPipelineResultsTable();
       renderPostResults();
       if (pState.sel?.kind === 'action') renderPostActionsEditor();
@@ -1985,7 +2029,7 @@ output_records = rows`
       if (extraKeys.size) {
         await Promise.all(Array.from(extraKeys).map(k => ensureProfileLoaded(k)));
       }
-      renderDetectedFieldChips(run.columns || []);
+      renderDetectedFieldChips();
       renderPipelineResultsTable();
       renderPostResults();
       if (pState.sel?.kind === 'action') renderPostActionsEditor();
@@ -3359,7 +3403,7 @@ output_records = rows`
       logs: [],
       durationMs: 0
     };
-    renderDetectedFieldChips(pState.previewResult.columns);
+    renderDetectedFieldChips();
     renderPreviewTable();
     switchPipelineSubTab('preview');
     showToast(t('pipe.toastUseAsInput', { n: records.length }));
@@ -6875,8 +6919,12 @@ output_records = rows`
       llm: p.preprocess?.llm?.enabled,
       template: p.preprocess?.contextTemplate?.trim()
     };
-    document.querySelectorAll('.pre-tabs button').forEach(btn =>
-      btn.classList.toggle('configured', !!enabled[btn.dataset.pre]));
+    document.querySelectorAll('.pre-tabs button').forEach(btn => {
+      const on = !!enabled[btn.dataset.pre];
+      btn.classList.toggle('configured', on);
+      btn.title = t(on ? 'pipe.preTabOn' : 'pipe.preTabOff');
+    });
+    renderTemplateFieldChips();
     renderStepNoteFields();
     // Keep the trunk centred until the user scrolls the canvas themselves (profiles load later and widen it).
     if (pState.centerPending) {
