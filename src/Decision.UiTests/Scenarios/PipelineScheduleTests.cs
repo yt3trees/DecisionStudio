@@ -38,13 +38,24 @@ public sealed class PipelineScheduleTests(BrowserFixture fixture)
     private static Task<string> T(AppSession s, string key, string paramsJson = "{}") =>
         s.EvalAsync<string>($"t('{key}', {paramsJson})");
 
-    /// <summary>Answers /api/windows-task like a task scheduler that starts empty, and records every request.</summary>
+    /// <summary>
+    /// Answers /api/windows-task like a task scheduler that starts empty, and records every request. A request
+    /// the real endpoint would refuse for its headers fails here too, instead of getting an answer it never would.
+    /// </summary>
     private static async Task<List<JsonNode>> FakeWindowsTasksAsync(AppSession s)
     {
         var requests = new List<JsonNode>();
         var registered = false;
         await s.Page.RouteAsync("**/api/windows-task", async route =>
         {
+            var headers = route.Request.Headers;
+            var isJson = headers.GetValueOrDefault("content-type")?.Split(';')[0].Trim() == "application/json";
+            if (!isJson || headers.GetValueOrDefault("x-decision-studio") != "schedule")
+            {
+                await route.FulfillAsync(new() { Status = isJson ? 403 : 415 });
+                return;
+            }
+
             var body = JsonNode.Parse(route.Request.PostData ?? "{}")!;
             lock (requests) requests.Add(body);
             var op = body["operation"]?.GetValue<string>() ?? "status";

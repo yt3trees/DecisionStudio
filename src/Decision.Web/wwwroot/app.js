@@ -430,8 +430,9 @@ const PROFILE_TEMPLATES = [
 
 async function api(url, options = {}) {
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options
+    ...options,
+    // After ...options: a caller's own headers add to the default instead of replacing it.
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
   });
   const text = await res.text();
   let data = null;
