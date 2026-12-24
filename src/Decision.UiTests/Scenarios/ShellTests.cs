@@ -96,6 +96,36 @@ public sealed class ShellTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task HeaderMenus_AreNotCutOff_WhenTheChatPushesTheirButtonsLeft()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await s.Page.Locator("#profileWorkspace [data-chat-toggle]").ClickAsync();
+        await AssertMenuVisibleAsync("#profileWorkspace");
+
+        await s.Page.Locator("#viewTabPipeline").ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => window.kitPipeline?.state?.initialized");
+        await s.Page.Locator("#pipelineTree .tree-item:has(.tree-label[title$=\"Sample/invoice-risk-batch\"])").First.ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => window.kitPipeline.state.currentKey === 'Sample/invoice-risk-batch'");
+        await AssertMenuVisibleAsync("#pipelineWorkspace");
+        await s.AssertNoProblemsAsync();
+
+        async Task AssertMenuVisibleAsync(string workspace)
+        {
+            var menu = s.Page.Locator($"{workspace} .page-actions details.split-menu");
+            await menu.Locator("summary").ClickAsync();
+            await s.Page.WaitForTimeoutAsync(200);
+            Assert.True(await menu.Locator(".split-pop").EvaluateAsync<bool>("""
+                pop => {
+                  const r = pop.getBoundingClientRect(), w = pop.closest('.workspace').getBoundingClientRect();
+                  return r.width > 0 && r.left >= w.left && r.right <= w.right;
+                }
+                """), $"the menu in {workspace} is cut off");
+            await s.Page.Keyboard.PressAsync("Escape");
+        }
+    }
+
+    [UiFact]
     public async Task GuidedTour_WalksEveryStep_AndPutsTheScreenBack()
     {
         await using var s = await AppSession.StartAsync(fixture);

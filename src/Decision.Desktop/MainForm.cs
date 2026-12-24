@@ -24,6 +24,7 @@ internal sealed partial class MainForm : Form
     private readonly WindowPlacement? _savedState;
     private WebApplication? _webApp;
     private string? _baseUrl;
+    private bool _confirmingClose, _closeConfirmed;
 
 
     public MainForm(string[] args)
@@ -177,7 +178,7 @@ internal sealed partial class MainForm : Form
 
     protected override async void OnFormClosing(FormClosingEventArgs e)
     {
-        if (ShouldDeferClose(e)) return;
+        if (ShouldDeferClose(e) || ShouldConfirmClose(e)) return;
         _updateTimer?.Dispose();
         _updateLifetime.Cancel();
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
@@ -200,6 +201,42 @@ internal sealed partial class MainForm : Form
         {
             // Shutting down; nothing more to do.
         }
+    }
+
+    // WebView2 does not raise beforeunload when its window closes, so unsaved edits are checked here.
+    private bool ShouldConfirmClose(FormClosingEventArgs e)
+    {
+        if (_closeConfirmed || _closingForUpdate || e.CloseReason != CloseReason.UserClosing || _webView.CoreWebView2 is null) return false;
+        e.Cancel = true;
+        if (!_confirmingClose) _ = ConfirmCloseAsync();
+        return true;
+    }
+
+    private async Task ConfirmCloseAsync()
+    {
+        _confirmingClose = true;
+        try
+        {
+            var dirty = _webView.CoreWebView2.ExecuteScriptAsync("state.dirty || window.decisionPipelineUpdateState().dirty");
+            // A page that does not answer must not keep the window open.
+            if (await Task.WhenAny(dirty, Task.Delay(TimeSpan.FromSeconds(3))) == dirty && await dirty == "true" &&
+                MessageBox.Show(this, Strings.UnsavedOnClose, AppTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // The page is gone, and its edits with it.
+        }
+        finally
+        {
+            _confirmingClose = false;
+        }
+
+        _closeConfirmed = true;
+        Close();
     }
 
     private void RestoreWindowPlacement()

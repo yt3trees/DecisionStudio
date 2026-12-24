@@ -19,6 +19,9 @@ internal static class Strings
         $"Showing in your browser: {url}\nClosing this window exits the app.",
         $"ブラウザーで表示中: {url}\nこのウィンドウを閉じるとアプリが終了します。");
     public static string WebViewInitFailed => L("Failed to initialize WebView2.", "WebView2 の初期化に失敗しました。");
+    public static string UnsavedOnClose => L(
+        "You have unsaved changes.\n\nClose without saving them?",
+        "保存していない変更があります。\n\n保存せずに終了しますか?");
     public static string AboutVersion(string version) => L($"Version {version}", $"バージョン {version}");
 
     public static string MenuFile => L("&File", "ファイル(&F)");

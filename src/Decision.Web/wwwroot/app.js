@@ -1013,6 +1013,15 @@ async function resetProfilesDirToDefault() {
 }
 
 function setupPopoverMenus() {
+  // These menus are right-aligned to their button. When the header wraps, the button moves left and the menu would be cut off.
+  document.addEventListener('toggle', e => {
+    if (!e.target.matches?.('details.split-menu')) return;
+    const pop = e.target.querySelector('.split-pop');
+    pop.style.right = '';
+    if (!e.target.open) return;
+    const hidden = e.target.closest('.workspace').getBoundingClientRect().left + 8 - pop.getBoundingClientRect().left;
+    if (hidden > 0) pop.style.right = `${-hidden}px`;
+  }, true);
   document.addEventListener('click', e => {
     document.querySelectorAll('details.split-menu[open], details.settings-menu[open], details.meta-menu[open]').forEach(menu => {
       const insidePop = menu.contains(e.target);
@@ -1928,7 +1937,7 @@ async function selectProfile(key, opts = {}) {
     if (state.view === 'profile' && state.profileMode === 'history') mountHistory('profile');
     if (!opts.keepView) showView('profile');
     if (state.view === 'profile') syncHash(Boolean(opts.keepView));
-    await runCurrentTests(true);
+    await autoRunTests();
     return true;
   } catch (e) {
     showToast(t('toast.profileLoadError', { msg: e.message }), true);
@@ -2092,6 +2101,22 @@ function renderGateImpact() {
     + (first >= 0 ? ` · ${cases[first].id}　${routeLabel(results[first].savedRoute, routes)} → ${routeLabel(results[first].actualRoute, routes)}` : '')
     + (total && total < cases.length ? ' · ' + t('impact.skipped', { n: cases.length - total }) : '');
   document.getElementById('gateImpactRows').innerHTML = rows.join('');
+}
+
+/* Follow-up run after opening or changing a profile. Live costs quota, so there it waits for "Run tests". */
+async function autoRunTests() {
+  if (state.mode !== 'live') return runCurrentTests(true);
+  // A run still in flight belongs to the previous definition, and old results would sit next to the wrong cases.
+  state.suiteSeq++;
+  if (!state.lastSuiteResult && !state.lastExecution) return;
+  state.lastSuiteResult = null;
+  state.lastExecution = null;
+  state.suiteInputs = [];
+  renderSuiteBadges();
+  renderQuickTestButtons();
+  renderTestCasesTable();
+  renderFlowDiagram();
+  renderExecutionSummary();
 }
 
 async function runCurrentTests(silent = false) {
@@ -5213,7 +5238,7 @@ function applyProfileJsonEditor() {
     renderProfileHeader();
     renderTestCasesTable();
     renderFlowDiagram();
-    runCurrentTests(true);
+    autoRunTests();
     showToast(t('toast.jsonApplied'));
   }, {
     html: `<div class="json-diff-intro">${esc(t('json.diffIntro'))}</div><div class="json-diff">${diffHtml}</div>`,
@@ -5244,7 +5269,12 @@ async function saveCurrentProfile() {
     markDirty(false);
     renderTree();
     renderProfileHeader();
-    await runCurrentTests(true);
+    if (state.mode !== 'live') await runCurrentTests(true);
+    else {
+      // The Live results on screen are for what was just saved: keep them instead of paying for them again.
+      renderTestCasesTable();
+      scheduleGatePreview();
+    }
     showToast(t('toast.saved', { key: state.doc.profileKey }));
     return true;
   } catch (e) {

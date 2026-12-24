@@ -154,6 +154,43 @@ public sealed class ModeSwitchTests(BrowserFixture fixture)
         await s.AssertNoProblemsAsync();
     }
 
+    [UiFact]
+    public async Task InLive_OpeningChangingAndSavingAProfile_RunsNoTests()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var page = s.Page;
+        AllowLiveModelList(s);
+        await s.OpenAsync();
+        await s.SelectProfileAsync("Sample/finance/invoice-risk-check-ja");
+        await page.Locator("#modeLiveBtn").ClickAsync();
+        await page.ConfirmAsync();
+        await WaitForProblemAsync(s, LiveModelList);
+
+        // Another profile opens without results; the Mock ones of the first profile must not follow it.
+        await s.EvalAsync<bool>($"selectProfile('{ProfileKey}')");
+        Assert.Equal(ProfileKey, await s.EvalAsync<string>("state.doc.profileKey"));
+        Assert.True(await s.EvalAsync<bool>("state.lastSuiteResult === null && state.lastExecution === null"));
+
+        // Saving keeps the results on screen: they are for the definition that was just saved.
+        await s.EvalAsync<object?>("""
+            (state.lastSuiteResult = window.__suite = { mode: 'live', passed: 1, warned: 0, failed: 0, errors: 0, cases: [] },
+             state.doc.profile.description = 'saved in Live', markDirty(), null)
+            """);
+        Assert.True(await s.EvalAsync<bool>("saveCurrentProfile()"));
+        Assert.True(await s.EvalAsync<bool>("state.lastSuiteResult === window.__suite && !state.dirty"));
+
+        // Applying a proposal with other test cases drops them: they would sit next to the wrong cases.
+        await s.EvalAsync<object?>("""
+            (applyChatProposal({ profileKey: state.doc.profileKey, profile: state.doc.profile, toolId: 'x' },
+             { ...state.doc.testSuite, cases: state.doc.testSuite.cases.slice(1) }, false), null)
+            """);
+        Assert.True(await s.EvalAsync<bool>("state.lastSuiteResult === null"));
+
+        await RoundTripAsync(s);
+        Assert.DoesNotContain(s.Problems, p => p.StartsWith(LiveRun, StringComparison.Ordinal));
+        await s.AssertNoProblemsAsync();
+    }
+
     /// <summary>The model suggestions load after any switch to Live; the guard aborts that request.</summary>
     private static void AllowLiveModelList(AppSession s)
     {

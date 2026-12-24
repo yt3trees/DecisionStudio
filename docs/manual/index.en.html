@@ -948,7 +948,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <ul>
               <li>"Unsaved": shown when there are unsaved changes. Selecting another profile in this state asks "Save and switch / Discard and switch / Cancel".</li>
               <li>"Integration": copy the file name and MCP call name, or jump to pipelines that reference this profile.</li>
-              <li>"Mock | Live": switch execution mode (Ctrl+M). Switching to Live asks for confirmation. Switching alone does not run tests. On the profile screen, the dialog also offers to switch and run this profile's tests.</li>
+              <li>"Mock | Live": switch execution mode (Ctrl+M). Switching to Live asks for confirmation. Switching alone does not run tests. On the profile screen, the dialog also offers to switch and run this profile's tests. While in Live, opening or saving a profile, or applying a JSON or AI chat change, does not run the tests by itself (in Mock it does). Press "Run tests".</li>
               <li>"Run tests" (Ctrl+Shift+Enter): a split button that runs this profile's unit tests by default. Use the <code>▾</code> menu to run "Failed cases only" or "All profiles".</li>
               <li>"Save" (Ctrl+S): writes the JSON file; MCP and the CLI pick it up immediately. Click the <code>AI</code> button (Ctrl+J) at the far right to toggle the in-app AI chat.</li>
             </ul>
@@ -2231,7 +2231,7 @@ foreach ($item in $data) { $item }</code></pre>
         <details class="faq">
           <summary>Q. I might open another profile without saving</summary>
           <div class="faq-body">
-            When there are unsaved changes, selecting another profile asks "Save and switch / Discard and switch / Cancel". Closing or reloading the browser tab with unsaved profile or pipeline changes also shows a warning.
+            When there are unsaved changes, selecting another profile asks "Save and switch / Discard and switch / Cancel". Closing or reloading the browser tab, or closing the desktop window, with unsaved profile or pipeline changes also shows a warning.
           </div>
         </details>
 

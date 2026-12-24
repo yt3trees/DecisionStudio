@@ -88,9 +88,9 @@ public sealed class ContrastTests(BrowserFixture fixture)
 
     private static async Task AssertReadableAsync(IPage page, string where)
     {
-        // Fading-in elements would be measured half transparent.
+        // Fading-in elements would be measured half transparent. Scroll-driven animations always count as running.
         await page.WaitForFunctionAsync(
-            "() => document.getAnimations().every(a => a.playState !== 'running' || a.effect.getComputedTiming().endTime === Infinity)");
+            "() => document.getAnimations().every(a => a.timeline !== document.timeline || a.playState !== 'running' || a.effect.getComputedTiming().endTime === Infinity)");
         var problems = await page.EvaluateAsync<string[]>(Scan);
         Assert.True(problems.Length == 0, $"{where}:\n{string.Join("\n", problems)}");
     }

@@ -1048,7 +1048,7 @@ function applyChatProposal(p, suite, isNewDoc, partial = false) {
   renderFlowDiagram();
   renderExecutionSummary();
   window.onPipelineProfileContextChanged?.();
-  if (!partial) runCurrentTests(true);
+  if (!partial) autoRunTests();
   if (!partial) chat.appliedProposals.add(p.toolId);
   renderChatMessages();
   renderChatContext();
