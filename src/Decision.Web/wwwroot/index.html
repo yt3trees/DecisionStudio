@@ -18,6 +18,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/styles.css?v=grips2" />
+  <link rel="stylesheet" href="/pipeline-flow-lr.css?v=1" />
   <link rel="stylesheet" href="/chat.css?v=grips1" />
   <link rel="stylesheet" href="/kit.css?v=uistacks7" />
   <link rel="stylesheet" href="/reviews.css?v=1" />
@@ -704,6 +705,11 @@
                 <div id="pipeCanvas" class="pipe-canvas"></div>
               </div>
               <div class="pipe-zoom-bar" role="toolbar" data-i18n-aria-label="pipe.cvZoomBar" aria-label="Zoom">
+                <span id="pipeFlowDir" class="pipe-flow-dir" role="group" data-i18n-aria-label="pipe.flowDir" aria-label="Flow direction">
+                  <button type="button" class="pipe-zoom-btn active" data-flow-dir="tb" aria-pressed="true" onclick="setPipelineFlowDir('tb')" data-i18n="pipe.flowDirTb" data-i18n-title="pipe.flowDirTbTitle" title="Top to bottom">Down</button>
+                  <button type="button" class="pipe-zoom-btn" data-flow-dir="lr" aria-pressed="false" onclick="setPipelineFlowDir('lr')" data-i18n="pipe.flowDirLr" data-i18n-title="pipe.flowDirLrTitle" title="Left to right">Right</button>
+                </span>
+                <span class="pipe-zoom-sep"></span>
                 <button type="button" class="pipe-zoom-btn" onclick="zoomPipelineCanvas(-1)" data-i18n-title="pipe.cvZoomOut" title="Zoom out">−</button>
                 <button type="button" id="pipeZoomLabel" class="pipe-zoom-btn pipe-zoom-label" onclick="resetPipelineZoom()" data-i18n-title="pipe.cvZoomReset" title="Reset to 100%">100%</button>
                 <button type="button" class="pipe-zoom-btn" onclick="zoomPipelineCanvas(1)" data-i18n-title="pipe.cvZoomIn" title="Zoom in">+</button>
@@ -2108,7 +2114,7 @@
   <script src="/app.js?v=reviews1"></script>
   <script src="/code-format.js?v=fmt2"></script>
   <script src="/connector-form.js?v=1"></script>
-  <script src="/pipeline.js?v=reviews1"></script>
+  <script src="/pipeline.js?v=flowdir1"></script>
   <script src="/kit.js?v=reviews1"></script>
   <script src="/chat-review.js?v=panels2"></script>
   <script src="/chat.js?v=reviews1"></script>

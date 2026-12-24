@@ -167,6 +167,7 @@ output_records = rows`
     newDraftFolder: '',
     runScope: localStorage.getItem('ds.pipeRunScope') || 'post',
     view: localStorage.getItem('ds.pipeView') === 'outline' ? 'outline' : 'canvas',
+    flowDir: localStorage.getItem('ds.pipeFlowDir') === 'lr' ? 'lr' : 'tb',
     sel: { kind: 'step', step: 'decision' },
     canvasRoot: '',
     canvasOpen: new Set(),
@@ -6609,7 +6610,7 @@ output_records = rows`
         ${actions.map(({ act, path }) => actionNodeHtml(act, path, ctx)).join('')}
         <div class="pc-col-foot">
           ${wireHtml('', 'is-ghost')}
-          <button type="button" class="pc-add" onclick="addPipelinePostActionForRoute('${addTrigger}', '${jsAttr(esc(addRouteId))}', '${pp}', 'script')">${esc(t('pipe.cvAdd'))}</button>
+          <button type="button" class="pc-add" title="${esc(t('pipe.cvAdd'))}" onclick="addPipelinePostActionForRoute('${addTrigger}', '${jsAttr(esc(addRouteId))}', '${pp}', 'script')">${esc(t('pipe.cvAdd'))}</button>
         </div>
       </div>`;
   }
@@ -6957,9 +6958,18 @@ output_records = rows`
       const trunk = host.querySelector('.pc-trunk');
       if (scroll && trunk) {
         scroll.scrollTop = 0;
+        if (isFlowLr()) {
+          // Left to right: fit the width only (never below 70%), so extra branches scroll down instead of shrinking.
+          const natW = measureCanvas(host).w;
+          pState.zoom = Math.max(0.7, Math.min(1, Math.floor((scroll.clientWidth - 16) / natW * 100) / 100));
+          host.style.zoom = String(pState.zoom);
+          updateZoomLabel();
+          scroll.scrollLeft = 0;
+        }
         const tr = trunk.getBoundingClientRect();
         const sr = scroll.getBoundingClientRect();
-        scroll.scrollLeft += (tr.left + tr.width / 2) - (sr.left + scroll.clientWidth / 2);
+        if (isFlowLr()) scroll.scrollTop += (tr.top + tr.height / 2) - (sr.top + scroll.clientHeight / 2);
+        else scroll.scrollLeft += (tr.left + tr.width / 2) - (sr.left + scroll.clientWidth / 2);
       }
     }
     renderCanvasCrumbs();
@@ -7147,22 +7157,48 @@ output_records = rows`
     setPipelineZoom(1);
   }
 
+  function measureCanvas(host) {
+    host.style.zoom = '1';
+    host.style.minWidth = '0';
+    host.style.minHeight = '0';
+    const size = { w: host.scrollWidth, h: host.scrollHeight };
+    host.style.minWidth = '';
+    host.style.minHeight = '';
+    return size;
+  }
+
+  /** The list view keeps its own layout, so the direction only applies to the diagram. */
+  function isFlowLr() {
+    return pState.flowDir === 'lr' && !document.querySelector('#pipeStudio.is-list:not(.is-fullscreen)');
+  }
+
+  function markFlowDir() {
+    document.getElementById('pipeStudio').classList.toggle('is-flow-lr', pState.flowDir === 'lr');
+    markChoice('#pipeFlowDir button', 'flowDir', pState.flowDir);
+  }
+
+  function setPipelineFlowDir(dir) {
+    pState.flowDir = dir === 'lr' ? 'lr' : 'tb';
+    localStorage.setItem('ds.pipeFlowDir', pState.flowDir);
+    pState.zoom = 1;
+    pState.centerPending = true;
+    markFlowDir();
+    updateZoomLabel();
+    renderPipelineCanvas();
+  }
+
   function fitPipelineCanvas() {
     const scroll = document.getElementById('pipeCanvasScroll');
     const host = document.getElementById('pipeCanvas');
     if (!scroll || !host) return;
     // Measure the content itself at 100%: the canvas stretches to the viewport (min-width: 100%),
     // so measuring it while zoomed out would shrink the result a little more on every click.
-    host.style.zoom = '1';
-    host.style.minWidth = '0';
-    const natW = host.scrollWidth;
-    const natH = host.scrollHeight;
-    host.style.minWidth = '';
+    const { w: natW, h: natH } = measureCanvas(host);
     const z = Math.min(1, (scroll.clientWidth - 16) / natW, (scroll.clientHeight - 16) / natH);
     pState.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.floor(z * 100) / 100));
     host.style.zoom = String(pState.zoom);
-    scroll.scrollTop = 0;
-    scroll.scrollLeft = Math.max(0, (scroll.scrollWidth - scroll.clientWidth) / 2);
+    scroll.scrollTop = isFlowLr() ? Math.max(0, (scroll.scrollHeight - scroll.clientHeight) / 2) : 0;
+    scroll.scrollLeft = isFlowLr() ? 0 : Math.max(0, (scroll.scrollWidth - scroll.clientWidth) / 2);
     pState.centerPending = false;
     updateZoomLabel();
     requestAnimationFrame(updatePipelineMinimap);
@@ -7514,6 +7550,7 @@ output_records = rows`
     const studio = document.getElementById('pipeStudio');
     studio.dataset.view = pState.view;
     studio.classList.toggle('is-list', mode === 'list');
+    markFlowDir();
     if (pState.view === 'canvas') pState.centerPending = true;
     markChoice('.pipe-view-switch .mode-btn', 'view', mode);
     applyOpenStepsToDom();
@@ -11758,6 +11795,7 @@ output_records = rows`
     focusPipelineIssue,
     openPipelineDetails, showPreTab, showLlmField, togglePipelineFocus,
     setPipelineView,
+    setPipelineFlowDir,
     togglePipelineDrawer, toggleResultsSize,
     chooseTplSuggest,
     showPipelineTrailOnCanvas,

@@ -1,0 +1,55 @@
+/* Trial: the pipeline flow drawn left to right. Same markup as the top-down flow; only the axes change.
+   To drop the trial, remove this file, setPipelineFlowDir in pipeline.js and #pipeFlowDir in index.html. */
+.pipe-flow-dir { display: inline-flex; gap: 2px; }
+.pipe-flow-dir .pipe-zoom-btn { font-size: 12px; padding: 0 9px; }
+.pipe-flow-dir .pipe-zoom-btn.active { background: var(--accent-subtle); color: var(--accent-fg); font-weight: 600; }
+
+.pipe-studio.is-flow-lr:is(:not(.is-list), .is-fullscreen) {
+  & .pipe-canvas, & .pipe-minimap-inner { flex-direction: row; min-height: 100%; padding: 24px 16px 64px; }
+  & .pc-trunk { flex-direction: row; flex-shrink: 0; }
+  & .pc-trunk .pc-node { width: 148px; }
+
+  & .pc-wire { width: 24px; height: 2px; margin: 0; }
+  & .pc-wire:has(.pc-wire-label) { width: 64px; }
+  & .pc-wire-label { left: 50%; transform: translate(-50%, -50%); }
+  & .pc-wire.is-ghost { width: 14px; height: 0; border-left: 0; border-top: 2px dashed var(--border-muted); }
+  & .pc-wire.is-fan-in { width: 18px; }
+
+  /* The title and the "add" button leave the flow, so the fan stays centred on the wire that enters it. */
+  & .pc-fan-wrap { position: relative; align-items: flex-start; flex-shrink: 0; }
+  & .pc-fan-wrap:has(> .pc-fan-title), & .pc-fan-wrap:has(> .pc-add-complete) { padding: 30px 0; }
+  & .pc-fan-title { position: absolute; top: 2px; left: 0; margin: 0; white-space: nowrap; }
+  & .pc-fan-wrap > .pc-add-complete { position: absolute; bottom: 0; left: 16px; margin: 0; white-space: nowrap; }
+
+  & .pc-fan { flex-direction: column; align-items: flex-start; gap: 14px; }
+  & .pc-col { flex-direction: row; min-width: 0; padding: 0 0 0 20px; }
+  & .pc-col::before { left: 0; right: auto; top: -7px; bottom: -7px; border-top: 0; border-left: 2px solid var(--border-strong); }
+  & .pc-col:first-child::before { left: 0; top: 50%; }
+  & .pc-col:last-child::before { right: auto; bottom: 50%; }
+  & .pc-col::after { left: 0; top: 50%; width: 20px; height: 0; border-left: 0; border-top: 2px solid var(--lane); transform: translateY(-1px); }
+
+  /* Route labels differ in length; the line fills the rest so the next nodes line up. */
+  & .pc-col-head { min-width: 172px; justify-content: flex-start; align-items: center; flex-shrink: 0; }
+  & .pc-col-head::after { content: ''; flex: 1; height: 2px; background: var(--lane); }
+  & .pc-branch-col > .pc-col-head { width: 226px; }
+  & .pc-branch-cond-pill { max-width: 100%; box-sizing: border-box; }
+  & .pc-branch-cond-expr { max-width: 100%; }
+  & .pc-route, & .pc-route .badge { white-space: nowrap; }
+  & .pc-col-foot { flex-direction: row; }
+  & .pc-col-foot .pc-add { width: 30px; height: 28px; padding: 0; font-size: 0; }
+  & .pc-col-foot .pc-add::before { content: '+'; font-size: 15px; }
+  & .pc-col-chips { min-width: 0; }
+  & .pc-chips { margin: 0; }
+
+  & .pc-act-wrap { flex-direction: row; }
+  & .pc-act-wrap > .pc-node { flex-shrink: 0; width: 204px; }
+  & .pc-branch-bar { flex-direction: column; margin: 0 6px; white-space: nowrap; }
+  & .pc-note { margin: 0 0 0 8px; width: 160px; text-align: left; }
+  & .pc-sub { flex-direction: row; padding: 6px 12px 6px 0; }
+  & .pc-sub::before { width: 14px; height: 2px; margin: 0; flex-shrink: 0; }
+
+  & .pc-node.pc-branch-node { width: 200px; flex-shrink: 0; }
+  & .pc-branch-sub { margin: 0; padding: 8px 10px; }
+  & .pc-branch-add-box { flex-direction: row; }
+  & .pc-global-complete-wrap { align-items: flex-start; }
+}
