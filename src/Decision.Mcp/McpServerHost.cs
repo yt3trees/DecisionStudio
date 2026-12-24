@@ -685,6 +685,12 @@ public sealed class McpServerHost
             },
             new JsonObject
             {
+                ["name"] = "list_connectors",
+                ["description"] = "Lists the connectors a pipeline can use as its input (input.sourceType 'connector') or as a post-action (actionType 'connector'), with their settings. Built in: excel, teams, slack; custom ones live in connectors/<id>/. Read-only.",
+                ["inputSchema"] = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() }
+            },
+            new JsonObject
+            {
                 ["name"] = "list_pending_reviews",
                 ["description"] = "Lists what waits for a person in the review inbox: records whose route asks for a human, and post-actions waiting for approval. Give runId and id for one item's input and answers. Read-only: only a person can decide, on the Reviews (確認待ち) screen.",
                 ["inputSchema"] = new JsonObject
@@ -817,7 +823,7 @@ public sealed class McpServerHost
             "save_decision_pipeline" => HandleSavePipeline(id, args),
             "run_decision_pipeline" => await HandleRunPipelineAsync(id, args, cancellationToken),
             "list_pipeline_runs" => HandleListPipelineRuns(id, args),
-            "list_pending_reviews" or "list_definition_versions" or "get_definition_version" => HandleReadInbox(id, toolName, args),
+            "list_connectors" or "list_pending_reviews" or "list_definition_versions" or "get_definition_version" => HandleReadInbox(id, toolName, args),
             "check_script_dependencies" => await HandleCheckScriptDependenciesAsync(id, args, cancellationToken),
             "preview_pipeline_export" => HandlePreviewPipelineExport(id, args),
             // Writes to disk: never reachable from the in-app chat (also blocked by the ChatTools check above).
@@ -1251,6 +1257,7 @@ public sealed class McpServerHost
             }
 
             var envErrors = PipelineEnvHelper.Validate(pipeline.Env, rejectSecretValue: true);
+            if (_pipelineService.FindInlineConnectorSecret(pipeline) is { } secretError) envErrors.Add(secretError);
             if (envErrors.Count > 0)
             {
                 return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = string.Join(" ", envErrors) }, JsonOptions), isError: true);

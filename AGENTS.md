@@ -24,6 +24,7 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 - `run_decision_tests`: 単体テストスイートの実行 (PASS / WARN / FAIL)
 - `run_decision_folder`: ローカルフォルダ配下のファイルを条件フィルタ付きで一括ループ判定 (`dryRun` 対応)
 - `ask_decision_adhoc`: 未登録の臨時設問を直接実行
+- `list_connectors`: コネクタの一覧と設定項目を取得
 - `list_pending_reviews`: 確認待ち (人の判断待ち) の一覧と内容を取得。読み取り専用
 - `list_definition_versions` / `get_definition_version`: プロファイル・パイプラインの過去の版を取得
 
@@ -326,6 +327,21 @@ STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定
 }
 ```
 
+### コネクタ (`input.connector` / `actionType: "connector"`)
+
+コネクタは設定フォームを持つ入力・出力の部品です。入力は `input.sourceType: "connector"` と `input.connector: { "id", "settings" }` (GUI では STEP 1 の「コネクタ」タブ)、出力は後続処理の `actionType: "connector"` と `connector: { "id", "settings" }` です。
+
+- 組み込みは `excel` (入力・出力)、`teams` (出力、Workflows の Webhook)、`slack` (出力、Incoming Webhook)。Outlook・SQL Server・GitHub・Jira は未対応
+- 設定名は `list_connectors` で確認する。`excel` は `path` / `sheet` / `headerRow`、出力はさらに `keyColumn` / `keyField` / `columns` / `outputPath` / `overwriteSource`。`teams` / `slack` は `webhookUrl` / `title` / `message` / `item` / `maxItems`
+- `excel` 入力: 1 行 1 レコード。`_row` / `_rowHash` / `source` が付く。数値は数値のまま、日付は `yyyy-MM-dd`。Mock でも実際にファイルを読む。前処理スクリプトは行を `$InputRecords` / `InputRecords` で受け取る
+- `excel` 出力: 対象レコード全体で 1 回。`columns` は 1 行 1 つの「列名 = テンプレート」。`keyColumn` で照合し、空なら `_row` (読み込み後に行が変わっていないこと)。既定は元の隣に新しいファイル。`outputPath` は実行のたびに元から作り直すので、同じ `outputPath` をルートごとに置かず `trigger: "complete"` の 1 ステップにする。`overwriteSource` は元を書き換えて `.bak` を残す。数式セルは上書きしない。一致しない行はログに出る
+- `teams` / `slack`: batch は 1 通 (`{{_count}}` とレコードごとの行を `maxItems` まで)、per-item は `maxItems` までレコードごとに 1 通。per-item が途中で失敗して再実行すると、送信済みの分も再送される
+- `webhookUrl` には URL ではなく、「⚙ 環境変数」に秘密として登録した変数の名前を書く
+- `requireConfirmation` は既定で true で、確認待ちで止まる。定期実行の `allowAutoScripts` はコネクタに効かない。通知など 1 ステップだけ false にすると定期実行でも確認なしで動く。Mock は書き込みも送信もせず、内容を表示するだけ
+- 自作コネクタ: `pipelines/` の隣の `connectors/<id>/` に `connector.json` とスクリプトを置く。フォルダ名 = id (英小文字・数字・ハイフン)。`engine` は `powershell` / `pwsh` / `python`、設定の型は `text` / `multiline` / `number` / `boolean` / `select` / `secret`。スクリプトは `CONNECTOR_SETTINGS` (JSON、シークレット解決と既定値の反映済み)、`CONNECTOR_KIND` (`input` / `output`)、`CONNECTOR_DIR` を読む。入力は前処理と同じくオブジェクトを出力し、出力は後続スクリプトと同じく `$Records` / `Records` を受け取る。`mockRecords` は Mock の入力レコード。入力スクリプトは Live で確認なしに実行される
+- AI チャット: `list_connectors` で調べ、コネクタのステップ追加や自作コネクタの作成を依頼できる (`connectors/` 配下のファイルは差分で提案される)
+- 例: `samples/connectors/local-json/`
+
 ## パイプラインをポータブル版で配布する
 
 アプリをインストールしたくない人にパイプラインを渡すときは、1 つのパイプラインと必要なものだけを書き出します。受け取る人は zip を展開し、`input/` にファイルを置いて `run.cmd` を実行するだけで使えます (結果は `output/` に `.xlsx` と `.json`)。受け取る人は Claude Code または GitHub Copilot を使える前提です。
@@ -334,6 +350,7 @@ STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定
 - 事前確認: 読み取り専用の MCP ツール `preview_pipeline_export` で、同梱されるプロファイルと警告を書き出す前に確認する。AI チャットでは、これで内容を説明し問題点を指摘してから書き出す
 - モード: 「実行ファイルも同梱」 (`Decision.Cli.exe` と GitHub Copilot ランタイムを含む。約 430 MB。`publish.cmd` で発行した版が必要) と「定義だけ」 (数 KB。受け取る人がアプリまたは `Decision.Cli.exe` を用意する)
 - 含まれるもの: パイプライン、参照するすべてのプロファイル (`profileKey`、`branches[].profileKey`、連鎖する `profile` 後続処理、入れ子の後続処理)、その `.tests.json`、エージェントの作業フォルダ。`scriptFile` は中身が埋め込まれ、`input.folderPath` は `input` に書き換わる
+- コネクタ: 自作コネクタは同梱し、Excel のパスは `input/` と `output/` に書き換える。シークレットの値は含まれない
 - 含まれないもの: アプリ設定 (API キー)、実行履歴、パイプラインの実行履歴、チャットログ
 
 ```

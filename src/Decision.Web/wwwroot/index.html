@@ -756,6 +756,7 @@
                     <button type="button" class="pipe-src-btn active" data-src="folder" onclick="setPipelineSourceType('folder')" data-i18n="pipe.srcFolder">Folder</button>
                     <button type="button" class="pipe-src-btn" data-src="files" onclick="setPipelineSourceType('files')" data-i18n="pipe.srcFiles">Files</button>
                     <button type="button" class="pipe-src-btn" data-src="script" onclick="setPipelineSourceType('script')" data-i18n="pipe.srcScript">Script</button>
+                    <button type="button" class="pipe-src-btn" data-src="connector" onclick="setPipelineSourceType('connector')" data-i18n="pipe.srcConnector">Connector</button>
                     <button type="button" class="pipe-src-btn" data-src="previous-run" onclick="setPipelineSourceType('previous-run')" data-i18n="pipe.srcPrev">Previous result</button>
                   </div>
                 </div>
@@ -852,6 +853,11 @@
                 <!-- Script-only Source -->
                 <div id="pipeSrcPanel-script" class="pipe-src-panel hidden">
                   <p class="step-hint" style="margin:0;" data-i18n="pipe.scriptSourceHint">Records are generated directly by the Step 2 script (e.g. querying a database, Excel files, or API).</p>
+                </div>
+
+                <!-- Connector Source -->
+                <div id="pipeSrcPanel-connector" class="pipe-src-panel hidden">
+                  <div id="pipeConnectorForm"></div>
                 </div>
 
                 <!-- Previous Run Source -->

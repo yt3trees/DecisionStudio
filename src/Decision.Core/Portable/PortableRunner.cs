@@ -193,6 +193,11 @@ public sealed class PortableRunner : IAsyncDisposable
         var isScript = string.Equals((input.SourceType ?? string.Empty).Trim(), "script", StringComparison.OrdinalIgnoreCase);
         var paths = inputPaths.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => ResolveInputPath(p, baseDirectory)).ToList();
 
+        if (PortableConnectors.IsConnectorInput(input))
+        {
+            return ApplyConnectorInput(pipeline, paths);
+        }
+
         if (paths.Count == 0)
         {
             var folder = ResolveInsideBundle(string.IsNullOrWhiteSpace(input.FolderPath) ? PipelinePortableExporter.InputFolderName : input.FolderPath);
@@ -248,6 +253,63 @@ public sealed class PortableRunner : IAsyncDisposable
         if (!isScript) input.SourceType = "files";
         input.FolderPath = string.Empty;
         input.FilePaths = files;
+        return null;
+    }
+
+    /// <summary>コネクタ入力。Excel はブックを差し替えられる。それ以外は入力パスを受け付けない。</summary>
+    private string? ApplyConnectorInput(PipelineDefinition pipeline, IReadOnlyList<string> paths)
+    {
+        var config = pipeline.Input.Connector;
+        if (!PortableConnectors.IsExcel(config))
+        {
+            return paths.Count == 0
+                ? null
+                : $"このパイプラインはコネクタ '{config?.Id}' で読み込むため、入力のファイル・フォルダは指定できません。";
+        }
+
+        string workbook;
+        if (paths.Count == 0)
+        {
+            workbook = PortableConnectors.ResolvePath(config!.Text("path"), BundleDirectory);
+            if (workbook.Length == 0) return "Excel 入力のブックが指定されていません。";
+            if (!File.Exists(workbook))
+            {
+                return $"Excel ブックが見つかりません: {workbook} (この場所に置くか、run.cmd にブックのパスを渡してください)";
+            }
+        }
+        else if (paths.Count > 1)
+        {
+            return "Excel 入力には、ブック 1 つか、ブックが 1 つだけあるフォルダを指定してください。";
+        }
+        else if (Directory.Exists(paths[0]))
+        {
+            // ~$ で始まるのは Excel が開いている間の一時ファイル
+            var books = Directory.EnumerateFiles(paths[0])
+                .Where(f => PortableConnectors.IsWorkbook(f) && !Path.GetFileName(f).StartsWith("~$", StringComparison.Ordinal))
+                .Take(2)
+                .ToList();
+            if (books.Count != 1)
+            {
+                return books.Count == 0
+                    ? $"フォルダに Excel ブック (.xlsx / .xlsm) がありません: {paths[0]}"
+                    : $"フォルダに Excel ブックが複数あります。ブックを 1 つ指定してください: {paths[0]}";
+            }
+            workbook = books[0];
+        }
+        else if (!File.Exists(paths[0]))
+        {
+            return $"入力が見つかりません: {paths[0]}";
+        }
+        else if (!PortableConnectors.IsWorkbook(paths[0]))
+        {
+            return $"Excel ブック (.xlsx / .xlsm) を指定してください: {paths[0]}";
+        }
+        else
+        {
+            workbook = paths[0];
+        }
+
+        PortableConnectors.RedirectWorkbook(pipeline, BundleDirectory, workbook);
         return null;
     }
 

@@ -54,6 +54,21 @@ public static class PortableTemplates
         ""
     ]);
 
+    private static string ActionLabel(string actionType) => actionType switch
+    {
+        "agent" => "エージェント",
+        PortableConnectors.ActionType => "コネクタ",
+        _ => "スクリプト"
+    };
+
+    private static bool HasConnectorApproval(PortableExportPlan plan)
+        => plan.ApprovalActions.Any(a => a.ActionType == PortableConnectors.ActionType);
+
+    private static string InputSummary(PortableExportPlan plan)
+        => plan.InputWorkbook is { } book ? $"Excel ブック ({book}) の行を読み込み"
+            : plan.InputConnectorId is { } id ? $"コネクタ '{id}' で読み込み"
+            : "input フォルダのファイルを読み込み";
+
     public static string Readme(PortableExportPlan plan, PortableManifest manifest)
     {
         var sb = new StringBuilder();
@@ -68,7 +83,7 @@ public static class PortableTemplates
         sb.AppendLine();
         sb.AppendLine("[できること]");
         sb.AppendLine($"  パイプライン: {plan.PipelineName} ({plan.PipelineKey})");
-        sb.AppendLine("  input フォルダのファイルを読み込み、判定プロファイルで振り分け、結果を output フォルダに出力します。");
+        sb.AppendLine($"  {InputSummary(plan)}、判定プロファイルで振り分け、結果を output フォルダに出力します。");
         sb.AppendLine("  判定プロファイル:");
         foreach (var p in plan.Profiles)
         {
@@ -107,8 +122,20 @@ public static class PortableTemplates
 
         sb.AppendLine();
         sb.AppendLine("[使い方]");
-        sb.AppendLine("  1. 判定したいファイルを input フォルダに入れます。");
-        sb.AppendLine("     (フォルダやファイルを run.cmd にドラッグ&ドロップしても実行できます)");
+        if (plan.InputWorkbook is { } workbook)
+        {
+            sb.AppendLine($"  1. 判定したい Excel ブックを {workbook} に置きます。");
+            sb.AppendLine("     (ブックを run.cmd にドラッグ&ドロップしても実行できます)");
+        }
+        else if (plan.InputConnectorId is { } connectorId)
+        {
+            sb.AppendLine($"  1. 入力はコネクタ '{connectorId}' が読み込みます。ファイルを用意する必要はありません。");
+        }
+        else
+        {
+            sb.AppendLine("  1. 判定したいファイルを input フォルダに入れます。");
+            sb.AppendLine("     (フォルダやファイルを run.cmd にドラッグ&ドロップしても実行できます)");
+        }
         sb.AppendLine("  2. run.cmd をダブルクリックします。");
         sb.AppendLine("  3. 後続処理に AI がある場合は、Claude Code と GitHub Copilot のどちらを使うか聞かれます。");
         if (plan.ApprovalActions.Count > 0)
@@ -122,18 +149,21 @@ public static class PortableTemplates
         }
         sb.AppendLine();
         sb.AppendLine("  動作確認だけしたいとき (AI を呼ばない):  run.cmd --mode mock");
-        sb.AppendLine("  コマンドから:  run.cmd [入力フォルダ|ファイル...] [--ai-engine claude|copilot] [--yes] [--mode live|mock]");
+        var inputArgs = plan.InputWorkbook is not null ? " [ブック|フォルダ]" : plan.InputConnectorId is not null ? string.Empty : " [入力フォルダ|ファイル...]";
+        sb.AppendLine($"  コマンドから:  run.cmd{inputArgs} [--ai-engine claude|copilot] [--yes] [--mode live|mock]");
         sb.AppendLine("    --ai-engine  後続処理の AI を指定 (聞かれません)");
-        sb.AppendLine("    --yes        実行前の確認をすべて承認 (スクリプト・エージェントが実行されます)");
+        sb.AppendLine($"    --yes        実行前の確認をすべて承認 (スクリプト・エージェント{(HasConnectorApproval(plan) ? "・コネクタ" : string.Empty)}が実行されます)");
 
         if (plan.ApprovalActions.Count > 0)
         {
             sb.AppendLine();
             sb.AppendLine("[実行前の確認が要る処理]");
-            sb.AppendLine("  これらは配布先の PC 上でスクリプトやエージェントを動かします。内容を理解してから承認してください。");
+            sb.AppendLine(HasConnectorApproval(plan)
+                ? "  これらは配布先の PC 上でスクリプトやエージェント、コネクタを動かします (コネクタは外部への送信やファイルの書き込みを行います)。内容を理解してから承認してください。"
+                : "  これらは配布先の PC 上でスクリプトやエージェントを動かします。内容を理解してから承認してください。");
             foreach (var a in plan.ApprovalActions)
             {
-                sb.AppendLine($"    - {a.Id} ({(a.ActionType == "agent" ? "エージェント" : "スクリプト")}): {a.Description}");
+                sb.AppendLine($"    - {a.Id} ({ActionLabel(a.ActionType)}): {a.Description}");
             }
         }
 
@@ -150,10 +180,14 @@ public static class PortableTemplates
         sb.AppendLine();
         sb.AppendLine("[フォルダ構成]");
         sb.AppendLine("  run.cmd         実行用 (ダブルクリック)");
-        sb.AppendLine("  input/          判定したいファイルを入れる");
+        sb.AppendLine(plan.InputWorkbook is not null ? "  input/          判定したい Excel ブックを置く" : "  input/          判定したいファイルを入れる");
         sb.AppendLine("  output/         結果 (.xlsx / .json) が出る");
         sb.AppendLine("  pipelines/      パイプライン定義");
         sb.AppendLine("  profiles/       判定プロファイル");
+        if (plan.Connectors.Count > 0)
+        {
+            sb.AppendLine("  connectors/     独自コネクタ");
+        }
         sb.AppendLine("  portable.json   この配布物の情報 (編集しないでください)");
         sb.AppendLine("  CLAUDE.md / AGENTS.md  Claude Code や GitHub Copilot に実行を頼むときの手順書");
         if (manifest.IncludesRuntime)
@@ -186,8 +220,20 @@ public static class PortableTemplates
         sb.AppendLine("1. このフォルダ (run.cmd がある場所) をカレントにする");
         sb.AppendLine("2. 動作確認は `run.cmd --mode mock --no-pause` (AI を呼ばない)");
         sb.AppendLine("3. 本番は `run.cmd --yes --ai-engine <claude|copilot>` を対話なしで実行する (`--no-pause` は `--yes` があれば不要)");
-        sb.AppendLine("   - `--input` を省略すると input フォルダを読みます。ファイルを直接渡すこともできます");
-        sb.AppendLine("   - 判定するファイルは、できるだけ input フォルダにコピーしてから `--input` なしで実行してください。スクリプトが input の隣の同梱ファイル (マスタ等) を参照する場合、外部フォルダを渡すと見つかりません");
+        if (plan.InputWorkbook is { } workbook)
+        {
+            sb.AppendLine($"   - `--input` を省略すると Excel ブック `{workbook}` を読みます。ない場合はユーザーに置いてもらうか、`--input <ブックのパス>` で渡します");
+            sb.AppendLine("   - フォルダを渡す場合は、ブック (.xlsx / .xlsm) が 1 つだけあるフォルダにします");
+        }
+        else if (plan.InputConnectorId is { } connectorId)
+        {
+            sb.AppendLine($"   - 入力はコネクタ `{connectorId}` が読み込みます。`--input` やファイルは渡せません");
+        }
+        else
+        {
+            sb.AppendLine("   - `--input` を省略すると input フォルダを読みます。ファイルを直接渡すこともできます");
+            sb.AppendLine("   - 判定するファイルは、できるだけ input フォルダにコピーしてから `--input` なしで実行してください。スクリプトが input の隣の同梱ファイル (マスタ等) を参照する場合、外部フォルダを渡すと見つかりません");
+        }
         sb.AppendLine("   - AI の後続処理がないパイプラインでは `--ai-engine` は不要です");
         sb.AppendLine("   - `--ai-engine` は、あなたが Claude Code なら `claude`、GitHub Copilot なら `copilot` を既定とし、ユーザーが別のものを望めばそれに従います");
         sb.AppendLine("4. 結果は output フォルダの最新の `*.json` (と同名の `.xlsx`) に出ます。JSON を読み、ルートごとの件数・エラー・保留中の承認をユーザーに要約してください");
@@ -203,7 +249,9 @@ public static class PortableTemplates
         sb.AppendLine("## このパイプライン");
         sb.AppendLine();
         sb.AppendLine($"- 名前: {plan.PipelineName} (`{plan.PipelineKey}`)");
-        sb.AppendLine($"- 入力: input フォルダ (検索パターン: `{plan.InputSearchPattern}`、サブフォルダ: {(plan.InputIncludeSubdirectories ? "含む" : "含まない")})");
+        sb.AppendLine(plan.InputWorkbook is { } book ? $"- 入力: Excel ブック `{book}` (1 行が 1 レコード)"
+            : plan.InputConnectorId is { } id ? $"- 入力: コネクタ `{id}`"
+            : $"- 入力: input フォルダ (検索パターン: `{plan.InputSearchPattern}`、サブフォルダ: {(plan.InputIncludeSubdirectories ? "含む" : "含まない")})");
         sb.AppendLine("- 判定プロファイル:");
         foreach (var p in plan.Profiles)
         {
@@ -225,7 +273,7 @@ public static class PortableTemplates
         {
             foreach (var a in plan.ApprovalActions)
             {
-                sb.AppendLine($"- `{a.Id}` ({(a.ActionType == "agent" ? "エージェント" : "スクリプト")}): {a.Description}");
+                sb.AppendLine($"- `{a.Id}` ({ActionLabel(a.ActionType)}): {a.Description}");
             }
         }
 

@@ -74,7 +74,7 @@ public sealed class McpServerHostTests : IDisposable
             .Select(tool => tool.GetProperty("name").GetString())
             .ToList();
 
-        Assert.Equal(19, names.Count);
+        Assert.Equal(20, names.Count);
         Assert.Contains("preview_pipeline_export", names);
         Assert.Contains("export_pipeline_portable", names);
         Assert.Contains("get_authoring_guide", names);

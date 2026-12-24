@@ -298,7 +298,24 @@ switch (command)
 
             // 保存済みの定義は変えず、複製に入力フォルダを反映して渡す (プロファイルはキーで引くので影響しない)
             var clone = PipelineStore.CloneDefinition(doc.Pipeline);
-            if (!string.IsNullOrWhiteSpace(inputArg))
+            if (!string.IsNullOrWhiteSpace(inputArg) && PortableConnectors.IsConnectorInput(clone.Input))
+            {
+                // コネクタ入力はフォルダ入力に変えない。Excel だけはブックを差し替えられる
+                var workbook = Path.GetFullPath(inputArg.Trim().Trim('"'));
+                if (!PortableConnectors.IsExcel(clone.Input.Connector))
+                {
+                    Console.Error.WriteLine($"Error: This pipeline reads through the connector '{clone.Input.Connector?.Id}', so --input cannot be used.");
+                    return 2;
+                }
+                if (!File.Exists(workbook) || !PortableConnectors.IsWorkbook(workbook))
+                {
+                    Console.Error.WriteLine($"Error: --input must be an existing workbook (.xlsx / .xlsm) for an Excel input: {workbook}");
+                    return 2;
+                }
+                var dataRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(pipelineStore.RootDirectory)))!;
+                PortableConnectors.RedirectWorkbook(clone, dataRoot, workbook);
+            }
+            else if (!string.IsNullOrWhiteSpace(inputArg))
             {
                 clone.Input.FolderPath = Path.GetFullPath(inputArg.Trim().Trim('"'));
                 clone.Input.FilePaths = [];
@@ -492,10 +509,10 @@ Options:
   --dry-run        Preview targets without running AI decisions
   --allow-scripts  Allow configured post-action scripts to execute unattended
   --output, -o     Write pipeline-run output (.json, .csv, or .xlsx)
-  --input          pipeline-run / portable-run: read this folder instead of the pipeline's input folder
+  --input          pipeline-run / portable-run: read this folder instead of the pipeline's input folder (Excel input: a workbook)
   --ai-engine      Run every llm / agent post-action on claude or copilot (instead of each step's own engine)
   --approve        pipeline-run: approve these post-action ids (comma separated) that require confirmation
-  --approve-all    pipeline-run: approve every post-action that requires confirmation (scripts and agents run)
+  --approve-all    pipeline-run: approve every post-action that requires confirmation (scripts, agents and connectors run)
   --out            export-pipeline: output folder (default: <data folder>/exports/<id>-portable-<timestamp>)
   --definitions-only  export-pipeline: do not bundle Decision.Cli.exe (the recipient needs the app or DECISION_CLI_PATH)
   --no-tests       export-pipeline: leave out the profiles' unit tests

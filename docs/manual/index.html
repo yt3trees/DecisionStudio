@@ -703,6 +703,7 @@
         <li><a href="#mcp"><span class="toc-num">09</span>Claude Code / Copilot (MCP)</a></li>
         <li><a href="#cli-ps"><span class="toc-num">10</span>CLI / PowerShell 連携</a></li>
         <li><a href="#batch-history"><span class="toc-num">11</span>パイプラインと実行履歴</a></li>
+        <li><a href="#connectors"><span class="toc-num">·</span>コネクタ</a></li>
         <li><a href="#desktop"><span class="toc-num">12</span>デスクトップ版・操作・設定</a></li>
         <li><a href="#faq"><span class="toc-num">13</span>FAQ・トラブル対策</a></li>
       </ul>
@@ -1440,6 +1441,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
               <tr><td><code>get_decision_pipeline</code></td><td>指定パイプラインの定義 JSON を取得</td><td><code>pipelineKey</code></td></tr>
               <tr><td><code>save_decision_pipeline</code></td><td>入力・前処理スクリプト・<code>{{field}}</code> テンプレート・後続処理を含むパイプラインを保存</td><td><code>pipelineKey</code>, <code>pipeline</code></td></tr>
               <tr><td><code>run_decision_pipeline</code></td><td>パイプラインを実行 (<code>dryRun=true</code> で前処理プレビューのみ)</td><td><code>pipelineKey</code>, <code>dryRun</code>, <code>mode</code>, <code>allowScripts</code></td></tr>
+              <tr><td><code>list_connectors</code></td><td><a href="#connectors">コネクタ</a>の一覧と設定項目を取得</td><td>-</td></tr>
               <tr><td><code>list_pipeline_runs</code></td><td>保存されたパイプライン実行履歴のサマリー一覧を取得</td><td><code>pipelineKey</code>, <code>limit</code></td></tr>
               <tr><td><code>list_pending_reviews</code></td><td><a href="#review-inbox">確認待ち</a>の一覧、または 1 件の内容を取得 (読み取りのみ。確定と承認は画面で人が行う)</td><td><code>pipelineKey</code>, <code>runId</code>, <code>id</code> (すべて任意)</td></tr>
               <tr><td><code>list_definition_versions</code></td><td>プロファイルやパイプラインの<a href="#version-history">版の履歴</a>を取得</td><td><code>kind</code>, <code>key</code></td></tr>
@@ -1779,7 +1781,7 @@ dotnet test DecisionStudio.slnx</pre>
         <div class="grid-2">
           <div class="card">
             <h4>STEP 1 · 入力ソース</h4>
-            <p>「フォルダ」「ファイル」「スクリプト」「前回結果」から対象レコードを取り込みます。CSV の各行や JSON 配列の自動展開、除外パターン・本文キーワード・更新日時・最大件数のフィルタが使えます。</p>
+            <p>「フォルダ」「ファイル」「スクリプト」「前回結果」「<a href="#connectors">コネクタ</a>」から対象レコードを取り込みます。CSV の各行や JSON 配列の自動展開、除外パターン・本文キーワード・更新日時・最大件数のフィルタが使えます。</p>
           </div>
           <div class="card">
             <h4>STEP 2 · 前処理・AI 入力</h4>
@@ -1791,7 +1793,7 @@ dotnet test DecisionStudio.slnx</pre>
           </div>
           <div class="card">
             <h4>STEP 4 · 後続処理 &amp; 連鎖判定</h4>
-            <p>判定ルートごと、または全件完了時にスクリプト実行 (まとめて <code>$Records</code> / 1 件ずつ <code>$Record</code>) や別プロファイルへの多段連鎖判定を繋げられます。スクリプトは既定で「実行前に確認する」が有効で安全に運用できます。</p>
+            <p>判定ルートごと、または全件完了時にスクリプト実行 (まとめて <code>$Records</code> / 1 件ずつ <code>$Record</code>) や別プロファイルへの多段連鎖判定、<a href="#connectors">コネクタ</a> (Excel・Teams・Slack) を繋げられます。スクリプトは既定で「実行前に確認する」が有効で安全に運用できます。</p>
           </div>
         </div>
 
@@ -1915,6 +1917,84 @@ dotnet test DecisionStudio.slnx</pre>
           <li><strong>体験サンプル</strong>: <code>Sample/ai/llm-preprocess-extract-sample</code> (STEP 2 の LLM 構造化抽出)、<code>Sample/ai/triage-agent-redecide-sample</code> (要確認だけエージェント調査して再判定)、<code>Sample/ai/llm-review-comment-sample</code> (LLM のコメントと JSON 出力)、<code>Sample/ai/agent-blocked-report-sample</code> (エージェントの報告書作成と結果の取り込み) を Mock で実行すると、エンジンを呼ばずに流れを確かめられます。Live では Claude Code または GitHub Copilot の利用枠を使います。</li>
         </ul>
 
+        <h3 id="connectors">コネクタ (Excel・Teams・Slack・自作)</h3>
+        <p>コネクタは、設定フォームを持つ入力や出力の部品です。スクリプトを書かずに、Excel の読み書きや Teams・Slack への通知を追加できます。入力は STEP 1 の「コネクタ」タブ、出力は後続処理の種類「コネクタ」 (<code>actionType: "connector"</code>) で選びます。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>コネクタ</th><th>使える場所</th><th>内容</th></tr></thead>
+            <tbody>
+              <tr><td><code>excel</code></td><td>入力・出力</td><td>1 行を 1 レコードとして読み、判定結果を元の行に書き戻します。Excel のインストールは不要です。</td></tr>
+              <tr><td><code>teams</code></td><td>出力</td><td>Teams の Workflows で作った Webhook に投稿します。</td></tr>
+              <tr><td><code>slack</code></td><td>出力</td><td>Slack の Incoming Webhook に投稿します。</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Outlook、SQL Server、GitHub、Jira のコネクタはまだありません。</p>
+
+        <h4>Excel 入力</h4>
+        <ul>
+          <li>1 行が 1 レコードになり、各レコードに <code>_row</code>、<code>_rowHash</code>、<code>source</code> が付きます。数値は数値のまま、日付は <code>yyyy-MM-dd</code> の文字列になります。</li>
+          <li>Mock モードでもファイルは実際に読みます。</li>
+          <li>前処理スクリプトを有効にすると、読んだ行を <code>$InputRecords</code> (Python は <code>InputRecords</code>) で受け取れます。</li>
+        </ul>
+        <h4>Excel 出力</h4>
+        <ul>
+          <li>対象レコード全体に対して 1 回実行します。「書き込む列」は 1 行に 1 つ、<code>列名 = テンプレート</code> で書きます。ない列は右端に追加します。</li>
+          <li>「照合する列」を指定するとその列の値で行を探し、空のときは <code>_row</code> で照合します。<code>_row</code> で照合する場合は、読み込んだ後にその行が変わっていないことが必要です。</li>
+          <li>何も指定しなければ、元のファイルの隣に新しいファイルを作ります。出力先ブック (<code>outputPath</code>) は実行のたびに元のブックから作り直すため、同じ出力先をルートごとに指定せず、全件完了時の Excel 処理を 1 つにしてください。</li>
+          <li>「元のブックに直接書き込む」を選ぶと元のファイルを書き換え、<code>.bak</code> のコピーを残します。</li>
+          <li>数式のセルは上書きしません。一致する行がないレコードはログに出ます。</li>
+        </ul>
+        <h4>Teams・Slack 出力</h4>
+        <ul>
+          <li>「まとめて」は 1 通を送ります。本文で <code>{{_count}}</code> を使え、「レコードごとの行」を最大件数 (<code>maxItems</code>) まで並べます。</li>
+          <li>「1 件ずつ」はレコードごとに 1 通ずつ、最大件数まで送ります。途中で失敗して実行し直すと、先に送れた分ももう一度送られます。</li>
+        </ul>
+
+        <h4>手順: Excel を読み、判定して書き戻し、要確認だけ Teams に通知する</h4>
+        <ol>
+          <li>Teams の Workflows で Webhook 要求を受け取るフローを作り、URL をコピーします。</li>
+          <li>パイプラインのヘッダー「⚙ 環境変数」で変数 <code>TEAMS_WEBHOOK_URL</code> を追加し、「秘密」にチェックを入れて URL を値に入れます。</li>
+          <li>STEP 1 の「コネクタ」タブで <code>excel</code> を選び、ブックのパスを指定します (シート名と見出しの行番号は必要な場合だけ)。相対パスは <code>pipelines</code> を置いたフォルダが基準です。</li>
+          <li>STEP 3 で判定プロファイルを選びます。要確認のルートがあるプロファイルにします。</li>
+          <li>全件完了時の後続処理に「コネクタ」→ <code>excel</code> を追加し、「書き込む列」に <code>判定 = {{_routeLabel}}</code> のように書きます。</li>
+          <li>要確認ルートの後続処理に「コネクタ」→ <code>teams</code> を追加し、「Webhook URL」で、登録した変数 <code>TEAMS_WEBHOOK_URL</code> を一覧から選びます。「まとめて」で、本文を <code>要確認が {{_count}} 件あります</code> のようにします。</li>
+          <li>Mock モードで実行して、書き込まれる内容と送られる本文を確かめてから、Live で実行します。</li>
+        </ol>
+
+        <h4>安全のしくみ</h4>
+        <ul>
+          <li>コネクタの出力は「実行前に確認する」 (<code>requireConfirmation</code>) が既定でオンで、承認するまで <a href="#review-inbox">確認待ち</a> で止まります。定期実行の「スクリプトの自動許可」はコネクタには効きません。</li>
+          <li>通知のように毎回承認したくない処理は、その処理だけ「実行前に確認する」をオフにします。定期実行でも確認せずに実行されます。</li>
+          <li>Mock モードではファイルを書かず、メッセージも送りません。書き込む内容や送る内容を表示します。</li>
+          <li><code>webhookUrl</code> に入れるのはシークレット変数の名前です。URL そのものは書かないでください。</li>
+        </ul>
+
+        <h4>自作コネクタ</h4>
+        <p><code>pipelines/</code> と同じ階層の <code>connectors/&lt;id&gt;/</code> に、<code>connector.json</code> とスクリプトを置くと、一覧に追加されます。フォルダ名と <code>id</code> は同じにし、英小文字・数字・ハイフンで書きます。<code>engine</code> は <code>powershell</code> / <code>pwsh</code> / <code>python</code>、設定の <code>type</code> は <code>text</code> / <code>multiline</code> / <code>number</code> / <code>boolean</code> / <code>select</code> / <code>secret</code> です。サンプルは <code>samples/connectors/local-json/</code> にあります。</p>
+<pre><code>{
+  "id": "local-json",
+  "name": "Local JSON file",
+  "nameJa": "ローカル JSON ファイル",
+  "kinds": ["input"],
+  "engine": "powershell",
+  "script": "run.ps1",
+  "settings": [
+    { "name": "path", "label": "JSON file", "type": "text", "required": true }
+  ],
+  "mockRecords": [ { "id": "1", "title": "Sample item 1" } ]
+}</code></pre>
+<pre><code># run.ps1
+$settings = $env:CONNECTOR_SETTINGS | ConvertFrom-Json
+$data = Get-Content -LiteralPath $settings.path -Raw -Encoding UTF8 | ConvertFrom-Json
+foreach ($item in $data) { $item }</code></pre>
+        <ul>
+          <li>スクリプトは、環境変数 <code>CONNECTOR_SETTINGS</code> (設定の JSON。シークレットは値に置き換え済み、既定値も反映済み)、<code>CONNECTOR_KIND</code> (<code>input</code> / <code>output</code>)、<code>CONNECTOR_DIR</code> (コネクタのフォルダ) を読みます。</li>
+          <li>入力のスクリプトは前処理スクリプトと同じくオブジェクトを出力し、出力のスクリプトは後続スクリプトと同じく <code>$Records</code> (Python は <code>Records</code>) を受け取ります。</li>
+          <li>Mock モードの入力は <code>connector.json</code> の <code>mockRecords</code> を返します。Live では、入力のスクリプトは前処理スクリプトと同じく確認なしで実行されます。内容を確かめたコネクタだけを置いてください。</li>
+          <li>AI チャットでは、<code>list_connectors</code> でコネクタと設定項目を調べられます。「コネクタの処理を追加して」や「自作コネクタを書いて」と頼めます。<code>connectors/</code> のファイルは差分として提案されます。</li>
+        </ul>
+
         <h3>結果ドロワー (ストリーミング実行・テーブル / ボード・ヒストグラム)</h3>
         <p>画面下部の結果ドロワーには「入力プレビュー」「判定結果」「後続処理」「実行ログ」の 4 タブがあります。Live 実行前には対象件数と見積もりを表示し、実行中は <code>/api/pipelines/run-stream</code> によるストリーミングで結果がリアルタイムに積み上がります。</p>
         <ul>
@@ -1993,6 +2073,7 @@ dotnet test DecisionStudio.slnx</pre>
         <h4>含まれるもの・含まれないもの</h4>
         <ul>
           <li><strong>含まれるもの</strong>: パイプライン本体、パイプラインが参照するすべてのプロファイル (メインの <code>profileKey</code>、<code>branches[].profileKey</code>、連鎖する <code>profile</code> 後続処理、入れ子の後続処理)、それらの <code>.tests.json</code>、エージェントの作業フォルダ (<code>.decision-agent</code> の実行フォルダは除く)。プロファイルは元の相対パスのままなので、キーがそのまま使えます。<code>scriptFile</code> の中身はコピー先のパイプラインに埋め込まれ、<code>input.folderPath</code> は <code>input</code> に書き換えられます。</li>
+          <li><strong>コネクタ</strong>: 自作コネクタは同梱され、Excel のパスは <code>input/</code> と <code>output/</code> に書き換わります。シークレットの値は含まれないので、受け取る人が設定します。</li>
           <li><strong>含まれないもの</strong>: アプリの設定 (API キー)、実行履歴、パイプラインの実行履歴、チャットのログ。</li>
         </ul>
 

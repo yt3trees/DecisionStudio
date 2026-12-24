@@ -2276,6 +2276,10 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 }
 .pipe-inline-field { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
 /* llm / agent post-actions */
+.pipe-connector-form { display: flex; flex-direction: column; gap: 8px; }
+.pipe-connector-secret { display: flex; gap: 6px; align-items: center; }
+.pipe-connector-secret select { flex: 1; min-width: 0; }
+.pipe-connector-required { color: var(--danger-fg); }
 .pipe-ai-detail { display: flex; flex-direction: column; gap: 8px; }
 .pipe-ai-hint { line-height: 1.5; }
 .pipe-ai-inline { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }

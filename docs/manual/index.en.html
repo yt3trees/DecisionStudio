@@ -703,6 +703,7 @@
         <li><a href="#mcp"><span class="toc-num">09</span>Claude Code / Copilot (MCP)</a></li>
         <li><a href="#cli-ps"><span class="toc-num">10</span>CLI / PowerShell</a></li>
         <li><a href="#batch-history"><span class="toc-num">11</span>Pipelines &amp; history</a></li>
+        <li><a href="#connectors"><span class="toc-num">·</span>Connectors</a></li>
         <li><a href="#desktop"><span class="toc-num">12</span>Desktop app, shortcuts &amp; settings</a></li>
         <li><a href="#faq"><span class="toc-num">13</span>FAQ &amp; troubleshooting</a></li>
       </ul>
@@ -1441,6 +1442,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
               <tr><td><code>get_decision_pipeline</code></td><td>Get a pipeline's JSON definition</td><td><code>pipelineKey</code></td></tr>
               <tr><td><code>save_decision_pipeline</code></td><td>Create or update a pipeline with input config, preprocess script, <code>{{field}}</code> template, and post-actions</td><td><code>pipelineKey</code>, <code>pipeline</code></td></tr>
               <tr><td><code>run_decision_pipeline</code></td><td>Run a pipeline (<code>dryRun=true</code> previews preprocessed records only)</td><td><code>pipelineKey</code>, <code>dryRun</code>, <code>mode</code>, <code>allowScripts</code></td></tr>
+              <tr><td><code>list_connectors</code></td><td>List <a href="#connectors">connectors</a> and their settings</td><td>-</td></tr>
               <tr><td><code>list_pipeline_runs</code></td><td>List summaries of saved pipeline runs</td><td><code>pipelineKey</code>, <code>limit</code></td></tr>
               <tr><td><code>list_pending_reviews</code></td><td>List the <a href="#review-inbox">reviews</a> that wait, or read one item (read-only; a person confirms and approves on the screen)</td><td><code>pipelineKey</code>, <code>runId</code>, <code>id</code> (all optional)</td></tr>
               <tr><td><code>list_definition_versions</code></td><td>List the <a href="#version-history">version history</a> of a profile or pipeline</td><td><code>kind</code>, <code>key</code></td></tr>
@@ -1775,7 +1777,7 @@ dotnet test DecisionStudio.slnx</pre>
         <div class="grid-2">
           <div class="card">
             <h4>STEP 1 · Input source</h4>
-            <p>Choose Folder, Files, Script, or Previous result. Automatically expands CSV rows and JSON arrays, with exclude patterns, content keyword, modified time, size, and max-record filters.</p>
+            <p>Choose Folder, Files, Script, Previous result, or <a href="#connectors">Connector</a>. Automatically expands CSV rows and JSON arrays, with exclude patterns, content keyword, modified time, size, and max-record filters.</p>
           </div>
           <div class="card">
             <h4>STEP 2 · Preprocess &amp; AI input</h4>
@@ -1787,7 +1789,7 @@ dotnet test DecisionStudio.slnx</pre>
           </div>
           <div class="card">
             <h4>STEP 4 · Post-actions &amp; chaining</h4>
-            <p>Attach PowerShell / Python scripts (batch <code>$Records</code> or per-item <code>$Record</code>, with "Confirm before run" enabled by default) or chain into secondary decision profiles per route, plus global completion actions across all branches.</p>
+            <p>Attach PowerShell / Python scripts (batch <code>$Records</code> or per-item <code>$Record</code>, with "Confirm before run" enabled by default) chain into secondary decision profiles, or use <a href="#connectors">connectors</a> (Excel, Teams, Slack) per route, plus global completion actions across all branches.</p>
           </div>
         </div>
 
@@ -1895,6 +1897,84 @@ dotnet test DecisionStudio.slnx</pre>
           <li><strong>Samples</strong>: run <code>Sample/ai/llm-preprocess-extract-sample</code> (Step 2 LLM structured extraction), <code>Sample/ai/triage-agent-redecide-sample</code> (investigate only review cases and re-decide), <code>Sample/ai/llm-review-comment-sample</code> (LLM comments and JSON output), and <code>Sample/ai/agent-blocked-report-sample</code> (an agent report and per-record results) in Mock mode to see the flow without calling an engine. Live runs use your Claude Code or GitHub Copilot quota.</li>
         </ul>
 
+        <h3 id="connectors">Connectors (Excel, Teams, Slack, custom)</h3>
+        <p>A connector is a reusable input or output with a settings form, so you can read and write Excel or notify Teams / Slack without writing a script. Pick an input on the "Connector" tab of STEP 1, and an output with the post-action type "Connector" (<code>actionType: "connector"</code>).</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Connector</th><th>Used as</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td><code>excel</code></td><td>Input, output</td><td>Reads one record per row and writes results back to the matching rows. Excel does not need to be installed.</td></tr>
+              <tr><td><code>teams</code></td><td>Output</td><td>Posts through a Teams Workflows webhook.</td></tr>
+              <tr><td><code>slack</code></td><td>Output</td><td>Posts through a Slack Incoming Webhook.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Connectors for Outlook, SQL Server, GitHub and Jira are not included yet.</p>
+
+        <h4>Excel input</h4>
+        <ul>
+          <li>Each row becomes a record with <code>_row</code>, <code>_rowHash</code> and <code>source</code> added. Numbers stay numbers and dates become <code>yyyy-MM-dd</code>.</li>
+          <li>The file is really read in Mock mode too.</li>
+          <li>An enabled preprocess script receives the rows as <code>$InputRecords</code> (<code>InputRecords</code> in Python).</li>
+        </ul>
+        <h4>Excel output</h4>
+        <ul>
+          <li>Runs once over all matching records. Write one <code>column = template</code> per line; a missing column is added on the right.</li>
+          <li>Rows are matched by the key column, or by <code>_row</code> when it is empty (the row must be unchanged since it was read).</li>
+          <li>By default a new file is created beside the source. <code>outputPath</code> is rebuilt from the source on every run, so use one Excel step on completion instead of one per route with the same output path.</li>
+          <li><code>overwriteSource</code> writes into the source workbook and keeps a <code>.bak</code> copy.</li>
+          <li>Formula cells are never overwritten. Unmatched records are reported in the log.</li>
+        </ul>
+        <h4>Teams and Slack output</h4>
+        <ul>
+          <li>Batch sends one message: <code>{{_count}}</code> is available, plus one line per record up to <code>maxItems</code>.</li>
+          <li>Per item sends one message per record up to <code>maxItems</code>. If a run fails midway, running it again resends the earlier messages.</li>
+        </ul>
+
+        <h4>Walkthrough: read Excel, judge, write back, notify Teams about reviews only</h4>
+        <ol>
+          <li>In Teams Workflows, create a flow that receives a webhook request and copy its URL.</li>
+          <li>In the pipeline header, open "⚙ Env", add <code>TEAMS_WEBHOOK_URL</code>, tick "Secret" and paste the URL as its value.</li>
+          <li>On the "Connector" tab of STEP 1 choose <code>excel</code> and set the workbook path (sheet and header row only if needed). Relative paths start at the folder that holds <code>pipelines</code>.</li>
+          <li>In STEP 3 choose a profile that has a review route.</li>
+          <li>Add a "Connector" → <code>excel</code> post-action on completion, with a column such as <code>Decision = {{_routeLabel}}</code>.</li>
+          <li>Add a "Connector" → <code>teams</code> post-action to the review route. Select the variable <code>TEAMS_WEBHOOK_URL</code> from the list as the webhook setting, and use batch with a message such as <code>{{_count}} record(s) need review</code>.</li>
+          <li>Run in Mock mode to check what would be written and sent, then run in Live.</li>
+        </ol>
+
+        <h4>Safety</h4>
+        <ul>
+          <li>Connector outputs have <code>requireConfirmation</code> on by default and wait in <a href="#review-inbox">Reviews</a> until approved. The automatic script permission of scheduled runs (<code>allowAutoScripts</code>) does not cover connectors.</li>
+          <li>Turn confirmation off for a single step, such as a notification, to let scheduled runs do it without asking.</li>
+          <li>Mock mode never writes a file or sends a message; it shows what would be written or sent.</li>
+          <li><code>webhookUrl</code> holds the name of a secret variable, never the URL itself.</li>
+        </ul>
+
+        <h4>Custom connectors</h4>
+        <p>Put <code>connector.json</code> and a script in <code>connectors/&lt;id&gt;/</code> beside <code>pipelines/</code>. The folder name equals the <code>id</code> (lowercase letters, digits, hyphen). <code>engine</code> is <code>powershell</code>, <code>pwsh</code> or <code>python</code>; setting types are <code>text</code>, <code>multiline</code>, <code>number</code>, <code>boolean</code>, <code>select</code> and <code>secret</code>. A sample is in <code>samples/connectors/local-json/</code>.</p>
+<pre><code>{
+  "id": "local-json",
+  "name": "Local JSON file",
+  "nameJa": "ローカル JSON ファイル",
+  "kinds": ["input"],
+  "engine": "powershell",
+  "script": "run.ps1",
+  "settings": [
+    { "name": "path", "label": "JSON file", "type": "text", "required": true }
+  ],
+  "mockRecords": [ { "id": "1", "title": "Sample item 1" } ]
+}</code></pre>
+<pre><code># run.ps1
+$settings = $env:CONNECTOR_SETTINGS | ConvertFrom-Json
+$data = Get-Content -LiteralPath $settings.path -Raw -Encoding UTF8 | ConvertFrom-Json
+foreach ($item in $data) { $item }</code></pre>
+        <ul>
+          <li>The script reads <code>CONNECTOR_SETTINGS</code> (settings as JSON, with secrets resolved and defaults filled in), <code>CONNECTOR_KIND</code> (<code>input</code> / <code>output</code>) and <code>CONNECTOR_DIR</code> (its own folder).</li>
+          <li>An input script outputs objects like a preprocess script; an output script gets <code>$Records</code> (<code>Records</code> in Python) like a script post-action.</li>
+          <li>In Mock mode an input connector returns <code>mockRecords</code>. In Live its script runs without confirmation, like a preprocess script, so install only connectors you have read.</li>
+          <li>In the AI chat, <code>list_connectors</code> shows connectors and settings. Ask it to add a connector step or write a custom connector; files under <code>connectors/</code> are proposed as a diff.</li>
+        </ul>
+
         <h3>Results drawer (streaming runs, table / board views, histogram)</h3>
         <p>The bottom results drawer contains four sub-tabs: "Input preview", "Results", "Post-actions", and "Logs". Before Live runs it shows a record/cost estimate, and during execution records stream in real time via <code>/api/pipelines/run-stream</code>.</p>
         <ul>
@@ -1968,6 +2048,7 @@ dotnet test DecisionStudio.slnx</pre>
         <h4>What is and is not included</h4>
         <ul>
           <li><strong>Included</strong>: the pipeline; every profile it references (the main <code>profileKey</code>, <code>branches[].profileKey</code>, chained <code>profile</code> post-actions, and nested post-actions) with their relative paths kept so keys still work; their <code>.tests.json</code> files; and agent <code>workDirectory</code> folders (excluding <code>.decision-agent</code> run folders). The contents of <code>scriptFile</code> are inlined into the copied pipeline, and <code>input.folderPath</code> is rewritten to <code>input</code>.</li>
+          <li><strong>Connectors</strong>: custom connectors are bundled and Excel paths are rewritten to <code>input/</code> and <code>output/</code>. Secret values are not included, so the recipient sets them.</li>
           <li><strong>Never included</strong>: app settings (API keys), execution history, pipeline run history, and chat logs.</li>
         </ul>
 

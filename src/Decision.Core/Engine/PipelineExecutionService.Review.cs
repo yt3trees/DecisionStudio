@@ -166,7 +166,7 @@ public sealed partial class PipelineExecutionService
         && (condition.UseProfileWarnThreshold || (condition.All ?? []).Concat(condition.Any ?? []).Any(UsesWarnBand));
 
     private static bool IsConfirmable(PipelinePostActionDef action) =>
-        (action.ActionType ?? string.Empty).Trim().ToLowerInvariant() is "script" or "agent";
+        (action.ActionType ?? string.Empty).Trim().ToLowerInvariant() is "script" or "agent" or "connector";
 
     private static string Fingerprint(IEnumerable<string?> parts) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(parts))))[..24];
@@ -316,6 +316,14 @@ public sealed partial class PipelineExecutionService
                 }
                 action.Script = text;
                 action.ScriptFile = null;
+            }
+            else if (string.Equals(action.ActionType, "connector", StringComparison.OrdinalIgnoreCase)
+                && ChangedConnectorPreview(action, request.ScriptPreview ?? approval.ScriptPreview,
+                    approval.RecordIndexes.Select(i => current.Records[i]).ToList()) is { } changed)
+            {
+                approval.ScriptPreview = changed;
+                conflict = "The connector's script changed after this run. Check the new content and approve again.";
+                return current;
             }
 
             targets = approval.RecordIndexes.Where(i => !WasRerouted(current, i, found.ParentId, approval.RouteId)).ToList();

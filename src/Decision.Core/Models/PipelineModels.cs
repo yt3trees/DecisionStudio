@@ -214,6 +214,11 @@ public sealed class PipelineInputConfig
     [JsonPropertyName("filePaths")]
     public List<string> FilePaths { get; set; } = [];
 
+    /// <summary>sourceType "connector": which connector loads the records.</summary>
+    [JsonPropertyName("connector")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Decision.Core.Connectors.PipelineConnectorConfig? Connector { get; set; }
+
     [JsonPropertyName("previousRunId")]
     public string? PreviousRunId { get; set; }
 
@@ -397,6 +402,11 @@ public sealed class PipelinePostActionDef
     [JsonPropertyName("llm")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PipelineLlmConfig? Llm { get; set; }
+
+    /// <summary>Settings for actionType "connector": write to Excel, post to Teams / Slack, or run a custom connector.</summary>
+    [JsonPropertyName("connector")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Decision.Core.Connectors.PipelineConnectorConfig? Connector { get; set; }
 
     /// <summary>Settings for actionType "agent": one Claude Code or Copilot run over all matching records, with allowed tools only.</summary>
     [JsonPropertyName("agent")]

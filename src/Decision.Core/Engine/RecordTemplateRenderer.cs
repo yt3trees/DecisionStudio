@@ -18,6 +18,15 @@ public static partial class RecordTemplateRenderer
     [GeneratedRegex(@"\{\{\s*([^{}]+?)\s*\}\}", RegexOptions.Compiled)]
     private static partial Regex PlaceholderRegex();
 
+    /// <summary>Fields the Excel connector uses to find a row again. They are not data, so the model and the table do not get them.</summary>
+    private static bool IsBookkeeping(string key) => key is "_row" or "_rowHash";
+
+    private static IEnumerable<KeyValuePair<string, object?>> DataFields(PipelineRecord record) =>
+        record.Fields.Where(f => !IsBookkeeping(f.Key));
+
+    private static string FieldsJson(PipelineRecord record) =>
+        JsonSerializer.Serialize(DataFields(record).ToDictionary(f => f.Key, f => f.Value), PrettyJsonOptions);
+
     public static string Render(string? template, PipelineRecord record, string contextKind = "text")
     {
         if (!string.IsNullOrWhiteSpace(template))
@@ -36,7 +45,7 @@ public static partial class RecordTemplateRenderer
 
         if (string.Equals(contextKind, "json", StringComparison.OrdinalIgnoreCase))
         {
-            return JsonSerializer.Serialize(record.Fields, PrettyJsonOptions);
+            return FieldsJson(record);
         }
 
         foreach (var preferredKey in new[] { "content", "text", "body" })
@@ -52,7 +61,7 @@ public static partial class RecordTemplateRenderer
         }
 
         var sb = new StringBuilder();
-        foreach (var kvp in record.Fields)
+        foreach (var kvp in DataFields(record))
         {
             if (kvp.Value is null)
             {
@@ -83,7 +92,7 @@ public static partial class RecordTemplateRenderer
 
         foreach (var record in records)
         {
-            foreach (var key in record.Fields.Keys)
+            foreach (var key in DataFields(record).Select(f => f.Key))
             {
                 if (seen.Add(key))
                 {
@@ -128,7 +137,7 @@ public static partial class RecordTemplateRenderer
 
         if (string.Equals(path, "_json", StringComparison.OrdinalIgnoreCase))
         {
-            value = JsonSerializer.Serialize(record.Fields, PrettyJsonOptions);
+            value = FieldsJson(record);
             return true;
         }
 

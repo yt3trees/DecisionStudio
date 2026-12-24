@@ -250,7 +250,7 @@ public static class SimpleXlsxExporter
         }
     }
 
-    private static string ColumnName(int zeroBasedIndex)
+    internal static string ColumnName(int zeroBasedIndex)
     {
         var sb = new StringBuilder();
         var n = zeroBasedIndex;
@@ -279,7 +279,7 @@ public static class SimpleXlsxExporter
             .Replace("'", "&apos;", StringComparison.Ordinal);
     }
 
-    private static string SanitizeXmlText(string input)
+    internal static string SanitizeXmlText(string input)
     {
         var sb = new StringBuilder(input.Length);
         for (var i = 0; i < input.Length; i++)

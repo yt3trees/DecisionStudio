@@ -87,7 +87,7 @@
     }
     host.innerHTML = rows.map(e => {
       const key = entryKey(e);
-      const sub = e.kind === 'approval' ? e.actionType + ' · ' + t('rev.records', { n: e.recordCount })
+      const sub = e.kind === 'approval' ? (e.actionType === 'connector' ? t('pipe.actConnector') : e.actionType) + ' · ' + t('rev.records', { n: e.recordCount })
         : e.aiRouteLabel + (e.probability != null ? ' · ' + Math.round(e.probability * 100) + '%' : '');
       return '<button type="button" class="rev-row' + (key === inbox.sel ? ' active' : '') + '" data-key="' + esc(key) + '"' + (key === inbox.sel ? ' aria-current="true"' : '') + '>'
         + '<span class="rev-row-top"><span class="rev-kind">' + esc(t('rev.kind.' + e.kind)) + '</span>'

@@ -227,10 +227,11 @@ internal static class PortableCli
 
     private static bool AskApproval(PortableManifest manifest)
     {
-        Console.WriteLine("次の後続処理は、この PC 上でスクリプトやエージェントを実行します:");
+        var connectors = manifest.ApprovalActions.Any(a => a.ActionType == PortableConnectors.ActionType);
+        Console.WriteLine($"次の後続処理は、この PC 上でスクリプトやエージェント{(connectors ? "、コネクタ" : string.Empty)}を実行します:");
         foreach (var a in manifest.ApprovalActions)
         {
-            Console.WriteLine($"  - {a.Id} ({(a.ActionType == "agent" ? "エージェント" : "スクリプト")}): {a.Description}");
+            Console.WriteLine($"  - {a.Id} ({a.ActionType switch { "agent" => "エージェント", PortableConnectors.ActionType => "コネクタ", _ => "スクリプト" }}): {a.Description}");
         }
         Console.Write("実行してよいですか? [y/N]: ");
         var line = Console.ReadLine();

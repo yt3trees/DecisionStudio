@@ -140,6 +140,15 @@ public sealed class PortableExportPlan
     public string InputSearchPattern { get; set; } = string.Empty;
     public bool InputIncludeSubdirectories { get; set; }
 
+    /// <summary>入力がコネクタのときの id。それ以外は null。</summary>
+    public string? InputConnectorId { get; set; }
+
+    /// <summary>入力が Excel のときのブックの置き場所 (バンドル基準)。それ以外は null。</summary>
+    public string? InputWorkbook { get; set; }
+
+    /// <summary>同梱する独自コネクタの id。</summary>
+    public List<string> Connectors { get; set; } = [];
+
     /// <summary>コピー対象ファイルの合計バイト数 (ランタイムを除く)。</summary>
     public long FilesTotalBytes => Files.Sum(f => f.SizeBytes);
 }

@@ -280,6 +280,7 @@ output_records = rows`
     applyRunScopeUi();
     installTemplateAssist();
     installCanvasViewport();
+    installConnectorSecretRefresh();
     await Promise.all([loadPipelinesList(), loadPipelineRunsList()]);
     const preferred = preferredKey && pState.pipelines.find(d => d.pipelineKey === preferredKey);
     if (preferred) {
@@ -1030,6 +1031,7 @@ output_records = rows`
 
   function createNewPipelineDraft() {
     setPipelineEmpty(false);
+    fetchConnectors(true);
     withFormSyncSuspended(fillNewPipelineDraftState);
     if (pState.newDraftFolder) {
       setVal('pipelineKeyInput', `${pState.newDraftFolder}/${pState.pipeline.id}`);
@@ -1087,6 +1089,7 @@ output_records = rows`
     markPipelineClean();
     resetPipelineHistory();
     ensurePipelineProfilesLoaded();
+    fetchConnectors(true);
     window.renderChatContext?.();
   }
 
@@ -1386,6 +1389,7 @@ output_records = rows`
     renderStep3DecisionUi();
     renderPipelineRunsSelects();
     renderPreprocessVarChips();
+    fetchConnectors();
     renderPostActionsEditor();
     enhanceAllScriptEditors();
     if (typeof renderBatchFilterChips === 'function') renderBatchFilterChips();
@@ -1543,12 +1547,15 @@ output_records = rows`
   function setPipelineSourceType(srcType, sync = true) {
     pState.pipeline.input = pState.pipeline.input || {};
     pState.pipeline.input.sourceType = srcType;
+    // Only a click picks a default: loading a saved pipeline must not change it.
+    if (srcType === 'connector' && sync) pState.pipeline.input.connector = pState.pipeline.input.connector || { id: 'excel', settings: {} };
     document.querySelectorAll('.pipe-src-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.src === srcType);
     });
     document.querySelectorAll('.pipe-src-panel').forEach(panel => {
       panel.classList.toggle('hidden', panel.id !== `pipeSrcPanel-${srcType}`);
     });
+    renderConnectorInputPanel();
     if (srcType === 'script') {
       const preChk = document.getElementById('pipePreEnabled');
       if (preChk && !preChk.checked) {
@@ -3403,7 +3410,7 @@ output_records = rows`
       id: newId,
       trigger,
       routeId: resolvedRouteId,
-      actionType: ['profile', 'llm', 'agent'].includes(actionType) ? actionType : 'script',
+      actionType: ['profile', 'llm', 'agent', 'connector'].includes(actionType) ? actionType : 'script',
       executionMode: 'batch',
       enabled: true,
       requireConfirmation: true,
@@ -3537,6 +3544,9 @@ output_records = rows`
     } else if (actType === 'agent') {
       typeIcon = '⚑';
       typeLabel = t('pipe.thenAgent', { engine: aiEngineName(act.agent?.engine) });
+    } else if (actType === 'connector') {
+      typeIcon = '⇄';
+      typeLabel = t('pipe.thenConnector', { name: connectorName(act.connector) });
     }
 
     const routeExists = !isRoute || !routes.length || routes.some(r => r.id.toLowerCase() === (act.routeId || '').toLowerCase());
@@ -3638,6 +3648,7 @@ output_records = rows`
                   <option value="script" ${actType === 'script' ? 'selected' : ''}>${esc(t('pipe.actScript'))}</option>
                   <option value="llm" ${actType === 'llm' ? 'selected' : ''}>${esc(t('pipe.actLlm'))}</option>
                   <option value="agent" ${actType === 'agent' ? 'selected' : ''}>${esc(t('pipe.actAgent'))}</option>
+                  <option value="connector" ${actType === 'connector' ? 'selected' : ''}>${esc(t('pipe.actConnector'))}</option>
                 </select>
               </label>
             </div>
@@ -3703,6 +3714,7 @@ output_records = rows`
             ` : ''}
             ${actType === 'llm' ? renderLlmFieldsHtml(act, safePath, insp) : ''}
             ${actType === 'agent' ? renderAgentFieldsHtml(act, safePath, insp) : ''}
+            ${actType === 'connector' ? renderConnectorFieldsHtml(act, actionPath) : ''}
           </div>
         ` : ''}
       </div>
@@ -3917,9 +3929,252 @@ output_records = rows`
     </select>`;
   }
 
-  /** Fills the llm / agent settings the first time a post-action becomes that type. */
+  /* ---------- connectors ---------- */
+
+  let connectorRequest = 0;
+
+  /** The connector list is cached; opening a pipeline asks the server again. */
+  function fetchConnectors(force = false) {
+    if (!force && (pState.connectors || pState.connectorsLoading)) return;
+    const request = ++connectorRequest;
+    pState.connectorsLoading = true;
+    api('/api/connectors')
+      .then(res => ({ connectors: res?.connectors || [], errors: res?.errors || [] }))
+      .catch(e => ({ connectors: [], errors: [e.message], failed: true }))
+      .then(result => {
+        if (request !== connectorRequest) return;
+        pState.connectorsLoading = false;
+        pState.connectors = result;
+        refreshConnectorViews();
+      });
+  }
+
+  function refreshConnectorViews() {
+    renderConnectorInputPanel();
+    renderPostActionsEditor();
+    renderInspectorHead();
+    renderPipelineCanvas();
+    updateStepperBadges();
+  }
+
+  /** Re-reads the secret variable names once the environment variable dialog closes. */
+  function installConnectorSecretRefresh() {
+    const modal = document.getElementById('pipelineEnvModal');
+    if (!modal) return;
+    new MutationObserver(() => {
+      if (!modal.classList.contains('hidden')) return;
+      renderConnectorInputPanel();
+      renderPostActionsEditor();
+      updateStepperBadges();
+    }).observe(modal, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  function findConnector(id) {
+    const key = String(id || '').toLowerCase();
+    return (pState.connectors?.connectors || []).find(c => String(c.id).toLowerCase() === key) || null;
+  }
+
+  function connectorText(obj, field) {
+    if (!obj) return '';
+    return (getLang() === 'ja' && obj[`${field}Ja`]) || obj[field] || '';
+  }
+
+  function connectorName(cfg) {
+    return connectorText(findConnector(cfg?.id), 'name') || cfg?.id || t('pipe.actConnector');
+  }
+
+  function connectorSupports(manifest, side) {
+    return (manifest?.kinds || []).some(k => String(k).toLowerCase() === side);
+  }
+
+  function connectorSettingsFor(manifest, side) {
+    return (manifest?.settings || []).filter(s => !s.for || String(s.for).toLowerCase() === side);
+  }
+
+  /** True only when the list was read and the id is not usable on this side. */
+  function isUnknownConnector(cfg, side) {
+    if (!cfg?.id || !pState.connectors || pState.connectors.failed) return false;
+    return !connectorSupports(findConnector(cfg.id), side);
+  }
+
+  function connectorIssueTexts(cfg, side) {
+    if (!cfg?.id) return [t('pipe.chkNoConnector')];
+    if (isUnknownConnector(cfg, side)) return [t('pipe.chkUnknownConnector', { id: cfg.id })];
+    return connectorSettingsFor(findConnector(cfg.id), side)
+      .filter(s => s.required && !s.default && !String(cfg.settings?.[s.name] ?? '').trim())
+      .map(s => t('pipe.chkConnectorSetting', { name: connectorName(cfg), setting: connectorText(s, 'label') || s.name }));
+  }
+
+  function connectorConfigAt(side, path) {
+    return side === 'input' ? pState.pipeline.input?.connector : getActionByPath(path)?.connector;
+  }
+
+  function connectorSettingHtml(setting, cfg, side, safePath) {
+    const value = cfg.settings?.[setting.name];
+    const current = value === undefined || value === null ? '' : String(value);
+    const type = String(setting.type || 'text').toLowerCase();
+    const def = setting.default ?? '';
+    const ph = setting.placeholder || def;
+    const args = `'${side}', '${jsAttr(safePath)}', '${jsAttr(esc(setting.name))}'`;
+    const label = `<span>${esc(connectorText(setting, 'label') || setting.name)}${setting.required ? ` <span class="pipe-connector-required" title="${esc(t('pipe.connectorRequired'))}">*</span>` : ''} <span class="field-key">${esc(setting.name)}</span></span>`;
+    const desc = connectorText(setting, 'description');
+    const hint = desc ? `<span class="muted small">${esc(desc)}</span>` : '';
+    if (type === 'boolean') {
+      const checked = (current || String(def)).toLowerCase() === 'true';
+      return `<div class="field">
+        <label class="checkbox-inline"><input type="checkbox" ${checked ? 'checked' : ''} onchange="updateConnectorSetting(${args}, this.checked)" />${label}</label>
+        ${hint}
+      </div>`;
+    }
+    if (type === 'secret') {
+      const names = (pState.pipeline.env || []).filter(e => e?.secret && e.name).map(e => e.name);
+      const opts = [`<option value="">${esc(t('pipe.connectorSecretSelect'))}</option>`]
+        .concat(names.map(n => `<option value="${esc(n)}" ${n === current ? 'selected' : ''}>${esc(n)}</option>`));
+      if (current && !names.includes(current)) opts.push(`<option value="${esc(current)}" selected>${esc(t('pipe.connectorSecretMissing', { name: current }))}</option>`);
+      return `<div class="field">
+        ${label}
+        <div class="pipe-connector-secret">
+          <select class="input input-sm mono" onchange="updateConnectorSetting(${args}, this.value)">${opts.join('')}</select>
+          <button type="button" class="btn btn-default btn-sm" onclick="openPipelineEnvModal()">${esc(t('pipe.connectorSecretManage'))}</button>
+        </div>
+        ${hint}
+      </div>`;
+    }
+    let control;
+    if (type === 'select') {
+      const options = setting.options || [];
+      const opts = [`<option value="">${esc(def || '-')}</option>`]
+        .concat(options.map(o => `<option value="${esc(o)}" ${o === current ? 'selected' : ''}>${esc(o)}</option>`));
+      if (current && !options.includes(current)) opts.push(`<option value="${esc(current)}" selected>${esc(current)}</option>`);
+      control = `<select class="input input-sm" onchange="updateConnectorSetting(${args}, this.value)">${opts.join('')}</select>`;
+    } else if (type === 'multiline') {
+      control = `<textarea class="input input-sm mono" rows="3" spellcheck="false" placeholder="${esc(ph)}" oninput="updateConnectorSetting(${args}, this.value)">${esc(current)}</textarea>`;
+    } else if (type === 'number') {
+      control = `<input type="number" class="input input-sm" value="${esc(current)}" placeholder="${esc(ph)}" oninput="updateConnectorSetting(${args}, this.value === '' ? '' : Number(this.value))" />`;
+    } else {
+      control = `<input class="input input-sm mono" value="${esc(current)}" placeholder="${esc(ph)}" oninput="updateConnectorSetting(${args}, this.value)" />`;
+    }
+    return `<label class="field">${label}${control}${hint}</label>`;
+  }
+
+  /** Connector select and settings, shared by the input source and the post-action. */
+  function connectorFormHtml(cfg, side, path) {
+    const safePath = esc(path);
+    const id = cfg?.id || '';
+    const catalog = pState.connectors;
+    const choices = (catalog?.connectors || []).filter(c => connectorSupports(c, side));
+    const manifest = findConnector(id);
+    const known = choices.some(c => c === manifest);
+    const opts = [`<option value="">${esc(t('pipe.connectorSelect'))}</option>`]
+      .concat(choices.map(c => `<option value="${esc(c.id)}" ${c === manifest ? 'selected' : ''}>${esc(connectorText(c, 'name') || c.id)}</option>`));
+    if (id && !known) opts.push(`<option value="${esc(id)}" selected>${esc(id)}</option>`);
+    const desc = known ? connectorText(manifest, 'description') : '';
+    const errors = catalog?.errors || [];
+    return `
+      <div class="pipe-connector-form">
+        <label class="field">
+          <span>${esc(t('pipe.connectorLabel'))}</span>
+          <select class="input input-sm" onchange="selectConnector('${side}', '${jsAttr(safePath)}', this.value)">${opts.join('')}</select>
+          ${desc ? `<span class="muted small">${esc(desc)}</span>` : ''}
+        </label>
+        ${isUnknownConnector(cfg, side) ? `<div class="pipe-post-warn">⚠ ${esc(t('pipe.chkUnknownConnector', { id }))}</div>` : ''}
+        ${errors.length ? `<div class="pipe-post-warn">⚠ ${esc(t('pipe.connectorLoadErrors'))}<br>${errors.map(e => esc(e)).join('<br>')}</div>` : ''}
+        ${known ? connectorSettingsFor(manifest, side).map(s => connectorSettingHtml(s, cfg, side, safePath)).join('') : ''}
+      </div>`;
+  }
+
+  function renderConnectorInputPanel() {
+    const host = document.getElementById('pipeConnectorForm');
+    if (!host) return;
+    const input = pState.pipeline?.input;
+    host.innerHTML = input?.sourceType === 'connector' ? connectorFormHtml(input.connector, 'input', '') : '';
+  }
+
+  /** A new Excel output starts with the workbook the input reads, so the path is typed once. */
+  function newConnectorConfig(id, side) {
+    const settings = {};
+    const input = pState.pipeline.input;
+    if (side === 'output' && id === 'excel' && input?.sourceType === 'connector' && input.connector?.id === 'excel') {
+      for (const key of ['path', 'sheet', 'headerRow']) {
+        if (input.connector.settings?.[key] !== undefined) settings[key] = input.connector.settings[key];
+      }
+    }
+    return { id, settings };
+  }
+
+  /** Switching connectors resets the settings. */
+  function selectConnector(side, path, id) {
+    const next = newConnectorConfig(id, side);
+    if (side === 'input') {
+      pState.pipeline.input.connector = next;
+      renderConnectorInputPanel();
+    } else {
+      const act = getActionByPath(path);
+      if (!act) return;
+      act.connector = next;
+      if (id === 'excel') act.executionMode = 'batch';
+      renderPostActionsEditor();
+      renderInspectorHead();
+    }
+    renderPipelineCanvas();
+    updateStepperBadges();
+    updatePipelineDirtyUi();
+  }
+
+  /** Typing only touches the model and the canvas so the field keeps focus. */
+  function updateConnectorSetting(side, path, name, value) {
+    const cfg = connectorConfigAt(side, path);
+    if (!cfg) return;
+    cfg.settings = cfg.settings || {};
+    if (value === '' || value === null || value === undefined || (typeof value === 'number' && Number.isNaN(value))) delete cfg.settings[name];
+    else cfg.settings[name] = value;
+    renderPipelineCanvas();
+    updateStepperBadges();
+    updatePipelineDirtyUi();
+  }
+
+  function renderConnectorFieldsHtml(act, actionPath) {
+    const p = jsAttr(esc(actionPath));
+    const id = String(act.connector?.id || '').toLowerCase();
+    return `
+      <div class="pipe-post-detail pipe-ai-detail">
+        <div class="pipe-inline-toolbar">
+          ${id && id !== 'excel' ? `<select class="input-sm" data-act-field="executionMode" aria-label="${esc(t('pipe.execMode'))}" onchange="updatePostActionField('${p}', 'executionMode', this.value)">
+            <option value="batch" ${act.executionMode !== 'per-item' ? 'selected' : ''}>${esc(t('pipe.modeBatch'))}</option>
+            <option value="per-item" ${act.executionMode === 'per-item' ? 'selected' : ''}>${esc(t('pipe.modePerItem'))}</option>
+          </select>` : ''}
+          <label class="checkbox-inline">
+            <input type="checkbox" ${act.requireConfirmation !== false ? 'checked' : ''} onchange="updatePostActionField('${p}', 'requireConfirmation', this.checked)" />
+            <span>${esc(t('pipe.confirmBeforeRun'))}</span>
+          </label>
+          <label class="pipe-ai-inline"><input type="number" min="5" max="3600" class="input input-sm" value="${esc(String(act.timeoutSec ?? 60))}" oninput="updatePostActionTimeout('${p}', this.value)" /> <span class="muted small">${esc(t('pipe.aiTimeoutUnit'))}</span></label>
+        </div>
+        ${connectorFormHtml(act.connector, 'output', actionPath)}
+      </div>`;
+  }
+
+  /** What an approval dialog shows for a connector step: its settings and, when known, what will be sent. */
+  function connectorConfirmText(action, preview) {
+    const cfg = action.connector || {};
+    const set = cfg.settings || {};
+    const lines = [`# ${t('pipe.connectorLabel')}: ${connectorName(cfg)}`];
+    const defaults = connectorSettingsFor(findConnector(cfg.id), 'output')
+      .filter(s => s.default && set[s.name] === undefined)
+      .map(s => `${s.name} = ${s.default} ${t('pipe.connectorDefaultMark')}`);
+    lines.push(...Object.entries(set).map(([k, v]) => `${k} = ${v}`), ...defaults);
+    if (preview) lines.push('', `# ${t('pipe.connectorPreview')}`, preview);
+    return lines.join('\n');
+  }
+
+  /** Fills the llm / agent / connector settings the first time a post-action becomes that type. */
   function ensureAiActionDefaults(act) {
-    if (act.actionType === 'llm') {
+    if (act.actionType === 'connector') {
+      if (!act.connector) {
+        act.connector = newConnectorConfig('excel', 'output');
+        act.requireConfirmation = true;
+        act.executionMode = 'batch';
+      }
+    } else if (act.actionType === 'llm') {
       if (!act.llm) {
         act.llm = {
           engine: 'claude',
@@ -4492,6 +4747,7 @@ output_records = rows`
   }
 
   function checkAiAction(a, node, push) {
+    if (a.actionType === 'connector') connectorIssueTexts(a.connector, 'output').forEach(text => push('error', text, node));
     if (a.actionType === 'llm' && !(a.llm?.prompt || '').trim()) push('error', t('pipe.chkNoLlmPrompt'), node);
     if (a.actionType === 'agent') {
       if (!(a.agent?.task || '').trim()) push('error', t('pipe.chkNoAgentTask'), node);
@@ -4532,7 +4788,7 @@ output_records = rows`
           const route = r.review && (r.review.parentActionId || '') === (parent?.id || '') ? r.review.route : ex?.route;
           return ex && !ex.errorKind && (route || '').toLowerCase() === (act.routeId || '').toLowerCase();
         });
-    if ((act.actionType === 'script' || act.actionType === 'agent') && act.requireConfirmation !== false) {
+    if (['script', 'agent', 'connector'].includes(act.actionType) && act.requireConfirmation !== false) {
       openScriptConfirmModal(act, targets, parent?.id || null, branchId || null);
     } else {
       executePostActionDirect(act, targets, parent?.id || null, { branchId: branchId || null });
@@ -4544,7 +4800,15 @@ output_records = rows`
     const meta = document.getElementById('scriptConfirmMeta');
     const code = document.getElementById('scriptConfirmCode');
     const title = document.getElementById('scriptConfirmTitle');
-    if (title) title.textContent = t(action.actionType === 'agent' ? 'pipe.confirmAgentTitle' : 'pipe.confirmScriptTitle');
+    if (title) title.textContent = t(action.actionType === 'agent' ? 'pipe.confirmAgentTitle' : action.actionType === 'connector' ? 'pipe.confirmConnectorTitle' : 'pipe.confirmScriptTitle');
+    if (action.actionType === 'connector') {
+      const pending = approvesPending ? (pState.runResult?.postActionResults || []).find(r => r.status === 'pending_approval'
+        && r.actionId === action.id && String(r.branchId || '') === String(branchId || '')) : null;
+      if (meta) meta.textContent = t('pipe.connectorTargets', { n: targetRecords.length, name: connectorName(action.connector), mode: action.executionMode || 'batch' });
+      if (code) code.textContent = connectorConfirmText(action, pending?.scriptPreview);
+      openModalById('scriptConfirmModal');
+      return;
+    }
     if (action.actionType === 'agent') {
       const c = action.agent || {};
       if (meta) meta.textContent = t('pipe.agentTargets', { n: targetRecords.length, engine: aiEngineName(c.engine), dir: c.workDirectory || '-' });
@@ -4649,7 +4913,8 @@ output_records = rows`
       ? `↗ ${esc(getProfileByKey(pr.targetProfileKey || act?.targetProfileKey)?.name || pr.targetProfileKey || act?.targetProfileKey || 'profile')}`
       : pr.actionType === 'script' ? '⚙ script'
       : pr.actionType === 'llm' ? `✦ ${esc(t('pipe.actLlm'))}${pr.outputField ? ` → ${esc(pr.outputField)}` : ''}`
-      : pr.actionType === 'agent' ? `⚑ ${esc(t('pipe.actAgent'))}` : esc(pr.actionType);
+      : pr.actionType === 'agent' ? `⚑ ${esc(t('pipe.actAgent'))}`
+      : pr.actionType === 'connector' ? `⇄ ${esc(act?.connector ? connectorName(act.connector) : t('pipe.actConnector'))}` : esc(pr.actionType);
     const aiMeta = [
       pr.costUsd != null ? `$${Number(pr.costUsd).toFixed(4)}` : '',
       pr.durationMs ? `${(pr.durationMs / 1000).toFixed(1)} s` : ''
@@ -4674,7 +4939,7 @@ output_records = rows`
         ${renderOutputPathsHtml(pr.outputText || pr.outputPreview)}
         ${pr.outputText || pr.outputPreview ? `<pre class="code-pre" style="max-height:${pr.outputText ? 320 : 140}px; white-space:pre-wrap;">${esc(pr.outputText || pr.outputPreview)}</pre>` : ''}
         ${pr.errorMessage ? `<div class="small" style="color:var(--danger-fg);">${esc(pr.errorMessage)}</div>` : ''}
-        ${(pr.actionType === 'agent' || pr.actionType === 'llm') && pr.logs?.length ? `<details class="small"><summary class="muted">${esc(t('pipe.aiLogs'))} (${pr.logs.length})</summary><pre class="code-pre" style="max-height:200px; white-space:pre-wrap;">${esc(pr.logs.join('\n'))}</pre></details>` : ''}
+        ${['agent', 'llm', 'connector'].includes(pr.actionType) && pr.logs?.length ? `<details class="small"><summary class="muted">${esc(t('pipe.aiLogs'))} (${pr.logs.length})</summary><pre class="code-pre" style="max-height:200px; white-space:pre-wrap;">${esc(pr.logs.join('\n'))}</pre></details>` : ''}
       </div>`;
   }
 
@@ -4875,11 +5140,11 @@ output_records = rows`
             <div class="bulk-approve-body">
               ${ctx}
               <strong>${esc(pr.description || pr.actionId)}</strong>
-              <span class="muted small mono">${action.actionType === 'agent' ? `⚑ ${esc(aiEngineName(action.agent?.engine))} · ${esc(action.agent?.workDirectory || '-')}` : `${esc(action.scriptEngine || 'powershell')} · ${esc(action.executionMode || 'batch')}`} · ${e.targets.length} record(s)</span>
+              <span class="muted small mono">${action.actionType === 'connector' ? `⇄ ${esc(connectorName(action.connector))} · ${esc(action.executionMode || 'batch')}` : action.actionType === 'agent' ? `⚑ ${esc(aiEngineName(action.agent?.engine))} · ${esc(action.agent?.workDirectory || '-')}` : `${esc(action.scriptEngine || 'powershell')} · ${esc(action.executionMode || 'batch')}`} · ${e.targets.length} record(s)</span>
               <details class="bulk-approve-details" onclick="event.stopPropagation()">
                 <summary class="small">${esc(t('pipe.bulkApproveDetails'))}</summary>
                 <div class="bulk-approve-records small mono">${shown.map(ri => `<button type="button" class="bulk-approve-rec" title="${esc(allRecs[ri].execution?.routeLabel || '')}" onclick="event.preventDefault(); openPipelineRecordDetail(${ri}, [${idxs.join(',')}])">${esc(allRecs[ri].source || allRecs[ri].recordId)}</button>`).join('')}${ids.length > shown.length ? `<span class="muted">… +${ids.length - shown.length}</span>` : ''}</div>
-                <pre class="code-pre" style="max-height:200px;">${esc(action.actionType === 'agent' ? `# allowedTools: ${(action.agent?.allowedTools || []).join(', ')}\n\n${action.agent?.task || ''}` : (action.script || ''))}</pre>
+                <pre class="code-pre" style="max-height:200px;">${esc(action.actionType === 'connector' ? connectorConfirmText(action, pr.scriptPreview) : action.actionType === 'agent' ? `# allowedTools: ${(action.agent?.allowedTools || []).join(', ')}\n\n${action.agent?.task || ''}` : (action.script || ''))}</pre>
               </details>
             </div>
           </label>`;
@@ -5331,6 +5596,7 @@ output_records = rows`
     }
     if (act.actionType === 'llm') return `✦ ${t('pipe.actLlm')} · ${aiEngineName(act.llm?.engine)}`;
     if (act.actionType === 'agent') return `⚑ ${t('pipe.actAgent')} · ${aiEngineName(act.agent?.engine)}`;
+    if (act.actionType === 'connector') return `⇄ ${connectorName(act.connector)}`;
     return `• ${t('pipe.actNone')}`;
   }
 
@@ -5849,6 +6115,7 @@ output_records = rows`
           <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${branchPath}', 'profile')">${esc(t('pipe.cvAddProfile'))}</button>
           <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${branchPath}', 'llm')">${esc(t('pipe.cvAddLlm'))}</button>
           <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${branchPath}', 'agent')">${esc(t('pipe.cvAddAgent'))}</button>
+          <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${branchPath}', 'connector')">${esc(t('pipe.cvAddConnector'))}</button>
         </div>`;
     } else {
       const routeItems = bRoutes.map(r => {
@@ -6008,7 +6275,7 @@ output_records = rows`
         ${outText ? `<pre class="code-pre pipe-insp-result-pre">${esc(outText)}</pre>` : ''}
         ${noOutput ? `<div class="muted small">${esc(t('pipe.inspNoOutput'))}</div>` : ''}
         ${pr.errorMessage ? `<div class="small" style="color:var(--danger-fg);">${esc(pr.errorMessage)}</div>` : ''}
-        ${(pr.actionType === 'agent' || pr.actionType === 'llm') && pr.logs?.length ? `<details class="small"><summary class="muted">${esc(t('pipe.aiLogs'))} (${pr.logs.length})</summary><pre class="code-pre pipe-insp-result-pre">${esc(pr.logs.join('\n'))}</pre></details>` : ''}
+        ${['agent', 'llm', 'connector'].includes(pr.actionType) && pr.logs?.length ? `<details class="small"><summary class="muted">${esc(t('pipe.aiLogs'))} (${pr.logs.length})</summary><pre class="code-pre pipe-insp-result-pre">${esc(pr.logs.join('\n'))}</pre></details>` : ''}
       </div>`;
   }
 
@@ -6077,6 +6344,7 @@ output_records = rows`
             <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('${trig}', '${rid}', '${pp}', 'profile')">${esc(t('pipe.cvAddProfile'))}</button>
             <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('${trig}', '${rid}', '${pp}', 'llm')">${esc(t('pipe.cvAddLlm'))}</button>
             <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('${trig}', '${rid}', '${pp}', 'agent')">${esc(t('pipe.cvAddAgent'))}</button>
+            <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('${trig}', '${rid}', '${pp}', 'connector')">${esc(t('pipe.cvAddConnector'))}</button>
           </div>
         </div>`;
     }
@@ -6188,6 +6456,10 @@ output_records = rows`
       const agentOuts = [act.agent?.outputField || 'agentOutput', ...Object.keys(act.agent?.outputSchema?.properties || {})];
       metas.push(`<span class="pc-tag mono" title="${esc(agentOuts.join(', '))}">→ ${esc(agentOuts.length > 2 ? `${agentOuts.slice(0, 2).join(', ')} +${agentOuts.length - 2}` : agentOuts.join(', '))}</span>`);
     }
+    if (type === 'connector') {
+      if (act.connector?.id && act.connector.id !== 'excel') metas.push(`<span class="pc-tag">${esc(act.executionMode === 'per-item' ? t('pipe.modePerItem') : t('pipe.modeBatch'))}</span>`);
+      if (act.requireConfirmation !== false) metas.push(`<span class="pc-tag is-confirm">${esc(t('pipe.cvConfirm'))}</span>`);
+    }
     if (uses > 1) metas.push(`<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>`);
     let resultLineHtml = '';
     if (pr) {
@@ -6203,7 +6475,7 @@ output_records = rows`
           const firstBase = outPaths[0].split(/[\\/]/).pop() || outPaths[0];
           const suffix = outPaths.length > 1 ? ` +${outPaths.length - 1}` : '';
           resultLineHtml = `<span class="pc-result-line is-file mono" title="${esc(outPaths.join('\n'))}">📄 ${esc(firstBase)}${esc(suffix)}</span>`;
-        } else if (outText && (type === 'script' || type === 'agent' || (type === 'llm' && act.executionMode === 'batch'))) {
+        } else if (outText && (type === 'script' || type === 'agent' || type === 'connector' || (type === 'llm' && act.executionMode === 'batch'))) {
           const lastLine = outText.split(/\r?\n/).map(s => s.trim()).filter(Boolean).pop() || '';
           if (lastLine) {
             resultLineHtml = `<span class="pc-result-line mono" title="${esc(lastLine)}">${esc(lastLine)}</span>`;
@@ -6525,11 +6797,12 @@ output_records = rows`
 
     if (!rootAct) {
       const srcType = p.input?.sourceType || 'folder';
-      const srcName = { folder: t('pipe.srcFolder'), files: t('pipe.srcFiles'), script: t('pipe.srcScript'), 'previous-run': t('pipe.srcPrev') }[srcType] || srcType;
+      const srcName = { folder: t('pipe.srcFolder'), files: t('pipe.srcFiles'), script: t('pipe.srcScript'), 'previous-run': t('pipe.srcPrev'), connector: t('pipe.srcConnector') }[srcType] || srcType;
       let inSub = '';
       if (srcType === 'folder') inSub = p.input?.folderPath || (pState.inlineFiles.length ? t('pipe.stagedFiles', { n: pState.inlineFiles.length }) : t('pipe.folderMissing'));
       else if (srcType === 'files') inSub = t('pipe.srcFiles') + ` (${(p.input?.filePaths?.length || 0) + pState.inlineFiles.length})`;
       else if (srcType === 'previous-run') inSub = p.input?.previousRunId || '-';
+      else if (srcType === 'connector') inSub = [connectorName(p.input?.connector), p.input?.connector?.settings?.path].filter(Boolean).join(' · ');
       else inSub = t('pipe.scriptSourceShort');
       const preOn = !!p.preprocess?.enabled || srcType === 'script';
       const preLlmOn = !!p.preprocess?.llm?.enabled;
@@ -6919,6 +7192,8 @@ output_records = rows`
       push('error', t('pipe.chkNoFiles'), { kind: 'step', step: 'input' }, 'input');
     } else if (srcType === 'previous-run' && !p.input?.previousRunId) {
       push('error', t('pipe.chkNoPrevRun'), { kind: 'step', step: 'input' }, 'input');
+    } else if (srcType === 'connector') {
+      connectorIssueTexts(p.input?.connector, 'input').forEach(text => push('error', text, { kind: 'step', step: 'input' }, 'input'));
     }
     if ((srcType === 'script' || p.preprocess?.enabled) && !(p.preprocess?.script || '').trim()) {
       push('error', t('pipe.chkNoPreScript'), { kind: 'step', step: 'preprocess', field: 'script' }, 'input');
@@ -7444,7 +7719,7 @@ output_records = rows`
           routes.add(`${path}|${r.toLowerCase()}`);
           steps.push({ kind: 'profile', depth, path, title: profileDisplayName(a.targetProfileKey) || c.targetProfileName, route: c.execution?.routeLabel || r, color: c.execution?.routeColor || 'info' });
           walk(a.postActions, path, r, depth + 1, false);
-        } else if (['script', 'llm', 'agent'].includes(a.actionType)) {
+        } else if (['script', 'llm', 'agent', 'connector'].includes(a.actionType)) {
           const entry = postResultEntryFor(a.id, branchIdForPath(path));
           const pr = entry?.pr;
           const hit = pr && (!pr.targetRecordIds?.length || pr.targetRecordIds.includes(rec.recordId));
@@ -7471,7 +7746,7 @@ output_records = rows`
       (pState.pipeline.postActions || []).forEach((a, i) => {
         if (a.trigger !== 'complete' || a.enabled === false || (a.actionType || 'none') === 'none') return;
         const path = String(i);
-        if (['script', 'llm', 'agent'].includes(a.actionType)) {
+        if (['script', 'llm', 'agent', 'connector'].includes(a.actionType)) {
           const entry = postResultEntryFor(a.id, '');
           const pr = entry?.pr;
           const hit = pr && (!pr.targetRecordIds?.length || pr.targetRecordIds.includes(rec.recordId));
@@ -7568,6 +7843,7 @@ output_records = rows`
     }
     if (act.actionType === 'llm') return `✦ ${t('pipe.actLlm')}${extraSuffix}`;
     if (act.actionType === 'agent') return `⚑ ${t('pipe.actAgent')}${extraSuffix}`;
+    if (act.actionType === 'connector') return `⇄ ${connectorName(act.connector)}${extraSuffix}`;
     const eng = act.scriptEngine === 'python' ? 'Python' : act.scriptEngine === 'pwsh' ? 'pwsh' : 'PowerShell';
     return `⚙ ${eng}${extraSuffix}`;
   }
@@ -7778,6 +8054,9 @@ output_records = rows`
     } else if (srcType === 'previous-run') {
       inSummary = p.input?.previousRunId ? `${t('pipe.srcPrev')}: ${p.input.previousRunId}` : t('pipe.srcPrev');
       inDot = p.input?.previousRunId ? 'is-ok' : 'is-warn';
+    } else if (srcType === 'connector') {
+      inSummary = `${t('pipe.srcConnector')}: ${connectorName(p.input?.connector)}`;
+      inDot = connectorIssueTexts(p.input?.connector, 'input').length ? 'is-warn' : 'is-ok';
     }
 
     const preEnabled = !!p.preprocess?.enabled || srcType === 'script';
@@ -7891,6 +8170,11 @@ output_records = rows`
       const tplRe = /\{\{\s*([A-Za-z_][\w.-]*)\s*\}\}/g;
       let tm;
       while ((tm = tplRe.exec(tpl)) !== null) pushInf(tm[1]);
+      aiProducedFields().forEach(pushInf);
+      return { fields: inferred, source: inferred.length ? 'inferred' : 'unknown' };
+    }
+
+    if (p.input?.sourceType === 'connector') {
       aiProducedFields().forEach(pushInf);
       return { fields: inferred, source: inferred.length ? 'inferred' : 'unknown' };
     }
@@ -11423,6 +11707,8 @@ output_records = rows`
     confirmDeletePipelineKey,
     setPipelineRunScope,
     openPipelineEnvModal,
+    selectConnector,
+    updateConnectorSetting,
     addPipelineEnvRow,
     removePipelineEnvRow,
     onPipelineEnvFieldChanged,
@@ -11574,6 +11860,7 @@ output_records = rows`
       renderStep3DecisionUi();
       renderPipelineRunsSelects();
       renderPreprocessVarChips();
+      renderConnectorInputPanel();
       renderPostActionsEditor();
       enhanceAllScriptEditors();
       renderPreviewTable();

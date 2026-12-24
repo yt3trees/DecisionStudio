@@ -1,0 +1,26 @@
+{
+  "id": "local-json",
+  "name": "Local JSON file",
+  "nameJa": "ローカル JSON ファイル",
+  "description": "Reads a JSON array file, one record per element.",
+  "descriptionJa": "JSON 配列のファイルを読み、要素ごとに 1 レコードにします。",
+  "kinds": ["input"],
+  "engine": "powershell",
+  "script": "run.ps1",
+  "settings": [
+    {
+      "name": "path",
+      "label": "JSON file",
+      "labelJa": "JSON ファイル",
+      "type": "text",
+      "required": true,
+      "placeholder": "data/items.json",
+      "description": "A relative path starts at the folder that holds connectors.",
+      "descriptionJa": "相対パスは connectors を置いたフォルダが基準です。"
+    }
+  ],
+  "mockRecords": [
+    { "id": "1", "title": "Sample item 1", "body": "The app does not start." },
+    { "id": "2", "title": "Sample item 2", "body": "Please add CSV export." }
+  ]
+}

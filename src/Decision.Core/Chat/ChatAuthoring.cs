@@ -34,16 +34,33 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
     {
         "list_decision_profiles", "list_decision_pipelines", "get_decision_profile", "get_decision_pipeline",
         "read_local_file", "run_decision_profile", "run_decision_tests", "test_draft_profile",
-        "list_pending_reviews", "list_definition_versions", "get_definition_version"
+        "list_pending_reviews", "list_definition_versions", "get_definition_version", "list_connectors"
     };
 
-    /// <summary>Read-only tools for the review inbox and version history, or null for any other name.</summary>
+    private string ConnectorList()
+    {
+        var catalog = _pipelineService.Connectors.List();
+        return JsonSerializer.Serialize(new
+        {
+            directory = catalog.Directory,
+            connectors = catalog.Connectors.Select(c => new
+            {
+                id = c.Id, name = c.Name, description = c.Description, kinds = c.Kinds, engine = c.Engine,
+                settings = c.Settings.Select(s => new { name = s.Name, type = s.Type, @for = s.For, required = s.Required ? true : (bool?)null, @default = s.Default, options = s.Options, description = s.Description ?? s.Label })
+            }),
+            errors = catalog.Errors.Count > 0 ? catalog.Errors : null
+        }, JsonOptions);
+    }
+
+    /// <summary>Read-only tools for connectors, the review inbox and version history, or null for any other name.</summary>
     public string? ReadInbox(string name, JsonObject args)
     {
         string? Text(string field) => args[field]?.GetValue<string>()?.Trim() is { Length: > 0 } value ? value : null;
         string Need(string field) => Text(field) ?? throw new ArgumentException(field + " is required.");
         switch (name)
         {
+            case "list_connectors":
+                return ConnectorList();
             case "list_pending_reviews":
                 if (Text("runId") is { } runId)
                 {
@@ -593,7 +610,22 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                         pattern = "Instead of running heavy enrichment or an agent on every record up front, run a fast Step 3 decision on the raw input first. Clear pass/block cases finish immediately; only records hitting the uncertain/review route trigger a Step 4 agent post-action that investigates policies or reference docs in workDirectory and writes per-record findings to {{_resultsFile}}, followed by a sibling actionType 'profile' post-action on the same route (targeting a secondary profile to avoid cycle) that re-judges with those enriched fields.",
                         sample = "pipelines/Sample/ai/triage-agent-redecide-sample.pipeline.json"
                     },
-                    postActions = "trigger: 'route' | 'complete', actionType: 'none' | 'profile' | 'script' | 'llm' | 'agent', executionMode: 'batch' | 'per-item'. Scripts default to requireConfirmation=true. Optional note is a memo shown on the canvas (see memos). Script records also carry _branch, _branchLabel, _profileKey and _skippedAi when pipeline.branches[] is used.",
+                    postActions = "trigger: 'route' | 'complete', actionType: 'none' | 'profile' | 'script' | 'llm' | 'agent' | 'connector', executionMode: 'batch' | 'per-item'. Scripts default to requireConfirmation=true. Optional note is a memo shown on the canvas (see memos). Script records also carry _branch, _branchLabel, _profileKey and _skippedAi when pipeline.branches[] is used.",
+                    connectors = new
+                    {
+                        rule = "A connector reads records from, or writes them to, something outside without a hand-written script. Call list_connectors for ids and settings before using one; never invent setting names. Prefer a built-in connector over a script for Excel files and Teams / Slack messages.",
+                        input = "input: { sourceType: 'connector', connector: { id, settings } }. 'excel' gives one record per row: the sheet's column names become fields ({{column name}}), plus source, _row and _rowHash. It reads the real file in mock mode too. An enabled preprocess script receives the rows as $InputRecords / InputRecords; keep _row and _rowHash when a later excel step has no keyColumn.",
+                        output = "actionType 'connector' + connector { id, settings }. 'excel' writes back to the matching rows: settings.columns has one 'Column = {{template}}' per line; match by keyColumn (and keyField), or by _row when it is empty. Use ONE excel step with trigger 'complete' for all routes, because outputPath is rebuilt from the source workbook on every run. 'teams' / 'slack' send one message (executionMode 'batch': message sees {{_count}}, item is one line per record) or one per record ('per-item': message sees the record's fields). Templates also see _route, _routeLabel, _primaryProbability, _answers.",
+                        secrets = "A setting of type secret (webhookUrl) holds the NAME of a variable declared in pipeline.env as { name, secret: true }, e.g. TEAMS_WEBHOOK_URL. Never put a URL or token in the JSON or ask for it in chat: tell the user to enter it in Environment variables.",
+                        safety = "Keep requireConfirmation true unless the user asks for unattended writing or sending; schedule.allowAutoScripts does not cover connectors. Mock mode never writes or sends.",
+                        custom = "For another system, write connectors/<id>/connector.json and its script with propose_file_edit (one call per file). id = folder name (lowercase letters, digits, '-'). Manifest: { id, name, description, kinds: ['input'|'output'], engine: 'powershell'|'pwsh'|'python', script: 'run.ps1', settings: [{ name, label, labelJa?, type: 'text'|'multiline'|'number'|'boolean'|'select'|'secret', for?: 'input'|'output', required?, default?, options? }], mockRecords?: [..] }. The script reads JSON settings from env CONNECTOR_SETTINGS (secrets resolved), CONNECTOR_KIND and CONNECTOR_DIR. Input scripts output objects like a preprocess script; output scripts get $Records / Records like a script post-action. mockRecords are what an input connector returns in mock mode.",
+                        example = new object[]
+                        {
+                            new { sourceType = "connector", connector = new { id = "excel", settings = new { path = "samples/bug-triage-excel/inbox/bug-reports.xlsx" } } },
+                            new { id = "write-back", trigger = "complete", actionType = "connector", requireConfirmation = true, connector = new { id = "excel", settings = new { path = "samples/bug-triage-excel/inbox/bug-reports.xlsx", columns = "Decision = {{_routeLabel}}\nProbability = {{_primaryProbability}}" } } },
+                            new { id = "notify", trigger = "route", routeId = "review", actionType = "connector", executionMode = "batch", requireConfirmation = true, connector = new { id = "teams", settings = new { webhookUrl = "TEAMS_WEBHOOK_URL", title = "Needs review", message = "{{_count}} record(s) need review", item = "- {{_source}}: {{_routeLabel}}" } } }
+                        }
+                    },
                     aiPostActions = new
                     {
                         rule = "llm and agent steps write text or files; they never decide a route. To branch on what they wrote, chain a profile (actionType 'profile') whose contextTemplate reads the field. Mock mode never calls the engine: it uses mockOutput (a {{field}} template).",
@@ -1057,6 +1089,11 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             if (envErrors.Count > 0)
             {
                 return new ProposalCheck(JsonSerializer.Serialize(new { error = string.Join(" ", envErrors) }, JsonOptions), IsError: true);
+            }
+
+            if (_pipelineService.FindInlineConnectorSecret(pipeline) is { } secretError)
+            {
+                return new ProposalCheck(JsonSerializer.Serialize(new { error = secretError }, JsonOptions), IsError: true);
             }
 
             var warnings = _pipelineService.ValidatePipeline(pipeline);

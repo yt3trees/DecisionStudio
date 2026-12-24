@@ -21,7 +21,7 @@ public sealed class PipelinePortableExporter
     public const string CliExeName = "Decision.Cli.exe";
 
     // 出力先にそのままのパスでコピーすると定義と衝突するトップレベル名。ここに当たる作業フォルダは workspace/ へ逃がす
-    private static readonly string[] ReservedTopLevel = ["profiles", "pipelines", "input", "output", "bin", "history", "exports"];
+    private static readonly string[] ReservedTopLevel = ["profiles", "pipelines", "input", "output", "bin", "history", "exports", "connectors"];
 
     // 書き出し中の出力先 (完全パス)。同じ出力先を同時に使わせない
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> ReservedOutputs = new(StringComparer.OrdinalIgnoreCase);
@@ -145,6 +145,7 @@ public sealed class PipelinePortableExporter
         }
 
         RewriteInput(work, original, plan, options);
+        RewriteConnectors(work, plan, options);
         RewritePreprocess(work, plan);
 
         if (work.Schedule?.Enabled == true)
@@ -318,6 +319,15 @@ public sealed class PipelinePortableExporter
         var sourceType = (input.SourceType ?? "folder").Trim().ToLowerInvariant().Replace("-", string.Empty).Replace("_", string.Empty);
         var originalInput = original.Input ?? new PipelineInputConfig();
 
+        if (sourceType == "connector")
+        {
+            // 読み込みはコネクタが行うので、入力フォルダ・ファイルは使わない (ブックの扱いは RewriteConnectors)
+            input.SourceType = PortableConnectors.ActionType;
+            input.FolderPath = InputFolderName;
+            input.FilePaths = [];
+            return;
+        }
+
         if (sourceType == "script")
         {
             // 入力はスクリプトが作るので種類は変えない。フォルダ・ファイル指定だけ配布先に合わせる
@@ -406,6 +416,176 @@ public sealed class PipelinePortableExporter
             {
                 Code = "SAMPLE_INPUT_INCLUDED",
                 Message = "元の入力フォルダのファイルを input フォルダに同梱します。機密情報が含まれていないか確認してから配布してください。"
+            });
+        }
+    }
+
+    // ---------------------------------------------------------------- コネクタ
+
+    /// <summary>Excel のパスをバンドル内の input / output に書き換え、独自コネクタのフォルダを同梱する。</summary>
+    private void RewriteConnectors(PipelineDefinition work, PortableExportPlan plan, PortableExportOptions options)
+    {
+        var dataRoot = CoreDataRoot;
+        var catalog = new Connectors.ConnectorCatalog(() => Path.Combine(dataRoot, Connectors.ConnectorCatalog.FolderName));
+        // 元のブック (完全パス) -> バンドル内の相対パス
+        var workbooks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var inputNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var outputNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        string Workbook(string source)
+        {
+            if (!workbooks.TryGetValue(source, out var rel))
+            {
+                rel = UniqueRelative(InputFolderName, Path.GetFileName(source), inputNames);
+                workbooks[source] = rel;
+            }
+            return rel;
+        }
+
+        if (PortableConnectors.IsConnectorInput(work.Input))
+        {
+            var config = work.Input.Connector;
+            if (config is null || string.IsNullOrWhiteSpace(config.Id))
+            {
+                plan.Warnings.Add(new PortableWarning { Code = "CONNECTOR_MISSING", Message = "入力のコネクタが指定されていません。" });
+            }
+            else
+            {
+                plan.InputConnectorId = config.Id.Trim();
+                IncludeConnector(config, catalog, plan, null);
+                var source = PortableConnectors.IsExcel(config) ? PortableConnectors.ResolvePath(config.Text("path"), dataRoot) : string.Empty;
+                if (source.Length > 0)
+                {
+                    var rel = Workbook(source);
+                    config.Settings["path"] = rel;
+                    plan.InputWorkbook = rel;
+                    IncludeInputWorkbook(source, rel, plan, options);
+                }
+                CheckConnectorSettings(config, plan, null, "入力");
+            }
+        }
+
+        foreach (var action in PortablePipelineWalker.AllActions(work).Where(PortableConnectors.IsConnectorAction))
+        {
+            var config = action.Connector;
+            if (config is null || string.IsNullOrWhiteSpace(config.Id))
+            {
+                plan.Warnings.Add(new PortableWarning { Code = "CONNECTOR_MISSING", ActionId = action.Id, Message = $"後続処理 '{action.Id}' のコネクタが指定されていません。" });
+                continue;
+            }
+
+            IncludeConnector(config, catalog, plan, action.Id);
+            var source = PortableConnectors.IsExcel(config) ? PortableConnectors.ResolvePath(config.Text("path"), dataRoot) : string.Empty;
+            if (source.Length > 0)
+            {
+                var isNew = !workbooks.ContainsKey(source);
+                var rel = Workbook(source);
+                config.Settings["path"] = rel;
+                if (isNew)
+                {
+                    plan.Warnings.Add(new PortableWarning
+                    {
+                        Code = "CONNECTOR_WORKBOOK_REQUIRED",
+                        ActionId = action.Id,
+                        Message = $"後続処理 '{action.Id}' の Excel ブックのパスを {rel} に書き換えました。ブックは同梱しないので、配布先でこの場所に置いてください。"
+                    });
+                }
+
+                var outputPath = config.Text("outputPath").Trim().Trim('"');
+                var name = outputPath.Length > 0
+                    ? Path.GetFileName(outputPath)
+                    : config.Flag("overwriteSource") ? string.Empty : $"{Path.GetFileNameWithoutExtension(rel)}-result{Path.GetExtension(rel)}";
+                if (name.Length > 0) config.Settings["outputPath"] = UniqueRelative(OutputFolderName, name, outputNames);
+            }
+            CheckConnectorSettings(config, plan, action.Id, $"後続処理 '{action.Id}'");
+        }
+    }
+
+    private static string UniqueRelative(string folder, string fileName, HashSet<string> used)
+    {
+        var candidate = fileName;
+        for (var n = 2; !used.Add(candidate); n++)
+        {
+            candidate = $"{Path.GetFileNameWithoutExtension(fileName)}-{n}{Path.GetExtension(fileName)}";
+        }
+        return $"{folder}/{candidate}";
+    }
+
+    private static void IncludeInputWorkbook(string source, string rel, PortableExportPlan plan, PortableExportOptions options)
+    {
+        if (!options.IncludeSampleInput)
+        {
+            plan.Warnings.Add(new PortableWarning
+            {
+                Code = "CONNECTOR_WORKBOOK_REQUIRED",
+                Message = $"入力の Excel ブックは同梱しません。配布先で {rel} に置いてください。"
+            });
+            return;
+        }
+
+        if (!File.Exists(source))
+        {
+            plan.Warnings.Add(new PortableWarning { Code = "SAMPLE_INPUT_FAILED", Message = $"入力の Excel ブックが見つかりません: {source}" });
+            return;
+        }
+
+        AddFile(plan, source, rel);
+        plan.Warnings.Add(new PortableWarning
+        {
+            Code = "SAMPLE_INPUT_INCLUDED",
+            Message = $"入力の Excel ブックを {rel} に同梱します。機密情報が含まれていないか確認してから配布してください。"
+        });
+    }
+
+    /// <summary>独自コネクタはフォルダごと connectors/&lt;id&gt;/ に同梱する (組み込みは何もしない)。</summary>
+    private static void IncludeConnector(Connectors.PipelineConnectorConfig config, Connectors.ConnectorCatalog catalog, PortableExportPlan plan, string? actionId)
+    {
+        var manifest = catalog.Find(config.Id);
+        if (manifest is null)
+        {
+            AddWarningOnce(plan, "CONNECTOR_MISSING",
+                $"コネクタ '{config.Id}' が見つからないか、connector.json が正しくありません。同梱できないため、配布先で実行できません。");
+            return;
+        }
+        if (manifest.IsBuiltIn || plan.Connectors.Contains(manifest.Id)) return;
+
+        plan.Connectors.Add(manifest.Id);
+        try
+        {
+            var stack = new Stack<string>();
+            stack.Push(manifest.Directory!);
+            while (stack.Count > 0)
+            {
+                var dir = stack.Pop();
+                foreach (var file in Directory.EnumerateFiles(dir).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                {
+                    var rel = Path.GetRelativePath(manifest.Directory!, file).Replace('\\', '/');
+                    AddFile(plan, file, $"{Connectors.ConnectorCatalog.FolderName}/{manifest.Id}/{rel}");
+                }
+                foreach (var sub in Directory.EnumerateDirectories(dir))
+                {
+                    if (Path.GetFileName(sub) is not (".git" or "node_modules" or "__pycache__")) stack.Push(sub);
+                }
+            }
+            CheckAbsolutePaths(Connectors.ConnectorCatalog.ReadScript(manifest), plan, actionId, $"コネクタ '{manifest.Id}' のスクリプト");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AddWarningOnce(plan, "CONNECTOR_MISSING", $"コネクタ '{manifest.Id}' を読み取れませんでした: {ex.Message}");
+        }
+    }
+
+    private static void CheckConnectorSettings(Connectors.PipelineConnectorConfig config, PortableExportPlan plan, string? actionId, string label)
+    {
+        foreach (var name in (config.Settings ?? []).Select(s => s.Key).ToList())
+        {
+            var value = config.Text(name);
+            if (!DriveRegex.IsMatch(value) && !UncRegex.IsMatch(value)) continue;
+            plan.Warnings.Add(new PortableWarning
+            {
+                Code = "ABSOLUTE_PATH_IN_SETTING",
+                ActionId = actionId,
+                Message = $"{label}のコネクタ設定 '{name}' に絶対パス (C:\\... や \\\\server\\...) が含まれています。配布先の PC には存在しない可能性があります。内容は書き換えていません。"
             });
         }
     }
@@ -516,7 +696,7 @@ public sealed class PipelinePortableExporter
             plan.AiSteps.Add(new PortableAiStep { Id = action.Id, ActionType = type, Engine = string.IsNullOrWhiteSpace(engine) ? "claude" : engine.Trim() });
         }
 
-        var needsApproval = type == "agent" || (type == "script" && action.RequireConfirmation);
+        var needsApproval = type == "agent" || (type is "script" or PortableConnectors.ActionType && action.RequireConfirmation);
         if (needsApproval && approvalSeen.Add(action.Id))
         {
             plan.ApprovalActions.Add(new PortableApprovalAction

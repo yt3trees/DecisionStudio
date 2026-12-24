@@ -980,6 +980,8 @@ namespace Decision.Web
             }).TracksActivity(ActivityKind.Pipeline);
 
             // Agent work folder: where a (relative) path points, and existing folders to pick from.
+            api.MapGet("/connectors", (PipelineExecutionService pipelineService) => Results.Ok(pipelineService.Connectors.List()));
+
             api.MapGet("/pipelines/agent-work-folder", (string? path, string? picked, PipelineExecutionService pipelineService) =>
             {
                 var value = string.IsNullOrWhiteSpace(picked) ? path : pipelineService.ToAgentWorkFolderValue(picked);

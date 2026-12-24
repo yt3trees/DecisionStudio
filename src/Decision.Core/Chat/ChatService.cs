@@ -773,6 +773,11 @@ public sealed class ChatService
              Claude Code / GitHub Copilot agent step use actionType "agent" (agent.task, agent.workDirectory,
              agent.allowedTools, requireConfirmation true). Pick llm.engine / agent.engine "claude" or "copilot" as the
              user asks (see pipelineSchema.preprocessConventions.aiPostActions). They never decide routes.
+             To read or write Excel rows, or to notify Teams / Slack, use a connector instead of a script:
+             input.sourceType "connector" with input.connector, or actionType "connector" with connector { id, settings }
+             (see pipelineSchema.preprocessConventions.connectors; call list_connectors for ids and settings).
+             Webhook URLs and tokens go into Environment variables as a secret; settings hold only the variable name.
+             For a system without a connector, propose a custom one under connectors/<id>/ with propose_file_edit.
              When later steps need the answer as data, give llm / agent an outputSchema (JSON Schema object): every
              top-level property becomes a record field that nested post-actions and the results table can read. An
              agent's final reply lands in agent.outputField (default agentOutput) on every matching record, and the
@@ -804,9 +809,9 @@ public sealed class ChatService
              rewrite, or "copyFrom" to place an attachment or another readable file (xlsx and other binaries)
              at "path", e.g. samples/<name> or profiles/<folder>/<name>.
           3. The GUI shows the diff; the file is written only when the user approves. Never claim it is written.
-          Writable without extra steps: the profiles, pipelines and samples folders. A path outside them can be
+          Writable without extra steps: the profiles, pipelines, samples and connectors folders. A path outside them can be
           proposed only if the user wrote that path in this chat, and the user must tick an extra confirmation.
-          xlsx cannot be edited as text: propose a CSV (or a pipeline script that writes Excel) instead.
+          xlsx cannot be edited as text: propose a CSV (or a pipeline with the excel connector) instead.
           Never use propose_file_edit for *.decision.json / *.tests.json / *.pipeline.json; use the dedicated tools.
         - Run live mode only when the user explicitly asks: it calls a real model and costs money.
 

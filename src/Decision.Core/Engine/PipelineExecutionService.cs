@@ -90,6 +90,12 @@ public sealed partial class PipelineExecutionService
                     env[name] = secretVal;
                     secrets.Add(secretVal);
                 }
+                else if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } osValue)
+                {
+                    // Portable bundles have no secret store: the recipient sets the declared variable in Windows.
+                    env[name] = osValue;
+                    secrets.Add(osValue);
+                }
             }
             else
             {
@@ -149,6 +155,12 @@ public sealed partial class PipelineExecutionService
                 }
 
                 rawRecords = scriptOut.Records;
+            }
+            else if (sourceType == "connector")
+            {
+                var (loaded, error) = await LoadConnectorRecordsAsync(input, pre, scriptEnv, maxRecords, mode, logs, cancellationToken);
+                if (loaded is null) return FailPreprocess(sw, logs, error ?? "The connector returned no records.");
+                rawRecords = loaded;
             }
             else if (sourceType == "previous-run")
             {
@@ -531,6 +543,7 @@ public sealed partial class PipelineExecutionService
         {
             "folder" => $"folder: {inp?.FolderPath} ({inp?.SearchPattern})",
             "files" => $"files: {inp?.FilePaths.Count ?? 0}",
+            "connector" => $"connector: {inp?.Connector?.Id}",
             var s => s
         };
         await onProgress("step", new
@@ -1733,6 +1746,7 @@ public sealed partial class PipelineExecutionService
         }
 
         ValidatePreprocessLlm(pipeline.Preprocess?.Llm, warnings);
+        ValidateConnectors(pipeline, warnings);
 
         if (sourceType == "folder" && string.IsNullOrWhiteSpace(pipeline.Input?.FolderPath))
         {
@@ -2034,8 +2048,8 @@ public sealed partial class PipelineExecutionService
                 matching,
                 mode,
                 thresholdOverride,
-                // allowAutoScripts (scheduled runs) covers scripts only: an agent step always waits for a person.
-                allowUnconfirmedScript: (allowAutoScripts && !string.Equals(action.ActionType, "agent", StringComparison.OrdinalIgnoreCase))
+                // allowAutoScripts (scheduled runs) covers scripts only: agent and connector steps wait for a person.
+                allowUnconfirmedScript: (allowAutoScripts && action.ActionType.Trim().ToLowerInvariant() is not ("agent" or "connector"))
                     || approvedSet.Contains(action.Id),
                 branchVisited,
                 chainDepth,
@@ -2275,6 +2289,11 @@ public sealed partial class PipelineExecutionService
         if (actionType == "agent")
         {
             return await RunAgentPostActionAsync(action, matchingRecords, mode, allowUnconfirmedScript, logs, cancellationToken);
+        }
+
+        if (actionType == "connector")
+        {
+            return await RunConnectorPostActionAsync(action, matchingRecords, mode, allowUnconfirmedScript, logs, cancellationToken);
         }
 
         if (actionType == "script")

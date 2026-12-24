@@ -40,6 +40,8 @@ public sealed class ChatFileScope
         if (!string.IsNullOrWhiteSpace(pipelinesDir)) roots.Add(Normalize(pipelinesDir));
         // Writable roots are named folders only, so a profiles folder under a drive root never makes the whole drive writable.
         roots.Add(Normalize(Path.Combine(baseDir, "samples")));
+        // Custom connectors (connectors/<id>/connector.json and its script) are written through the same reviewed diff.
+        roots.Add(Normalize(Path.Combine(baseDir, Connectors.ConnectorCatalog.FolderName)));
         var mentioned = (mentionedPaths ?? [])
             .Where(p => !string.IsNullOrWhiteSpace(p) && Path.IsPathFullyQualified(p))
             .Select(Normalize)

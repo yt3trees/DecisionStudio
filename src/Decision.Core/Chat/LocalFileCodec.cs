@@ -220,7 +220,7 @@ public static class XlsxReader
         }
     }
 
-    private static System.Xml.Linq.XDocument LoadXml(ZipArchiveEntry entry)
+    internal static System.Xml.Linq.XDocument LoadXml(ZipArchiveEntry entry)
     {
         using var s = entry.Open();
         using var xr = XmlReader.Create(s, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
@@ -234,7 +234,7 @@ public static class XlsxReader
         }
     }
 
-    private static string NormalizePath(string path)
+    internal static string NormalizePath(string path)
     {
         var parts = new List<string>();
         foreach (var p in path.Split('/'))
@@ -255,7 +255,7 @@ public static class XlsxReader
         return string.Join('/', parts);
     }
 
-    private static List<string> ReadSharedStrings(ZipArchive zip)
+    internal static List<string> ReadSharedStrings(ZipArchive zip)
     {
         var list = new List<string>();
         var entry = zip.GetEntry("xl/sharedStrings.xml");
@@ -361,7 +361,7 @@ public static class XlsxReader
         return new Sheet(name, outRows, totalRows, totalCols, truncated);
     }
 
-    private static string CellValue(System.Xml.Linq.XElement c, List<string> shared)
+    internal static string CellValue(System.Xml.Linq.XElement c, List<string> shared)
     {
         var type = (string?)c.Attribute("t");
         if (type == "inlineStr")
@@ -384,7 +384,7 @@ public static class XlsxReader
         }
     }
 
-    private static int TryParseColumn(string? cellRef)
+    internal static int TryParseColumn(string? cellRef)
     {
         if (string.IsNullOrEmpty(cellRef))
         {
