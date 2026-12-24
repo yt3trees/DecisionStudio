@@ -3117,16 +3117,27 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
 .pipe-tpl-sample-body { margin: 0; white-space: pre-wrap; font-size: 12.5px; max-height: 180px; overflow: auto; }
 .pipe-tpl-missing { background: var(--danger-subtle); color: var(--danger-fg); border-radius: 4px; padding: 0 2px; }
 
-/* One line stuck to the bottom of the drawer: long trails scroll sideways, so picking a record never moves the table. */
+/* A footer docked to the drawer's edges, so picking a record never moves the table.
+   The heading stays put; step names shorten first, and only then do the steps scroll sideways. */
 .pipe-trail {
-  position: sticky; bottom: 0; z-index: 6; display: flex; align-items: center; gap: 10px; height: 40px; flex-shrink: 0;
-  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; white-space: nowrap; padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--success-fg) 35%, transparent); border-radius: 10px;
+  position: sticky; bottom: 0; z-index: 6; display: flex; align-items: center; gap: 12px; height: 40px; flex-shrink: 0;
+  margin: 6px -14px 0; padding: 0 14px; overflow: hidden; white-space: nowrap; font-size: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--success-fg) 35%, transparent);
   background: linear-gradient(color-mix(in srgb, var(--success-subtle) 50%, transparent), color-mix(in srgb, var(--success-subtle) 50%, transparent)), var(--bg-subtle);
 }
-.pipe-trail > * { flex: none; }
-.pipe-trail-head { display: flex; gap: 10px; align-items: center; }
-.pipe-trail-steps { display: flex; gap: 6px; align-items: center; }
+.pipe-trail-head { display: flex; gap: 10px; align-items: center; flex: none; max-width: 45%; padding-right: 12px; border-right: 1px solid var(--border-default); }
+.pipe-trail-head > * { flex: none; }
+.pipe-trail-label { flex: 0 1 auto; min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.pipe-trail-steps { display: flex; gap: 6px; align-items: center; flex: 1; min-width: 0; height: 100%; container-type: inline-size; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+/* Fades the side that has more steps; without overflow the timeline is inactive and nothing fades. */
+@supports (animation-timeline: scroll()) {
+  .pipe-trail-steps { animation: pipe-trail-fade linear both; animation-timeline: scroll(self inline); }
+}
+@keyframes pipe-trail-fade {
+  0% { mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent); }
+  1%, 99% { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+  100% { mask-image: linear-gradient(to right, transparent, #000 28px, #000 100%); }
+}
 /* The strip takes over the bottom padding, and the table's own scrollbar sits above it. */
 .pipe-drawer-body:has(#pipeSubPanel-results:not(.hidden) .pipe-trail:not(.hidden)) { padding-bottom: 0; scroll-padding-bottom: 44px; }
 #pipeSubPanel-results:has(.pipe-trail:not(.hidden)) .pipe-hscroll { bottom: 40px; }
@@ -3151,15 +3162,15 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
 #pipeSubPanel-results .panel-card:has(.pipe-branch-filter-bar) :is(.panel-head, .batch-summary-bar, .pipe-pending-banner, .pipe-results-toolbar) { margin-bottom: 3px; }
 #pipeSubPanel-results .panel-card:has(.pipe-branch-filter-bar) .batch-summary-bar { padding-block: 1px; row-gap: 2px; }
 #pipeSubPanel-results .panel-card:has(.pipe-branch-filter-bar) #batchResultsWrap th { padding-block: 3px; }
-.pipe-trail-step { display: inline-flex; gap: 6px; align-items: center; padding: 4px 8px; border: 1px solid var(--border-default); border-radius: 999px; background: var(--bg-subtle); cursor: pointer; color: var(--fg-default); font: inherit; }
-.pipe-trail-step:hover { border-color: var(--accent-fg); }
-.pipe-trail-step-group { display: inline-flex; align-items: center; gap: 4px; }
-.pipe-trail-result-btn {
-  padding: 3px 8px; border: 1px solid var(--border-default); border-radius: 999px;
-  background: var(--bg-inset); color: var(--accent-fg); font: inherit; font-size: 12px; cursor: pointer;
-}
-.pipe-trail-result-btn:hover { border-color: var(--accent-fg); background: var(--bg-elevated); }
-.pipe-trail-arrow { color: var(--fg-muted); }
+.pipe-trail-step-group { display: flex; align-items: center; flex: none; height: 26px; border: 1px solid var(--border-default); border-radius: 999px; background: var(--bg-subtle); overflow: hidden; }
+.pipe-trail-step-group:hover { border-color: var(--accent-fg); }
+.pipe-trail-step { display: flex; gap: 6px; align-items: center; height: 100%; padding: 0 4px 0 10px; border: 0; background: none; cursor: pointer; color: var(--fg-default); font: inherit; }
+.pipe-trail-step-name { max-width: clamp(84px, calc(100cqw / var(--trail-steps, 3) - 145px), 320px); overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); }
+.pipe-trail-step .badge { flex: none; }
+.pipe-trail-result-btn { flex: none; height: 100%; padding: 0 10px 0 8px; border: 0; border-left: 1px solid var(--border-default); background: none; color: var(--accent-fg); font: inherit; cursor: pointer; }
+.pipe-trail-result-btn:hover { background: var(--bg-elevated); }
+.pipe-trail :is(.pipe-trail-step, .pipe-trail-result-btn):focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; border-radius: 999px; }
+.pipe-trail-arrow { flex: none; color: var(--fg-muted); }
 
 .btn-xs { padding: 2px 7px; font-size: 12px; line-height: 1.4; }
 .pipe-insp-result {

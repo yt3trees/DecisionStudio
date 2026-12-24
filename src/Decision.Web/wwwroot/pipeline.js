@@ -7959,21 +7959,21 @@ output_records = rows`
         const cls = s.status === 'ok' ? 'badge-pass' : s.status === 'pending_approval' ? 'badge-warn' : s.status === 'skipped' ? '' : 'badge-fail';
         const st = s.status === 'pending_approval' ? t('pipe.pendingApproval') : String(s.status || '').toUpperCase();
         const openBtn = s.resultIdx != null
-          ? `<button type="button" class="pipe-trail-result-btn" title="${esc(t('pipe.trailOpenResult'))}" onclick="openPostActionResult(${s.resultIdx})">${esc(t('pipe.trailOpenResult'))} ↗</button>`
+          ? `<button type="button" class="pipe-trail-result-btn" title="${esc(t('pipe.trailOpenResult'))}" aria-label="${esc(t('pipe.trailOpenResult'))}: ${esc(s.title)}" onclick="openPostActionResult(${s.resultIdx})">↗</button>`
           : '';
-        return `<span class="pipe-trail-step-group"><button type="button" class="pipe-trail-step" onclick="showPipelineTrailNode('${jsAttr(esc(s.path))}')"><span class="muted small">⚙ ${esc(s.title)}</span> <span class="badge ${cls}">${esc(st)}</span></button>${openBtn}</span>`;
+        return `<span class="pipe-trail-step-group"><button type="button" class="pipe-trail-step" title="${esc(s.title)}" onclick="showPipelineTrailNode('${jsAttr(esc(s.path))}')"><span class="pipe-trail-step-name">⚙ ${esc(s.title)}</span> <span class="badge ${cls}">${esc(st)}</span></button>${openBtn}</span>`;
       }
       const click = s.path ? `onclick="showPipelineTrailNode('${jsAttr(esc(s.path))}')"` : `onclick="showPipelineTrailNode('')"`;
-      return `<button type="button" class="pipe-trail-step" ${click}><span class="muted small">${s.kind === 'profile' ? '↗ ' : ''}${esc(s.title)}</span> <span class="badge badge-${esc(s.color)}">${esc(s.route)}</span></button>`;
+      return `<span class="pipe-trail-step-group"><button type="button" class="pipe-trail-step" title="${esc(s.title)}" ${click}><span class="pipe-trail-step-name">${s.kind === 'profile' ? '↗ ' : ''}${esc(s.title)}</span> <span class="badge badge-${esc(s.color)}">${esc(s.route)}</span></button></span>`;
     }).join('<span class="pipe-trail-arrow">→</span>');
     box.classList.remove('hidden');
     box.innerHTML = `
       <div class="pipe-trail-head">
         <strong>${esc(t('pipe.trailTitle'))}</strong>
-        <span class="mono small">${esc(String(label))}</span>
+        <span class="mono small pipe-trail-label" title="${esc(String(label))}">${esc(String(label))}</span>
         <button type="button" class="btn btn-default btn-sm" onclick="showPipelineTrailOnCanvas()">${esc(t('pipe.trailShowOnCanvas'))}</button>
       </div>
-      <div class="pipe-trail-steps">${stepHtml}${trail.steps.length <= 1 ? `<span class="muted small">${esc(t('pipe.trailNoPost'))}</span>` : ''}</div>`;
+      <div class="pipe-trail-steps" style="--trail-steps:${Math.max(1, trail.steps.length)}">${stepHtml}${trail.steps.length <= 1 ? `<span class="muted small">${esc(t('pipe.trailNoPost'))}</span>` : ''}</div>`;
   }
 
   function showPipelineTrailOnCanvas() {
