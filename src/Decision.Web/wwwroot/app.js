@@ -1046,7 +1046,11 @@ async function init() {
       }
       if (e.target.closest?.('#chatDrawer')) return;
       const top = getTopOpenModal();
-      if (top) closeModal(top.id);
+      if (top) {
+        // This Esc is spent on the dialog; the full-size view behind it stays.
+        e.preventDefault();
+        closeModal(top.id);
+      }
       document.getElementById('appShell').classList.remove('sidebar-open');
     }
   });

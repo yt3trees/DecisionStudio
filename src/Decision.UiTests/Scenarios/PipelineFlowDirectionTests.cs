@@ -54,6 +54,24 @@ public sealed class PipelineFlowDirectionTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task LeftToRight_LinkedProfile_KeepsTheLineClear_AndLabelsTheOuterAddButton()
+    {
+        await using var s = await OpenAsync(fixture, "Sample/pr-to-security-chain-sample");
+        await s.Page.Locator("#pipeFlowDir [data-flow-dir='lr']").ClickAsync();
+        var wrap = s.Page.Locator("#pipeCanvas .pc-act-wrap:has(> .pc-sub)").First;
+        var node = await BoxAsync(wrap.Locator("> .pc-node"));
+        var bar = await BoxAsync(wrap.Locator("> .pc-branch-bar"));
+        var sub = await BoxAsync(wrap.Locator("> .pc-sub"));
+        Assert.True(bar.Y >= node.Y + node.Height, "the buttons sit below the node");
+        Assert.True(sub.X >= node.X + node.Width);
+        Assert.InRange(node.Y + node.Height / 2 - (sub.Y + sub.Height / 2), -2, 2);
+
+        var outer = await BoxAsync(s.Page.Locator("#pipeCanvas > .pc-fan-wrap > .pc-fan > .pc-col > .pc-col-foot .pc-add").First);
+        var inner = await BoxAsync(wrap.Locator(".pc-sub .pc-add").First);
+        Assert.True(outer.Width > inner.Width * 1.5, "the outer button shows its label");
+    }
+
+    [UiFact]
     public async Task LeftToRight_IsRemembered_AndNodesCanBeSelectedAddedAndDragged()
     {
         await using var s = await OpenAsync(fixture, "Sample/invoice-risk-batch");

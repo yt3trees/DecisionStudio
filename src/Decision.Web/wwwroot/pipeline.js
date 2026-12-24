@@ -2878,12 +2878,11 @@ output_records = rows`
       if (typeof renderFlowDiagram === 'function') renderFlowDiagram();
       if (typeof renderExecutionSummary === 'function') renderExecutionSummary();
     }
-    if (window.kitResultsView?.() === 'board') renderPipelineResultsTable();
-    else {
-      // Only the highlight moves, so the table is not rebuilt.
-      document.querySelectorAll('#batchResultsTbody tr').forEach(tr =>
-        tr.classList.toggle('batch-row-selected', Number(tr.dataset.recordIdx) === idx));
-    }
+    // Only the highlight moves: rebuilding the table or the board would also replay the card animations.
+    document.querySelectorAll('#batchResultsTbody tr').forEach(tr =>
+      tr.classList.toggle('batch-row-selected', Number(tr.dataset.recordIdx) === idx));
+    document.querySelectorAll('#kitBoard .kit-bcard[data-idx]').forEach(card =>
+      card.classList.toggle('is-selected', Number(card.dataset.idx) === idx));
     renderRecordTrail();
   }
 

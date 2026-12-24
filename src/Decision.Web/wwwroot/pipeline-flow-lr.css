@@ -8,6 +8,7 @@
   & .pipe-canvas, & .pipe-minimap-inner { flex-direction: row; min-height: 100%; padding: 24px 16px 64px; }
   & .pc-trunk { flex-direction: row; flex-shrink: 0; }
   & .pc-trunk .pc-node { width: 148px; }
+  & .pc-node-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 
   & .pc-wire { width: 24px; height: 2px; margin: 0; }
   & .pc-wire:has(.pc-wire-label) { width: 64px; }
@@ -38,18 +39,33 @@
   & .pc-col-foot { flex-direction: row; }
   & .pc-col-foot .pc-add { width: 30px; height: 28px; padding: 0; font-size: 0; }
   & .pc-col-foot .pc-add::before { content: '+'; font-size: 15px; }
+  /* After an opened linked profile the button sits outside its frame, next to the inner ones: say what it does. */
+  & .pc-col:has(> .pc-act-wrap:nth-last-child(2) > .pc-sub) > .pc-col-foot .pc-add { width: auto; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+  & .pc-col:has(> .pc-act-wrap:nth-last-child(2) > .pc-sub) > .pc-col-foot .pc-add::before { content: none; }
   & .pc-col-chips { min-width: 0; }
   & .pc-chips { margin: 0; }
 
-  & .pc-act-wrap { flex-direction: row; }
+  /* The open / enter buttons hang below the node. Equal outer rows keep the node on the line, which runs on unbroken. */
+  & .pc-act-wrap, & .pc-branch-col { display: grid; grid-template-rows: 1fr auto 1fr; justify-content: start; align-items: center; justify-items: start; }
+  & .pc-act-wrap > *, & .pc-branch-col > * { grid-row: 2; }
+  & .pc-act-wrap > .pc-wire { grid-column: 1; }
+  & .pc-act-wrap > .pc-node { grid-column: 2; }
+  & .pc-act-wrap > .pc-branch-bar { grid-column: 2; }
+  & .pc-act-wrap > :is(.pc-sub, .pc-note) { grid-column: 3; }
+  & .pc-branch-col > .pc-col-head { grid-column: 1; }
+  & .pc-branch-col > .pc-wire { grid-column: 2; }
+  & .pc-branch-col > :is(.pc-node, .pc-branch-bar) { grid-column: 3; }
+  & .pc-branch-col > .pc-branch-sub { grid-column: 4; }
+  & :is(.pc-act-wrap > .pc-sub, .pc-branch-col > .pc-branch-sub) { grid-row: 1 / -1; }
   & .pc-act-wrap > .pc-node { flex-shrink: 0; width: 204px; }
-  & .pc-branch-bar { flex-direction: column; margin: 0 6px; white-space: nowrap; }
+  & :is(.pc-act-wrap, .pc-branch-col) > .pc-branch-bar { grid-row: 3; align-self: start; justify-self: center; margin: 6px 0 0; white-space: nowrap; }
   & .pc-note { margin: 0 0 0 8px; width: 160px; text-align: left; }
-  & .pc-sub { flex-direction: row; padding: 6px 12px 6px 0; }
-  & .pc-sub::before { width: 14px; height: 2px; margin: 0; flex-shrink: 0; }
+  & .pc-sub { flex-direction: row; margin-left: 20px; padding: 6px 12px 6px 0; }
+  & .pc-sub::before { width: 35px; height: 2px; margin: 0 0 0 -21px; flex-shrink: 0; }
 
   & .pc-node.pc-branch-node { width: 200px; flex-shrink: 0; }
-  & .pc-branch-sub { margin: 0; padding: 8px 10px; }
+  & .pc-branch-sub { position: relative; margin: 0 0 0 20px; padding: 8px 10px; }
+  & .pc-branch-sub::before { content: ''; position: absolute; left: -21px; top: calc(50% - 1px); width: 31px; height: 2px; background: var(--border-strong); }
   & .pc-branch-add-box { flex-direction: row; }
   & .pc-global-complete-wrap { align-items: flex-start; }
 }
