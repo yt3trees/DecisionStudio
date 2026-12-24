@@ -38,6 +38,8 @@ public sealed class ChatEditorContext
     [JsonPropertyName("portableExportOptions")] public string? PortableExportOptions { get; set; }
     /// <summary>Reviews screen: the filter and the selected item, e.g. "filter=live; selected runId=...; id=r1; ...".</summary>
     [JsonPropertyName("reviewContext")] public string? ReviewContext { get; set; }
+    /// <summary>Connectors screen: the listed connectors, how often each is used, and folders that cannot be loaded.</summary>
+    [JsonPropertyName("connectorContext")] public string? ConnectorContext { get; set; }
     /// <summary>The version history dialog is open, e.g. "kind=profile; key=...; hash=...".</summary>
     [JsonPropertyName("versionContext")] public string? VersionContext { get; set; }
 }
@@ -558,6 +560,10 @@ public sealed class ChatService
         {
             sb.AppendLine($"Review inbox: {Truncate(string.IsNullOrWhiteSpace(editor?.ReviewContext) ? "nothing selected" : editor!.ReviewContext!, 1000)}");
         }
+        if (view == "connectors")
+        {
+            sb.AppendLine($"Connectors screen: {Truncate(string.IsNullOrWhiteSpace(editor?.ConnectorContext) ? "still loading" : editor!.ConnectorContext!, 2000)}");
+        }
         if (!string.IsNullOrWhiteSpace(editor?.VersionContext))
         {
             sb.AppendLine($"The version history dialog is OPEN: {Truncate(editor!.VersionContext!, 500)}");
@@ -773,11 +779,12 @@ public sealed class ChatService
              Claude Code / GitHub Copilot agent step use actionType "agent" (agent.task, agent.workDirectory,
              agent.allowedTools, requireConfirmation true). Pick llm.engine / agent.engine "claude" or "copilot" as the
              user asks (see pipelineSchema.preprocessConventions.aiPostActions). They never decide routes.
-             To read or write Excel rows, or to notify Teams / Slack, use a connector instead of a script:
+             To read or write Excel rows, SQL Server, GitHub, Jira or Outlook, or to notify Teams / Slack, use a connector instead of a script:
              input.sourceType "connector" with input.connector, or actionType "connector" with connector { id, settings }
              (see pipelineSchema.preprocessConventions.connectors; call list_connectors for ids and settings).
              Webhook URLs and tokens go into Environment variables as a secret; settings hold only the variable name.
              For a system without a connector, propose a custom one under connectors/<id>/ with propose_file_edit.
+             The Connectors screen (active screen "connectors"; 「コネクタ」 in the Japanese UI) lists them and where each is used.
              When later steps need the answer as data, give llm / agent an outputSchema (JSON Schema object): every
              top-level property becomes a record field that nested post-actions and the results table can read. An
              agent's final reply lands in agent.outputField (default agentOutput) on every matching record, and the

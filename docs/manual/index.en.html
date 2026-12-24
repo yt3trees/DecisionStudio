@@ -1904,19 +1904,60 @@ dotnet test DecisionStudio.slnx</pre>
           <li><strong>Samples</strong>: run <code>Sample/ai/llm-preprocess-extract-sample</code> (Step 2 LLM structured extraction), <code>Sample/ai/triage-agent-redecide-sample</code> (investigate only review cases and re-decide), <code>Sample/ai/llm-review-comment-sample</code> (LLM comments and JSON output), and <code>Sample/ai/agent-blocked-report-sample</code> (an agent report and per-record results) in Mock mode to see the flow without calling an engine. Live runs use your Claude Code or GitHub Copilot quota.</li>
         </ul>
 
-        <h3 id="connectors">Connectors (Excel, Teams, Slack, custom)</h3>
-        <p>A connector is a reusable input or output with a settings form, so you can read and write Excel or notify Teams / Slack without writing a script. Pick an input on the "Connector" tab of STEP 1, and an output with the post-action type "Connector" (<code>actionType: "connector"</code>).</p>
+        <h3 id="connectors">Connectors (Excel, SQL Server, GitHub, Jira, Outlook, Teams, Slack, custom)</h3>
+        <p>A connector is a reusable input or output with a settings form, so you can read and write Excel or SQL Server, work with GitHub, Jira and Outlook, or notify Teams / Slack without writing a script. Pick an input on the "Connector" tab of STEP 1, and an output with the post-action type "Connector" (<code>actionType: "connector"</code>).</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Connector</th><th>Used as</th><th>What it does</th></tr></thead>
             <tbody>
               <tr><td><code>excel</code></td><td>Input, output</td><td>Reads one record per row and writes results back to the matching rows. Excel does not need to be installed.</td></tr>
+              <tr><td><code>sqlserver</code></td><td>Input, output</td><td>Reads one record per row of a query and writes results back with an SQL statement.</td></tr>
+              <tr><td><code>github</code></td><td>Input, output</td><td>Reads issues and pull requests, adds comments and labels, or creates issues.</td></tr>
+              <tr><td><code>jira</code></td><td>Input, output</td><td>Reads issues with JQL, adds comments and labels, moves the status, or creates issues.</td></tr>
+              <tr><td><code>outlook</code></td><td>Input, output</td><td>Reads mails, saves reply drafts, sets categories or moves mails. It never sends.</td></tr>
               <tr><td><code>teams</code></td><td>Output</td><td>Posts through a Teams Workflows webhook.</td></tr>
               <tr><td><code>slack</code></td><td>Output</td><td>Posts through a Slack Incoming Webhook.</td></tr>
             </tbody>
           </table>
         </div>
-        <p>Connectors for Outlook, SQL Server, GitHub and Jira are not included yet.</p>
+        <p>In Mock mode SQL Server, GitHub, Jira and Outlook connect nowhere and return sample records. Store passwords and tokens as secrets in "⚙ Environment variables" and select the variable in the settings.</p>
+
+        <h4>Connectors screen</h4>
+        <p>Open "Connectors" under "Integration" in the sidebar to see every connector you can use.</p>
+        <ul>
+          <li>Click "Use as input" or "Add as post-action" and choose a pipeline, or "+ New pipeline". The editor opens with the connector added. The saved definition does not change until you save.</li>
+          <li>Using a connector as input replaces the current input. A post-action is added to run after all records; change it afterwards to run for one route only.</li>
+          <li>Open "Used in" to go to the pipelines that use a connector. Only saved definitions are counted.</li>
+          <li>"Custom" lists the connectors in <code>connectors/</code>. If a <code>connector.json</code> is not valid, the reason is shown, and "Ask AI to fix it" puts a request in the chat box.</li>
+          <li>"Create with AI" puts a request for a custom connector in the chat box. Add the details and send it.</li>
+        </ul>
+        <p>The sample <code>Sample/excel/excel-connector-sample</code> reads a workbook, judges each row and writes a copy with the results. It uses no script.</p>
+
+        <p>The sample <code>Sample/connectors/github-issue-triage-sample</code> judges GitHub issues and writes a comment back. Run it in Mock mode to see the flow.</p>
+
+        <h4>SQL Server</h4>
+        <ul>
+          <li>Leave "SQL login" empty to use Windows sign-in. The connection is encrypted. For an internal server that fails with a certificate error, turn on "Trust the server certificate without checking it".</li>
+          <li>Input: the query's column names become fields. Whatever the query does is rolled back at the end, so an input cannot change data. An account with read permission only is still the safest choice.</li>
+          <li>Write sample records as <code>[{ "Id": 1, "Title": "..." }]</code> in "Records for Mock mode" to try the later steps without connecting.</li>
+          <li>Output: use <code>@name</code> in the statement and give each value in "Parameters", one <code>name = {{field}}</code> per line. <code>{{field}}</code> is not allowed in the statement itself.</li>
+          <li>All records are written in one transaction. If one fails, nothing is written. Records that match no row are listed in the log.</li>
+        </ul>
+        <h4>GitHub and Jira</h4>
+        <ul>
+          <li>GitHub uses an access token. Change "API address" for GitHub Enterprise Server. Reading a public repository works without a token.</li>
+          <li>Jira Cloud uses your email and an API token. For Data Center, leave the email empty and use a personal access token.</li>
+          <li><code>comment</code> updates an existing issue; <code>create-issue</code> creates a new one per record.</li>
+          <li>If a step fails partway, it reports how many items were written. Running it again writes those again.</li>
+          <li>Turn on "Read the diff of pull requests" to get the <code>diff</code> field. It is cut at 30,000 characters.</li>
+        </ul>
+        <h4>Outlook</h4>
+        <ul>
+          <li>Needs classic Outlook for Windows on this PC. The new Outlook and Outlook on the web are not supported.</li>
+          <li>Write a folder as <code>Inbox/Requests</code>. A path that does not start with Inbox starts at the top of the mailbox.</li>
+          <li>Replies are only saved as drafts. Check them and send them from Outlook.</li>
+          <li>The output works only on mails read by the Outlook input. A preprocess script in between must keep <code>_entryId</code> and <code>_storeId</code>.</li>
+        </ul>
 
         <h4>Excel input</h4>
         <ul>

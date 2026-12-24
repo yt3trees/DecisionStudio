@@ -1924,19 +1924,60 @@ dotnet test DecisionStudio.slnx</pre>
           <li><strong>体験サンプル</strong>: <code>Sample/ai/llm-preprocess-extract-sample</code> (STEP 2 の LLM 構造化抽出)、<code>Sample/ai/triage-agent-redecide-sample</code> (要確認だけエージェント調査して再判定)、<code>Sample/ai/llm-review-comment-sample</code> (LLM のコメントと JSON 出力)、<code>Sample/ai/agent-blocked-report-sample</code> (エージェントの報告書作成と結果の取り込み) を Mock で実行すると、エンジンを呼ばずに流れを確かめられます。Live では Claude Code または GitHub Copilot の利用枠を使います。</li>
         </ul>
 
-        <h3 id="connectors">コネクタ (Excel・Teams・Slack・自作)</h3>
-        <p>コネクタは、設定フォームを持つ入力や出力の部品です。スクリプトを書かずに、Excel の読み書きや Teams・Slack への通知を追加できます。入力は STEP 1 の「コネクタ」タブ、出力は後続処理の種類「コネクタ」 (<code>actionType: "connector"</code>) で選びます。</p>
+        <h3 id="connectors">コネクタ (Excel・SQL Server・GitHub・Jira・Outlook・Teams・Slack・自作)</h3>
+        <p>コネクタは、設定フォームを持つ入力や出力の部品です。スクリプトを書かずに、Excel や SQL Server の読み書き、GitHub・Jira・Outlook との連携、Teams・Slack への通知を追加できます。入力は STEP 1 の「コネクタ」タブ、出力は後続処理の種類「コネクタ」 (<code>actionType: "connector"</code>) で選びます。</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>コネクタ</th><th>使える場所</th><th>内容</th></tr></thead>
             <tbody>
               <tr><td><code>excel</code></td><td>入力・出力</td><td>1 行を 1 レコードとして読み、判定結果を元の行に書き戻します。Excel のインストールは不要です。</td></tr>
+              <tr><td><code>sqlserver</code></td><td>入力・出力</td><td>クエリの 1 行を 1 レコードとして読み、SQL 文で結果を書き戻します。</td></tr>
+              <tr><td><code>github</code></td><td>入力・出力</td><td>Issue とプルリクエストを読み、コメント・ラベルの追加や Issue の作成をします。</td></tr>
+              <tr><td><code>jira</code></td><td>入力・出力</td><td>JQL で課題を読み、コメント・ラベルの追加、ステータスの変更、課題の作成をします。</td></tr>
+              <tr><td><code>outlook</code></td><td>入力・出力</td><td>メールを読み、返信の下書き、分類項目、フォルダの移動をします。送信はしません。</td></tr>
               <tr><td><code>teams</code></td><td>出力</td><td>Teams の Workflows で作った Webhook に投稿します。</td></tr>
               <tr><td><code>slack</code></td><td>出力</td><td>Slack の Incoming Webhook に投稿します。</td></tr>
             </tbody>
           </table>
         </div>
-        <p>Outlook、SQL Server、GitHub、Jira のコネクタはまだありません。</p>
+        <p>SQL Server・GitHub・Jira・Outlook は、Mock モードではどこにも接続せず、見本のレコードを返します。パスワードとトークンは「⚙ 環境変数」にシークレットとして登録し、設定ではその変数を選びます。</p>
+
+        <h4>コネクタ画面</h4>
+        <p>サイドバーの「連携」→「コネクタ」で、使えるコネクタを一覧できます。</p>
+        <ul>
+          <li>「入力に使う」「後続処理に追加」を押してパイプラインを選ぶと、コネクタを追加した状態で編集画面が開きます。「+ 新規パイプライン」も選べます。保存するまで元の定義は変わりません。</li>
+          <li>入力に使うと、今の入力と置き換わります。後続処理は全件の判定後に動く処理として追加されます。特定のルートだけにする場合は、追加後に変更します。</li>
+          <li>「使用中」を開くと、そのコネクタを使っているパイプラインに移動できます。集計するのは保存済みの定義です。</li>
+          <li>「自作」には <code>connectors/</code> のコネクタが並びます。<code>connector.json</code> に誤りがあれば理由を表示し、「AI に直してもらう」で依頼文をチャットに入力できます。</li>
+          <li>「AI で作る」を押すと、自作コネクタの依頼文がチャットに入ります。内容を書き足して送ってください。</li>
+        </ul>
+        <p>サンプル <code>Sample/excel/excel-connector-sample</code> は、Excel を読んで判定し、判定列を付けたコピーを書き出します。スクリプトは使いません。</p>
+
+        <p>サンプル <code>Sample/connectors/github-issue-triage-sample</code> は、GitHub の Issue を判定してコメントを書き戻します。Mock のまま実行して流れを確認できます。</p>
+
+        <h4>SQL Server</h4>
+        <ul>
+          <li>「SQL Server 認証のユーザー名」を空にすると Windows 認証で接続します。通信は暗号化します。証明書のエラーになる社内サーバーでは「サーバー証明書を検証せずに信頼する」を選びます。</li>
+          <li>入力: クエリの列名が項目名になります。クエリの処理は最後に必ずロールバックするため、入力でデータが変わることはありません。それでも、読み取り権限だけのアカウントを使うと確実です。</li>
+          <li>Mock 用のレコードを <code>[{ "Id": 1, "Title": "..." }]</code> の形で書いておくと、接続せずに後の STEP を試せます。</li>
+          <li>出力: SQL 文に <code>@名前</code> を書き、「パラメーター」に 1 行 1 つ <code>名前 = {{項目}}</code> で値を指定します。SQL 文の中に <code>{{項目}}</code> は書けません。</li>
+          <li>出力は全レコードを 1 つのトランザクションで書き込みます。1 件でも失敗すると、すべて取り消します。一致する行がなかったレコードはログに出ます。</li>
+        </ul>
+        <h4>GitHub と Jira</h4>
+        <ul>
+          <li>GitHub はアクセストークンを使います。GitHub Enterprise Server では「API のアドレス」を変更します。公開リポジトリを読むだけならトークンなしでも動きます。</li>
+          <li>Jira Cloud はメールアドレスと API トークン、Data Center はメールアドレスを空にして個人用アクセストークンを使います。</li>
+          <li>「実行する内容」が <code>comment</code> なら既存の Issue・課題を更新し、<code>create-issue</code> ならレコードごとに新しく作ります。</li>
+          <li>途中で失敗すると、それまでに書き込んだ件数を表示します。もう一度実行すると、書き込み済みの分も重ねて書き込みます。</li>
+          <li>プルリクエストの差分は「差分も読む」を選ぶと <code>diff</code> に入ります。30,000 文字を超えた分は切り捨てます。</li>
+        </ul>
+        <h4>Outlook</h4>
+        <ul>
+          <li>この PC に従来の Outlook (classic) が必要です。新しい Outlook と Web 版では使えません。</li>
+          <li>フォルダは <code>Inbox/Requests</code> のように書きます。Inbox 以外で始めると、メールボックスの最上位から探します。</li>
+          <li>返信は下書きに保存するだけです。内容を確認して、Outlook から送信してください。</li>
+          <li>出力は Outlook 入力で読んだメールだけに使えます。前処理スクリプトを挟むときは、<code>_entryId</code> と <code>_storeId</code> を残してください。</li>
+        </ul>
 
         <h4>Excel 入力</h4>
         <ul>

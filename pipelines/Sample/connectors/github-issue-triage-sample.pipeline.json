@@ -1,0 +1,53 @@
+{
+  "id": "github-issue-triage-sample",
+  "name": "GitHub コネクタ サンプル: Issue を分類してコメントする",
+  "description": "GitHub の未対応 Issue を読み、障害トリアージで判定して、結果をコメントとラベルで書き戻す。Mock では見本の Issue を使い、GitHub には接続しない。Live で使うときは repository を自分のリポジトリに変え、環境変数 GITHUB_TOKEN を登録する。",
+  "profileKey": "Sample/engineering/bug-triage-ja",
+  "env": [
+    { "name": "GITHUB_TOKEN", "secret": true, "note": "対象リポジトリの Issues を読み書きできるアクセストークン" }
+  ],
+  "input": {
+    "sourceType": "connector",
+    "connector": {
+      "id": "github",
+      "settings": {
+        "repository": "example/repo",
+        "token": "GITHUB_TOKEN",
+        "state": "open",
+        "maxItems": 20
+      }
+    },
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": false,
+    "contextKind": "text",
+    "contextTemplate": "以下の報告を分類してください。\n\n件名: {{title}}\n報告内容: {{body}}\n報告者: {{author}}"
+  },
+  "stepNotes": {
+    "input": "Mock では見本の Issue が 2 件入る。Live にする前に repository を変更する"
+  },
+  "postActions": [
+    {
+      "id": "comment",
+      "trigger": "complete",
+      "actionType": "connector",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "connector": {
+        "id": "github",
+        "settings": {
+          "repository": "example/repo",
+          "token": "GITHUB_TOKEN",
+          "body": "自動判定: {{_routeLabel}}",
+          "labels": "ai-triaged",
+          "maxItems": 20
+        }
+      },
+      "description": "判定結果をコメントし、ai-triaged ラベルを付ける"
+    }
+  ],
+  "schedule": { "enabled": false, "intervalMinutes": 60, "mode": "mock", "allowAutoScripts": false }
+}

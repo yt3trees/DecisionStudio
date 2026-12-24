@@ -331,16 +331,21 @@ STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定
 
 コネクタは設定フォームを持つ入力・出力の部品です。入力は `input.sourceType: "connector"` と `input.connector: { "id", "settings" }` (GUI では STEP 1 の「コネクタ」タブ)、出力は後続処理の `actionType: "connector"` と `connector: { "id", "settings" }` です。
 
-- 組み込みは `excel` (入力・出力)、`teams` (出力、Workflows の Webhook)、`slack` (出力、Incoming Webhook)。Outlook・SQL Server・GitHub・Jira は未対応
+- 組み込みは `excel` (入力・出力)、`teams` (出力、Workflows の Webhook)、`slack` (出力、Incoming Webhook)、`sqlserver` / `github` / `jira` / `outlook` (入力・出力、常に batch)
 - 設定名は `list_connectors` で確認する。`excel` は `path` / `sheet` / `headerRow`、出力はさらに `keyColumn` / `keyField` / `columns` / `outputPath` / `overwriteSource`。`teams` / `slack` は `webhookUrl` / `title` / `message` / `item` / `maxItems`
 - `excel` 入力: 1 行 1 レコード。`_row` / `_rowHash` / `source` が付く。数値は数値のまま、日付は `yyyy-MM-dd`。Mock でも実際にファイルを読む。前処理スクリプトは行を `$InputRecords` / `InputRecords` で受け取る
 - `excel` 出力: 対象レコード全体で 1 回。`columns` は 1 行 1 つの「列名 = テンプレート」。`keyColumn` で照合し、空なら `_row` (読み込み後に行が変わっていないこと)。既定は元の隣に新しいファイル。`outputPath` は実行のたびに元から作り直すので、同じ `outputPath` をルートごとに置かず `trigger: "complete"` の 1 ステップにする。`overwriteSource` は元を書き換えて `.bak` を残す。数式セルは上書きしない。一致しない行はログに出る
 - `teams` / `slack`: batch は 1 通 (`{{_count}}` とレコードごとの行を `maxItems` まで)、per-item は `maxItems` までレコードごとに 1 通。per-item が途中で失敗して再実行すると、送信済みの分も再送される
-- `webhookUrl` には URL ではなく、「⚙ 環境変数」に秘密として登録した変数の名前を書く
+- `sqlserver`: `server` / `database` / `user` (空なら Windows 認証) / `password` / `trustServerCertificate`。入力は `query` (列名が項目名。必ずロールバックするのでデータは変わらない) と `mockRecords` (Mock 用の JSON 配列)。出力は `statement` を 1 トランザクションでレコードごとに 1 回実行し、値は `@名前` と `parameters` (1 行 1 つの「名前 = テンプレート」) で渡す。`statement` に `{{項目}}` は書けない
+- `github` / `jira`: 入力は `repository` / `kind` / `state` / `labels` / `includeDiff`、Jira は `baseUrl` / `email` (Data Center は空) / `jql` / `extraFields`。出力は `action` が `comment` (`{{number}}` / `{{key}}` の課題に `body`・`labels`、Jira は `transition` も) か `create-issue` (`title` / `body`、Jira は `project` / `issueType` も)。途中で失敗して再実行すると、書き込み済みの分も重複する
+- `outlook`: 従来の Outlook (classic) が必要。入力は `mailbox` / `folder` / `unreadOnly` / `days` / `subjectContains`、出力は `reply` (下書き保存だけで送信しない) / `category` / `markRead` / `moveTo`。出力は Outlook 入力のレコードだけが対象で、前処理スクリプトは `_entryId` と `_storeId` を残す
+- `sqlserver` / `github` / `jira` / `outlook` は Mock では接続せず見本のレコードを返す。SQL Server と Outlook の処理は `src/Decision.Core/Connectors/Scripts/*.ps1` (埋め込み、Windows PowerShell で実行)
+- `webhookUrl` / `token` / `password` には値ではなく、「⚙ 環境変数」に秘密として登録した変数の名前を書く
 - `requireConfirmation` は既定で true で、確認待ちで止まる。定期実行の `allowAutoScripts` はコネクタに効かない。通知など 1 ステップだけ false にすると定期実行でも確認なしで動く。Mock は書き込みも送信もせず、内容を表示するだけ
 - 自作コネクタ: `pipelines/` の隣の `connectors/<id>/` に `connector.json` とスクリプトを置く。フォルダ名 = id (英小文字・数字・ハイフン)。`engine` は `powershell` / `pwsh` / `python`、設定の型は `text` / `multiline` / `number` / `boolean` / `select` / `secret`。スクリプトは `CONNECTOR_SETTINGS` (JSON、シークレット解決と既定値の反映済み)、`CONNECTOR_KIND` (`input` / `output`)、`CONNECTOR_DIR` を読む。入力は前処理と同じくオブジェクトを出力し、出力は後続スクリプトと同じく `$Records` / `Records` を受け取る。`mockRecords` は Mock の入力レコード。入力スクリプトは Live で確認なしに実行される
 - AI チャット: `list_connectors` で調べ、コネクタのステップ追加や自作コネクタの作成を依頼できる (`connectors/` 配下のファイルは差分で提案される)
-- 例: `samples/connectors/local-json/`
+- サイドバーの「コネクタ」画面 (`connectors.js`) は、一覧・使用中のパイプライン・読み込めない自作コネクタを表示し、選んだパイプラインに未保存の変更として追加する。AI チャットには `connectorContext` として渡る
+- 例: `pipelines/Sample/excel/excel-connector-sample.pipeline.json` (Excel の読み書き)、`pipelines/Sample/connectors/github-issue-triage-sample.pipeline.json` (GitHub の Issue にコメント)、`samples/connectors/local-json/` (自作)
 
 ## パイプラインをポータブル版で配布する
 

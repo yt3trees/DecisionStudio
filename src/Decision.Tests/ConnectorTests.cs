@@ -246,7 +246,7 @@ public sealed class ConnectorTests : IDisposable
     {
         WriteCustom("1", "other");
         var list = _service.Connectors.List();
-        Assert.Equal(["excel", "teams", "slack"], list.Connectors.Select(c => c.Id));
+        Assert.Equal(["excel", "sqlserver", "github", "jira", "outlook", "teams", "slack"], list.Connectors.Select(c => c.Id));
         Assert.Contains("other", Assert.Single(list.Errors));
         Assert.Null(_service.Connectors.Find("../other"));
     }
@@ -290,6 +290,51 @@ public sealed class ConnectorTests : IDisposable
         var bad = await authoring.CheckAsync("propose_decision_pipeline", Args(Url), files, default);
         Assert.True(bad.IsError);
         Assert.Null(_pipelines.GetPipeline("new/notify"));
+    }
+
+    [Fact]
+    public void Chat_SeesTheConnectorsScreen()
+    {
+        var prompt = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "fix it",
+            Editor = new ChatEditorContext { View = "connectors", ConnectorContext = "available: excel (built-in); cannot load: broken: id mismatch" }
+        });
+        Assert.Contains("Active screen: connectors", prompt);
+        Assert.Contains("cannot load: broken: id mismatch", prompt);
+        Assert.Contains("Connectors screen", ChatService.BuildSystemPrompt());
+    }
+
+    [Fact]
+    public async Task ShippedExcelSample_ReadsJudgesAndWritesACopy()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "DecisionStudio.slnx"))) root = root.Parent;
+        Assert.NotNull(root);
+        void Copy(string relative)
+        {
+            var target = Path.Combine(_dir, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(Path.Combine(root!.FullName, relative), target);
+        }
+        Copy("samples/bug-triage-excel/inbox/bug-reports.xlsx");
+        Copy("profiles/Sample/engineering/bug-triage-ja.decision.json");
+        Copy("pipelines/Sample/excel/excel-connector-sample.pipeline.json");
+        var source = Path.Combine(_dir, "samples/bug-triage-excel/inbox/bug-reports.xlsx");
+        var before = File.ReadAllBytes(source);
+        var flow = _pipelines.GetPipeline("Sample/excel/excel-connector-sample")!.Pipeline;
+
+        var preview = await _service.PreprocessAsync(flow);
+        Assert.Equal(6, preview.Records.Count);
+        Assert.Contains("保存ボタンを押すとエラーになる", preview.Records[0].ContextText);
+        Assert.DoesNotContain("{{", preview.Records[0].ContextText);
+
+        // The decision backend is a mock, so "live" only makes the write-back real.
+        flow.PostActions[0].RequireConfirmation = false;
+        var run = await _service.ExecutePipelineAsync(new PipelineRunRequest { Pipeline = flow, Mode = "live" });
+        Assert.Equal("ok", Assert.Single(run.PostActionResults).Status);
+        Assert.True(File.Exists(Path.Combine(_dir, "samples/bug-triage-excel/output/bug-reports_判定済_connector.xlsx")));
+        Assert.Equal(before, File.ReadAllBytes(source));
     }
 
     private PipelineDefinition NotifyFlow(string url)

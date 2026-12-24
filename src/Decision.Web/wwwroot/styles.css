@@ -2775,11 +2775,11 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
 .view-tab:focus-visible { outline: 2px solid var(--accent-emphasis); outline-offset: -2px; }
 
 /* Sidebar toggle in every view header (profile header keeps its id-based rule) */
-.pipeline-workspace .page-sidebar-btn, .history-workspace .page-sidebar-btn { display: none; }
+.pipeline-workspace .page-sidebar-btn, :is(.history-workspace, .reviews-workspace, .connectors-workspace) .page-sidebar-btn { display: none; }
 .app-shell.sidebar-collapsed .pipeline-workspace .page-sidebar-btn,
-.app-shell.sidebar-collapsed .history-workspace .page-sidebar-btn { display: inline-flex; }
+.app-shell.sidebar-collapsed :is(.history-workspace, .reviews-workspace, .connectors-workspace) .page-sidebar-btn { display: inline-flex; }
 @media (max-width: 960px) {
-  .pipeline-workspace .page-sidebar-btn, .history-workspace .page-sidebar-btn { display: inline-flex; }
+  .pipeline-workspace .page-sidebar-btn, :is(.history-workspace, .reviews-workspace, .connectors-workspace) .page-sidebar-btn { display: inline-flex; }
 }
 
 /* Pipeline view: full width */

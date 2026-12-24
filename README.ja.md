@@ -32,7 +32,7 @@ AI の「判断」を、プロンプトではなくテストできる設定フ�
 - アプリ内 AI チャット & MCP 連携: GUI 右上の AI ボタン (Ctrl+J) から Claude Code CLI / GitHub Copilot SDK と対話しながら、差分プレビュー付きでプロファイル・パイプライン・試す入力を編集できます。外部エージェントから MCP 経由で作成・保存・テスト実行もできます
 - ノードキャンバス・パイプライン: フォルダ・複数ファイル・PowerShell / Python 前処理・前回結果からレコードを生成してストリーミング一括判定します。前処理直後の機械的条件分岐 (AI を使わずに複数プロファイルまたは AI スキップ直接処理へ振り分け)、ルート別レーンやネスト連鎖、変数チップ・`/` 補完・拡大モーダル付きスクリプトエディタ、テーブル / ボード切替、しきい値ヒストグラム、CSV / Excel (`.xlsx`) / JSON 出力に対応します
 - 判定の前後で LLM・エージェントを使える: 前処理で非構造化テキストから軽量 LLM で JSON 項目を抜き出し (`preprocess.llm`)、判定後は Claude Code / GitHub Copilot でコメント・報告書・ファイルを作れます (`actionType: "llm"` / `"agent"`)。エージェントは承認後にだけ動き、許可するのは作業フォルダ内のファイル操作だけです
-- コネクタ: Excel の読み書きと Teams / Slack への通知をスクリプトなしで追加できます。`connectors/` に自作コネクタも置けます ([サンプル](samples/connectors/README.md))
+- コネクタ: Excel・SQL Server・GitHub・Jira・Outlook の読み書きと Teams / Slack への通知をスクリプトなしで追加できます。`connectors/` に自作コネクタも置けます ([サンプル](samples/connectors/README.md))
 - エージェントから呼びやすい: ルートごとに `agentAction` (`proceed` / `ask_human` / `stop`) を返せます。JSON 入力のプロファイルは `inputSchema` で入力の形を宣言できるので、MCP 経由で呼ぶエージェントは入力を推測せずに組み立て、次の動作も判断できます
 - 定期実行とポータブル版: アプリ起動中に指定間隔でパイプラインを実行するほか、パイプライン画面から Windows タスクを確認付きで登録・更新・解除できます。1 つのパイプラインを必要なものだけ書き出せば、アプリのない人も `run.cmd` で実行できます
 - デスクトップ版 & 柔軟な保存先: Windows では WebView2 のウィンドウアプリ (自己完結型発行対応) として、macOS / Linux では `./dotnet-run.sh` で Web GUI を動かせます。保存先フォルダは GUI の設定画面からも変更・永続化できます

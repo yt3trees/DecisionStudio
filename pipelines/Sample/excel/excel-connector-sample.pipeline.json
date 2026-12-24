@@ -1,0 +1,53 @@
+{
+  "id": "excel-connector-sample",
+  "name": "Excel コネクタ サンプル: 障害報告を判定して書き戻す",
+  "description": "スクリプトを使わない Excel の読み書きサンプル。samples/bug-triage-excel/inbox/bug-reports.xlsx を 1 行 = 1 レコードで読み、障害トリアージで判定して、判定列を付けたコピーを samples/bug-triage-excel/output に保存する (元のブックは変更しない)。",
+  "profileKey": "Sample/engineering/bug-triage-ja",
+  "input": {
+    "sourceType": "connector",
+    "connector": {
+      "id": "excel",
+      "settings": {
+        "path": "samples/bug-triage-excel/inbox/bug-reports.xlsx",
+        "sheet": "報告一覧"
+      }
+    },
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000
+  },
+  "preprocess": {
+    "enabled": false,
+    "contextKind": "text",
+    "contextTemplate": "以下の報告を分類してください。\n\n件名: {{件名}}\n報告内容: {{報告内容}}\n報告者: {{報告者}} ({{報告日}})"
+  },
+  "stepNotes": {
+    "input": "シートの見出しがそのまま項目名になる。テンプレートでは {{件名}} のように書く",
+    "post": "出力: samples/bug-triage-excel/output/bug-reports_判定済_connector.xlsx (実行のたびに作り直す)"
+  },
+  "postActions": [
+    {
+      "id": "write-back",
+      "trigger": "complete",
+      "actionType": "connector",
+      "executionMode": "batch",
+      "enabled": true,
+      "requireConfirmation": true,
+      "connector": {
+        "id": "excel",
+        "settings": {
+          "path": "samples/bug-triage-excel/inbox/bug-reports.xlsx",
+          "sheet": "報告一覧",
+          "columns": "判定 = {{_routeLabel}}\n不具合の確率 = {{_primaryProbability}}",
+          "outputPath": "samples/bug-triage-excel/output/bug-reports_判定済_connector.xlsx"
+        }
+      },
+      "description": "判定列を付けたコピーを output フォルダに保存する"
+    }
+  ],
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "allowAutoScripts": false
+  }
+}

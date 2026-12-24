@@ -1,0 +1,46 @@
+/* Connectors screen and the "add to a pipeline" dialog */
+.connectors-workspace { display: flex; flex-direction: column; gap: 12px; }
+.connectors-workspace.hidden { display: none; }
+.con-lead { margin: 0; color: var(--fg-muted); font-size: 12.5px; line-height: 1.6; }
+.con-group { display: flex; align-items: baseline; gap: 10px; margin: 8px 0 0; }
+.con-group h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.con-group code { color: var(--fg-muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.con-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; align-items: start; }
+.con-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--bg-elevated); border: 1px solid var(--border-muted); border-radius: var(--radius-panel); }
+.con-card-head { display: flex; align-items: center; gap: 10px; }
+.con-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--bg-hover); color: var(--fg-default); }
+.con-card h3 { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.con-card-head code { color: var(--fg-muted); font-size: 11.5px; }
+.con-kinds { display: flex; flex-wrap: wrap; gap: 5px; }
+.con-desc { margin: 0; color: var(--fg-muted); font-size: 12.5px; line-height: 1.6; }
+.con-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.con-more { border-top: 1px solid var(--border-muted); padding-top: 10px; font-size: 12.5px; }
+.con-more + .con-more { margin-top: -2px; }
+.con-more summary { cursor: pointer; color: var(--fg-muted); border-radius: 6px; }
+.con-more summary:hover { color: var(--fg-default); }
+.con-more summary:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+.con-uses, .con-settings { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.con-uses button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--fg-default); font: inherit; text-align: left; cursor: pointer; }
+.con-uses button:hover { background: var(--bg-hover); }
+.con-uses button:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
+.con-uses span:first-child { overflow-wrap: anywhere; }
+.con-uses span:last-child { flex: none; color: var(--fg-muted); font-size: 11.5px; }
+.con-settings { gap: 9px; }
+.con-settings p { margin: 2px 0 0; color: var(--fg-muted); font-size: 12px; line-height: 1.5; }
+.con-settings code { color: var(--fg-muted); font-size: 11.5px; }
+.con-none { margin: 0; color: var(--fg-muted); font-size: 12.5px; border-top: 1px solid var(--border-muted); padding-top: 10px; }
+.con-problem { padding: 12px 14px; border-radius: 9px; background: var(--danger-subtle); color: var(--danger-fg); font-size: 12.5px; line-height: 1.6; }
+.con-problem strong { display: block; }
+.con-problem ul { margin: 4px 0 8px; padding-left: 18px; overflow-wrap: anywhere; }
+.con-custom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-panel); }
+.con-custom p { flex: 1 1 320px; margin: 0; color: var(--fg-muted); font-size: 12.5px; line-height: 1.6; }
+.con-custom p strong { display: block; color: var(--fg-default); font-size: 13px; }
+.con-pick { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.con-pick-lead { margin: 0; font-size: 12.5px; color: var(--fg-muted); line-height: 1.6; }
+.con-pick-list { display: grid; gap: 2px; max-height: min(46vh, 420px); overflow: auto; }
+.con-pick-row { display: grid; gap: 2px; width: 100%; padding: 9px 11px; border: 0; border-radius: 9px; background: transparent; color: var(--fg-default); font: inherit; text-align: left; cursor: pointer; }
+.con-pick-row:hover { background: var(--bg-hover); }
+.con-pick-row:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
+.con-pick-row strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.con-pick-row span { color: var(--fg-muted); font-size: 12px; overflow-wrap: anywhere; }
+.con-pick-new { border: 1px solid var(--border-default); }

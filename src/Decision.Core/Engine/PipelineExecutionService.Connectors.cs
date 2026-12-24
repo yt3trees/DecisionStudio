@@ -31,6 +31,10 @@ public sealed partial class PipelineExecutionService
     [GeneratedRegex(@"^\s*\{\{\s*([^{}]+?)\s*\}\}\s*$")]
     private static partial Regex SinglePlaceholderRegex();
 
+    /// <summary>An empty setting stays empty; the renderer would answer an empty template with the whole record.</summary>
+    private static string RenderSetting(string template, PipelineRecord record) =>
+        string.IsNullOrWhiteSpace(template) ? string.Empty : RecordTemplateRenderer.Render(template, record);
+
     private static string Setting(ConnectorManifest manifest, PipelineConnectorConfig cfg, string name)
     {
         var value = cfg.Text(name);
@@ -58,29 +62,44 @@ public sealed partial class PipelineExecutionService
         if (MissingSetting(manifest, cfg, ConnectorKinds.Input) is { } missing) return (null, $"Connector '{cfg.Id}' needs the setting '{missing}'.");
 
         List<Dictionary<string, object?>> records;
-        if (manifest.IsBuiltIn)
+        if (IsExcel(manifest))
         {
-            // Excel is the only built-in input. It only reads a local file, so Mock mode reads it too.
+            // Excel only reads a local file, so Mock mode reads it too.
             var path = ResolveDataPath(Setting(manifest, cfg, "path"));
             records = ExcelWorkbook.ReadRows(path, Setting(manifest, cfg, "sheet"), HeaderRow(manifest, cfg), maxRecords);
             logs.Add(Log("info", "input", $"Loaded {records.Count} row(s) from {Path.GetFileName(path)}."));
         }
         else if (!string.Equals(mode, "live", StringComparison.OrdinalIgnoreCase))
         {
-            records = ScriptExecutionService.ParseRecordsFromJson(JsonSerializer.Serialize(manifest.MockRecords ?? []));
+            var sample = Setting(manifest, cfg, "mockRecords");
+            if (sample.Trim().Length == 0) sample = JsonSerializer.Serialize(manifest.MockRecords ?? []);
+            else if (ConnectorProblem(manifest, cfg, ConnectorKinds.Input) is { } wrong) return (null, wrong);
+            records = ScriptExecutionService.ParseRecordsFromJson(sample);
             logs.Add(Log(records.Count == 0 ? "warn" : "info", "input", records.Count == 0
-                ? $"Connector '{cfg.Id}' was not called (Mock mode), and its connector.json has no mockRecords."
+                ? $"Connector '{cfg.Id}' was not called (Mock mode), and it has no mockRecords. Switch to Live to read the real data."
                 : $"Mock mode: {records.Count} sample record(s) from connector '{cfg.Id}'."));
+        }
+        else if (ConnectorProblem(manifest, cfg, ConnectorKinds.Input) is { } problem)
+        {
+            return (null, problem);
+        }
+        else if (IsTracker(manifest))
+        {
+            var (items, error) = await ReadTrackerAsync(manifest, cfg, scriptEnv, maxRecords, pre.TimeoutSec, logs, cancellationToken);
+            if (items is null) return (null, error);
+            records = items;
         }
         else
         {
             var (env, secrets, error) = ConnectorEnvironment(manifest, cfg, ConnectorKinds.Input, scriptEnv);
             if (error is not null) return (null, error);
+            env["CONNECTOR_MAX_RECORDS"] = maxRecords.ToString(CultureInfo.InvariantCulture);
             logs.Add(Log("info", "input", $"Running connector '{cfg.Id}'..."));
             var output = await _scriptService.RunPreprocessAsync(
-                manifest.Engine, ConnectorCatalog.ReadScript(manifest), null, null, null, pre.TimeoutSec, cancellationToken, env, secrets);
+                manifest.IsBuiltIn ? "powershell" : manifest.Engine, ConnectorCatalog.BuiltInScript(manifest) ?? ConnectorCatalog.ReadScript(manifest),
+                null, null, null, pre.TimeoutSec, cancellationToken, env, secrets);
             AppendScriptLogs(logs, "input", output.Logs);
-            if (!output.Success) return (null, output.ErrorMessage ?? $"Connector '{cfg.Id}' failed.");
+            if (!output.Success) return (null, (manifest.IsBuiltIn ? BuiltInError(output.ErrorMessage) : output.ErrorMessage) ?? $"Connector '{cfg.Id}' failed.");
             records = output.Records;
         }
 
@@ -159,9 +178,10 @@ public sealed partial class PipelineExecutionService
         var manifest = Connectors.Find(cfg.Id);
         if (manifest is null) return Fail(result, sw, $"Connector not found: {cfg.Id}");
         if (!manifest.Supports(ConnectorKinds.Output)) return Fail(result, sw, $"Connector '{cfg.Id}' cannot be used as a post-action.");
-        if (IsExcel(manifest)) result.ExecutionMode = "batch";
+        if (!HasExecutionMode(manifest)) result.ExecutionMode = "batch";
         if (MissingSetting(manifest, cfg, ConnectorKinds.Output) is { } missing)
             return Fail(result, sw, $"Connector '{cfg.Id}' needs the setting '{missing}'.");
+        if (ConnectorProblem(manifest, cfg, ConnectorKinds.Output) is { } problem) return Fail(result, sw, problem);
 
         result.ScriptPreview = ConnectorPreview(action, manifest, records);
         if (action.RequireConfirmation && !allowUnconfirmed)
@@ -185,6 +205,8 @@ public sealed partial class PipelineExecutionService
         try
         {
             var error = IsExcel(manifest) ? WriteExcel(manifest, cfg, records, result)
+                : IsTracker(manifest) ? await WriteTrackerAsync(action, manifest, cfg, records, result, cancellationToken)
+                : ConnectorCatalog.BuiltInScript(manifest) is { } script ? await RunBuiltInScriptAsync(script, action, manifest, cfg, records, result, cancellationToken)
                 : manifest.IsBuiltIn ? await SendChatAsync(action, manifest, cfg, records, result, cancellationToken)
                 : await RunCustomOutputAsync(action, manifest, cfg, records, result, cancellationToken);
             AppendScriptLogs(logs, "post-action", result.Logs);
@@ -214,10 +236,14 @@ public sealed partial class PipelineExecutionService
         {
             foreach (var rec in records.Take(20))
             {
-                var values = ExcelValues(manifest, cfg, rec);
+                var values = TemplateValues(manifest, cfg, "columns", rec);
                 sb.AppendLine($"{rec.Source}: {string.Join(", ", values.Select(v => $"{v.Key} = {OneLine(RecordTemplateRenderer.FormatValue(v.Value))}"))}");
             }
             if (records.Count > 20) sb.AppendLine($"… +{records.Count - 20}");
+        }
+        else if (IsTracker(manifest) || ConnectorCatalog.BuiltInScript(manifest) is not null)
+        {
+            AppendChanges(sb, manifest, cfg, records);
         }
         else if (manifest.IsBuiltIn)
         {
@@ -232,13 +258,14 @@ public sealed partial class PipelineExecutionService
         return sb.ToString();
     }
 
-    private static Dictionary<string, object?> ExcelValues(ConnectorManifest manifest, PipelineConnectorConfig cfg, PipelineRecordResult rec)
+    /// <summary>The "name = template" lines of a setting, filled in for one record.</summary>
+    private static Dictionary<string, object?> TemplateValues(ConnectorManifest manifest, PipelineConnectorConfig cfg, string setting, PipelineRecordResult rec)
     {
         var tpl = TemplateRecord(rec);
         var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (column, template) in ExcelColumns(Setting(manifest, cfg, "columns")))
+        foreach (var (column, template) in TemplateLines(Setting(manifest, cfg, setting)))
         {
-            // A lone {{field}} keeps its type, so a number stays a number in the sheet.
+            // A lone {{field}} keeps its type, so a number stays a number.
             if (SinglePlaceholderRegex().Match(template) is { Success: true } m && RecordTemplateRenderer.TryResolveValue(tpl, m.Groups[1].Value, out var raw))
             {
                 if (raw is JsonElement el) raw = RecordTemplateRenderer.UnwrapJsonElement(el);
@@ -248,12 +275,12 @@ public sealed partial class PipelineExecutionService
                     continue;
                 }
             }
-            values[column] = RecordTemplateRenderer.Render(template, tpl);
+            values[column] = RenderSetting(template, tpl);
         }
         return values;
     }
 
-    private static List<(string Column, string Template)> ExcelColumns(string text) => text.ReplaceLineEndings("\n").Split('\n')
+    private static List<(string Column, string Template)> TemplateLines(string text) => text.ReplaceLineEndings("\n").Split('\n')
         .Select(line => (Line: line, At: line.IndexOf('=')))
         .Where(x => x.At > 0 && x.Line[..x.At].Trim().Length > 0)
         .Select(x => (x.Line[..x.At].Trim(), x.Line[(x.At + 1)..].Trim()))
@@ -261,7 +288,6 @@ public sealed partial class PipelineExecutionService
 
     private string? WriteExcel(ConnectorManifest manifest, PipelineConnectorConfig cfg, List<PipelineRecordResult> records, PipelinePostActionRunResult result)
     {
-        if (ExcelColumns(Setting(manifest, cfg, "columns")).Count == 0) return "The Excel setting 'columns' has no \"column = template\" line.";
         var source = ResolveDataPath(Setting(manifest, cfg, "path"));
         var overwrite = string.Equals(Setting(manifest, cfg, "overwriteSource"), "true", StringComparison.OrdinalIgnoreCase);
         var output = Setting(manifest, cfg, "outputPath");
@@ -284,7 +310,7 @@ public sealed partial class PipelineExecutionService
                 ? RecordTemplateRenderer.FormatValue(v) : null;
             return new ExcelRowUpdate(rec.RecordId,
                 int.TryParse(Field("_row"), NumberStyles.None, CultureInfo.InvariantCulture, out var row) ? row : null,
-                Field("_rowHash"), Field(keyField), ExcelValues(manifest, cfg, rec));
+                Field("_rowHash"), Field(keyField), TemplateValues(manifest, cfg, "columns", rec));
         }).ToList();
 
         var written = ExcelWorkbook.WriteRows(source, target, Setting(manifest, cfg, "sheet"), HeaderRow(manifest, cfg),
@@ -309,7 +335,7 @@ public sealed partial class PipelineExecutionService
         var max = MaxItems(manifest, cfg);
         if (IsPerItem(action))
         {
-            return records.Take(max).Select(TemplateRecord).Select(r => (RecordTemplateRenderer.Render(title, r), RecordTemplateRenderer.Render(message, r))).ToList();
+            return records.Take(max).Select(TemplateRecord).Select(r => (RenderSetting(title, r), RenderSetting(message, r))).ToList();
         }
 
         var batch = new PipelineRecord
@@ -319,10 +345,10 @@ public sealed partial class PipelineExecutionService
             Fields = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["_count"] = records.Count }
         };
         var item = Setting(manifest, cfg, "item");
-        var lines = new List<string> { RecordTemplateRenderer.Render(message, batch) };
-        lines.AddRange(records.Take(max).Select(r => OneLine(RecordTemplateRenderer.Render(item, TemplateRecord(r)))));
+        var lines = new List<string> { RenderSetting(message, batch) };
+        lines.AddRange(records.Take(max).Select(r => OneLine(RenderSetting(item, TemplateRecord(r)))));
         if (records.Count > max) lines.Add($"… +{records.Count - max}");
-        return [(RecordTemplateRenderer.Render(title, batch), string.Join("\n", lines))];
+        return [(RenderSetting(title, batch), string.Join("\n", lines))];
     }
 
     private async Task<string?> SendChatAsync(PipelinePostActionDef action, ConnectorManifest manifest, PipelineConnectorConfig cfg,
@@ -425,8 +451,7 @@ public sealed partial class PipelineExecutionService
             else if (!(env ?? []).Any(e => e is { Secret: true } && string.Equals(e.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase)))
                 warnings.Add($"{where}: setting '{s.Name}' refers to '{name}', which is not declared in env with secret: true.");
         }
-        if (IsExcel(manifest) && kind == ConnectorKinds.Output && ExcelColumns(Setting(manifest, cfg, "columns")).Count == 0)
-            warnings.Add($"{where}: 'columns' needs at least one \"column = template\" line.");
+        if (ConnectorProblem(manifest, cfg, kind) is { } problem) warnings.Add($"{where}: {problem}");
     }
 
     private void ValidateConnectors(PipelineDefinition pipeline, List<string> warnings)

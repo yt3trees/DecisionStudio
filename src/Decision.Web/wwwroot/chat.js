@@ -199,6 +199,11 @@ function renderChatContextBase(el) {
     el.classList.remove('is-dirty');
     return;
   }
+  if (state.view === 'connectors') {
+    el.textContent = t('con.title');
+    el.classList.remove('is-dirty');
+    return;
+  }
   if (state.view === 'history') {
     el.textContent = t('chat.contextHistory');
     el.classList.remove('is-dirty');
@@ -650,6 +655,7 @@ function editorContext() {
     portableExportOpen: !!portableDialogContext(),
     portableExportOptions: portableDialogContext() || undefined,
     reviewContext: window.reviewChatContext?.() || undefined,
+    connectorContext: window.connectorChatContext?.() || undefined,
     versionContext: window.versionChatContext?.() || undefined,
     decisionProvider: state.providerSettings?.provider || null,
     jevDefaultModel: state.providerSettings?.jevDefaultModel || null,
@@ -1123,6 +1129,7 @@ async function applyFileProposal(p, plan) {
   }
   chat.appliedProposals.add(p.toolId);
   renderChatMessages();
+  if (state.view === 'connectors') window.openConnectorsView?.();
   showToast(t(result.created ? 'chat.fileCreated' : 'chat.fileSaved', { path: result.displayPath || result.path }));
 }
 

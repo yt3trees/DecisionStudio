@@ -4035,6 +4035,49 @@ output_records = rows`
     return (manifest?.settings || []).filter(s => !s.for || String(s.for).toLowerCase() === side);
   }
 
+  function usesConnector(cfg, id) {
+    return String(cfg?.id || '').toLowerCase() === id.toLowerCase();
+  }
+
+  /** Saved pipelines that use a connector, and on which side. */
+  function pipelinesUsingConnector(id) {
+    return pState.pipelines.map(doc => {
+      const p = doc.pipeline || {};
+      let output = false;
+      for (const list of [p.postActions, ...(p.branches || []).map(b => b.postActions)]) {
+        walkAllPostActions(list, act => { if (act.actionType === 'connector' && usesConnector(act.connector, id)) output = true; });
+      }
+      return { key: doc.pipelineKey, name: p.name || doc.pipelineKey, input: p.input?.sourceType === 'connector' && usesConnector(p.input.connector, id), output };
+    }).filter(u => u.input || u.output);
+  }
+
+  /** Saved pipelines with their current input, for the Connectors screen. */
+  function connectorTargets() {
+    return pState.pipelines.map(({ pipelineKey, pipeline: p }) => ({
+      key: pipelineKey, name: p?.name || pipelineKey, sourceType: p?.input?.sourceType || 'folder', connectorId: p?.input?.connector?.id
+    })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Opens a pipeline (or a new draft) with the connector added. Nothing is saved until the user saves it. */
+  async function addConnectorToPipeline(side, id, key = '') {
+    if (key) {
+      if (!(await navigateTo('pipeline', key)) || pState.currentKey !== key) return false;
+    } else {
+      await newPipelineFromSidebar();
+      if (state.view !== 'pipeline' || pState.currentKey) return false;
+    }
+    if (side === 'input') {
+      const already = pState.pipeline.input?.sourceType === 'connector' && usesConnector(pState.pipeline.input.connector, id);
+      setPipelineSourceType('connector');
+      if (!already) selectConnector('input', '', id);
+      selectPipelineNode('step', 'input');
+    } else {
+      addPipelinePostActionForRoute('complete', '', '', 'connector');
+      selectConnector('output', pState.sel.path, id);
+    }
+    return true;
+  }
+
   /** True only when the list was read and the id is not usable on this side. */
   function isUnknownConnector(cfg, side) {
     if (!cfg?.id || !pState.connectors || pState.connectors.failed) return false;
@@ -4134,12 +4177,23 @@ output_records = rows`
     host.innerHTML = input?.sourceType === 'connector' ? connectorFormHtml(input.connector, 'input', '') : '';
   }
 
-  /** A new Excel output starts with the workbook the input reads, so the path is typed once. */
+  /** Only Teams, Slack and custom connectors choose between one call for all records and one per record. */
+  const connectorHasMode = id => !['', 'excel', 'sqlserver', 'github', 'jira', 'outlook'].includes(String(id || '').toLowerCase());
+
+  /** What an output of the same system repeats from the input, so it is typed once. */
+  const CONNECTOR_SHARED = {
+    excel: ['path', 'sheet', 'headerRow'],
+    sqlserver: ['server', 'database', 'user', 'password', 'trustServerCertificate'],
+    github: ['repository', 'token', 'baseUrl'],
+    jira: ['baseUrl', 'email', 'token'],
+    outlook: ['mailbox']
+  };
+
   function newConnectorConfig(id, side) {
     const settings = {};
     const input = pState.pipeline.input;
-    if (side === 'output' && id === 'excel' && input?.sourceType === 'connector' && input.connector?.id === 'excel') {
-      for (const key of ['path', 'sheet', 'headerRow']) {
+    if (side === 'output' && input?.sourceType === 'connector' && input.connector?.id === id) {
+      for (const key of CONNECTOR_SHARED[id] || []) {
         if (input.connector.settings?.[key] !== undefined) settings[key] = input.connector.settings[key];
       }
     }
@@ -4156,7 +4210,7 @@ output_records = rows`
       const act = getActionByPath(path);
       if (!act) return;
       act.connector = next;
-      if (id === 'excel') act.executionMode = 'batch';
+      if (!connectorHasMode(id)) act.executionMode = 'batch';
       renderPostActionsEditor();
       renderInspectorHead();
     }
@@ -4183,7 +4237,7 @@ output_records = rows`
     return `
       <div class="pipe-post-detail pipe-ai-detail">
         <div class="pipe-inline-toolbar">
-          ${id && id !== 'excel' ? `<select class="input-sm" data-act-field="executionMode" aria-label="${esc(t('pipe.execMode'))}" onchange="updatePostActionField('${p}', 'executionMode', this.value)">
+          ${connectorHasMode(id) ? `<select class="input-sm" data-act-field="executionMode" aria-label="${esc(t('pipe.execMode'))}" onchange="updatePostActionField('${p}', 'executionMode', this.value)">
             <option value="batch" ${act.executionMode !== 'per-item' ? 'selected' : ''}>${esc(t('pipe.modeBatch'))}</option>
             <option value="per-item" ${act.executionMode === 'per-item' ? 'selected' : ''}>${esc(t('pipe.modePerItem'))}</option>
           </select>` : ''}
@@ -6501,7 +6555,7 @@ output_records = rows`
       metas.push(`<span class="pc-tag mono" title="${esc(agentOuts.join(', '))}">→ ${esc(agentOuts.length > 2 ? `${agentOuts.slice(0, 2).join(', ')} +${agentOuts.length - 2}` : agentOuts.join(', '))}</span>`);
     }
     if (type === 'connector') {
-      if (act.connector?.id && act.connector.id !== 'excel') metas.push(`<span class="pc-tag">${esc(act.executionMode === 'per-item' ? t('pipe.modePerItem') : t('pipe.modeBatch'))}</span>`);
+      if (connectorHasMode(act.connector?.id)) metas.push(`<span class="pc-tag">${esc(act.executionMode === 'per-item' ? t('pipe.modePerItem') : t('pipe.modeBatch'))}</span>`);
       if (act.requireConfirmation !== false) metas.push(`<span class="pc-tag is-confirm">${esc(t('pipe.cvConfirm'))}</span>`);
     }
     if (uses > 1) metas.push(`<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>`);
@@ -11771,6 +11825,9 @@ output_records = rows`
     openPendingApprovals,
     openPipelineProfile,
     pipelinesUsingProfile,
+    pipelinesUsingConnector,
+    connectorTargets,
+    addConnectorToPipeline,
     currentPipelineKey: () => pState.currentKey,
     onPipelineSelectChanged,
     createNewPipelineDraft,
