@@ -44,6 +44,7 @@ const state = {
   playAbort: null,
   meta: null,
   view: 'profile',        // profile | pipeline | history
+  navSeq: 0,              // counts navigations, so startup does not undo one made while it was loading
   sidebarSearch: { profile: '', pipeline: '' },
   sidebarList: 'profile', // which list the sidebar shows: profile | pipeline
   profileEmpty: false,
@@ -1061,9 +1062,12 @@ async function init() {
   loadModelSuggestions();
   loadProviderSettings();
   const route = parseHash();
+  const navSeq = state.navSeq;
   await loadTree(true, route?.view === 'profile' ? route.key : '');
   await window.ensurePipelineList?.();
   renderProfilePipelines();
+  // The first suite run can take seconds; stay where the user went in the meantime.
+  if (navSeq !== state.navSeq) return;
   if (route && route.view !== 'profile') await applyRoute(route);
   else if (state.view === 'profile') { // Not when another screen was opened while this was loading.
     showView('profile');
@@ -1271,6 +1275,7 @@ function renderSidebarList() {
 }
 
 async function navigateTo(view, key = '') {
+  state.navSeq++;
   if (window.matchMedia('(max-width: 960px)').matches) document.getElementById('appShell').classList.remove('sidebar-open');
   if (state.view === 'pipeline' && view !== 'pipeline' && !(await window.confirmLeavePipeline?.() ?? true)) return false;
   if (view === 'profile') {
@@ -1300,6 +1305,7 @@ async function navigateTo(view, key = '') {
 
 async function applyRoute(route) {
   if (!route) return;
+  state.navSeq++;
   if (state.view === 'pipeline' && route.view !== 'pipeline' && !(await window.confirmLeavePipeline?.() ?? true)) {
     syncHash(true);
     return;

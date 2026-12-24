@@ -11,6 +11,29 @@ namespace Decision.UiTests.Scenarios;
 public sealed class ShellTests(BrowserFixture fixture)
 {
     [UiFact]
+    public async Task OpeningPipelinesWhileTheAppIsStillLoading_StaysOnPipelines()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        // Hold the first suite run, which startup waits for, until the user has moved on.
+        var release = new TaskCompletionSource();
+        await s.Page.RouteAsync("**/api/test-run-draft", async route =>
+        {
+            await release.Task;
+            await route.FallbackAsync();
+        });
+        await s.OpenAsync();
+        await s.Page.Locator("#viewTabPipeline").ClickAsync();
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToBeVisibleAsync();
+        release.SetResult();
+        await s.Page.WaitForFunctionAsync("() => state.lastSuiteResult");
+        await s.Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+        await s.Page.WaitForTimeoutAsync(500);
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToBeVisibleAsync();
+        Assert.Equal("pipeline", await s.EvalAsync<string>("state.view"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task History_ListsMockRuns_AndFilters()
     {
         await using var s = await AppSession.StartAsync(fixture);
