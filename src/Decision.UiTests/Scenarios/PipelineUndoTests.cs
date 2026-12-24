@@ -205,7 +205,7 @@ public sealed class PipelineUndoTests(BrowserFixture fixture)
         await AddCompletionActionAsync(s);
         await BlurAsync(s);
 
-        await s.Page.Locator("#pipelineAiBtn").ClickAsync();
+        await s.EvalAsync<object?>("(openPipelineAiModal(), null)");
         await s.Page.ExpectModalOpenAsync("pipelineAiModal");
         await BlurAsync(s);
         await s.Page.Keyboard.PressAsync("Control+z");

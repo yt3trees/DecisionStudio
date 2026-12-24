@@ -15,7 +15,10 @@ internal static class Ui
     /// <summary>Clicks a profile in the tree and waits until it is loaded and its suite has run.</summary>
     public static async Task SelectProfileAsync(this AppSession s, string key)
     {
+        // Clicking the open profile loads it again: wait for the new copy, not the results of the old one.
+        await s.EvalAsync<object?>("(window.__docBeforeClick = state.doc, null)");
         await s.Page.TreeProfile(key).First.ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => state.doc !== window.__docBeforeClick");
         await s.WaitForProfileAsync(key);
     }
 
@@ -39,6 +42,14 @@ internal static class Ui
     {
         await s.Page.Locator($"#tabbtn-{tab}").ClickAsync();
         await Expect(s.Page.Locator($"#tab-{tab}")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("\\bactive\\b"));
+    }
+
+    /// <summary>Shows one STEP (1-5) of the profile editor; the others stay in the page but are hidden.</summary>
+    public static async Task ShowEditorStepAsync(this AppSession s, int step)
+    {
+        var button = s.Page.Locator("#tab-editor .profile-steps button").Nth(step - 1);
+        await button.ClickAsync();
+        await Expect(button).ToHaveAttributeAsync("aria-pressed", "true");
     }
 
     public static async Task<string[]> ProfileKeysAsync(this AppSession s) =>

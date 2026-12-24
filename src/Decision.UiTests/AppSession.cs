@@ -205,6 +205,7 @@ public sealed class AppSession : IAsyncDisposable
     /// <summary>
     /// Sample pipelines point at absolute folders in the repository (samples/*/inbox). Copy those folders into
     /// the sandbox and point the copied pipelines there, so running them never writes into the repository.
+    /// The stored paths name the main checkout, so match on the samples folder: tests also run in a worktree.
     /// </summary>
     private static void CopySamplesAndRepointPipelines(string root, string pipelinesDir)
     {
@@ -222,9 +223,9 @@ public sealed class AppSession : IAsyncDisposable
         {
             var node = JsonNode.Parse(File.ReadAllText(file))!;
             if (node["input"]?["folderPath"]?.GetValue<string>() is { Length: > 0 } folder
-                && folder.StartsWith(repoSamples, StringComparison.OrdinalIgnoreCase))
+                && Regex.Match(folder, @"[\\/]samples(?=[\\/])", RegexOptions.IgnoreCase | RegexOptions.RightToLeft) is { Success: true } samples)
             {
-                node["input"]!["folderPath"] = sandboxSamples + folder[repoSamples.Length..];
+                node["input"]!["folderPath"] = sandboxSamples + folder[(samples.Index + samples.Length)..];
                 File.WriteAllText(file, node.ToJsonString(new JsonSerializerOptions
                 {
                     WriteIndented = true,

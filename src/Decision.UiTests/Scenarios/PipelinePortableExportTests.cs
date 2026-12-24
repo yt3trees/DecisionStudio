@@ -47,6 +47,7 @@ public sealed class PipelinePortableExportTests(BrowserFixture fixture)
         await OpenPipelineAsync(s, ChainSample);
         await Expect(s.Page.Locator("#pipelinePortableBtn")).ToBeEnabledAsync();
 
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
         await s.Page.Locator("#pipelinePortableBtn").ClickAsync();
         var modal = s.Page.Locator("#pipelinePortableModal");
         await Expect(modal).Not.ToHaveClassAsync(new Regex("\\bhidden\\b"));
@@ -105,6 +106,7 @@ public sealed class PipelinePortableExportTests(BrowserFixture fixture)
         await s.Page.Locator("#pipelineDescInput").FillAsync("unsaved edit before export");
         Assert.True(await PipelineDirtyAsync(s));
 
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
         await s.Page.Locator("#pipelinePortableBtn").ClickAsync();
         var modal = s.Page.Locator("#pipelinePortableModal");
         await Expect(modal.Locator(".portable-note.is-warn")).ToHaveTextAsync(await T(s, "pipe.portableDirtyWarn"));

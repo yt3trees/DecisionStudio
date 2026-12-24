@@ -58,6 +58,7 @@ public sealed class PipelinePreprocessLlmTests(BrowserFixture fixture)
         await OpenPipelineViewAsync(s);
         await OpenPipelineAsync(s, Key);
         await s.EvalAsync<object?>("(window.selectPipelineNode('step', 'preprocess'), null)");
+        await s.Page.Locator(".pre-tabs [data-pre=llm]").ClickAsync();
         await Expect(s.Page.Locator("#pipePreLlmEnabled")).ToBeCheckedAsync();
         await Expect(s.Page.Locator("#pipePreLlmBox")).ToBeVisibleAsync();
         await Expect(s.Page.Locator("#pipePreLlmModel")).ToHaveValueAsync("haiku");
@@ -115,6 +116,14 @@ public sealed class PipelinePreprocessLlmTests(BrowserFixture fixture)
         await OpenPipelineViewAsync(s);
         await OpenPipelineAsync(s, Key);
         await s.EvalAsync<object?>("(window.selectPipelineNode('step', 'preprocess'), null)");
+        await s.Page.Locator(".pre-tabs [data-pre=llm]").ClickAsync();
+        // A narrow panel shows the prompt and the schema on separate tabs.
+        var schemaTab = s.Page.Locator(".llm-tabs [data-llm=schema]");
+        if (await schemaTab.IsVisibleAsync())
+        {
+            await schemaTab.ClickAsync();
+        }
+
         var schemaBox = s.Page.Locator("#pipePreLlmOutputSchema");
         var original = await schemaBox.InputValueAsync();
 

@@ -112,6 +112,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         await s.OpenAsync();
         await s.SelectProfileAsync(OtherKey);
         await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(3);
 
         var routeSelects = s.Page.Locator("#routesEditorList select[onchange^='updateRouteAgentAction']");
         var routeCount = await routeSelects.CountAsync();
@@ -123,6 +124,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         }
 
         var onError = s.Page.Locator("#inputContractEditor select[onchange^='setProfileOnErrorAction']");
+        await s.ShowEditorStepAsync(5);
         await onError.SelectOptionAsync("ask_human");
         await Expect(s.Page.Locator("#dirtyBadge")).ToBeVisibleAsync();
 
@@ -151,6 +153,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         await Expect(onError).ToHaveValueAsync("ask_human");
 
         // Clearing the choice removes the property instead of saving an empty string.
+        await s.ShowEditorStepAsync(3);
         await routeSelects.Nth(0).SelectOptionAsync("");
         await s.Page.Locator("#saveProfileBtn").ClickAsync();
         await Expect(s.Page.Locator("#dirtyBadge")).ToBeHiddenAsync();
@@ -217,6 +220,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         await s.OpenAsync();
         await s.SelectProfileAsync(Key);
         await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(2);
         var questionsBefore = await s.EvalAsync<int>("state.doc.profile.questions.length");
         var routesBefore = await s.EvalAsync<int>("state.doc.profile.routes.length");
 
@@ -226,6 +230,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         }
 
         Assert.Equal(questionsBefore + 3, await s.EvalAsync<int>("state.doc.profile.questions.length"));
+        await s.ShowEditorStepAsync(3);
         await s.Page.Locator("button[onclick^='addRoute']").First.ClickAsync();
         Assert.Equal(routesBefore + 1, await s.EvalAsync<int>("state.doc.profile.routes.length"));
         await Expect(s.Page.Locator("#dirtyBadge")).ToBeVisibleAsync();
@@ -242,6 +247,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         await s.OpenAsync();
         await s.SelectProfileAsync(Key);
         await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(2);
         await s.EvalAsync<bool>(@"(() => {
             state.doc.profile.escalation = { model: 'jev-latest', condition: { any: [
                 { question: 'riskLevel', field: 'confidence', operator: 'lt', value: 0.8 },
@@ -260,7 +266,9 @@ public sealed class EditorTests(BrowserFixture fixture)
         Assert.Equal("isDestructive2", await s.Page.Locator("#escalationEditor select.mono").First.InputValueAsync());
 
         // A fresh edit session after blur renames again from the current name.
+        await s.ShowEditorStepAsync(1);
         await s.Page.Locator("#editName").FocusAsync();
+        await s.ShowEditorStepAsync(2);
         await name.FillAsync("severity");
         Assert.Equal("severity", await s.EvalAsync<string>("state.doc.profile.escalation.condition.any[0].question"));
         await s.AssertNoProblemsAsync();
@@ -289,6 +297,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         await s.OpenAsync();
         await s.SelectProfileAsync(Key);
         await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(2);
         await s.Page.Locator("#q-card-0 textarea[oninput^='updateProfileNote']").FillAsync("memo from the editor");
         await s.SwitchTabAsync("json");
         var raw = s.Page.Locator("#profileRawJson");
@@ -322,6 +331,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         await s.OpenAsync();
         await s.SelectProfileAsync(Key);
         await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(5);
         var original = ReadProfile(s, Key)["name"]!.GetValue<string>();
         await s.EvalAsync<bool>("(() => { setProfileContextKind('json'); return true; })()");
         var schema = s.Page.Locator("#inputSchemaText");
@@ -329,6 +339,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#inputSchemaStatus")).ToContainTextAsync("JSON");
 
         // Re-rendering while the box is not focused keeps the draft and its warning.
+        await s.ShowEditorStepAsync(1);
         await s.Page.Locator("#editName").FillAsync("Edited while schema is broken");
         await s.EvalAsync<bool>("(() => { renderRoutesEditor(); return true; })()");
         await Expect(schema).ToHaveValueAsync("{ \"type\": ");
@@ -338,6 +349,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#dirtyBadge")).ToBeVisibleAsync();
         Assert.Equal(original, ReadProfile(s, Key)["name"]!.GetValue<string>());
 
+        await s.ShowEditorStepAsync(5);
         await schema.FillAsync("{ \"type\": \"object\", \"properties\": {} }");
         await s.Page.Locator("#saveProfileBtn").ClickAsync();
         await Expect(s.Page.Locator("#dirtyBadge")).ToBeHiddenAsync();
@@ -353,6 +365,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         await s.OpenAsync();
         await s.SelectProfileAsync(Key);
         await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(3);
         await s.EvalAsync<bool>(@"(() => {
             const p = state.doc.profile;
             p.contextKind = 'json';

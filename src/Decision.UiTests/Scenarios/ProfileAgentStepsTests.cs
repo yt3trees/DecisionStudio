@@ -39,6 +39,7 @@ public sealed class ProfileAgentStepsTests(BrowserFixture fixture)
         await s.OpenAsync();
         await s.SelectProfileAsync(GateKey);
         await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(4);
         var toggle = s.Page.Locator("#escalationEnabled");
         var editor = s.Page.Locator("#escalationEditor");
         await Expect(toggle).Not.ToBeCheckedAsync();
@@ -81,6 +82,7 @@ public sealed class ProfileAgentStepsTests(BrowserFixture fixture)
         await s.WaitForAppReadyAsync();
         await s.WaitForProfileAsync(GateKey);
         await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(4);
         await Expect(toggle).ToBeCheckedAsync();
         await Expect(editor.Locator("input[list=modelSuggestions]")).ToHaveValueAsync("jev-latest");
         await Expect(editor.Locator(".route-card-warning")).ToHaveCountAsync(0);
@@ -99,6 +101,7 @@ public sealed class ProfileAgentStepsTests(BrowserFixture fixture)
         await s.OpenAsync();
         await s.SelectProfileAsync(InvoiceKey);
         await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(5);
         var schemaText = s.Page.Locator("#inputSchemaText");
         var warnings = s.Page.Locator("#inputContractWarnings");
         await Expect(schemaText).ToContainTextAsync("bankMatchesMaster");
@@ -146,6 +149,7 @@ public sealed class ProfileAgentStepsTests(BrowserFixture fixture)
         await s.OpenAsync();
         await s.SelectProfileAsync(GateKey);
         await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(5);
         var onError = s.Page.Locator("#inputContractEditor select[onchange^='setProfileOnErrorAction']");
         await onError.SelectOptionAsync("ask_human");
         await Expect(s.Page.Locator("#dirtyBadge")).ToBeVisibleAsync();
