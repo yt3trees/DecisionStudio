@@ -19,8 +19,62 @@ public sealed class ExcelWriteResult
     public List<string> Problems { get; init; } = [];
 }
 
+/// <summary>What the settings form shows of a workbook. Rows are the first ones as displayed, starting at row 1.</summary>
+public sealed class ExcelOverview
+{
+    public List<string> Sheets { get; init; } = [];
+    public string Sheet { get; init; } = string.Empty;
+    public int HeaderRow { get; init; }
+    public int SuggestedHeaderRow { get; init; }
+    /// <summary>Record field names, with their zero-based column.</summary>
+    public List<ExcelOverviewColumn> Columns { get; init; } = [];
+    public List<ExcelOverviewRow> Rows { get; init; } = [];
+}
+
+public sealed record ExcelOverviewColumn(int Index, string Name);
+public sealed record ExcelOverviewRow(int Number, List<string> Cells);
+
 public static class ExcelWorkbook
 {
+    /// <summary>Sheets, columns and the first rows. An unknown sheet falls back to the first one.</summary>
+    public static ExcelOverview Describe(string path, string? sheet, int headerRow)
+    {
+        const int MaxShownColumns = 40;
+        CheckPath(path);
+        using var stream = OpenShared(path);
+        using var zip = OpenZip(stream, path);
+        var workbook = XlsxReader.LoadXml(zip.GetEntry("xl/workbook.xml")
+            ?? throw new InvalidDataException("Not a valid Excel workbook (xl/workbook.xml not found)."));
+        var sheets = workbook.Descendants().Where(e => e.Name.LocalName == "sheet").Select(s => (string?)s.Attribute("name") ?? string.Empty).ToList();
+        var book = Book.Load(zip, sheets.Contains(sheet ?? string.Empty, StringComparer.OrdinalIgnoreCase) ? sheet : null);
+        var data = SheetData.Load(zip, book);
+
+        var first = data.Rows.Where(r => r.Key <= 20).ToDictionary(r => r.Key, r => data.Values(r.Value, book));
+        var widest = first.Values.Select(v => v.Count).DefaultIfEmpty(0).Max();
+        // A title above the table fills one or two cells; the headings fill most of the table's width.
+        var suggested = first.Where(r => r.Value.Count > 0 && r.Value.Count >= widest * 0.6).Select(r => r.Key).DefaultIfEmpty(1).Min();
+        headerRow = headerRow > 0 ? headerRow : suggested;
+
+        var last = Math.Clamp(headerRow + 3, 6, 20);
+        var rows = new List<ExcelOverviewRow>();
+        for (var n = Math.Max(1, headerRow > last ? headerRow - 2 : 1); n <= Math.Max(last, headerRow > last ? headerRow + 3 : last); n++)
+        {
+            var values = data.Rows.TryGetValue(n, out var row) ? data.Values(row, book) : [];
+            var width = values.Count == 0 ? 0 : Math.Min(MaxShownColumns, values.Keys.Max() + 1);
+            rows.Add(new(n, [.. Enumerable.Range(0, width).Select(c =>
+            {
+                var text = values.TryGetValue(c, out var v) ? RecordTemplateRenderer.FormatValue(v) : string.Empty;
+                return text.Length > 80 ? text[..80] + "…" : text;
+            })]));
+        }
+        while (rows.Count > 1 && rows[^1].Cells.Count == 0) rows.RemoveAt(rows.Count - 1);
+        return new()
+        {
+            Sheets = sheets, Sheet = book.SheetName, HeaderRow = headerRow, SuggestedHeaderRow = suggested, Rows = rows,
+            Columns = [.. Headers(data, book, headerRow).Select(h => new ExcelOverviewColumn(h.Column, h.Name))]
+        };
+    }
+
     private const int MaxRows = 1_048_576;
     private const int MaxColumns = 16_384;
     private const int MaxCellText = 32_767;

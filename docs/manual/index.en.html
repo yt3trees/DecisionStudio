@@ -1922,6 +1922,14 @@ dotnet test DecisionStudio.slnx</pre>
         </div>
         <p>In Mock mode SQL Server, GitHub, Jira and Outlook connect nowhere and return sample records. Store passwords and tokens as secrets in "⚙ Environment variables" and select the variable in the settings.</p>
 
+        <h4>Using the settings form</h4>
+        <ul>
+          <li>Choose the value to write from a list: results such as the route name, answers to the questions, and input fields. Pick "Write it yourself…" for fixed text or text mixed with values.</li>
+          <li>In comments and messages, "+ Insert a value" puts the value you choose at the cursor.</li>
+          <li>When you write back to the system you read from, the form shows "Same connection as the input" ("Same workbook as the input" for Excel). While it does, changes to the input settings are applied to the output too. Click "Change" to use another connection.</li>
+          <li>Settings you rarely need are under "More settings".</li>
+        </ul>
+
         <h4>Connectors screen</h4>
         <p>Open "Connectors" under "Integration" in the sidebar to see every connector you can use.</p>
         <ul>
@@ -1937,17 +1945,17 @@ dotnet test DecisionStudio.slnx</pre>
 
         <h4>SQL Server</h4>
         <ul>
-          <li>Leave "SQL login" empty to use Windows sign-in. The connection is encrypted. For an internal server that fails with a certificate error, turn on "Trust the server certificate without checking it".</li>
+          <li>Choose Windows sign-in or an SQL Server login under "Sign-in". The connection is encrypted. For an internal server that fails with a certificate error, open "More settings" and turn on "Trust the server certificate without checking it".</li>
           <li>Input: the query's column names become fields. Whatever the query does is rolled back at the end, so an input cannot change data. An account with read permission only is still the safest choice.</li>
-          <li>Write sample records as <code>[{ "Id": 1, "Title": "..." }]</code> in "Records for Mock mode" to try the later steps without connecting.</li>
-          <li>Output: use <code>@name</code> in the statement and give each value in "Parameters", one <code>name = {{field}}</code> per line. <code>{{field}}</code> is not allowed in the statement itself.</li>
+          <li>Write sample records as <code>[{ "Id": 1, "Title": "..." }]</code> in "Records for Mock mode" under "More settings" to try the later steps without connecting.</li>
+          <li>Output: write <code>@name</code> in the statement. Each name then appears under "Values for the statement", where you choose what goes into it. <code>{{field}}</code> is not allowed in the statement itself.</li>
           <li>All records are written in one transaction. If one fails, nothing is written. Records that match no row are listed in the log.</li>
         </ul>
         <h4>GitHub and Jira</h4>
         <ul>
-          <li>GitHub uses an access token. Change "API address" for GitHub Enterprise Server. Reading a public repository works without a token.</li>
+          <li>GitHub uses an access token. Change "API address" under "More settings" for GitHub Enterprise Server. Reading a public repository works without a token.</li>
           <li>Jira Cloud uses your email and an API token. For Data Center, leave the email empty and use a personal access token.</li>
-          <li><code>comment</code> updates an existing issue; <code>create-issue</code> creates a new one per record.</li>
+          <li>"What to do" either comments on or labels an existing issue, or creates a new one per record. Only the settings that choice needs are shown.</li>
           <li>If a step fails partway, it reports how many items were written. Running it again writes those again.</li>
           <li>Turn on "Read the diff of pull requests" to get the <code>diff</code> field. It is cut at 30,000 characters.</li>
         </ul>
@@ -1961,16 +1969,19 @@ dotnet test DecisionStudio.slnx</pre>
 
         <h4>Excel input</h4>
         <ul>
+          <li>Pick the workbook from the suggestions or paste its full path. The desktop app also has "Browse…". Choose the sheet from the list.</li>
+          <li>The first rows are shown as a table. Click the row that holds the headings to use it for the field names. When there is a title above the table, the header row is guessed for you.</li>
+          <li>After editing the workbook in Excel, click "↻" to read it again.</li>
           <li>Each row becomes a record with <code>_row</code>, <code>_rowHash</code> and <code>source</code> added. Numbers stay numbers and dates become <code>yyyy-MM-dd</code>.</li>
           <li>The file is really read in Mock mode too.</li>
           <li>An enabled preprocess script receives the rows as <code>$InputRecords</code> (<code>InputRecords</code> in Python).</li>
         </ul>
         <h4>Excel output</h4>
         <ul>
-          <li>Runs once over all matching records. Write one <code>column = template</code> per line; a missing column is added on the right.</li>
-          <li>Rows are matched by the key column, or by <code>_row</code> when it is empty (the row must be unchanged since it was read).</li>
-          <li>By default a new file is created beside the source. <code>outputPath</code> is rebuilt from the source on every run, so use one Excel step on completion instead of one per route with the same output path.</li>
-          <li><code>overwriteSource</code> writes into the source workbook and keeps a <code>.bak</code> copy.</li>
+          <li>Runs once over all matching records. Under "Columns to write", choose each column and the value to put in it. "New column" is added on the right, and "Overwrites" replaces the current values. The table below shows how the sheet will look.</li>
+          <li>"Which row to write to" is either the row that was read (it must be unchanged since then) or the row found by a value such as an ID. When the input is not Excel, you have to choose the column that identifies the row.</li>
+          <li>"Save to" creates a new file beside the source each time by default. "Always the same file" is rebuilt from the source on every run, so use one Excel step on completion instead of one per route with the same output path.</li>
+          <li>"The source workbook" writes into the source workbook and keeps a <code>.bak</code> copy.</li>
           <li>Formula cells are never overwritten. Unmatched records are reported in the log.</li>
         </ul>
         <h4>Teams and Slack output</h4>
@@ -1983,9 +1994,9 @@ dotnet test DecisionStudio.slnx</pre>
         <ol>
           <li>In Teams Workflows, create a flow that receives a webhook request and copy its URL.</li>
           <li>In the pipeline header, open "⚙ Env", add <code>TEAMS_WEBHOOK_URL</code>, tick "Secret" and paste the URL as its value.</li>
-          <li>On the "Connector" tab of STEP 1 choose <code>excel</code> and set the workbook path (sheet and header row only if needed). Relative paths start at the folder that holds <code>pipelines</code>.</li>
+          <li>On the "Connector" tab of STEP 1 choose Excel, then the workbook and the sheet. If the wrong header row is marked, click the right one in the table. Relative paths start at the folder that holds <code>pipelines</code>.</li>
           <li>In STEP 3 choose a profile that has a review route.</li>
-          <li>Add a "Connector" → <code>excel</code> post-action on completion, with a column such as <code>Decision = {{_routeLabel}}</code>.</li>
+          <li>Add a "Connector" → Excel post-action on completion. It starts with a "Decision" column that holds the route name; add others with "+ Add a column".</li>
           <li>Add a "Connector" → <code>teams</code> post-action to the review route. Select the variable <code>TEAMS_WEBHOOK_URL</code> from the list as the webhook setting, and use batch with a message such as <code>{{_count}} record(s) need review</code>.</li>
           <li>Run in Mock mode to check what would be written and sent, then run in Live.</li>
         </ol>

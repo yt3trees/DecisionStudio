@@ -1635,7 +1635,8 @@ output_records = rows`
     if (!box) return;
     const extracted = preLlmFields();
     const token = f => `<code>{{${esc(f)}}}</code>`;
-    const cols = [...new Set([...extracted, ...(pState.previewResult?.columns || pState.runResult?.columns || []), '_source'])];
+    const known = pState.previewResult?.columns || pState.runResult?.columns || (pState.pipeline?.preprocess?.enabled ? [] : window.connectorForm.inputFields());
+    const cols = [...new Set([...extracted, ...known, '_source'])];
     box.innerHTML = cols.map(c => {
       const fromLlm = extracted.includes(c);
       return `<button type="button" class="pipe-field-chip${fromLlm ? ' is-upstream' : ''}"${fromLlm ? ` title="${esc(t('pipe.preLlmFieldTip'))}"` : ''} onclick="insertTemplateField('${jsAttr(esc(c))}')">{{${esc(c)}}}</button>`;
@@ -4087,61 +4088,13 @@ output_records = rows`
   function connectorIssueTexts(cfg, side) {
     if (!cfg?.id) return [t('pipe.chkNoConnector')];
     if (isUnknownConnector(cfg, side)) return [t('pipe.chkUnknownConnector', { id: cfg.id })];
-    return connectorSettingsFor(findConnector(cfg.id), side)
+    return [...connectorSettingsFor(findConnector(cfg.id), side)
       .filter(s => s.required && !s.default && !String(cfg.settings?.[s.name] ?? '').trim())
-      .map(s => t('pipe.chkConnectorSetting', { name: connectorName(cfg), setting: connectorText(s, 'label') || s.name }));
+      .map(s => t('pipe.chkConnectorSetting', { name: connectorName(cfg), setting: connectorText(s, 'label') || s.name })), ...window.connectorForm.issues(cfg, side)];
   }
 
   function connectorConfigAt(side, path) {
     return side === 'input' ? pState.pipeline.input?.connector : getActionByPath(path)?.connector;
-  }
-
-  function connectorSettingHtml(setting, cfg, side, safePath) {
-    const value = cfg.settings?.[setting.name];
-    const current = value === undefined || value === null ? '' : String(value);
-    const type = String(setting.type || 'text').toLowerCase();
-    const def = setting.default ?? '';
-    const ph = setting.placeholder || def;
-    const args = `'${side}', '${jsAttr(safePath)}', '${jsAttr(esc(setting.name))}'`;
-    const label = `<span>${esc(connectorText(setting, 'label') || setting.name)}${setting.required ? ` <span class="pipe-connector-required" title="${esc(t('pipe.connectorRequired'))}">*</span>` : ''} <span class="field-key">${esc(setting.name)}</span></span>`;
-    const desc = connectorText(setting, 'description');
-    const hint = desc ? `<span class="muted small">${esc(desc)}</span>` : '';
-    if (type === 'boolean') {
-      const checked = (current || String(def)).toLowerCase() === 'true';
-      return `<div class="field">
-        <label class="checkbox-inline"><input type="checkbox" ${checked ? 'checked' : ''} onchange="updateConnectorSetting(${args}, this.checked)" />${label}</label>
-        ${hint}
-      </div>`;
-    }
-    if (type === 'secret') {
-      const names = (pState.pipeline.env || []).filter(e => e?.secret && e.name).map(e => e.name);
-      const opts = [`<option value="">${esc(t('pipe.connectorSecretSelect'))}</option>`]
-        .concat(names.map(n => `<option value="${esc(n)}" ${n === current ? 'selected' : ''}>${esc(n)}</option>`));
-      if (current && !names.includes(current)) opts.push(`<option value="${esc(current)}" selected>${esc(t('pipe.connectorSecretMissing', { name: current }))}</option>`);
-      return `<div class="field">
-        ${label}
-        <div class="pipe-connector-secret">
-          <select class="input input-sm mono" onchange="updateConnectorSetting(${args}, this.value)">${opts.join('')}</select>
-          <button type="button" class="btn btn-default btn-sm" onclick="openPipelineEnvModal()">${esc(t('pipe.connectorSecretManage'))}</button>
-        </div>
-        ${hint}
-      </div>`;
-    }
-    let control;
-    if (type === 'select') {
-      const options = setting.options || [];
-      const opts = [`<option value="">${esc(def || '-')}</option>`]
-        .concat(options.map(o => `<option value="${esc(o)}" ${o === current ? 'selected' : ''}>${esc(o)}</option>`));
-      if (current && !options.includes(current)) opts.push(`<option value="${esc(current)}" selected>${esc(current)}</option>`);
-      control = `<select class="input input-sm" onchange="updateConnectorSetting(${args}, this.value)">${opts.join('')}</select>`;
-    } else if (type === 'multiline') {
-      control = `<textarea class="input input-sm mono" rows="3" spellcheck="false" placeholder="${esc(ph)}" oninput="updateConnectorSetting(${args}, this.value)">${esc(current)}</textarea>`;
-    } else if (type === 'number') {
-      control = `<input type="number" class="input input-sm" value="${esc(current)}" placeholder="${esc(ph)}" oninput="updateConnectorSetting(${args}, this.value === '' ? '' : Number(this.value))" />`;
-    } else {
-      control = `<input class="input input-sm mono" value="${esc(current)}" placeholder="${esc(ph)}" oninput="updateConnectorSetting(${args}, this.value)" />`;
-    }
-    return `<label class="field">${label}${control}${hint}</label>`;
   }
 
   /** Connector select and settings, shared by the input source and the post-action. */
@@ -4166,7 +4119,7 @@ output_records = rows`
         </label>
         ${isUnknownConnector(cfg, side) ? `<div class="pipe-post-warn">⚠ ${esc(t('pipe.chkUnknownConnector', { id }))}</div>` : ''}
         ${errors.length ? `<div class="pipe-post-warn">⚠ ${esc(t('pipe.connectorLoadErrors'))}<br>${errors.map(e => esc(e)).join('<br>')}</div>` : ''}
-        ${known ? connectorSettingsFor(manifest, side).map(s => connectorSettingHtml(s, cfg, side, safePath)).join('') : ''}
+        ${known ? window.connectorForm.html(side, path) : ''}
       </div>`;
   }
 
@@ -4180,23 +4133,16 @@ output_records = rows`
   /** Only Teams, Slack and custom connectors choose between one call for all records and one per record. */
   const connectorHasMode = id => !['', 'excel', 'sqlserver', 'github', 'jira', 'outlook'].includes(String(id || '').toLowerCase());
 
-  /** What an output of the same system repeats from the input, so it is typed once. */
-  const CONNECTOR_SHARED = {
-    excel: ['path', 'sheet', 'headerRow'],
-    sqlserver: ['server', 'database', 'user', 'password', 'trustServerCertificate'],
-    github: ['repository', 'token', 'baseUrl'],
-    jira: ['baseUrl', 'email', 'token'],
-    outlook: ['mailbox']
-  };
-
+  /** A new output on the same system starts with the input's connection. */
   function newConnectorConfig(id, side) {
     const settings = {};
     const input = pState.pipeline.input;
-    if (side === 'output' && input?.sourceType === 'connector' && input.connector?.id === id) {
-      for (const key of CONNECTOR_SHARED[id] || []) {
+    if (side === 'output' && input?.sourceType === 'connector' && usesConnector(input.connector, id)) {
+      for (const key of window.connectorForm.shared(id)) {
         if (input.connector.settings?.[key] !== undefined) settings[key] = input.connector.settings[key];
       }
     }
+    if (side === 'output' && id === 'excel') settings.columns = `${t('cf.newColumn')} = {{_routeLabel}}`;
     return { id, settings };
   }
 
@@ -4219,17 +4165,42 @@ output_records = rows`
     updatePipelineDirtyUi();
   }
 
-  /** Typing only touches the model and the canvas so the field keeps focus. */
-  function updateConnectorSetting(side, path, name, value) {
-    const cfg = connectorConfigAt(side, path);
-    if (!cfg) return;
-    cfg.settings = cfg.settings || {};
-    if (value === '' || value === null || value === undefined || (typeof value === 'number' && Number.isNaN(value))) delete cfg.settings[name];
-    else cfg.settings[name] = value;
-    renderPipelineCanvas();
-    updateStepperBadges();
-    updatePipelineDirtyUi();
+  /** What the settings form (connector-form.js) needs from the pipeline. */
+  function connectorOutputs() {
+    const list = [];
+    for (const actions of [pState.pipeline.postActions, ...(pState.pipeline.branches || []).map(b => b.postActions)]) {
+      walkAllPostActions(actions, act => { if (act.actionType === 'connector' && act.connector) list.push(act.connector); });
+    }
+    return list;
   }
+
+  function connectorQuestions() {
+    const p = pState.pipeline;
+    const seen = new Map();
+    for (const key of [p.profileKey, ...(p.branches || []).map(b => b.profileKey)]) {
+      for (const q of (key && getProfileByKey(key)?.questions) || []) if (q.name && !seen.has(q.name)) seen.set(q.name, q);
+    }
+    return [...seen.values()];
+  }
+
+  window.connectorForm.attach({
+    pipeline: () => pState.pipeline,
+    config: connectorConfigAt,
+    action: getActionByPath,
+    find: findConnector,
+    text: connectorText,
+    settings: connectorSettingsFor,
+    outputs: connectorOutputs,
+    questions: connectorQuestions,
+    fields: () => inferUpstreamRecordFields().fields,
+    depth: pathDepth,
+    changed: () => {
+      renderPipelineCanvas();
+      updateStepperBadges();
+      updatePipelineDirtyUi();
+    },
+    fieldsChanged: renderTemplateFieldChips
+  });
 
   function renderConnectorFieldsHtml(act, actionPath) {
     const p = jsAttr(esc(actionPath));
@@ -4238,8 +4209,8 @@ output_records = rows`
       <div class="pipe-post-detail pipe-ai-detail">
         <div class="pipe-inline-toolbar">
           ${connectorHasMode(id) ? `<select class="input-sm" data-act-field="executionMode" aria-label="${esc(t('pipe.execMode'))}" onchange="updatePostActionField('${p}', 'executionMode', this.value)">
-            <option value="batch" ${act.executionMode !== 'per-item' ? 'selected' : ''}>${esc(t('pipe.modeBatch'))}</option>
-            <option value="per-item" ${act.executionMode === 'per-item' ? 'selected' : ''}>${esc(t('pipe.modePerItem'))}</option>
+            <option value="batch" ${act.executionMode !== 'per-item' ? 'selected' : ''}>${esc(t('cf.modeBatch'))}</option>
+            <option value="per-item" ${act.executionMode === 'per-item' ? 'selected' : ''}>${esc(t('cf.modePerItem'))}</option>
           </select>` : ''}
           <label class="checkbox-inline">
             <input type="checkbox" ${act.requireConfirmation !== false ? 'checked' : ''} onchange="updatePostActionField('${p}', 'requireConfirmation', this.checked)" />
@@ -6555,7 +6526,7 @@ output_records = rows`
       metas.push(`<span class="pc-tag mono" title="${esc(agentOuts.join(', '))}">→ ${esc(agentOuts.length > 2 ? `${agentOuts.slice(0, 2).join(', ')} +${agentOuts.length - 2}` : agentOuts.join(', '))}</span>`);
     }
     if (type === 'connector') {
-      if (connectorHasMode(act.connector?.id)) metas.push(`<span class="pc-tag">${esc(act.executionMode === 'per-item' ? t('pipe.modePerItem') : t('pipe.modeBatch'))}</span>`);
+      if (connectorHasMode(act.connector?.id)) metas.push(`<span class="pc-tag">${esc(act.executionMode === 'per-item' ? t('cf.modePerItem') : t('cf.modeBatch'))}</span>`);
       if (act.requireConfirmation !== false) metas.push(`<span class="pc-tag is-confirm">${esc(t('pipe.cvConfirm'))}</span>`);
     }
     if (uses > 1) metas.push(`<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>`);
@@ -8277,6 +8248,7 @@ output_records = rows`
     }
 
     if (p.input?.sourceType === 'connector') {
+      window.connectorForm.inputFields().forEach(pushInf);
       aiProducedFields().forEach(pushInf);
       return { fields: inferred, source: inferred.length ? 'inferred' : 'unknown' };
     }
@@ -11810,7 +11782,6 @@ output_records = rows`
     setPipelineRunScope,
     openPipelineEnvModal,
     selectConnector,
-    updateConnectorSetting,
     addPipelineEnvRow,
     removePipelineEnvRow,
     onPipelineEnvFieldChanged,

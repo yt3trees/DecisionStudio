@@ -982,6 +982,25 @@ namespace Decision.Web
             // Agent work folder: where a (relative) path points, and existing folders to pick from.
             api.MapGet("/connectors", (PipelineExecutionService pipelineService) => Results.Ok(pipelineService.Connectors.List()));
 
+            // The Excel settings form: workbooks to pick from, and what is inside the chosen one.
+            api.MapGet("/connectors/excel/files", (PipelineExecutionService pipelineService) => Results.Ok(new { files = pipelineService.FindWorkbooks() }));
+            api.MapGet("/connectors/excel/inspect", (string path, string? sheet, int? headerRow, PipelineExecutionService pipelineService) =>
+            {
+                try
+                {
+                    var (value, overview) = pipelineService.DescribeWorkbook(path, sheet, headerRow ?? 0);
+                    return Results.Ok(new { value, overview.Sheets, overview.Sheet, overview.HeaderRow, overview.SuggestedHeaderRow, overview.Columns, overview.Rows });
+                }
+                catch (FileNotFoundException)
+                {
+                    return Results.Ok(new { missing = true });
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Xml.XmlException)
+                {
+                    return Results.Ok(new { error = ex.Message });
+                }
+            });
+
             api.MapGet("/pipelines/agent-work-folder", (string? path, string? picked, PipelineExecutionService pipelineService) =>
             {
                 var value = string.IsNullOrWhiteSpace(picked) ? path : pipelineService.ToAgentWorkFolderValue(picked);

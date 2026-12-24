@@ -105,6 +105,52 @@ public sealed class ConnectorTests : IDisposable
     }
 
     [Fact]
+    public void DescribeWorkbook_GivesTheFormSheetsHeadersAndRows()
+    {
+        File.WriteAllBytes(Path.Combine(_dir, "titled.xlsx"), SimpleXlsxExporter.ExportTable("Sheet1", ["Monthly report", "", ""],
+            [["", "", ""], ["ID", "Title", "Amount"], ["A-1", "First", 10]]));
+        var (value, found) = _service.DescribeWorkbook(Path.Combine(_dir, "titled.xlsx"), "Gone", 0);
+        Assert.Equal("titled.xlsx", value); // inside the data folder: stored relative
+        Assert.Equal(["Sheet1"], found.Sheets);
+        Assert.Equal("Sheet1", found.Sheet);
+        Assert.Equal(3, found.SuggestedHeaderRow);
+        Assert.Equal(["ID", "Title", "Amount"], found.Columns.Select(c => c.Name));
+        Assert.Equal(["A-1", "First", "10"], found.Rows.Single(r => r.Number == 4).Cells);
+        Assert.Equal(1, _service.DescribeWorkbook("titled.xlsx", null, 1).Overview.HeaderRow);
+
+        Directory.CreateDirectory(Path.Combine(_dir, "in", "deep"));
+        Directory.CreateDirectory(Path.Combine(_dir, "history"));
+        File.WriteAllText(Path.Combine(_dir, "in", "deep", "b.xlsm"), "");
+        File.WriteAllText(Path.Combine(_dir, "in", "~$b.xlsx"), "");
+        File.WriteAllText(Path.Combine(_dir, "history", "c.xlsx"), "");
+        Assert.Equal(["in/deep/b.xlsm", "titled.xlsx"], _service.FindWorkbooks());
+        Assert.Throws<FileNotFoundException>(() => _service.DescribeWorkbook("none.xlsx", null, 0));
+    }
+
+    [Fact]
+    public async Task Templates_ReadOneAnswerByItsQuestion()
+    {
+        _profiles.SaveProfile("pick", new DecisionProfile
+        {
+            Id = "pick", Name = "pick", PrimaryQuestion = "ok",
+            Questions = [new() { Kind = "boolean", Name = "ok", Instructions = "ok?" },
+                new() { Kind = "choice", Name = "category", Instructions = "which?", Options = [new() { Value = "x", Description = "x" }, new() { Value = "y", Description = "y" }] }],
+            Routes = [new() { Id = "all", Label = "All", Color = "info", Condition = new() { IsDefault = true } }]
+        });
+        var flow = Flow(Items("a"), Step("slack", new() { ["webhookUrl"] = "SLACK_URL", ["item"] = "{{_answer.category}}/{{_answer.ok}}" }));
+        flow.Branches = null!;
+        flow.ProfileKey = "pick";
+        flow.Env = [new() { Name = "SLACK_URL", Secret = true }];
+        _pipelines.SavePipeline("flow", flow);
+        _secrets.SetSecret("flow", "SLACK_URL", Url);
+        var run = await Run(flow, "mock");
+        var answers = run.Records[0].Execution!.Answers;
+        var probability = answers.Single(a => a.Name == "ok").Probability!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Contains($"{answers.Single(a => a.Name == "category").Value}/{probability}", Assert.Single(run.PostActionResults).OutputText);
+        Assert.Contains("_answer.category", new ChatAuthoring(_profiles, _decision, _pipelines, _service).Guide("all", "pipeline"));
+    }
+
+    [Fact]
     public async Task Excel_ReadsRowsJudgesAndWritesBackToACopy()
     {
         var source = Workbook();

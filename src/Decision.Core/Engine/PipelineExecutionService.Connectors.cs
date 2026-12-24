@@ -160,8 +160,52 @@ public sealed partial class PipelineExecutionService
     private static bool IsPerItem(PipelinePostActionDef action) =>
         string.Equals(action.ExecutionMode, "per-item", StringComparison.OrdinalIgnoreCase);
 
-    private static PipelineRecord TemplateRecord(PipelineRecordResult rec) =>
-        new() { RecordId = rec.RecordId, Index = rec.Index, Source = rec.Source, Fields = ToScriptRecordPayload(rec) };
+    /// <summary>Connector templates also read one answer by its question: {{_answer.category}}.</summary>
+    private static PipelineRecord TemplateRecord(PipelineRecordResult rec)
+    {
+        var fields = ToScriptRecordPayload(rec);
+        var answers = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in rec.Execution?.Answers ?? []) answers[a.Name] = a.Kind == "boolean" ? a.Probability : a.Kind == "score" ? a.Level ?? (object?)a.Score : a.Value;
+        fields["_answer"] = answers;
+        return new() { RecordId = rec.RecordId, Index = rec.Index, Source = rec.Source, Fields = fields };
+    }
+
+    /// <summary>For the settings form: the value to store for a workbook, and its sheets, columns and first rows.</summary>
+    public (string Value, ExcelOverview Overview) DescribeWorkbook(string path, string? sheet, int headerRow)
+    {
+        var full = ResolveDataPath(path);
+        return (Path.IsPathRooted(path.Trim().Trim('"')) ? ToAgentWorkFolderValue(full) : path.Trim(), ExcelWorkbook.Describe(full, sheet, headerRow));
+    }
+
+    /// <summary>Workbooks beside the pipelines folder, to pick from: relative, at most four folders deep.</summary>
+    public List<string> FindWorkbooks()
+    {
+        var root = ResolveDataPath(".");
+        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "node_modules", "profiles", "pipelines", "history", "src" };
+        var found = new List<string>();
+        void Walk(string dir, int depth)
+        {
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(dir, "*.xls?"))
+                {
+                    if (found.Count >= 200) return;
+                    if (Decision.Core.Portable.PortableConnectors.IsWorkbook(file) && !Path.GetFileName(file).StartsWith("~$", StringComparison.Ordinal))
+                        found.Add(Path.GetRelativePath(root, file).Replace('\\', '/'));
+                }
+                if (depth == 4) return;
+                foreach (var sub in Directory.EnumerateDirectories(dir))
+                {
+                    var name = Path.GetFileName(sub);
+                    if (!name.StartsWith('.') && !skip.Contains(name)) Walk(sub, depth + 1);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        Walk(root, 0);
+        found.Sort(StringComparer.OrdinalIgnoreCase);
+        return found;
+    }
 
     private async Task<PipelinePostActionRunResult> RunConnectorPostActionAsync(
         PipelinePostActionDef action,

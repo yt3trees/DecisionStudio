@@ -344,6 +344,8 @@ STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定
 - `requireConfirmation` は既定で true で、確認待ちで止まる。定期実行の `allowAutoScripts` はコネクタに効かない。通知など 1 ステップだけ false にすると定期実行でも確認なしで動く。Mock は書き込みも送信もせず、内容を表示するだけ
 - 自作コネクタ: `pipelines/` の隣の `connectors/<id>/` に `connector.json` とスクリプトを置く。フォルダ名 = id (英小文字・数字・ハイフン)。`engine` は `powershell` / `pwsh` / `python`、設定の型は `text` / `multiline` / `number` / `boolean` / `select` / `secret`。スクリプトは `CONNECTOR_SETTINGS` (JSON、シークレット解決と既定値の反映済み)、`CONNECTOR_KIND` (`input` / `output`)、`CONNECTOR_DIR` を読む。入力は前処理と同じくオブジェクトを出力し、出力は後続スクリプトと同じく `$Records` / `Records` を受け取る。`mockRecords` は Mock の入力レコード。入力スクリプトは Live で確認なしに実行される
 - AI チャット: `list_connectors` で調べ、コネクタのステップ追加や自作コネクタの作成を依頼できる (`connectors/` 配下のファイルは差分で提案される)
+- 出力のテンプレートでは、設問の回答を `{{_answer.<設問名>}}` で書ける (choice は選んだ値、score は段階名、boolean は確率)
+- コネクタの設定フォームは `connector-form.js`。Excel はブックを読んでシート・見出しの行・列を選ばせ (`/api/connectors/excel/files`・`/inspect`)、SQL Server は SQL 文の `@名前` を拾って値を選ばせる。保存する JSON の形はフォームに関係なく同じで、出力の接続設定が入力と同じ間は、入力を変えると出力にも反映する。組み込みコネクタに設定を足すときは、フォームでの見え方 (詳細設定に入れるか、値の選択にするか、操作によって隠すか) も `connector-form.js` で決める
 - サイドバーの「コネクタ」画面 (`connectors.js`) は、一覧・使用中のパイプライン・読み込めない自作コネクタを表示し、選んだパイプラインに未保存の変更として追加する。AI チャットには `connectorContext` として渡る
 - 例: `pipelines/Sample/excel/excel-connector-sample.pipeline.json` (Excel の読み書き)、`pipelines/Sample/connectors/github-issue-triage-sample.pipeline.json` (GitHub の Issue にコメント)、`samples/connectors/local-json/` (自作)
 

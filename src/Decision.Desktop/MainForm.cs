@@ -401,6 +401,7 @@ internal sealed partial class MainForm : Form
                     request?["initial"]?.GetValue<string>(),
                     request?["allowNewFolder"]?.GetValue<bool>() ?? false,
                     request?["title"]?.GetValue<string>()),
+                "pickWorkbook" => PickWorkbook(request?["initial"]?.GetValue<string>()),
                 _ => throw new InvalidOperationException($"Unknown request: {type}")
             };
             Reply(new { id, result });
@@ -458,6 +459,17 @@ internal sealed partial class MainForm : Form
         var buffer = new char[maxBytes];
         var read = reader.ReadBlock(buffer, 0, buffer.Length);
         return new string(buffer, 0, read);
+    }
+
+    private string? PickWorkbook(string? initial)
+    {
+        using var dialog = new OpenFileDialog { Title = Strings.SelectWorkbook, Filter = "Excel (*.xlsx;*.xlsm)|*.xlsx;*.xlsm", RestoreDirectory = true };
+        if (!string.IsNullOrWhiteSpace(initial) && Directory.Exists(initial))
+        {
+            dialog.InitialDirectory = initial;
+        }
+
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
     }
 
     private string? PickFolder(string? initial, bool allowNewFolder = false, string? title = null)

@@ -59,6 +59,7 @@ internal static class Strings
     public static string About => L("About", "バージョン情報");
 
     public static string SelectFilesToEvaluate => L("Select Files to Evaluate", "判定するファイルを選択");
+    public static string SelectWorkbook => L("Select an Excel Workbook", "Excel ブックを選択");
     public static string FileFilter => L(
         "Text / JSON (*.txt;*.md;*.json;*.log;*.csv)|*.txt;*.md;*.json;*.log;*.csv|All files (*.*)|*.*",
         "テキスト / JSON (*.txt;*.md;*.json;*.log;*.csv)|*.txt;*.md;*.json;*.log;*.csv|すべてのファイル (*.*)|*.*");
