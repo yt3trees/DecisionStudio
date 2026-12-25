@@ -4272,7 +4272,8 @@ html.remote-session .kit-bcard-progress i { animation: none; width: 100%; opacit
   .profile-meta { position: static; }
 }
 .pipe-meta-pop { max-height: 76vh; overflow: auto; white-space: normal; }
-@container workspace (max-width: 960px) {
+/* One row squeezes the pipeline's name out below this width. */
+@container workspace (max-width: 1080px) {
   .pipeline-workspace .page-title-block { flex-basis: 100%; }
   .pipeline-workspace .page-actions { flex-wrap: wrap; }
   #pipelineMetaMenu .meta-menu-pop { left: auto; right: -80px; min-width: min(360px, 80cqw); }

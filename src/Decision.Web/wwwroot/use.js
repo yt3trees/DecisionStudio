@@ -108,7 +108,7 @@
       if (!a || a.enabled === false) return;
       const route = a.trigger === 'route' ? (K().getProfileByKey(profileKey)?.routes || []).find(r => r.id === a.routeId) : null;
       const writes = ['script', 'connector', 'agent'].includes(a.actionType || 'script');
-      out.push({ id: a.id, name: a.description || a.name || a.id, route, writes, asks: writes && a.requireConfirmation !== false });
+      out.push({ id: a.id, name: a.description || a.name || a.id, route, group: route ? `${profileKey}|${route.id}` : '', writes, asks: writes && a.requireConfirmation !== false });
       walk(a.postActions, a.actionType === 'profile' ? a.targetProfileKey : profileKey);
     });
     for (const b of pipeline.branches || []) if (b.enabled !== false) walk(b.postActions, b.profileKey);
@@ -450,7 +450,7 @@
   function sourceHtml(src) {
     if (src.drop) {
       return `<div class="use-source"><div class="use-label">${esc(t('use.dropSource', { n: src.n }))}</div>
-        <div class="use-row"><b class="use-path">${esc(src.text)}</b>${running() ? '' : btn('drop-clear', t('use.dropClear'), 'home-link')}</div></div>`;
+        <div class="use-row"><b class="use-path">${esc(src.text)}</b>${running() ? '' : btn('drop-clear', t('use.dropClear'), 'btn btn-default btn-sm')}</div></div>`;
     }
     if (use.editing !== null) {
       return `<div class="use-source is-editing"><label class="use-label" for="useFolder">${esc(t('use.source'))}</label>
@@ -461,9 +461,9 @@
     const n = use.count;
     const count = src.folder && src.path ? (!n ? t('use.counting') : n.exists ? t('use.count', { n: n.n }) : '') : '';
     return `<div class="use-source"><div class="use-label">${esc(t('use.source'))}</div>
-      <div class="use-row"><b class="use-path" title="${esc(src.text)}">${esc(src.text)}</b>${count ? `<span class="muted">${esc(count)}</span>` : ''}
-      ${src.path && n?.exists !== false ? btn('open-source', t(src.folder ? 'use.openFolder' : 'use.openFile'), 'home-link') : ''}
-      ${btn('change-source', t('use.changeSource'), 'home-link')}</div></div>`;
+      <div class="use-row"><b class="use-path" title="${esc(src.text)}">${esc(src.text)}</b>${count ? `<span class="use-count">${esc(count)}</span>` : ''}
+      ${src.path && n?.exists !== false ? btn('open-source', t(src.folder ? 'use.openFolder' : 'use.openFile'), 'btn btn-default btn-sm') : ''}
+      ${btn('change-source', t('use.changeSource'), 'btn btn-default btn-sm')}</div></div>`;
   }
 
   const liveRuns = () => ps().ownRuns.filter(r => String(r.mode).toLowerCase() === 'live');
@@ -512,8 +512,8 @@
     const runs = run || running() ? [] : liveRuns();
     const last = runs.find(r => !r.oneOff), once = runs[0]?.oneOff ? runs[0] : null;
     const lastHtml = (r, label) => r ? `<p class="use-hint">${esc(t(label, { at: shortTime(r.timestamp), n: r.totalRecords }))} ${btn('last', t('use.lastOpen'), 'home-link', `data-run="${esc(r.runId)}"`)}</p>` : '';
-    return `<section class="use-card">${sourceHtml(src)}${dropHtml()}${missing}${actions}
-      ${lastHtml(last, 'use.last')}${lastHtml(once, 'use.lastOnce')}</section>`;
+    return `<section class="use-card">${sourceHtml(src)}${missing}${actions}
+      ${lastHtml(last, 'use.last')}${lastHtml(once, 'use.lastOnce')}${dropHtml()}</section>`;
   }
 
   function problemHtml() {
@@ -665,17 +665,22 @@
   function meaningsHtml(run) {
     const groups = definedGroups(), after = steps();
     if (!groups.length && !after.length) return '';
-    const body = (groups.length ? `<h2>${esc(t('use.meanings'))}</h2><ul class="use-meanings">${groups.map(g => `<li>${tag(g.label, g.color)}<span>${esc(g.desc)}</span></li>`).join('')}</ul>` : '')
-      + (after.length ? `<h2>${esc(t('use.after'))}</h2><ul class="use-after">${after.map(s => `<li>${s.route ? tag(s.route.label || s.route.id, s.route.color) : ''}<span>${esc(s.name)}</span><small>${esc(t(s.asks ? 'use.afterAsk' : 'use.afterAuto'))}</small></li>`).join('')}</ul>` : '');
+    const how = s => `<small class="use-by">${esc(t(s.asks ? 'use.afterAsk' : 'use.afterAuto'))}</small>`;
+    // What follows one result is told with that result; the rest comes after all of them.
+    const own = g => after.filter(s => s.group === g.id), rest = after.filter(s => !groups.some(g => g.id === s.group));
+    const body = (groups.length ? `<h2>${esc(t('use.meanings'))}</h2><ul class="use-meanings">${groups.map(g => `<li>${tag(g.label, g.color)}<div>${g.desc ? `<p>${esc(g.desc)}</p>` : ''}${own(g).map(s => `<p class="use-then"><span>${esc(s.name)}</span>${how(s)}</p>`).join('')}</div></li>`).join('')}</ul>` : '')
+      + (rest.length ? `<h2>${esc(t('use.after'))}</h2><ul class="use-after">${rest.map(s => `<li>${s.route ? tag(s.route.label || s.route.id, s.route.color) : ''}<span>${esc(s.name)}</span>${how(s)}</li>`).join('')}</ul>` : '');
     return run ? `<details class="use-about"><summary>${esc(t('use.meanings'))}</summary>${body}</details>` : `<section>${body}</section>`;
   }
 
+  /* The work in the middle; what it is and what to ask for beside it, or above and below it when there is no room. */
   function draw() {
-    const run = currentRun();
-    return (ps().pipeline.description ? `<p class="use-lead">${esc(ps().pipeline.description)}</p>` : '')
+    const run = currentRun(), desc = ps().pipeline.description, meanings = meaningsHtml(run);
+    return (desc ? `<section class="use-lead"><h2>${esc(t('use.about'))}</h2><p>${esc(desc)}</p></section>` : '')
+      + '<div class="use-main">'
       + (K().isDirty() ? `<div class="use-dirty"><span>${esc(t('use.dirty'))}</span>${btn('save', t('use.save'), 'btn btn-default btn-sm')}${btn('discard', t('use.discard'), 'home-link')}</div>` : '')
-      + startHtml(run) + problemHtml() + changedHtml(run) + afterHtml(run) + resultsHtml(run) + meaningsHtml(run)
-      + `<section><h2>${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section>`;
+      + startHtml(run) + problemHtml() + changedHtml(run) + afterHtml(run) + resultsHtml(run) + (run ? '' : meanings)
+      + `</div><div class="use-side">${run ? meanings : ''}<section><h2>${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section></div>`;
   }
 
   function render() {

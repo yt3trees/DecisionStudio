@@ -886,6 +886,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>If the AI reports an error, press "Send it again" in the chat.</li>
           <li>Drop files on an item under "Recently used" to open the Use side of that pipeline with them, <a href="#use">to be read just this once</a>. Dropping does not start the check.</li>
           <li>Press the pin at the right of a recently used item to keep it at the top of the list. Pins are stored in the browser on this PC.</li>
+          <li>The button at the bottom right of the goal box chooses the AI that builds with you: Claude Code or GitHub Copilot, the model, and the effort. The chat uses the same choice. For a model that is not listed, type its name under "Other model". GitHub Copilot lists only the models your account can use. The AI that judges does not change.</li>
           <li>Files dropped on the goal box are attached for the AI.</li>
           <li>Sample data is saved under <code>samples/&lt;name&gt;/inbox/</code>. To switch to real data, replace the files or tell the chat where to read from.</li>
         </ul>
@@ -897,7 +898,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>Using a pipeline: run it and read the results</h2>
         </div>
-        <p>Choosing a saved pipeline opens its Use side, which shows no settings: you run it and check the results. To change the flow or its settings, switch to Edit with the buttons next to the pipeline name. The side you chose is remembered for each pipeline.</p>
+        <p>Choosing a saved pipeline opens its Use side, which shows no settings: you run it and check the results. To change the flow or its settings, switch to Edit with the buttons next to the pipeline name. The side you chose is remembered for each pipeline. "How it sorts" lists each result with its meaning and the steps that follow it. On a wide window, the description and the requests to the AI appear on the right.</p>
         <ol>
           <li><strong>Check what it reads.</strong> The place and the number of files are shown. Press Change to use another place. Files you add are counted when you come back to the window.</li>
           <li><strong>Try 3 first.</strong> Three items spread over the input are judged. Nothing is written or sent.</li>

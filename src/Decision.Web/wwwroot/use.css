@@ -1,18 +1,23 @@
 /* The "Use" side of a pipeline (use.js). Shares Home's tags, cards and links. */
-.pipe-sides { flex: none; }
-.pipe-sides .mode-btn { min-height: 28px; white-space: nowrap; }
+.pipe-sides { flex: none; gap: 2px; margin-left: 6px; padding: 3px; border-color: var(--border-strong); border-radius: 10px; }
+.pipe-sides .mode-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 0 14px; font-size: 13.5px; white-space: nowrap; }
+.pipe-sides .mode-btn:not(.active):hover { background: var(--bg-hover); }
+/* Filled like nothing else beside the name: which side is open has to be seen at a glance. */
+.pipe-sides .mode-btn.active, [data-color-mode="light"] .pipe-sides .mode-btn.active { background: var(--accent-emphasis); color: var(--fg-on-emphasis); }
 .pipe-sides .mode-btn:focus-visible, .pipe-use :is(button, summary, input):focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
 
 .is-use :is(.page-meta, .pipeline-shell, #pipelineDirtyBadge), .is-use .page-actions > :not(.chat-head-trigger) { display: none !important; }
-.is-use .page-head { flex-wrap: nowrap; }
+/* Centered only on very wide windows: below that the switch must not move when the side changes. */
+.is-use { --use-gutter: max(16px, calc((100cqw - 1680px) / 2)); }
+.is-use .page-head { flex-wrap: nowrap; padding-inline: var(--use-gutter); }
 .is-use .page-title-block { flex: 1 1 0 !important; }
 .is-use #pipelineTitle { cursor: default; color: inherit; }
 /* Every check here is real, so the warning stripe of Live mode would say nothing. */
 html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 
-.pipe-use { width: 100%; max-width: 940px; padding: 0 0 48px; font-size: 13.5px; line-height: 1.65; }
-.pipe-use > * { margin-top: 20px; }
-.pipe-use > :first-child { margin-top: 0; }
+.pipe-use { display: flex; flex-direction: column; gap: 24px; padding: 6px calc(var(--use-gutter) - 16px) 48px; font-size: 13.5px; line-height: 1.65; }
+.use-main, .use-side { min-width: 0; }
+.pipe-use :is(.use-main, .use-side) > * + * { margin-top: 24px; }
 .pipe-use h2 { margin: 0 0 8px; font-size: 15px; }
 .pipe-use h3 { margin: 0 0 6px; font-size: 13px; }
 .pipe-use h4 { margin: 10px 0 4px; font-size: 12.5px; font-weight: 500; color: var(--fg-muted); }
@@ -21,23 +26,30 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .pipe-use p { margin: 0; overflow-wrap: anywhere; }
 .pipe-use ul { margin: 0; padding: 0; list-style: none; }
 .pipe-use progress { flex: 1; min-width: 120px; height: 8px; accent-color: var(--accent-fg); }
-.use-lead { max-width: 74ch; color: var(--fg-muted); }
+.use-lead { color: var(--fg-muted); }
+.use-lead h2 { display: none; }
 .use-hint { color: var(--fg-muted); font-size: 12.5px; }
 .pipe-use .use-warn { margin-top: 10px; color: var(--warn-fg); }
 .use-bad { color: var(--danger-fg); font-weight: 600; }
 
 .use-dirty { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 9px 14px; border: 1px solid var(--warn-fg); border-radius: 10px; }
 .use-dirty span { flex: 1 1 260px; }
-.use-card { padding: 16px; background: var(--bg-subtle); border: 1px solid var(--border-strong); border-radius: var(--radius-panel); }
+.use-card { padding: 18px 20px; background: var(--bg-subtle); border: 1px solid var(--border-strong); border-radius: var(--radius-panel); }
 .use-card .use-hint { margin-top: 10px; }
 .use-label { color: var(--fg-muted); font-size: 12.5px; }
 .use-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .use-row .input { flex: 1 1 280px; min-width: 0; }
-.use-path { min-width: 0; overflow-wrap: anywhere; }
+.use-path { min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.use-count { color: var(--fg-muted); }
+.use-source:not(.is-editing) .btn { margin-left: auto; }
+.use-source .btn + .btn { margin-left: -4px; }
+.use-card > .home-actions { margin-top: 16px; }
+.use-card > .home-actions .btn { min-height: 36px; padding-inline: 16px; font-size: 13.5px; }
 /* Files or text for one check. The whole side takes a drop; this is where it says so. */
-.use-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 12px; padding: 8px 12px; border: 1px dashed var(--border-strong); border-radius: 10px; color: var(--fg-muted); font-size: 12.5px; }
+.use-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 16px -20px -18px; padding: 10px 20px; border-top: 1px dashed var(--border-strong); border-radius: 0 0 var(--radius-panel) var(--radius-panel); color: var(--fg-muted); font-size: 12.5px; }
 .use-drop textarea { flex: 1 0 100%; min-width: 0; resize: vertical; }
 .use-drop .home-actions { flex: 1 0 100%; margin: 6px 0 2px; }
+.pipe-use.is-dragover .use-card { border-color: var(--accent-fg); }
 .pipe-use.is-dragover .use-drop { border-color: var(--accent-fg); color: var(--fg-default); background: var(--bg-elevated); }
 .use-note { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-default); }
 .use-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; font-variant-numeric: tabular-nums; }
@@ -72,7 +84,7 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-detail > * + * { margin-top: 12px; }
 .use-reasons li { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; }
 .use-reasons li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.use-reasons small, .use-after small { margin-left: 8px; color: var(--fg-muted); font-size: 12px; white-space: nowrap; }
+.use-reasons small { margin-left: 8px; color: var(--fg-muted); font-size: 12px; white-space: nowrap; }
 .use-by { flex: none; padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 5px; color: var(--fg-muted); font-size: 11.5px; }
 .use-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 0; border-block: 1px solid var(--border-default); }
 .use-verdict > .input, .use-verdict > .home-actions, .use-verdict > b { flex: 1 0 100%; margin: 0; }
@@ -83,10 +95,15 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-detail dt { color: var(--fg-muted); }
 .use-detail dd { margin: 0; overflow-wrap: anywhere; }
 
-.use-meanings li, .use-after li, .use-done li { display: flex; align-items: baseline; gap: 6px 12px; padding: 7px 0; border-top: 1px solid var(--border-default); }
-.use-meanings li > span:last-child, .use-after li > span:not(.home-tag) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.use-meanings .home-tag { flex: 0 0 170px; }
-.use-meanings + h2 { margin-top: 20px; }
+.use-meanings li, .use-after li, .use-done li { display: flex; align-items: baseline; gap: 6px 16px; padding: 11px 0; border-top: 1px solid var(--border-default); }
+/* The tags share one column, as wide as the longest of them. */
+.use-meanings { display: grid; grid-template-columns: fit-content(240px) minmax(0, 1fr); }
+.use-meanings li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.use-meanings .home-tag { justify-self: start; }
+.use-after li > span:not(.home-tag), .use-then span { min-width: 0; overflow-wrap: anywhere; }
+.use-then { display: flex; align-items: baseline; gap: 10px; margin-top: 4px !important; color: var(--fg-muted); }
+.use-then::before { content: "→"; }
+.use-meanings + h2 { margin-top: 24px; }
 .use-about[open] summary { margin-bottom: 10px; }
 .use-about h2:first-of-type { display: none; }
 .use-done li > div { flex: 1; min-width: 0; }
@@ -102,19 +119,38 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-changes p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .use-changes .is-old p { color: var(--fg-muted); }
 
+@container workspace (max-width: 1240px) {
+  .pipe-sides svg { display: none; }
+}
+
+/* Room for a second column: what it is and what to ask for move beside the work. */
+@container workspace (min-width: 1080px) {
+  .pipe-use:not(.hidden) { display: grid; grid-template: "main lead" auto "main side" 1fr / minmax(0, 1fr) clamp(260px, 24cqw, 380px); gap: 24px 40px; }
+  .use-main { grid-area: main; }
+  .use-lead { grid-area: lead; }
+  .use-lead h2 { display: block; color: var(--fg-default); }
+  .use-side { grid-area: side; }
+  :is(.use-lead, .use-side) h2 { font-size: 13.5px; }
+  .use-side .use-chips { flex-direction: column; gap: 6px; }
+  .use-side .chat-example { width: 100%; margin: 0; }
+  .use-side .use-meanings, .use-side .use-meanings li { display: block; }
+  .use-side .use-meanings li > div { margin-top: 5px; }
+  .use-side .use-after li { flex-wrap: wrap; }
+}
+
 @container workspace (max-width: 700px) {
   /* The name keeps its line with the switch; the settings chips go below instead of squeezing it out. */
   .pipeline-workspace .page-title-block { flex: 1 1 calc(100% - 48px); }
   .pipeline-workspace .page-title-row { flex-wrap: wrap; }
-  .pipeline-workspace .page-title-row h1 { max-width: calc(100% - 124px); }
+  .pipeline-workspace .page-title-row h1 { max-width: calc(100% - 136px); }
   .pipeline-workspace .page-meta { flex: 0 0 100%; flex-wrap: wrap; }
   .pipeline-workspace .page-actions { max-width: 100%; }
   #pipelineMetaMenu .meta-menu-pop { left: 0; right: auto; }
   .use-line { grid-template-columns: minmax(0, 1fr) auto; }
   .use-who, .use-why { grid-column: 1 / -1; }
   .use-mark { grid-row: 1; grid-column: 2; }
-  .use-meanings li, .use-after li { flex-wrap: wrap; }
-  .use-meanings .home-tag { flex: none; }
-  .use-meanings li > span:last-child { flex: 1 0 100%; }
+  .use-meanings, .use-meanings li { display: block; }
+  .use-meanings li > div { margin-top: 5px; }
+  .use-after li { flex-wrap: wrap; }
   .use-detail dl > div { grid-template-columns: 1fr; gap: 0; }
 }

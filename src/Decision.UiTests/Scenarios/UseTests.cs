@@ -250,7 +250,7 @@ public sealed class UseTests(BrowserFixture fixture)
     [UiFact]
     public async Task TheSideSwitch_StaysBesideTheName()
     {
-        foreach (var width in new[] { 1700, 375 }) await CheckSideSwitchAsync(width);
+        foreach (var width in new[] { 1700, 1280, 375 }) await CheckSideSwitchAsync(width);
     }
 
     private async Task CheckSideSwitchAsync(int width)

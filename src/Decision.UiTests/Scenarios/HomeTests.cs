@@ -134,6 +134,43 @@ public sealed class HomeTests(BrowserFixture fixture)
         await s.AssertNoProblemsAsync();
     }
 
+    [UiFact]
+    public async Task TheAiAndModelChosenOnHome_AreTheOnesThatAnswer()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var sent = await CannedAiAsync(s, [[new { type = "text", text = "ok" }]]);
+        await s.Page.RouteAsync("**/api/chat/backends", r => r.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """[{"id":"claude","name":"Claude Code","available":false,"allowCustomModel":true},{"id":"one","name":"One","available":true,"allowCustomModel":true},{"id":"two","name":"Two","available":true,"allowCustomModel":true}]"""
+        }));
+        await s.Page.RouteAsync("**/api/chat/models?backend=*", r => r.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """[{"id":"small","name":"Small","efforts":["low","high"]},{"id":"big","name":"Big","efforts":["low","high"]}]"""
+        }));
+        await s.OpenAsync("#/home");
+        var label = s.Page.Locator("#homeAiLabel");
+        // Never chosen: the first AI that works, not the default one that does not.
+        await Expect(label).ToContainTextAsync("One");
+
+        await s.Page.Locator("#homeAi summary").ClickAsync();
+        await Expect(s.Page.Locator("#homeAiMenu [data-ai=claude]")).ToBeDisabledAsync();
+        await s.Page.Locator("#homeAiMenu [data-ai=two]").ClickAsync();
+        await Expect(label).ToContainTextAsync("Two");
+        await s.Page.Locator("#homeAiMenu [data-model=big]").ClickAsync();
+        await Expect(s.Page.Locator("#homeAiMenu")).ToBeHiddenAsync();
+        await s.Page.Locator("#homeAi summary").ClickAsync();
+        await s.Page.Locator("#homeEffort").SelectOptionAsync("high");
+        await Expect(label).ToHaveTextAsync("TwoBighigh");
+
+        await s.Page.Locator("#homeAsk").FillAsync("メールを確認したい");
+        await s.Page.Locator("[data-home=start]").ClickAsync();
+        await Expect(s.Page.Locator("#homeBuild")).ToBeVisibleAsync();
+        using var body = JsonDocument.Parse(Assert.Single(sent));
+        Assert.Equal(("two", "big", "high"), (body.RootElement.GetProperty("backend").GetString(), body.RootElement.GetProperty("model").GetString(), body.RootElement.GetProperty("effort").GetString()));
+        await s.AssertNoProblemsAsync();
+    }
+
     private static object ProfileProposal(string id) => new
     {
         type = "proposal", proposalKind = "profile", toolId = id, profileKey = "demo/mail-check", text = "rules",

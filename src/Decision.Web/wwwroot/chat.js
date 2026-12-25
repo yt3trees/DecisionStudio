@@ -68,7 +68,9 @@ async function loadChatBackends() {
     return;
   }
   select.innerHTML = chat.backends.map(b => `<option value="${esc(b.id)}">${esc(b.name)}${b.available ? '' : ' ⚠'}</option>`).join('');
-  const preferred = chat.backends.find(b => b.id === CHAT_PREF.backend) || chat.backends.find(b => b.available) || chat.backends[0];
+  const chosen = localStorage.getItem('decision.chat.backend');
+  const preferred = chat.backends.find(b => b.id === chosen)
+    || chat.backends.find(b => b.id === CHAT_PREF.backend && b.available) || chat.backends.find(b => b.available) || chat.backends[0];
   if (preferred) select.value = preferred.id;
   await onChatBackendChange(true);
 }
@@ -120,12 +122,12 @@ function selectedModel() {
   return v === '__custom__' ? chatEl('chatModelCustom').value.trim() : v;
 }
 
-function onChatModelChange() {
+function onChatModelChange(picked = false) {
   const b = currentBackend();
   if (!b) return;
   const custom = chatEl('chatModel').value === '__custom__';
   chatEl('chatModelCustom').classList.toggle('hidden', !custom);
-  if (custom) chatEl('chatModelCustom').focus();
+  if (custom && picked) chatEl('chatModelCustom').focus();
   CHAT_PREF.setModel(b.id, selectedModel());
   renderEffortOptions();
 }
@@ -144,11 +146,13 @@ function renderEffortOptions() {
   const saved = CHAT_PREF.effort(b.id);
   select.value = efforts.includes(saved) ? saved : '';
   chatEl('chatEffortWrap').classList.toggle('hidden', !efforts.length);
+  window.syncHomeAi?.();
 }
 
 function onChatEffortChange() {
   const b = currentBackend();
   if (b) CHAT_PREF.setEffort(b.id, chatEl('chatEffort').value);
+  window.syncHomeAi?.();
 }
 
 function renderChatStatus() {
@@ -1756,7 +1760,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   input.addEventListener('blur', () => setTimeout(closeChatSlashMenu, 120));
-  chatEl('chatModelCustom').addEventListener('change', onChatModelChange);
+  chatEl('chatModelCustom').addEventListener('change', () => onChatModelChange());
   // Keep the context chip in step with the editor and pipeline screen.
   const dirtyBadge = document.getElementById('dirtyBadge');
   if (dirtyBadge) new MutationObserver(renderChatContext).observe(dirtyBadge, { attributes: true, attributeFilter: ['class'] });
