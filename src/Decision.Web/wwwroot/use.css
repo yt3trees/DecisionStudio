@@ -34,6 +34,11 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .use-row .input { flex: 1 1 280px; min-width: 0; }
 .use-path { min-width: 0; overflow-wrap: anywhere; }
+/* Files or text for one check. The whole side takes a drop; this is where it says so. */
+.use-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 12px; padding: 8px 12px; border: 1px dashed var(--border-strong); border-radius: 10px; color: var(--fg-muted); font-size: 12.5px; }
+.use-drop textarea { flex: 1 0 100%; min-width: 0; resize: vertical; }
+.use-drop .home-actions { flex: 1 0 100%; margin: 6px 0 2px; }
+.pipe-use.is-dragover .use-drop { border-color: var(--accent-fg); color: var(--fg-default); background: var(--bg-elevated); }
 .use-note { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-default); }
 .use-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; font-variant-numeric: tabular-nums; }
 

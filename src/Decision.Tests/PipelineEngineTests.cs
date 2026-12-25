@@ -64,6 +64,55 @@ public sealed class PipelineEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task QuickInput_IsReadLikeTheUsualFolder_WithTheFilesItsScriptNames()
+    {
+        var usual = Path.Combine(_tempDir, "work", "inbox");
+        Directory.CreateDirectory(usual);
+        await File.WriteAllTextAsync(Path.Combine(usual, "usual.txt"), "usual");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "work", "master.csv"), "a,b");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "work", "private.csv"), "not named by the script");
+        var pipeline = new PipelineDefinition
+        {
+            Input = new() { FolderPath = usual, SearchPattern = "*.txt" },
+            Preprocess = new()
+            {
+                Enabled = true,
+                Engine = "powershell",
+                Script = """
+                    $master = Test-Path (Join-Path (Split-Path -Parent $InputFolder) 'master.csv')
+                    Get-ChildItem $InputFolder -Filter *.txt | Sort-Object Name | ForEach-Object {
+                        [PSCustomObject]@{ source = $_.Name; master = $master; bytes = $_.Length }
+                    }
+                    """
+            }
+        };
+        var profiles = new DecisionProfileStore(Path.Combine(_tempDir, "profiles"));
+        var service = new PipelineExecutionService(profiles, new DecisionExecutionService(profiles, new MockDecisionBackend()),
+            new PipelineStore(Path.Combine(_tempDir, "pipelines")), new PipelineRunStore(Path.Combine(_tempDir, "history", "pipeline-runs")), new ScriptExecutionService());
+
+        // Shift_JIS bytes, a name that climbs out of the folder, and the same name twice.
+        byte[] sjis = [0x90, 0xBF, 0x8B, 0x81];
+        var folder = await service.StageQuickInputAsync(pipeline,
+        [
+            new() { Name = "a.txt", Data = sjis }, new() { Name = "a.txt", Data = [1] }, new() { Name = "..\\..\\up.txt", Data = [2] }
+        ]);
+
+        Assert.StartsWith(Path.Combine(_tempDir, "history", "quick-input"), folder);
+        Assert.Equal(sjis, await File.ReadAllBytesAsync(Path.Combine(folder, "a.txt")));
+        Assert.Equal(["a (2).txt", "a.txt", "up.txt"], Directory.GetFiles(folder).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal));
+        Assert.Equal(["master.csv"], Directory.GetFiles(Path.GetDirectoryName(folder)!).Select(f => Path.GetFileName(f)!));
+
+        pipeline.Input.FolderPath = folder;
+        var result = await service.PreprocessAsync(pipeline);
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(3, result.RecordCount);
+        Assert.All(result.Records, r => Assert.Equal("True", r.Fields["master"]?.ToString(), ignoreCase: true));
+        Assert.Equal(["usual.txt"], Directory.GetFiles(usual).Select(f => Path.GetFileName(f)!));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.StageQuickInputAsync(pipeline, []));
+    }
+
+    [Fact]
     public void RecordTemplateRenderer_RendersPlaceholdersNestedAndFallbacks()
     {
         var rec = new PipelineRecord

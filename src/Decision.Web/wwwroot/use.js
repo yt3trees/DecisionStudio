@@ -2,7 +2,7 @@
    The same open pipeline, run and results as the editor (pipeline.js keeps them); only the face differs.
    Checks started here are always Live, and Mock results are never shown as results. Loaded after chat.js. */
 (() => {
-  const TRIAL = 3, PAGE = 50, ASK_ABOVE = 20;
+  const TRIAL = 3, PAGE = 50, ASK_ABOVE = 20, DROP_BYTES = 20 * 1024 * 1024;
   const COLORS = ['danger', 'warn', 'success', 'info', 'purple'];
   const box = document.getElementById('pipeUse');
   const K = () => window.kitPipeline;
@@ -26,6 +26,10 @@
       picking: '',
       why: '',
       editing: null,        // text of the folder field while it is being changed
+      drop: null,           // [{ name, size, data }] handed over for this check only, instead of the saved input
+      ranDrop: null,        // what the results on screen were made from
+      staged: null,         // { drop, pipe, folder } where the server put them
+      paste: null,          // text of the paste box while it is open
       verdicts: new Map(),  // recordId -> { ok } | { to, label }
       trialRun: '',
       sig: null,            // the definition the results on screen were made with
@@ -112,7 +116,94 @@
   }
   const looseSteps = pipeline => steps(pipeline).filter(s => s.writes && !s.asks);
 
+  /* ---------- Files or text handed over for one check. The saved input stays as it is. ---------- */
+  const canDrop = () => ['folder', 'files'].includes(ps().pipeline.input?.sourceType || 'folder');
+  const newInput = () => use.drop !== use.ranDrop;
+
+  function patterns() {
+    const input = ps().pipeline.input || {};
+    const list = input.sourceType === 'files' ? [] : String(input.searchPattern || '').split(/[;,]/).map(x => x.trim()).filter(Boolean);
+    return list.length ? list : ['*'];
+  }
+  const fits = name => patterns().some(p => p === '*.*'
+    || new RegExp('^' + p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i').test(name));
+
+  /** The file name pasted text gets, one this pipeline reads. '' when it reads no text. */
+  function pasteName() {
+    const name = t('use.pasteName');
+    return ['.txt', '.md', '.log', '.csv', '.json'].flatMap(ext => [name + ext, ...patterns().filter(p => p.toLowerCase().endsWith(ext)).map(p => p.replace(/\*/g, name).replace(/\?/g, '1'))]).find(fits) || '';
+  }
+
+  function base64(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+
+  async function addFiles(list) {
+    if (running()) return showToast(t('use.dropBusy'), true);
+    if (!canDrop()) return showToast(t('use.dropNotHere'), true);
+    const mine = use, added = [], other = [], unread = [];
+    const max = ps().pipeline.preprocess?.enabled ? DROP_BYTES : ps().pipeline.input?.maxSizeBytes || DROP_BYTES;
+    let total = (use.drop || []).reduce((n, f) => n + f.size, 0);
+    for (const f of list) {
+      if (!fits(f.name)) { other.push(f.name); continue; }
+      if (f.size > max || total + f.size > DROP_BYTES) return showToast(t('use.dropTooBig', { name: f.name }), true);
+      try {
+        added.push({ name: f.name, size: f.size, data: base64(new Uint8Array(await f.arrayBuffer())) });
+        total += f.size;
+      } catch { unread.push(f.name); } // A folder, or a file another program holds.
+    }
+    if (mine !== use || running()) return;
+    if (other.length) showToast(t('use.dropOther', { name: other.join(', '), pattern: patterns().join(', ') }), true);
+    else if (unread.length) showToast(t('use.dropUnread', { name: unread.join(', ') }), true);
+    if (!added.length) return;
+    // The same name again is the newer copy of that file.
+    Object.assign(use, { drop: [...(use.drop || []).filter(o => !added.some(a => a.name === o.name)), ...added], editing: null, error: '', issues: [] });
+    render();
+  }
+
+  function pickFiles() {
+    const el = document.createElement('input');
+    el.type = 'file';
+    el.multiple = true;
+    el.addEventListener('change', () => addFiles(el.files));
+    el.click();
+  }
+
+  function openPaste(text = '') {
+    if (running()) return showToast(t('use.dropBusy'), true);
+    if (!canDrop() || !pasteName()) return showToast(t('use.dropNotHere'), true);
+    use.paste = text;
+    render();
+    document.getElementById('usePaste')?.focus();
+  }
+
+  async function addPaste() {
+    const text = use.paste || '';
+    if (!text.trim()) return document.getElementById('usePaste')?.focus();
+    use.paste = null;
+    let name = pasteName();
+    for (let n = 2; use.drop?.some(f => f.name === name); n++) name = pasteName().replace(/(\.[^.]+)$/, ` (${n})$1`);
+    await addFiles([new File([text], name)]);
+    render();
+  }
+
+  /** The definition that reads the handed-over files the way it reads its folder. */
+  async function dropPipeline(pipeline, signal) {
+    const { drop } = use, pipe = signature().pipe, mine = use;
+    if (use.staged?.drop !== drop || use.staged.pipe !== pipe) {
+      const { folderPath } = await api('/api/pipelines/quick-input', {
+        method: 'POST', signal, body: JSON.stringify({ pipeline: ps().pipeline, files: drop.map(f => ({ name: f.name, data: f.data })) })
+      });
+      mine.staged = { drop, pipe, folder: folderPath };
+    }
+    return { ...pipeline, input: { ...pipeline.input, sourceType: 'folder', folderPath: mine.staged.folder, searchPattern: patterns().join(';'),
+      excludePattern: null, includeSubdirectories: false, minSizeBytes: null, modifiedWithinHours: null, contentContains: null } };
+  }
+
   function source() {
+    if (use.drop) return { text: use.drop.map(f => f.name).join(', '), n: use.drop.length, drop: true };
     const input = ps().pipeline.input || {};
     const files = ps().inlineFiles || [];
     if (files.length) return { text: t('use.sourceInline', { n: files.length }), n: files.length };
@@ -330,7 +421,22 @@
   const by = x => x.by ? `<span class="use-by">${esc(t(x.by === 'calc' ? 'use.byCalc' : 'use.byAi'))}</span>` : '';
   const shortTime = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 
+  function dropHtml() {
+    if (!canDrop() || running()) return '';
+    if (use.paste !== null) {
+      return `<div class="use-drop"><label class="use-label" for="usePaste">${esc(t('use.pasteLabel'))}</label>
+        <textarea id="usePaste" class="input" rows="7">${esc(use.paste)}</textarea>
+        <div class="home-actions">${btn('paste-add', t('use.pasteAdd'), 'btn btn-primary')}${btn('paste-cancel', t('use.cancel'), 'home-link')}</div></div>`;
+    }
+    return `<div class="use-drop"><span>${esc(t(use.drop ? 'use.dropMore' : 'use.dropHere'))}</span>
+      ${btn('drop-pick', t('use.dropPick'), 'home-link')}${pasteName() ? btn('paste', t('use.paste'), 'home-link') : ''}</div>`;
+  }
+
   function sourceHtml(src) {
+    if (src.drop) {
+      return `<div class="use-source"><div class="use-label">${esc(t('use.dropSource', { n: src.n }))}</div>
+        <div class="use-row"><b class="use-path">${esc(src.text)}</b>${running() ? '' : btn('drop-clear', t('use.dropClear'), 'home-link')}</div></div>`;
+    }
     if (use.editing !== null) {
       return `<div class="use-source is-editing"><label class="use-label" for="useFolder">${esc(t('use.source'))}</label>
         <div class="use-row"><input id="useFolder" class="input mono" value="${esc(use.editing)}">
@@ -351,7 +457,7 @@
     const nothing = src.folder && !!src.path && !!use.count && (!use.count.exists || !use.count.n);
     const usesAi = profileKeys().length > 0 || steps().some(s => !s.writes) || !!ps().pipeline.preprocess?.llm?.enabled;
     const loose = looseSteps();
-    const trial = isTrial(run);
+    const trial = isTrial(run) && !newInput();
     const all = n ? t('use.runFiles', { n }) : t('use.run');
     let actions;
     if (running()) {
@@ -362,14 +468,16 @@
       actions = `<div class="use-progress" role="status"><span>${esc(stopping ? t('use.stopping') : text)}</span>
         <progress ${total ? `value="${done}" max="${total}"` : ''} aria-label="${esc(text)}"></progress>
         ${btn('stop', t('use.stop'), 'btn btn-default', stopping ? 'disabled' : '')}</div>`;
+    } else if (use.paste !== null) {
+      actions = ''; // A start button here would check the usual input, not the text being written.
     } else {
       const off = nothing ? 'disabled' : '';
-      const first = !run || trial;
-      const canTry = !run && (n == null || n > TRIAL);
+      const first = !run || trial || newInput();
+      const canTry = (!run || newInput()) && (n == null || n > TRIAL);
       // Never checked before: start small.
       const fresh = canTry && !ps().ownRuns.some(r => String(r.mode).toLowerCase() === 'live');
       const tryBtn = canTry ? btn('try', t('use.tryFew', { n: TRIAL }), `btn ${fresh ? 'btn-primary' : 'btn-default'}`, off) : '';
-      const runBtn = changedSince(run) ? '' : btn('run', first ? all : t('use.runAgain'), `btn ${first && !fresh ? 'btn-primary' : 'btn-default'}`, off);
+      const runBtn = changedSince(run) && !newInput() ? '' : btn('run', first ? all : t('use.runAgain'), `btn ${first && !fresh ? 'btn-primary' : 'btn-default'}`, off);
       actions = (trial && !changedSince(run) ? `<div class="use-note"><b>${esc(t('use.trialDone'))}</b><p>${esc(t('use.trialDoneBody'))}</p></div>` : '')
         + `<div class="home-actions">${fresh ? tryBtn + runBtn : runBtn + tryBtn}</div>`;
       const notes = [];
@@ -384,7 +492,7 @@
     const missing = !nothing ? '' : `<p class="use-warn">${esc(!use.count.exists ? t('use.noFolder')
       : ps().pipeline.input.searchPattern && ps().pipeline.input.searchPattern !== '*' ? t('use.noFilesPattern', { pattern: ps().pipeline.input.searchPattern }) : t('use.noFiles'))}</p>`;
     const last = !run && !running() ? ps().ownRuns.find(r => String(r.mode).toLowerCase() === 'live') : null;
-    return `<section class="use-card">${sourceHtml(src)}${missing}${actions}
+    return `<section class="use-card">${sourceHtml(src)}${dropHtml()}${missing}${actions}
       ${last ? `<p class="use-hint">${esc(t('use.last', { at: shortTime(last.timestamp), n: last.totalRecords }))} ${btn('last', t('use.lastOpen'), 'home-link', `data-run="${esc(last.runId)}"`)}</p>` : ''}</section>`;
   }
 
@@ -410,7 +518,7 @@
     const text = use.partial ? t('use.checkedFixed', { ok: now, n: wrong.length }) : t('use.changed');
     return `<section class="home-card" role="status"><p>${esc(text)}</p>${K().pendingSteps().length ? `<p>${esc(t('use.nextStale'))}</p>` : ''}<div class="home-actions">
       ${change === 'profile' && wrong.length && !use.partial ? btn('recheck', t('use.checkFixed', { n: wrong.length }), 'btn btn-primary') : ''}
-      ${btn('run', t('use.runAgain'), change === 'profile' && wrong.length && !use.partial ? 'btn btn-default' : 'btn btn-primary')}</div></section>`;
+      ${newInput() ? '' : btn('run', t('use.runAgain'), change === 'profile' && wrong.length && !use.partial ? 'btn btn-default' : 'btn btn-primary')}</div></section>`;
   }
 
   function verdictHtml(r, g, groups) {
@@ -605,7 +713,7 @@
   async function run(trial) {
     if (running()) return;
     const mine = use, ac = new AbortController();
-    use.issues = K().issues().filter(i => i.level === 'error' && !(trial && i.node?.kind === 'action')).map(i => i.text);
+    use.issues = K().issues().filter(i => i.level === 'error' && !(trial && i.node?.kind === 'action') && !(use.drop && i.node?.step === 'input')).map(i => i.text);
     Object.assign(use, { error: '', stopped: null });
     if (use.issues.length) return render();
     Object.assign(use, { phase: 'read', abort: ac, total: 0, picking: '' });
@@ -615,20 +723,23 @@
       await K().loadProfiles();
       // Reading everything lets the trial pick records from all over the input. With an LLM in the reading step that would cost quota.
       const few = trial && ps().pipeline.preprocess?.llm?.enabled;
-      const pipeline = few ? { ...ps().pipeline, input: { ...ps().pipeline.input, maxRecords: TRIAL } } : ps().pipeline;
-      const sig = signature();
+      let pipeline = few ? { ...ps().pipeline, input: { ...ps().pipeline.input, maxRecords: TRIAL } } : ps().pipeline;
+      const sig = signature(), { drop } = use;
+      if (drop) pipeline = await dropPipeline(pipeline, ac.signal);
       const pre = await api('/api/pipelines/preprocess', {
         method: 'POST', signal: ac.signal,
-        body: JSON.stringify({ pipeline, pipelineKey: ps().currentKey, mode: 'live', inlineFiles: ps().inlineFiles?.length ? ps().inlineFiles : null })
+        body: JSON.stringify({ pipeline, pipelineKey: ps().currentKey, mode: 'live', inlineFiles: !drop && ps().inlineFiles?.length ? ps().inlineFiles : null })
       });
       if (!pre.success) throw new Error(pre.errorMessage || pre.logs?.filter(l => l.level === 'error').map(l => l.message).join(' ') || t('use.failed'));
       if (!pre.records?.length) throw new Error(t('use.noRecords'));
+      // "Open the file" has to find the copy, not a file of that name in the usual folder.
+      if (drop) for (const r of pre.records) if (r.fields && !r.fields.path && drop.some(f => f.name === r.source)) r.fields.path = `${pipeline.input.folderPath}\\${r.source}`;
       const list = trial ? spread(pre.records) : pre.records;
       const toAi = list.filter(r => !r.branchSkippedAi).length;
       // The button already named the number of files. Ask only when far more came out of them.
-      if (!trial && profileKeys().length && toAi > Math.max(ASK_ABOVE, use.count?.n || 0) && !(await confirmMany(toAi))) return;
+      if (!trial && profileKeys().length && toAi > Math.max(ASK_ABOVE, (drop ? drop.length : use.count?.n) || 0) && !(await confirmMany(toAi))) return;
       if (ac.signal.aborted || mine !== use) return;
-      Object.assign(use, { phase: 'judge', total: list.length, open: '', filter: '', limit: PAGE, partial: false });
+      Object.assign(use, { phase: 'judge', total: list.length, open: '', filter: '', limit: PAGE, partial: false, ranDrop: drop });
       use.verdicts.clear();
       ps().runResult = null;
       render();
@@ -689,7 +800,8 @@
   /** What the AI is told about this screen, in [Screen]. */
   function context() {
     if (!isUse()) return '';
-    const out = [`Reads from: ${source().text}` + (use.count ? ` (${use.count.exists ? use.count.n + ' files' : 'folder not found'})` : '')];
+    const out = [use.drop ? `Reads, for this check only, ${use.drop.length} files the user dropped or pasted: ${source().text.slice(0, 500)}. The saved input is not changed.`
+      : `Reads from: ${source().text}` + (use.count ? ` (${use.count.exists ? use.count.n + ' files' : 'folder not found'})` : '')];
     out.push('Profiles that judge: ' + (profileKeys().join(', ') || 'none (no AI)'));
     if (use.issues?.length) out.push('Cannot run: ' + use.issues.join(' / '));
     if (use.error) out.push('Shown error: ' + use.error);
@@ -872,6 +984,11 @@
       }
       case 'folder-save': return void saveFolder(use.editing);
       case 'folder-cancel': use.editing = null; return render();
+      case 'drop-pick': return pickFiles();
+      case 'drop-clear': use.drop = null; return render();
+      case 'paste': return openPaste();
+      case 'paste-add': return void addPaste();
+      case 'paste-cancel': use.paste = null; return render();
       case 'fix': return void tell(t('use.fixText', { msg: use.issues?.length ? use.issues.join(' / ') : use.error }));
       case 'save': await window.saveCurrentPipeline(); return render();
       case 'discard': K().discard(); return render();
@@ -892,11 +1009,34 @@
   box.addEventListener('input', e => {
     if (e.target.id === 'useWhy') use.why = e.target.value;
     if (e.target.id === 'useFolder') use.editing = e.target.value;
+    if (e.target.id === 'usePaste') use.paste = e.target.value;
   });
   box.addEventListener('keydown', e => {
     if (e.target.id !== 'useFolder' || e.isComposing) return;
     if (e.key === 'Enter') saveFolder(use.editing);
     if (e.key === 'Escape') { use.editing = null; render(); }
+  });
+  // Files can be dropped anywhere on this side, and pasted without opening the box first.
+  const area = document.getElementById('pipelineWorkspace');
+  const dragged = e => isUse() && Array.from(e.dataTransfer?.types || []).includes('Files');
+  let depth = 0;
+  const mark = () => box.classList.toggle('is-dragover', depth > 0 && canDrop() && !running());
+  area.addEventListener('dragenter', e => { if (dragged(e)) { e.preventDefault(); depth++; mark(); } });
+  area.addEventListener('dragover', e => { if (dragged(e)) e.preventDefault(); });
+  area.addEventListener('dragleave', e => { if (dragged(e)) { depth = Math.max(0, depth - 1); mark(); } });
+  area.addEventListener('drop', e => {
+    if (!dragged(e)) return;
+    e.preventDefault();
+    depth = 0;
+    mark();
+    addFiles([...e.dataTransfer.files]);
+  });
+  document.addEventListener('paste', e => {
+    if (!isUse() || e.defaultPrevented || e.target.closest?.('input, textarea, [contenteditable], .chat-drawer') || document.querySelector('.modal-backdrop:not(.hidden)')) return;
+    const files = [...(e.clipboardData?.files || [])], text = e.clipboardData?.getData('text/plain') || '';
+    if (!files.length && !text.trim()) return;
+    e.preventDefault();
+    if (files.length) addFiles(files); else openPaste(text);
   });
   document.getElementById('pipeSides').addEventListener('click', e => {
     const b = e.target.closest('[data-pipe-side]');

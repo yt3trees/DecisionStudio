@@ -133,6 +133,68 @@ public sealed class UseTests(BrowserFixture fixture)
         await s.AssertNoProblemsAsync();
     }
 
+    /// <summary>Drops or pastes text files the way Explorer and the clipboard do.</summary>
+    private static Task HandOverAsync(AppSession s, string type, params string[] names) => s.Page.EvaluateAsync(
+        """
+        ([type, names]) => {
+          const data = new DataTransfer();
+          for (const n of names) data.items.add(new File(['請求元: テスト商店\n請求金額: 1,000円'], n));
+          const target = document.querySelector('#pipeUse');
+          const init = { bubbles: true, cancelable: true };
+          if (type === 'paste') target.dispatchEvent(new ClipboardEvent('paste', { ...init, clipboardData: data }));
+          else for (const t of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(t, { ...init, dataTransfer: data }));
+        }
+        """, new object[] { type, names });
+
+    [UiFact]
+    public async Task DroppedFiles_AreCheckedOnce_AndTheSavedInputStays()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        var sent = await MockBehindLiveAsync(s);
+        var file = Path.Combine(s.PipelinesDir, Key + ".pipeline.json");
+        var before = await File.ReadAllTextAsync(file);
+        await s.OpenAsync("#/use/" + Key);
+        await Expect(s.Page.Locator("[data-use=try]")).ToBeVisibleAsync();
+
+        // A kind it does not read is refused by name; nothing runs by dropping alone.
+        await HandOverAsync(s, "drop", "photo.png");
+        await Expect(s.Page.Locator("[data-use=drop-clear]")).ToHaveCountAsync(0);
+        await HandOverAsync(s, "drop", "one.txt", "two.txt");
+        await Expect(s.Page.Locator(".use-path")).ToHaveTextAsync("one.txt, two.txt");
+        await HandOverAsync(s, "paste", "three.txt");
+        await Expect(s.Page.Locator(".use-path")).ToContainTextAsync("three.txt");
+        Assert.Empty(sent);
+        Assert.Contains("for this check only, 3 files", await s.EvalAsync<string>("editorContext().useContext"));
+
+        await s.Page.Locator("[data-use=run]").ClickAsync();
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(3, new() { Timeout = 60_000 });
+        await Expect(s.Page.Locator(".use-list")).ToContainTextAsync("テスト商店");
+        Assert.Equal(before, await File.ReadAllTextAsync(file));
+        Assert.True(await s.EvalAsync<bool>("!kitPipeline.isDirty()"));
+
+        // Back to the usual folder: it offers to check that one, not "again".
+        await s.Page.Locator("[data-use=drop-clear]").ClickAsync();
+        await Expect(s.Page.Locator("[data-use=run]")).ToContainTextAsync("24");
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task PastedText_IsShownBeforeItIsUsed()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await MockBehindLiveAsync(s);
+        await s.OpenAsync("#/use/" + Key);
+        await s.Page.Locator("[data-use=paste]").ClickAsync();
+        await s.Page.Locator("#usePaste").FillAsync("請求元: 貼り付け商店\n請求金額: 500円");
+        await Expect(s.Page.Locator("[data-use=run], [data-use=try]")).ToHaveCountAsync(0); // It would check the usual folder.
+        await s.Page.Locator("[data-use=paste-add]").ClickAsync();
+        await Expect(s.Page.Locator(".use-path")).ToHaveTextAsync("貼り付けた文章.txt");
+        await s.Page.Locator("[data-use=run]").ClickAsync();
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(1, new() { Timeout = 60_000 });
+        await Expect(s.Page.Locator(".use-list")).ToContainTextAsync("貼り付け商店");
+        await s.AssertNoProblemsAsync();
+    }
+
     [UiFact]
     public async Task Stop_EndsTheCheck_WithoutAnError()
     {

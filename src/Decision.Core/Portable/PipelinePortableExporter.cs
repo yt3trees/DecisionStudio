@@ -262,7 +262,7 @@ public sealed class PipelinePortableExporter
         }
     }
 
-    private static bool ReferencesFileName(string script, string fileName)
+    internal static bool ReferencesFileName(string script, string fileName)
     {
         var idx = 0;
         while ((idx = script.IndexOf(fileName, idx, StringComparison.OrdinalIgnoreCase)) >= 0)

@@ -899,6 +899,19 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>To go back to an earlier version, use the version history in Edit.</li>
           <li>Results that need a person also enter the review inbox.</li>
         </ul>
+        <h3>Checking your own files or text just once</h3>
+        <p>You can hand over files or text on the spot, without preparing a folder. The saved input does not change.</p>
+        <ol>
+          <li><strong>Hand them over.</strong> Drop files on the screen, or press "choose files" or "paste text". Ctrl+V works too.</li>
+          <li><strong>Start.</strong> Look at what is listed under "Reads just this once", then press the check button. Handing files over does not start anything.</li>
+          <li><strong>Go back.</strong> "Go back to the usual place" returns to the saved input.</li>
+        </ol>
+        <ul>
+          <li>This works for pipelines that read a folder or files. It does not work for those that read from a connector, a script or an earlier run.</li>
+          <li>Only the file types the pipeline reads are accepted, up to 20 MB in total. If its script looks for a fixed file name, hand over a file with that name.</li>
+          <li>A copy of the files stays in <code>quick-input</code> in the history folder, one folder per run, because steps you approve later may need them. Copies are not deleted automatically. You can delete the folders you no longer need.</li>
+          <li>Files beside the input folder that a script names, such as a vendor master, are copied along. Steps that write beside the input folder write beside this copy, not to the usual output place.</li>
+        </ul>
         <h3>Making this side easy to read</h3>
         <ul>
           <li>The descriptions of the pipeline, its routes and its post-actions, and the route labels, appear as written. Use short everyday words.</li>

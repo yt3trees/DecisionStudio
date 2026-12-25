@@ -911,6 +911,19 @@ namespace Decision.Web
                 }
             });
 
+            // Files dropped or text pasted on the Use side: read once, without touching the saved input.
+            api.MapPost("/pipelines/quick-input", async (QuickInputRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
+            {
+                try
+                {
+                    return Results.Ok(new { folderPath = await pipelineService.StageQuickInputAsync(req.Pipeline, req.Files, ct) });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            });
+
             api.MapPost("/pipelines/preprocess",async (PipelinePreprocessRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
             {
                 try
@@ -1409,6 +1422,7 @@ namespace Decision.Web
     }
 }
 
+public sealed record QuickInputRequest(PipelineDefinition Pipeline, List<QuickInputFile> Files);
 public sealed record ScriptCheckRequest(string? Engine, string? Script);
 public sealed record ScriptDependencyCheckRequest(string? Engine, string? Script, bool? Refresh);
 public sealed record ScriptDependencyInstallRequest(string? Engine, string? Name);

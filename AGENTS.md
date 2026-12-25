@@ -37,6 +37,7 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 - 「違う」は AI チャットへの依頼になる。開いているパイプラインとその判定プロファイルへの提案は、この面で変更点を平易に示して確認し、利用者が押したときに保存する (`takeProposalInUse`)。未保存の編集があるときなどは通常の差分確認に回す
 - AI には `editorContext().useContext` で、見えている結果・開いている 1 件・「違う」とされた件が渡る
 - 件数は `POST /api/pipelines/count-input` で数える (ファイルの中身は読まない)
+- 今回だけのファイルや文章は、ドロップ・選択・貼り付けで渡せる (入力が `folder` / `files` のとき)。定義は変えず、渡しただけでは実行しない。`POST /api/pipelines/quick-input` (`StageQuickInputAsync`) が `history/quick-input/<日時>-<id>/input` に置き、スクリプトが名前で参照する隣のファイルも並べて、いつものフォルダと同じ手順で読む。後から承認する処理が使うため自動では消さない。`inlineFiles` は `folderPath` があると無視されるので使わない
 - 確認が必要な後続処理は既存の一括承認の画面で人が承認する。「使う」に承認を省く道を作らない
 - UI テストは `AppSession` が「編集」を既定にする。「使う」を試すときは `openOnUseSide: true`
 
