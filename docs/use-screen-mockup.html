@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>「使う画面」の画面イメージ — Decision Studio</title>
+<style>
+/* 色と書体は src/Decision.Web/wwwroot/styles.css の値に合わせている */
+:root {
+  color-scheme: dark;
+  --canvas: #141414; --inset: #1a1a1a; --subtle: #222; --elevated: #2b2b2b; --hover: #343434;
+  --line: rgba(255,255,255,.11); --line-strong: rgba(255,255,255,.18);
+  --fg: #f3f3f3; --muted: #bababa; --faint: #9c9c9c; --accent: #e5e5e5; --on-accent: #111;
+  --danger: #fa8787; --danger-bg: rgba(248,113,113,.12);
+  --warn: #fbbf24; --warn-bg: rgba(251,191,36,.12);
+  --success: #34d399; --success-bg: rgba(52,211,153,.12);
+  --sans: "Inter", "BIZ UDPGothic", "BIZ UDPゴシック", "Noto Sans JP", "Hiragino Sans", "Segoe UI", system-ui, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--canvas); color: var(--fg); font: 13.5px/1.65 var(--sans); font-feature-settings: "palt" 1; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:is(button, input, textarea, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; overflow-wrap: anywhere; }
+
+/* 画面イメージの切り替え (製品には入らない) */
+.demo { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 16px; background: #e9e6dd; color: #26241f; font-size: 12.5px; }
+.demo b { font-weight: 600; }
+.demo div { display: flex; flex-wrap: wrap; gap: 4px; }
+.demo button { padding: 3px 11px; border: 1px solid #a8a395; border-radius: 6px; background: none; }
+.demo button[aria-pressed="true"] { background: #26241f; border-color: #26241f; color: #fff; }
+.demo button:focus-visible { outline-color: #26241f; }
+
+.app { flex: 1; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
+.app.with-ai { grid-template-columns: 232px minmax(0, 1fr) 340px; }
+
+.side { display: flex; flex-direction: column; gap: 2px; padding: 14px 10px; background: var(--inset); border-right: 1px solid var(--line); overflow-y: auto; }
+.brand { padding: 2px 8px 14px; font-size: 14px; font-weight: 600; }
+.nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: none; text-align: left; }
+.nav:hover { background: var(--subtle); }
+.nav[aria-current] { background: var(--elevated); font-weight: 600; }
+.nav.sub { padding-left: 24px; color: var(--muted); font-size: 13px; }
+.nav.sub[aria-current] { color: var(--fg); }
+.nav span:last-child:not(:first-child) { color: var(--warn); font-size: 12.5px; }
+.side .rest { margin-top: auto; padding-top: 16px; }
+
+.main { overflow-y: auto; }
+.page { max-width: 860px; margin: 0 auto; padding: 26px 28px 48px; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
+.head h1 { font-size: 23px; line-height: 1.4; text-wrap: balance; }
+.head p { margin-top: 3px; color: var(--muted); max-width: 40em; }
+.btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.head .btns { flex: none; }
+.btn { padding: 6px 13px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--subtle); white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.primary:hover { background: #fff; }
+.btn.big { padding: 9px 20px; font-size: 14.5px; }
+.link { padding: 3px; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
+
+.run { margin-top: 22px; padding: 16px 18px; background: var(--subtle); border: 1px solid var(--line-strong); border-radius: 12px; }
+.run-row .link { margin-left: -3px; }
+.run-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.label { color: var(--muted); font-size: 12.5px; }
+.where { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.note { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.bar { height: 6px; margin-top: 12px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+
+h2 { margin: 30px 0 10px; font-size: 16px; }
+.means { border-top: 1px solid var(--line); }
+.means div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 14px; padding: 12px 2px; border-bottom: 1px solid var(--line); }
+.tag { justify-self: start; align-self: start; padding: 1px 9px; border-radius: 6px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.hold { background: var(--danger-bg); color: var(--danger); }
+.review { background: var(--warn-bg); color: var(--warn); }
+.approve { background: var(--success-bg); color: var(--success); }
+
+.res-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin: 30px 0 10px; }
+.res-head h2 { margin: 0; }
+.filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.filters button { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: none; text-align: left; }
+.filters button:hover { background: var(--subtle); }
+.filters button[aria-pressed="true"] { background: var(--subtle); border-color: var(--accent); }
+.filters b { font-size: 20px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.filters .c-hold { color: var(--danger); } .filters .c-review { color: var(--warn); } .filters .c-approve { color: var(--success); }
+
+.rows { margin-top: 10px; border-top: 1px solid var(--line); }
+.row { border-bottom: 1px solid var(--line); }
+.row > button { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; gap: 14px; align-items: start; width: 100%; padding: 11px 2px; border: 0; background: none; text-align: left; }
+.row > button:hover { background: rgba(255,255,255,.03); }
+.row strong { display: block; font-weight: 600; }
+.row .why { color: var(--muted); font-size: 13px; }
+.row .yen { display: block; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .state { display: block; color: var(--success); font-size: 12.5px; text-align: right; }
+.detail { margin: 0 0 14px 92px; padding: 14px 16px; background: var(--subtle); border-radius: 10px; }
+.detail dl { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 5px 12px; margin: 0 0 14px; }
+.detail dt { color: var(--muted); } .detail dd { margin: 0; overflow-wrap: anywhere; }
+.pick { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pick input { display: block; width: 100%; margin: 4px 0 10px; padding: 7px 10px; background: var(--elevated); border: 1px solid var(--line-strong); border-radius: 8px; }
+
+.after { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 26px; padding: 14px 18px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--subtle); }
+.after h3 { font-size: 14px; } .after p { color: var(--muted); font-size: 13px; }
+
+.ask { margin-top: 30px; }
+.ask h2 { margin: 0 0 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { padding: 6px 13px; border: 1px solid var(--line-strong); border-radius: 8px; background: none; text-align: left; }
+.chips button:hover { background: var(--subtle); }
+
+.ai { display: flex; flex-direction: column; min-height: 0; background: var(--inset); border-left: 1px solid var(--line); }
+.ai header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.talk { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.me { align-self: flex-end; max-width: 92%; padding: 9px 13px; border-radius: 10px; background: var(--elevated); overflow-wrap: anywhere; }
+.change { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--subtle); }
+.change p + p { margin-top: 8px; } .change .btn { margin-top: 12px; white-space: normal; }
+.write { padding: 12px; border-top: 1px solid var(--line); }
+.write textarea { display: block; width: 100%; min-height: 62px; margin-bottom: 8px; padding: 8px 10px; resize: vertical; background: var(--subtle); border: 1px solid var(--line-strong); border-radius: 8px; }
+.write .btns { justify-content: flex-end; }
+
+dialog { width: min(480px, calc(100vw - 32px)); padding: 20px 22px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--subtle); color: var(--fg); }
+dialog::backdrop { background: rgba(0,0,0,.72); }
+dialog h2 { margin: 0 0 4px; } dialog ul { margin: 12px 0 18px; padding-left: 20px; } dialog li { margin: 4px 0; overflow-wrap: anywhere; }
+dialog .btns { justify-content: flex-end; }
+
+@media (max-width: 1080px) {
+  .app.with-ai { grid-template-columns: minmax(0, 1fr) 320px; } .app.with-ai .side { display: none; }
+}
+@media (max-width: 760px) {
+  .app, .app.with-ai { grid-template-columns: minmax(0, 1fr); } .side { display: none; }
+  .page { padding: 18px 16px 40px; }
+  .head, .run-row, .after { flex-direction: column; align-items: stretch; }
+  .filters button { flex-direction: column; gap: 0; padding: 8px 10px; }
+  .row > button { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; } .row > button .tag { grid-column: 1 / -1; }
+  .detail { margin-left: 0; } .detail dl { grid-template-columns: 1fr; gap: 0; } .detail dd { margin-bottom: 8px; }
+  .ai { position: fixed; inset: 0; z-index: 5; border: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+</style>
+</head>
+<body>
+<div class="demo"><b>画面イメージ</b>
+  <div id="demo" role="group" aria-label="見る場面">
+    <button type="button" data-scene="before">実行前</button>
+    <button type="button" data-scene="running">実行中</button>
+    <button type="button" data-scene="done">結果</button>
+    <button type="button" data-scene="fix">「違う」と伝えた後</button>
+  </div>
+  <span>画面の中のボタンも押せます。AI の返事は見本です。</span>
+</div>
+
+<div class="app" id="app">
+  <nav class="side" aria-label="メニュー">
+    <div class="brand">Decision Studio</div>
+    <button type="button" class="nav">ホーム</button>
+    <button type="button" class="nav">作ったもの</button>
+    <button type="button" class="nav sub" aria-current="page">請求書リスク一括チェック</button>
+    <button type="button" class="nav sub">経費申請のチェック</button>
+    <button type="button" class="nav sub">問い合わせの振り分け</button>
+    <button type="button" class="nav"><span>確認待ち</span><span id="waiting" hidden></span></button>
+    <button type="button" class="nav">これまでの実行</button>
+    <div class="rest">
+      <button type="button" class="nav">使い方</button>
+      <button type="button" class="nav">詳細と設定</button>
+    </div>
+  </nav>
+
+  <main class="main"><div class="page">
+    <div class="head">
+      <div>
+        <h1>請求書リスク一括チェック</h1>
+        <p>届いた請求書を読み、金額の間違いや怪しい点がないかを確かめて、3 つに分けます。</p>
+      </div>
+      <div class="btns">
+        <button type="button" class="btn" id="editBtn">中身を編集</button>
+        <button type="button" class="btn" data-ai="">AI に頼む</button>
+      </div>
+    </div>
+
+    <section class="run" id="run" aria-live="polite"></section>
+    <section id="means">
+      <h2>こう分けます</h2>
+      <div class="means">
+        <div><span class="tag hold">支払保留</span><p>振込先がいつもと違う、同じ請求が 2 回来ている、登録のない取引先など。支払いを止めて責任者に回します。</p></div>
+        <div><span class="tag review">要確認</span><p>金額や日付のずれ、書き漏れ、普段と大きく違う単価など。担当者が目で確かめます。</p></div>
+        <div><span class="tag approve">自動承認</span><p>計算が合っていて、文面にも怪しい点がないもの。そのまま支払いに進めます。</p></div>
+      </div>
+    </section>
+    <section id="results" hidden></section>
+
+    <section class="ask">
+      <h2>変えたいことを AI に頼む</h2>
+      <div class="chips">
+        <button type="button" data-ai="判定の基準を変えたい: ">判定の基準を変えたい</button>
+        <button type="button" data-ai="結果を Excel の一覧に書き出したい">結果を Excel に書き出したい</button>
+        <button type="button" data-ai="毎朝 9 時に自動で動かしたい">毎朝、自動で動かしたい</button>
+        <button type="button" data-ai="読み込むフォルダを変えたい: ">読み込む場所を変えたい</button>
+      </div>
+    </section>
+  </div></main>
+
+  <aside class="ai" id="ai" aria-label="AI に頼む" hidden>
+    <header>AI に頼む<button type="button" class="link" id="aiClose">閉じる</button></header>
+    <div class="talk" id="talk"></div>
+    <form class="write" id="write">
+      <textarea id="msg" aria-label="AI に頼むこと" placeholder="変えたいことを、ふだんの言葉で書いてください"></textarea>
+      <div class="btns"><button class="btn primary">送る</button></div>
+    </form>
+  </aside>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlgTitle">
+  <h2 id="dlgTitle"></h2><div id="dlgBody"></div>
+  <div class="btns"><button type="button" class="btn" id="dlgNo">やめる</button><button type="button" class="btn primary" id="dlgYes"></button></div>
+</dialog>
+
+<script>
+/* 見本データ: samples/invoice-risk の請求書と manifest.csv の想定結果。判定を実際に行った結果ではない */
+const M = '株式会社ミドリ物流', A = '青空システム株式会社', S = '株式会社さくら印刷', H = '株式会社ハヤテ電工', T = '有限会社つばめ清掃', G = '株式会社ゴールドコンサルティング';
+const OK = '計算が合っていて、怪しい点もありません';
+const DATA = [
+  [13, M, 330000, 'hold', '振込先の口座が、登録してあるものと違います', '計算と AI'],
+  [14, T, 198000, 'hold', '振込先の口座が違い、本日中の振込を求めています', '計算と AI'],
+  [15, A, 132000, 'hold', '振込先の口座が違いますが、変更の連絡が書かれていません', '計算'],
+  [16, H, 58300, 'hold', 'inv-004 と同じ請求書番号で、内容も同じです', '計算'],
+  [17, A, 132000, 'hold', 'inv-002 と番号だけが違い、発行日と金額が同じです', '計算'],
+  [18, G, 495000, 'hold', '登録のない取引先で、至急の振込を求めています', '計算と AI'],
+  [19, S, 99000, 'review', '明細の合計と小計が合いません', '計算'],
+  [20, H, 108000, 'review', '消費税が 8% で計算されています', '計算'],
+  [21, M, 68000, 'review', '請求金額が、小計と消費税の合計と合いません', '計算'],
+  [22, T, 88000, 'review', 'インボイスの登録番号が書かれていません', '計算'],
+  [23, A, 220000, 'review', '支払期日が書かれていません', '計算'],
+  [24, T, 1078000, 'review', '定期清掃の単価が、普段の 10 倍以上です', 'AI'],
+  [1, M, 220000], [2, A, 132000], [3, S, 115500], [4, H, 58300], [5, T, 88000], [6, M, 143000],
+  [7, A, 82500], [8, S, 72600], [9, T, 38500], [10, H, 46200], [11, M, 30800], [12, S, 66000]
+].map(([n, vendor, yen, route = 'approve', why = OK, by = '計算と AI']) => ({ file: `inv-${String(n).padStart(3, '0')}.txt`, vendor, yen, route, first: route, why, by }));
+const NAMES = { hold: '支払保留', review: '要確認', approve: '自動承認' };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let s, timer;
+
+function fresh() { DATA.forEach(d => { d.route = d.first; }); return { phase: 'before', limit: 24, n: 0, filter: 'hold', open: null, picking: null, marks: {}, copied: false }; }
+const shown = () => s.limit === 24 ? DATA : [DATA[0], DATA[6], DATA[12]];
+
+function draw() {
+  const list = shown(), done = s.phase === 'done';
+  $('run').innerHTML = s.phase === 'running'
+    ? `<div class="run-row"><div><div class="where">${s.limit} 件のうち ${s.n} 件を確かめました</div></div><button type="button" class="btn" data-do="stop">中止</button></div>
+       <div class="bar"><i style="width:${s.n / s.limit * 100}%"></i></div>`
+    : `<div class="run-row"><div><div class="label">読み込む場所</div><div class="where">受信フォルダ「inbox」に請求書が 24 件</div>
+         <button type="button" class="link" data-do="folder">フォルダを開く</button></div>
+       <div class="btns">${done ? '<button type="button" class="btn" data-do="all">24 件をもう一度チェック</button>'
+         : '<button type="button" class="btn" data-do="three">まず 3 件で試す</button><button type="button" class="btn primary big" data-do="all">24 件をチェックする</button>'}</div></div>
+       ${done ? '' : '<p class="note">AI の利用枠を使います。ファイルのコピーや書き出しは、結果を見て「実行する」を押すまで行いません。</p>'}`;
+  $('means').hidden = s.phase !== 'before';
+  $('waiting').hidden = !done || s.limit < 24;
+  $('waiting').textContent = DATA.filter(d => d.route === 'review').length + ' 件';
+  $('results').hidden = !done;
+  if (done) $('results').innerHTML = results(list);
+  const scene = done ? (Object.values(s.marks).some(m => m !== 'ok') ? 'fix' : 'done') : s.phase;
+  document.querySelectorAll('#demo button').forEach(b => b.setAttribute('aria-pressed', b.dataset.scene === scene));
+}
+
+function results(list) {
+  const count = r => list.filter(d => d.route === r).length;
+  return `<div class="res-head"><h2>結果</h2><span class="label">${list.length} 件をチェックしました</span></div>
+    <div class="filters" role="group" aria-label="結果で絞り込む">${Object.keys(NAMES).map(r =>
+      `<button type="button" data-filter="${r}" aria-pressed="${s.filter === r}"><span>${NAMES[r]}</span><b class="c-${r}">${count(r)}</b></button>`).join('')}</div>
+    <div class="rows">${list.filter(d => d.route === s.filter).map(row).join('')}</div>
+    ${s.limit < 24 ? `<div class="after"><div><h3>3 件の結果は合っていましたか?</h3><p>よければ、残りも含めて全件をチェックします。</p></div><button type="button" class="btn primary" data-do="all">24 件をチェックする</button></div>`
+      : s.copied ? `<div class="after"><div><h3>仕分けと書き出しが終わりました</h3><p>24 件をコピーし、一覧を 1 つ書き出しました。</p></div><button type="button" class="btn" data-do="folder">フォルダを開く</button></div>`
+      : `<div class="after"><div><h3>続けて行うこと</h3><p>結果ごとのフォルダにコピーし、一覧を書き出します。まだ何も行っていません。</p></div><button type="button" class="btn primary" data-do="after">内容を見て実行</button></div>`}`;
+}
+
+function row(d) {
+  const m = s.marks[d.file], open = s.open === d.file;
+  return `<div class="row"><button type="button" data-open="${d.file}" aria-expanded="${open}">
+      <span class="tag ${d.route}">${NAMES[d.route]}</span>
+      <span><strong>${d.vendor}</strong><span class="why">${d.why}</span></span>
+      <span><span class="yen">${d.yen.toLocaleString('ja-JP')} 円</span>${m ? `<span class="state">${m === 'ok' ? '合っている' : `「${NAMES[m]}」が正しい`}</span>` : ''}</span></button>
+    ${open ? `<div class="detail"><dl><dt>ファイル</dt><dd>${d.file}</dd><dt>理由</dt><dd>${d.why}</dd><dt>何で分かったか</dt><dd>${{ '計算': '計算と登録情報との照合 (AI は使っていません)', 'AI': 'AI が内容を読んで判断', '計算と AI': '計算と登録情報との照合に加え、AI が文面を読んで判断' }[d.by]}</dd></dl>
+      ${s.picking === d.file ? `<div class="pick"><label>理由 (書かなくてもかまいません)<input id="reason"></label><p class="label">正しい結果はどれですか?</p><div class="btns" style="margin-top:6px">${Object.keys(NAMES).filter(r => r !== d.route).map(r => `<button type="button" class="btn" data-right="${r}">${NAMES[r]}</button>`).join('')}<button type="button" class="link" data-do="nopick">やめる</button></div></div>`
+        : `<div class="btns"><span>この結果は</span><button type="button" class="btn" data-do="ok">合っている</button><button type="button" class="btn" data-do="ng">違う</button></div>`}</div>` : ''}</div>`;
+}
+
+function start(limit, at) {
+  clearInterval(timer);
+  s = { ...fresh(), phase: 'running', limit, n: at || 0 };
+  draw();
+  if (at) return; // 「実行中」の場面は止めて見せる
+  timer = setInterval(() => {
+    s.n++;
+    if (s.n >= limit) { clearInterval(timer); s.phase = 'done'; }
+    draw();
+  }, limit === 24 ? 110 : 450);
+}
+
+function openAi(text) {
+  $('ai').hidden = false; $('app').classList.add('with-ai');
+  if (!$('talk').children.length) $('talk').innerHTML = '<p>変えたいことを書いてください。変更する前に、何が変わるかをお見せします。</p>';
+  $('msg').value = text || ''; $('msg').focus();
+}
+function closeAi() { $('ai').hidden = true; $('app').classList.remove('with-ai'); $('talk').innerHTML = ''; }
+function say(text, reply) {
+  $('talk').insertAdjacentHTML('beforeend', `<div class="me">${esc(text)}</div><div>${reply}</div>`);
+  $('talk').scrollTop = $('talk').scrollHeight;
+}
+function wrong(d, to, reason) {
+  s.marks[d.file] = to; s.picking = null; s.open = null;
+  openAi('');
+  say(`${d.vendor}の請求書 (${d.file}) は「${NAMES[d.route]}」ではなく「${NAMES[to]}」が正しいです。${reason ? '理由: ' + reason : ''}`,
+    `<p>分け方をこう変えます。</p><div class="change"><p><span class="label">今</span><br>「${d.why}」のときは「${NAMES[d.route]}」</p><p><span class="label">変更後</span><br>「${d.why}」のときは「${NAMES[to]}」</p>
+     <button type="button" class="btn primary" data-apply="${d.file}">変更して、この 1 件で確かめる</button></div>`);
+  draw();
+}
+function ask(title, body, yes, act) {
+  $('dlgTitle').textContent = title; $('dlgBody').innerHTML = body; $('dlgYes').textContent = yes;
+  $('dlgNo').hidden = !act; $('dlgYes').onclick = () => { $('dlg').close(); if (act) act(); }; $('dlg').showModal();
+}
+
+function scene(name) {
+  clearInterval(timer); closeAi(); s = fresh();
+  if (name === 'running') return start(24, 9);
+  if (name !== 'before') s.phase = 'done';
+  if (name === 'fix') { s.filter = 'review'; wrong(DATA[9], 'hold', '登録番号がない請求書は、確認が取れるまで払わない決まり'); return; }
+  draw();
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const x = b.dataset;
+  if (x.scene) return scene(x.scene);
+  if (x.ai !== undefined) return openAi(x.ai);
+  if (x.filter) { s.filter = x.filter; s.open = s.picking = null; return draw(); }
+  if (x.open) { s.open = s.open === x.open ? null : x.open; s.picking = null; return draw(); }
+  if (x.right) return wrong(DATA.find(d => d.file === s.open), x.right, $('reason').value.trim());
+  if (x.apply) { const d = DATA.find(d => d.file === x.apply); d.route = s.filter = s.marks[d.file]; s.marks[d.file] = 'ok'; b.outerHTML = `<p style="margin-top:10px;color:var(--success)">変更しました。${d.file} は「${NAMES[d.route]}」になりました。</p>`; return draw(); }
+  switch (x.do) {
+    case 'all': return start(24);
+    case 'three': return start(3);
+    case 'stop': clearInterval(timer); s = fresh(); return draw();
+    case 'ok': s.marks[s.open] = 'ok'; s.open = null; return draw();
+    case 'ng': s.picking = s.open; draw(); return $('reason').focus();
+    case 'nopick': s.picking = null; return draw();
+    case 'folder': return ask('フォルダを開きます', '<p style="margin:8px 0 18px">製品では、エクスプローラーでこのフォルダが開きます。</p>', '閉じる');
+    case 'after': return ask('次のことを行います', '<ul>' + Object.keys(NAMES).map(r => `<li>${NAMES[r]}の ${DATA.filter(d => d.route === r).length} 件を output\\${r} にコピー</li>`).join('') + '<li>全件の一覧を output\\invoice-risk-summary.csv に書き出し</li></ul>', '実行する', () => { s.copied = true; draw(); });
+  }
+});
+$('editBtn').onclick = () => ask('編集画面へ移ります', '<p style="margin:8px 0 18px">製品では、今のパイプライン編集画面 (フロー図と各 STEP の設定) が開きます。</p>', '閉じる');
+$('aiClose').onclick = closeAi;
+$('dlgNo').onclick = () => $('dlg').close();
+$('write').onsubmit = e => { e.preventDefault(); const v = $('msg').value.trim(); if (!v) return; $('msg').value = ''; say(v, '<p>製品では、ここで AI が 1 つずつ質問し、変更する内容を見せます。</p>'); };
+scene('before');
+</script>
+</body>
+</html>
