@@ -245,4 +245,36 @@ public sealed class UseTests(BrowserFixture fixture)
         Assert.True(await s.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.workspace').scrollWidth <= document.querySelector('.workspace').clientWidth"));
         await s.AssertNoProblemsAsync();
     }
+
+    /// <summary>The switch sits beside the name, does not move when the side changes, and leaves the name readable.</summary>
+    [UiFact]
+    public async Task TheSideSwitch_StaysBesideTheName()
+    {
+        foreach (var width in new[] { 1700, 375 }) await CheckSideSwitchAsync(width);
+    }
+
+    private async Task CheckSideSwitchAsync(int width)
+    {
+        await using var s = await AppSession.StartAsync(fixture, viewportWidth: width, openOnUseSide: true);
+        await s.OpenAsync("#/use/" + Key);
+        await Expect(s.Page.Locator("#pipeUse")).ToBeVisibleAsync();
+        await AssertBesideNameAsync();
+        var onUse = await s.Page.Locator("#pipeSides").BoundingBoxAsync();
+
+        await s.Page.Locator("[data-pipe-side=edit]").ClickAsync();
+        await Expect(s.Page.Locator("#pipeCanvas")).ToBeVisibleAsync();
+        await AssertBesideNameAsync();
+        var onEdit = await s.Page.Locator("#pipeSides").BoundingBoxAsync();
+        if (width > 1000) Assert.Equal(onUse!.X, onEdit!.X, 0);
+        Assert.True(await s.EvalAsync<bool>("document.querySelector('.workspace').scrollWidth <= document.querySelector('.workspace').clientWidth"));
+        await s.AssertNoProblemsAsync();
+
+        async Task AssertBesideNameAsync()
+        {
+            var name = await s.Page.Locator("#pipelineTitle").BoundingBoxAsync();
+            var sides = await s.Page.Locator("#pipeSides").BoundingBoxAsync();
+            Assert.True(name!.Width > 80, $"The name is only {name.Width}px wide.");
+            Assert.InRange(sides!.X - (name.X + name.Width), 0, 24);
+        }
+    }
 }

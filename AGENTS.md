@@ -34,7 +34,7 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 
 ## パイプラインの「使う」と「編集」
 
-保存済みのパイプラインには 2 つの面があり、画面上部で切り替えます。「使う」 (`#/use/<key>`、`use.js` / `use.css` / `use-i18n.js`) は実行と結果の確認だけの面、「編集」 (`#/pipeline/<key>`) は従来のエディターです。選んだ側はパイプラインごとに `localStorage` の `ds.pipeFace` に残り、初回は「使う」、新しい下書きは「編集」で開きます。
+保存済みのパイプラインには 2 つの面があり、画面上部のパイプライン名のすぐ右 (`#pipeSides`) で切り替えます。「使う」 (`#/use/<key>`、`use.js` / `use.css` / `use-i18n.js`) は実行と結果の確認だけの面、「編集」 (`#/pipeline/<key>`) は従来のエディターです。選んだ側はパイプラインごとに `localStorage` の `ds.pipeFace` に残り、初回は「使う」、新しい下書きは「編集」で開きます。
 
 - 「使う」の実行は画面の Mock / Live に関係なく常に Live。3 件の試行は `trial: true`。どちらも `runFullPipeline` を通す
 - 設定や内部名を出さない。結果の理由は、一致したルート条件から `inputSchema` の `description`、`whenTrue` / `whenFalse`、選択肢・段階の説明を使って文にする

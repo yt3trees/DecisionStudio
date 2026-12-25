@@ -103,6 +103,13 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-changes .is-old p { color: var(--fg-muted); }
 
 @container workspace (max-width: 700px) {
+  /* The name keeps its line with the switch; the settings chips go below instead of squeezing it out. */
+  .pipeline-workspace .page-title-block { flex: 1 1 calc(100% - 48px); }
+  .pipeline-workspace .page-title-row { flex-wrap: wrap; }
+  .pipeline-workspace .page-title-row h1 { max-width: calc(100% - 124px); }
+  .pipeline-workspace .page-meta { flex: 0 0 100%; flex-wrap: wrap; }
+  .pipeline-workspace .page-actions { max-width: 100%; }
+  #pipelineMetaMenu .meta-menu-pop { left: 0; right: auto; }
   .use-line { grid-template-columns: minmax(0, 1fr) auto; }
   .use-who, .use-why { grid-column: 1 / -1; }
   .use-mark { grid-row: 1; grid-column: 2; }
