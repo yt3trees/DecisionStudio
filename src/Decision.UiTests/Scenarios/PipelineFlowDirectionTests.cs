@@ -90,6 +90,7 @@ public sealed class PipelineFlowDirectionTests(BrowserFixture fixture)
 
         var before = await s.EvalAsync<int>("window.kitPipeline.state.pipeline.postActions.length");
         await s.Page.Locator("#pipeCanvas .pc-add").First.ClickAsync();
+        await s.Page.Locator(".pipe-add-menu [data-type=script]").ClickAsync();
         Assert.Equal(before + 1, await s.EvalAsync<int>("window.kitPipeline.state.pipeline.postActions.length"));
     }
 }

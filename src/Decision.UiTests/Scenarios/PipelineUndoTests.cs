@@ -205,13 +205,13 @@ public sealed class PipelineUndoTests(BrowserFixture fixture)
         await AddCompletionActionAsync(s);
         await BlurAsync(s);
 
-        await s.EvalAsync<object?>("(openPipelineAiModal(), null)");
-        await s.Page.ExpectModalOpenAsync("pipelineAiModal");
+        await s.EvalAsync<object?>("(openPipelineEnvModal(), null)");
+        await s.Page.ExpectModalOpenAsync("pipelineEnvModal");
         await BlurAsync(s);
         await s.Page.Keyboard.PressAsync("Control+z");
         Assert.Equal(n0 + 1, await ActionCountAsync(s));
-        await s.EvalAsync<object?>("(closeModal('pipelineAiModal'), null)");
-        await s.Page.ExpectModalClosedAsync("pipelineAiModal");
+        await s.EvalAsync<object?>("(closeModal('pipelineEnvModal'), null)");
+        await s.Page.ExpectModalClosedAsync("pipelineEnvModal");
 
         // Back to the loaded state (clean, so leaving does not ask), with one step left to redo.
         await UndoBtn(s).ClickAsync();

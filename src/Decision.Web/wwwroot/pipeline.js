@@ -3755,7 +3755,12 @@ output_records = rows`
       pState.addMenu = null;
     };
     const onOutside = e => { if (!menu.contains(e.target) && !btn.contains(e.target)) close(); };
-    const onScroll = e => { if (!menu.contains(e.target)) close(); };
+    // The event of a scroll that ended before the click arrives late; only a button that moved away leaves the menu behind.
+    const onScroll = e => {
+      if (menu.contains(e.target)) return;
+      const now = btn.getBoundingClientRect();
+      if (Math.abs(now.top - r.top) > 1 || Math.abs(now.left - r.left) > 1) close();
+    };
     document.addEventListener('pointerdown', onOutside, true);
     document.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', close);

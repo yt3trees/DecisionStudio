@@ -165,8 +165,9 @@ public sealed class PipelineUnsavedWarningTests(BrowserFixture fixture)
         await s.Page.Locator("#newProfileModal button[type=submit]").ClickAsync();
         await s.Page.ExpectModalClosedAsync("newProfileModal");
         await s.WaitForProfileAsync("general/first");
-        // The blank draft behind the empty state picks the new profile up.
-        await s.Page.WaitForFunctionAsync("() => !!window.kitPipeline.state.pipeline.profileKey && !state.dirty");
+        // The blank draft behind the empty state is offered the new profile, but does not choose it by itself.
+        await s.Page.WaitForFunctionAsync("() => !!document.querySelector('#pipeProfileSelect option[value=\"general/first\"]') && !state.dirty");
+        Assert.Equal("", await s.EvalAsync<string>("window.kitPipeline.state.pipeline.profileKey || ''"));
         Assert.False(await s.EvalAsync<bool>("window.decisionPipelineUpdateState().dirty"));
 
         await AssertReloadsSilentlyAsync(s);
