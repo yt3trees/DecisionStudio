@@ -115,6 +115,7 @@
     }
   ],
   "tableConfig": {
+    "pinnedColumns": ["in:funcId", "in:title"],
     "hiddenColumns": [
       "path",
       "sheet",

@@ -141,6 +141,7 @@ output_records = rows`
     runs: [],
     currentRunId: '',
     ownRuns: [],
+    ownRunsLoaded: false,
     sessionRun: null,
     sessionRunIds: new Set(),
     previewResult: null,
@@ -848,13 +849,16 @@ output_records = rows`
     }
     if (key !== pState.currentKey) return;
     pState.ownRuns = runs || [];
+    pState.ownRunsLoaded = true;
     renderPipelineRunsSelects();
+    window.renderUse?.();
   }
 
   /** Another pipeline was opened: nothing of the previous one's runs may stay selected. */
   function resetPipelineRuns() {
     pState.currentRunId = '';
     pState.ownRuns = [];
+    pState.ownRunsLoaded = false;
     pState.sessionRun = null;
     pState.sessionRunIds = new Set();
     renderPipelineRunsSelects();
@@ -1047,6 +1051,19 @@ output_records = rows`
     renderPostActionsEditor();
     renderPipelineFlowDiagram();
     updateStepSummaries();
+  }
+
+  /** Reads these profiles again. The known ones stay in use until the new ones are here, so nothing on screen goes blank. */
+  async function reloadProfiles(keys) {
+    await Promise.all(keys.map(async key => {
+      try {
+        const doc = await api(`/api/profiles/${encodeKeyPath(key)}`);
+        if (doc?.profile) pState.profileCache.set(key, doc.profile);
+      } catch {
+        pState.profileCache.delete(key); // Deleted or unreadable by now.
+      }
+    }));
+    await ensurePipelineProfilesLoaded();
   }
 
   function onPipelineProfileSelectChanged(val) {
@@ -4335,6 +4352,7 @@ output_records = rows`
         pState.connectorsLoading = false;
         pState.connectors = result;
         refreshConnectorViews();
+        window.renderUse?.();
       });
   }
 
@@ -11583,7 +11601,7 @@ output_records = rows`
     issues: collectPipelineIssues,
     pendingSteps: listPendingEntries,
     outputPathsHtml: renderOutputPathsHtml,
-    forgetProfile: key => pState.profileCache.delete(key),
+    reloadProfiles,
     loadProfiles: ensurePipelineProfilesLoaded,
     /** Back to the saved definition. */
     discard() {

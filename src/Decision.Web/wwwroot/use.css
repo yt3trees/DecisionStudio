@@ -44,6 +44,7 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-source:not(.is-editing) .btn { margin-left: auto; }
 .use-source .btn + .btn { margin-left: -4px; }
 .use-card > .home-actions { margin-top: 16px; }
+.use-card > .home-actions.is-waiting { visibility: hidden; }
 .use-card > .home-actions .btn { min-height: 36px; padding-inline: 16px; font-size: 13.5px; }
 /* Files or text for one check. The whole side takes a drop; this is where it says so. */
 .use-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 16px -20px -18px; padding: 10px 20px; border-top: 1px dashed var(--border-strong); border-radius: 0 0 var(--radius-panel) var(--radius-panel); color: var(--fg-muted); font-size: 12.5px; }

@@ -93,6 +93,7 @@
     }
   ],
   "tableConfig": {
+    "pinnedColumns": ["in:reqId", "in:process"],
     "hiddenColumns": [
       "path",
       "sheet",

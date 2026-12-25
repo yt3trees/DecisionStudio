@@ -55,6 +55,55 @@ public sealed class UseTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task OpeningAnotherPipeline_DrawsItsPageOnce()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await s.OpenAsync("#/use/" + Key);
+        await Expect(s.Page.Locator("[data-use=try]")).ToBeVisibleAsync();
+        await s.EvalAsync<bool>("""
+            (() => {
+                window.drawn = [];
+                new MutationObserver(() => drawn.push([...document.querySelectorAll('#pipeUse .home-actions button')].map(b => b.textContent.trim()).join('+')
+                    + '|' + document.querySelectorAll('.use-meanings li').length)).observe(document.getElementById('pipeUse'), { childList: true });
+                return true;
+            })()
+            """);
+        foreach (var key in new[] { "Sample/erp/erp-field-mapping-check", "Sample/excel/excel-connector-sample", "Sample/erp/erp-if-batch-resilience", Key })
+        {
+            await s.EvalAsync<bool>($"(drawn.length = 0, navigateTo('pipeline', '{key}', 'use'), true)");
+            await s.Page.WaitForFunctionAsync("() => drawn.length > 0 && !document.getElementById('pipeUse').inert");
+            await s.Page.WaitForTimeoutAsync(600);
+            var drawn = await s.EvalAsync<string>("drawn.join(' / ')");
+            Assert.True(await s.EvalAsync<int>("drawn.length") == 1, $"{key} was drawn more than once: {drawn}");
+            Assert.DoesNotContain("|0", drawn);
+        }
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task WhileASlowFolderIsCounted_NoOtherStartButtonShows()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await s.OpenAsync("#/use/" + Key);
+        await Expect(s.Page.Locator("[data-use=try]")).ToBeVisibleAsync();
+        var counted = new TaskCompletionSource();
+        await s.Page.RouteAsync("**/api/pipelines/count-input", async route =>
+        {
+            await counted.Task;
+            await route.ContinueAsync();
+        });
+        await s.EvalAsync<bool>("(navigateTo('pipeline', 'Sample/erp/erp-field-mapping-check', 'use'), true)");
+        await Expect(s.Page.Locator(".use-count")).ToHaveTextAsync("ファイルを数えています…"); // The rest of the page does not wait.
+        await Expect(s.Page.Locator(".use-meanings li")).ToHaveCountAsync(3);
+        await Expect(s.Page.Locator("[data-use=run]")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("[data-use=try]")).ToBeHiddenAsync();
+        counted.SetResult();
+        await Expect(s.Page.Locator("[data-use=run]")).ToHaveTextAsync("1 件のファイルをチェックする");
+        await Expect(s.Page.Locator("[data-use=try]")).ToHaveCountAsync(0);
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task TryThree_ThenCheckAll_ShowsResultsWithReasons()
     {
         await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);

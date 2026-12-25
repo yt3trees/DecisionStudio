@@ -2,7 +2,7 @@
    The same open pipeline, run and results as the editor (pipeline.js keeps them); only the face differs.
    Checks started here are always Live, and Mock results are never shown as results. Loaded after chat.js. */
 (() => {
-  const TRIAL = 3, PAGE = 50, ASK_ABOVE = 20, DROP_BYTES = 20 * 1024 * 1024;
+  const TRIAL = 3, PAGE = 50, ASK_ABOVE = 20, DROP_BYTES = 20 * 1024 * 1024, PATIENCE = 300;
   const COLORS = ['danger', 'warn', 'success', 'info', 'purple'];
   const box = document.getElementById('pipeUse');
   const K = () => window.kitPipeline;
@@ -20,6 +20,9 @@
       error: '',
       stopped: null,        // { done, n } after Stop
       count: null,          // { sig, exists, n } of a folder input
+      loaded: false,        // profiles and count are in: before that only half of the page could be drawn
+      overdue: false,       // they take too long, so draw what is there
+      counted: false,       // the count is in, failed, or took too long to wait for
       filter: '',
       open: '',
       limit: PAGE,
@@ -52,9 +55,10 @@
       const memory = remembered();
       side = next || memory[ps().currentKey] || memory['*'] || 'use';
     }
+    const before = use;
     render();
     if (state.view === 'pipeline') syncHash(true);
-    if (isUse()) refresh();
+    if (isUse() && use === before) refresh(); // A pipeline just opened is being read already.
     window.renderChatContext?.();
   }
 
@@ -74,10 +78,20 @@
 
   /* What may have changed elsewhere: the profiles, and the files in the folder. */
   async function refresh() {
-    const key = ps().currentKey;
-    for (const k of profileKeys()) K().forgetProfile(k);
-    await Promise.all([K().loadProfiles(), countFiles(true)]);
-    if (key === ps().currentKey) render();
+    const mine = use;
+    await Promise.all([K().reloadProfiles(profileKeys()), countFiles(true)]);
+    mine.loaded = true;
+    if (mine === use) render();
+  }
+
+  /** Everything the page is made of is here, or has kept us waiting long enough. */
+  const drawable = () => use.overdue || use.loaded && ps().ownRunsLoaded && (ps().pipeline.input?.sourceType !== 'connector' || !!ps().connectors);
+
+  /** Another pipeline was opened: read what its page shows, then draw it once. */
+  function open() {
+    const mine = use = blank(ps().currentKey);
+    setTimeout(() => { if (mine === use && !drawable()) { mine.overdue = true; render(); } }, PATIENCE);
+    refresh();
   }
 
   /* ---------- The definition in plain words ---------- */
@@ -236,9 +250,17 @@
   }
 
   async function countFiles(force = false) {
+    const mine = use;
+    // A slow network folder must not keep the start button away.
+    if (!mine.counted) setTimeout(() => { if (!mine.counted) { mine.counted = true; schedule(); } }, 2000);
+    await count(mine, force);
+    mine.counted = true;
+  }
+
+  async function count(mine, force) {
     const input = ps().pipeline.input || {};
     if ((input.sourceType || 'folder') !== 'folder' || !input.folderPath || ps().inlineFiles?.length) { use.count = null; return; }
-    const sig = JSON.stringify(input), mine = use;
+    const sig = JSON.stringify(input);
     if (!force && mine.count?.sig === sig) return;
     try {
       const res = await api('/api/pipelines/count-input', { method: 'POST', body: JSON.stringify(input) });
@@ -476,6 +498,8 @@
     const loose = looseSteps();
     const trial = isTrial(run) && !newInput();
     const all = n ? t('use.runFiles', { n }) : t('use.run');
+    // Which buttons fit depends on the count and the earlier runs. Until both are in, only their place is kept.
+    const ready = use.drop || (use.counted && ps().ownRunsLoaded);
     let actions;
     if (running()) {
       const total = use.phase === 'judge' ? use.total : 0;
@@ -496,7 +520,7 @@
       const tryBtn = canTry ? btn('try', t('use.tryFew', { n: TRIAL }), `btn ${fresh ? 'btn-primary' : 'btn-default'}`, off) : '';
       const runBtn = changedSince(run) && !newInput() ? '' : btn('run', first ? all : t('use.runAgain'), `btn ${first && !fresh ? 'btn-primary' : 'btn-default'}`, off);
       actions = (trial && !changedSince(run) ? `<div class="use-note"><b>${esc(t('use.trialDone'))}</b><p>${esc(t('use.trialDoneBody'))}</p></div>` : '')
-        + `<div class="home-actions">${fresh ? tryBtn + runBtn : runBtn + tryBtn}</div>`;
+        + `<div class="home-actions${ready ? '' : ' is-waiting'}">${fresh ? tryBtn + runBtn : runBtn + tryBtn}</div>`;
       const notes = [];
       if (first) {
         notes.push(t(usesAi ? 'use.quota' : 'use.quotaNone'));
@@ -509,7 +533,7 @@
     const missing = !nothing ? '' : `<p class="use-warn">${esc(!use.count.exists ? t('use.noFolder')
       : ps().pipeline.input.searchPattern && ps().pipeline.input.searchPattern !== '*' ? t('use.noFilesPattern', { pattern: ps().pipeline.input.searchPattern }) : t('use.noFiles'))}</p>`;
     // A check of a few dropped files must not hide the last one of the usual input.
-    const runs = run || running() ? [] : liveRuns();
+    const runs = run || running() || !ready ? [] : liveRuns();
     const last = runs.find(r => !r.oneOff), once = runs[0]?.oneOff ? runs[0] : null;
     const lastHtml = (r, label) => r ? `<p class="use-hint">${esc(t(label, { at: shortTime(r.timestamp), n: r.totalRecords }))} ${btn('last', t('use.lastOpen'), 'home-link', `data-run="${esc(r.runId)}"`)}</p>` : '';
     return `<section class="use-card">${sourceHtml(src)}${missing}${actions}
@@ -687,6 +711,7 @@
     const on = isUse(), root = document.getElementById('pipelineWorkspace');
     root.classList.toggle('is-use', on);
     document.documentElement.classList.toggle('is-using', on);
+    if (on && box.classList.contains('hidden')) box.innerHTML = html = ''; // Left over from the last visit.
     box.classList.toggle('hidden', !on);
     document.getElementById('pipeSides').classList.toggle('hidden', !saved());
     document.querySelectorAll('[data-pipe-side]').forEach(b => {
@@ -700,9 +725,11 @@
     if (!on) { html = ''; return; }
     if (use.key !== ps().currentKey) {
       use.abort?.abort();
-      use = blank(ps().currentKey);
-      countFiles().then(schedule);
+      open();
     }
+    // Until then the previous page stays, out of reach, instead of a half-filled one.
+    box.inert = !drawable();
+    if (box.inert) return;
     const next = draw();
     if (next === html) return;
     html = next;
@@ -935,8 +962,7 @@
         const res = await api(`/api/profiles/${encodeKeyPath(p.profileKey)}`, { method: 'PUT', body: JSON.stringify(after) });
         state.tree = res.tree;
         if (state.selectedKey === p.profileKey) await selectProfile(p.profileKey, { force: true, keepView: true });
-        K().forgetProfile(p.profileKey);
-        await K().loadProfiles();
+        await K().reloadProfiles([p.profileKey]);
         showToast(t('use.reviewSaved'));
       }
       chat.appliedProposals.add(p.toolId);
@@ -988,7 +1014,7 @@
       next.input.folderPath = path;
       window.chatPipelineBridge.applyProposal(ps().currentKey, next, false);
       if (!wasDirty) await window.saveCurrentPipeline();
-      use.count = null;
+      Object.assign(use, { count: null, counted: false });
       await countFiles();
     }
     render();
