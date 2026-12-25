@@ -56,6 +56,7 @@ internal static class Program
 internal static partial class NativeMethods
 {
     public const int SwRestore = 9;
+    public const int DwmwaCloak = 13;
     public const int DwmwaUseImmersiveDarkMode = 20;
     public const int DwmwaBorderColor = 34;
     public const int DwmwaCaptionColor = 35;
@@ -78,6 +79,12 @@ internal static partial class NativeMethods
 
     [LibraryImport("dwmapi.dll")]
     public static partial int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    public static void SetCloaked(IntPtr hwnd, bool cloaked)
+    {
+        var value = cloaked ? 1 : 0;
+        DwmSetWindowAttribute(hwnd, DwmwaCloak, ref value, sizeof(int));
+    }
 
     public static void ApplyDarkTitleBar(IntPtr hwnd, Color caption, Color text, Color border)
     {

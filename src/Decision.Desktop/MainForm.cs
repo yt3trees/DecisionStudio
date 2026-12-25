@@ -24,7 +24,7 @@ internal sealed partial class MainForm : Form
     private readonly WindowPlacement? _savedState;
     private WebApplication? _webApp;
     private string? _baseUrl;
-    private bool _confirmingClose, _closeConfirmed;
+    private bool _confirmingClose, _closeConfirmed, _firstPaintDone;
 
 
     public MainForm(string[] args)
@@ -64,11 +64,14 @@ internal sealed partial class MainForm : Form
     {
         base.OnHandleCreated(e);
         NativeMethods.ApplyDarkTitleBar(Handle, Theme.Shell, Theme.Text, Theme.Border);
+        // Windows shows a new window as plain white until its first paint, so keep it off screen until OnShown has painted it.
+        if (!_firstPaintDone) NativeMethods.SetCloaked(Handle, true);
     }
 
     protected override async void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        RevealPainted();
         try
         {
             _baseUrl = await StartWebServerAsync();
@@ -174,6 +177,23 @@ internal sealed partial class MainForm : Form
         _webView.Visible = true;
         _statusLabel.Visible = false;
         StartUpdateChecks();
+    }
+
+    // Starting the web server holds the UI thread, so paint now instead of waiting for the message loop.
+    private void RevealPainted()
+    {
+        _firstPaintDone = true;
+        try
+        {
+            // Refresh paints only the control it is called on, not its children.
+            Refresh();
+            _menu.Refresh();
+            _statusLabel.Refresh();
+        }
+        finally
+        {
+            NativeMethods.SetCloaked(Handle, false);
+        }
     }
 
     protected override async void OnFormClosing(FormClosingEventArgs e)
