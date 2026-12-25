@@ -58,7 +58,7 @@ public sealed class ProfileAgentStepsTests(BrowserFixture fixture)
 
         // Without a model (or with the profile's own model) the second answer would be the same.
         await Expect(editor.Locator(".route-card-warning")).ToContainTextAsync(await T(s, "step4.sameModel"));
-        var modelInput = editor.Locator("input[list=modelSuggestions]");
+        var modelInput = editor.Locator("input[data-pick-list=modelSuggestions]");
         await modelInput.FillAsync("jev-latest");
         // The warning follows the model as it is typed, and the field keeps focus.
         await Expect(editor.Locator(".route-card-warning")).ToHaveCountAsync(0);
@@ -66,7 +66,7 @@ public sealed class ProfileAgentStepsTests(BrowserFixture fixture)
         await modelInput.FillAsync("");
         await Expect(editor.Locator(".route-card-warning")).ToContainTextAsync(await T(s, "step4.sameModel"));
         await modelInput.FillAsync("jev-latest");
-        await editor.Locator("input:not([list]):not([type=number])").First.FillAsync("迷ったときだけ再判定");
+        await editor.Locator("input:not([data-pick]):not([type=number])").First.FillAsync("迷ったときだけ再判定");
         var cutoff = editor.Locator("input[type=number]").First;
         await cutoff.FillAsync("0.7");
         await cutoff.PressAsync("Tab");
@@ -84,7 +84,7 @@ public sealed class ProfileAgentStepsTests(BrowserFixture fixture)
         await s.SwitchTabAsync("editor");
         await s.ShowEditorStepAsync(4);
         await Expect(toggle).ToBeCheckedAsync();
-        await Expect(editor.Locator("input[list=modelSuggestions]")).ToHaveValueAsync("jev-latest");
+        await Expect(editor.Locator("input[data-pick-list=modelSuggestions]")).ToHaveValueAsync("jev-latest");
         await Expect(editor.Locator(".route-card-warning")).ToHaveCountAsync(0);
 
         await toggle.UncheckAsync();

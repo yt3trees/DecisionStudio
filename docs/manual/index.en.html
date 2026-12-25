@@ -1251,6 +1251,9 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
 
         <h3>Routing on values of the JSON input (input conditions)</h3>
         <p>In a profile whose <code>contextKind</code> is <code>json</code>, the <code>Input value (JSON)</code> comparison type compares a field of the input directly, without the model. Use it to route reliably on checks computed in preprocessing.</p>
+        <p>Click the <code>Input path</code> field to list the items you can use, with their types, descriptions and examples. Type to filter by name or description, or choose with <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd>. <kbd>Esc</kbd> brings back the path from before. The items come from the <code>inputSchema</code> of STEP 5 and from the JSON inputs of the test cases; the descriptions are the <code>description</code> values in <code>inputSchema</code>. You can still type a path that is not listed.</p>
+        <p>If the operator and value do not suit the type of the chosen item, they change to ones that do (<code>eq true</code> for a true / false item, at least 1 for a list). The value is a choice for true / false items and items with fixed options; for text items it suggests the values found in the test cases.</p>
+        <p>The items and values of a pipeline's branch conditions are picked the same way. They come from the preprocessing test or the latest run; before either, they are taken from the script and the profiles. Fields such as model names, the route filter of an earlier run, and Excel column names also list their candidates when clicked.</p>
         <div class="code-wrap">
           <div class="code-head"><span>Input condition examples</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
           <pre>{ "input": "checks.bankMatchesMaster", "operator": "eq", "stringValue": "false" }

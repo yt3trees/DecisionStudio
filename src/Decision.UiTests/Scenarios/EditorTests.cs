@@ -379,4 +379,121 @@ public sealed class EditorTests(BrowserFixture fixture)
         await Expect(warnings).ToContainTextAsync("checks.nope");
         await s.AssertNoProblemsAsync();
     }
+
+    /// <summary>The path of an input condition is picked from what the input holds, not remembered.</summary>
+    [UiFact]
+    public async Task InputPath_IsPickedFromTheItemsOfTheInput()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await s.SelectProfileAsync("Sample/erp/field-mapping-check-ja");
+        await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(3);
+        var path = s.Page.Locator("#r-card-0 [data-pick=route]").First;
+        var note = s.Page.Locator("#r-card-0 .pick-note").First;
+        var list = s.Page.Locator("#pickList");
+        await Expect(note).ToContainTextAsync("転送先の桁数に収まらず");
+
+        // Everything is listed although the field already has a value.
+        await path.ClickAsync();
+        await Expect(list.Locator("[role=option][aria-selected=true]")).ToContainTextAsync("checks.truncationRisk");
+        await Expect(list.Locator("[role=option]").Filter(new() { HasText = "mapping.transformRule" })).ToContainTextAsync("変換・編集ルールの記述");
+
+        // Escape takes back what was typed to search; a list compares by its length, so "= true" gives way.
+        await path.FillAsync("桁数");
+        await Expect(list.Locator("[role=option]")).ToHaveCountAsync(3);
+        await path.PressAsync("Escape");
+        await Expect(list).ToHaveCountAsync(0);
+        await Expect(path).ToHaveValueAsync("checks.truncationRisk");
+        Assert.Contains("checks.truncationRisk", await LeafAsync(s));
+        await path.FillAsync("必須項目");
+        await Expect(list.Locator("[role=option]")).ToHaveCountAsync(1);
+        await path.PressAsync("Enter");
+        await Expect(list).ToHaveCountAsync(0);
+        await Expect(path).ToHaveValueAsync("checks.missingFields");
+        await Expect(path).ToBeFocusedAsync();
+        Assert.Equal("{\"input\":\"checks.missingFields\",\"operator\":\"gte\",\"value\":1}", await LeafAsync(s));
+
+        // The mouse picks too, and a comparison that suits the item stays as it is.
+        await s.EvalAsync<bool>("(updateRouteCustomCond(0, 'inputValue', '3', 0), true)");
+        await path.ClickAsync();
+        await list.Locator("[role=option]").Filter(new() { HasText = "checks.issues" }).ClickAsync();
+        Assert.Equal("{\"input\":\"checks.issues\",\"operator\":\"gte\",\"value\":3}", await LeafAsync(s));
+
+        // A true / false item leaves nothing to type.
+        await path.FillAsync("requiredMismatch");
+        await path.PressAsync("Enter");
+        var value = s.Page.Locator("#r-card-0 select[data-compare-value]").First;
+        await Expect(value).ToHaveValueAsync("true");
+        await value.SelectOptionAsync("false");
+        Assert.Equal("{\"input\":\"checks.requiredMismatch\",\"operator\":\"eq\",\"stringValue\":\"false\"}", await LeafAsync(s));
+
+        // A text item offers what the test cases have.
+        await path.FillAsync("mapping.sourceRequired");
+        await path.PressAsync("Enter");
+        var text = s.Page.Locator("#r-card-0 input[data-compare-value]").First;
+        await Expect(text).ToBeFocusedAsync();
+        await text.ClickAsync();
+        await list.Locator("[role=option]").Filter(new() { HasText = "必須" }).ClickAsync();
+        Assert.Equal("{\"input\":\"mapping.sourceRequired\",\"operator\":\"eq\",\"stringValue\":\"必須\"}", await LeafAsync(s));
+
+        await path.FillAsync("checks.truncatonRisk");
+        await Expect(note).ToContainTextAsync(await s.EvalAsync<string>("t('routes.pathUnknown')"));
+        await path.FillAsync("checks");
+        await Expect(note).ToContainTextAsync(await s.EvalAsync<string>("t('routes.pathIsGroup')"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    /// <summary>Without a schema the test cases tell what the input holds; without either the list says what to do.</summary>
+    [UiFact]
+    public async Task InputPath_WithoutASchema_UsesTheTestCases()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await s.SelectProfileAsync("Sample/erp/field-mapping-check-ja");
+        await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(3);
+        await s.EvalAsync<bool>("(delete state.doc.profile.inputSchema, renderRoutesEditor(), true)");
+        var path = s.Page.Locator("#r-card-0 [data-pick=route]").First;
+        var list = s.Page.Locator("#pickList");
+        await path.ClickAsync();
+        await Expect(list.Locator("[role=option]").Filter(new() { HasText = "checks.requiredMismatch" })).ToBeVisibleAsync();
+        await path.PressAsync("Escape");
+
+        await s.EvalAsync<bool>("(state.doc.testSuite.cases = [], document.getElementById('playContextText').value = '', true)");
+        await path.ClickAsync();
+        await list.Locator("button").ClickAsync();
+        await Expect(s.Page.Locator("#inputContractEditor")).ToBeVisibleAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    /// <summary>The browser's own suggestions hide every other model once one is filled in.</summary>
+    [UiFact]
+    public async Task Model_ListsTheOthersToo_WhenOneIsFilledIn()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await s.SelectProfileAsync(Key);
+        await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(1);
+        await s.EvalAsync<bool>("(document.getElementById('modelSuggestions').innerHTML = '<option value=\"model-a\">A</option><option value=\"model-b\">B</option>', true)");
+        var model = s.Page.Locator("#editModel");
+        await model.FillAsync("model-a");
+        await model.PressAsync("Escape");
+        await model.ClickAsync();
+        await Expect(s.Page.Locator("#pickList [role=option]")).ToHaveCountAsync(2);
+        await model.PressAsync("ArrowDown");
+        await model.PressAsync("Enter");
+        await Expect(model).ToHaveValueAsync("model-b");
+        Assert.Equal("model-b", await s.EvalAsync<string>("state.doc.profile.model"));
+
+        // A model that is not listed is taken as typed.
+        await model.FillAsync("model-c");
+        await Expect(s.Page.Locator("#pickList")).ToHaveCountAsync(0);
+        Assert.Equal("model-c", await s.EvalAsync<string>("state.doc.profile.model"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    private static Task<string> LeafAsync(AppSession s) =>
+        s.EvalAsync<string>("(c => JSON.stringify({ input: c.input, operator: c.operator, stringValue: c.stringValue, value: c.value }))(state.doc.profile.routes[0].condition.any[0])");
 }

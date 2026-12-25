@@ -184,6 +184,92 @@ public sealed class PipelineEditorRegressionTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task BranchCondition_IsPickedFromTheItemsOfTheRecords()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, BranchKey);
+        await SelectNodeAsync(s, "branch", "b1");
+        var row = s.Page.Locator("#pipeInspector .pipe-cond-row").First;
+        var path = row.Locator("[data-pick=branch]");
+        var list = s.Page.Locator("#pickList");
+
+        // Before a test, what the definitions say; the list tells how to get the real ones.
+        await path.ClickAsync();
+        await Expect(list).ToContainTextAsync("ticketType");
+        await Expect(list).ToContainTextAsync(await s.EvalAsync<string>("t('pipe.branchFieldsGuessed')"));
+        await path.PressAsync("Escape");
+        Assert.False(await PipelineDirtyAsync(s), "looking at the list must not change the pipeline");
+
+        await s.Page.Locator("#pipeDrawer [data-subtab=preview]").ClickAsync();
+        await s.Page.Locator("#pipeSubPanel-preview button[onclick^='runPipelinePreprocessOnly']").ClickAsync();
+        await s.Page.WaitForFunctionAsync(
+            "() => !document.getElementById('scriptConfirmModal').classList.contains('hidden') || window.kitPipeline.state.previewResult");
+        if (await s.Page.Locator("#scriptConfirmModal").IsVisibleAsync())
+        {
+            await s.Page.Locator("#scriptConfirmModal .btn-primary").ClickAsync();
+        }
+
+        await s.Page.WaitForFunctionAsync("() => window.kitPipeline.state.previewResult", null, new() { Timeout = 60_000 });
+        await SelectNodeAsync(s, "branch", "b1");
+
+        // "claim" belongs to the input that a branch writes after it was chosen.
+        await path.ClickAsync();
+        await Expect(list).ToContainTextAsync("checks.overLimit");
+        await Expect(list).Not.ToContainTextAsync("claim.");
+        await path.PressAsync("Escape");
+
+        // The value of a text item is one the records have.
+        await Expect(path).ToHaveValueAsync("ticketType");
+        await row.Locator("[data-compare-value]").ClickAsync();
+        await Expect(list.Locator("[role=option]")).ToHaveTextAsync(["expense", "bug", "inquiry"]);
+        await list.Locator("[role=option]").Nth(1).ClickAsync();
+        Assert.Contains("\"stringValue\":\"bug\"", await FirstTermAsync(s));
+
+        await path.FillAsync("overLimit");
+        await path.PressAsync("Enter");
+        await Expect(row.Locator("select[data-compare-value]")).ToHaveValueAsync("true");
+        Assert.Equal("{\"input\":\"checks.overLimit\",\"operator\":\"eq\",\"stringValue\":\"true\"}", await FirstTermAsync(s));
+        await path.FillAsync("checks.overLimt");
+        await Expect(row.Locator(".pick-note")).ToContainTextAsync(await s.EvalAsync<string>("t('pipe.branchFieldUnseen')"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    private static Task<string> FirstTermAsync(AppSession s) =>
+        s.EvalAsync<string>("(c => JSON.stringify({ input: c.input, operator: c.operator, stringValue: c.stringValue, value: c.value }))(window.kitPipeline.state.pipeline.branches[1].condition.all[0])");
+
+    [UiFact]
+    public async Task PreviousRun_ListsTheRoutesItsRecordsWentTo()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.Page.RouteAsync("**/api/pipeline-runs/run-1", route => route.FulfillAsync(new()
+        {
+            Status = 200,
+            ContentType = "application/json",
+            Body = """{"runId":"run-1","records":[{"execution":{"route":"review","routeLabel":"要確認"}},{"execution":{"route":"approve","routeLabel":"承認"}},{"execution":{"route":"review","routeLabel":"要確認"}},{}]}"""
+        }));
+        EditPipelineFile(s, BranchKey, p =>
+        {
+            p["input"]!["sourceType"] = "previous-run";
+            p["input"]!["previousRunId"] = "run-1";
+        });
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, BranchKey);
+        await SelectNodeAsync(s, "step", "input");
+        var filter = s.Page.Locator("#pipePrevRouteFilter");
+        await filter.ClickAsync();
+        var options = s.Page.Locator("#pickList [role=option]");
+        await Expect(options).ToHaveCountAsync(2);
+        await Expect(options.First).ToContainTextAsync("要確認");
+        await options.First.ClickAsync();
+        await Expect(filter).ToHaveValueAsync("review");
+        Assert.Equal("review", await s.EvalAsync<string>("window.kitPipeline.state.pipeline.input.previousRouteFilter"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task PreviousRunId_IsNeverChangedByLoading()
     {
         await using var s = await AppSession.StartAsync(fixture);

@@ -4564,7 +4564,7 @@ function routeInputLeafEditorHtml(i, subArg, cond) {
         <div class="form-grid-4">
           <label class="field">
             <span>${esc(t('routes.inputPath'))}</span>
-            <input class="input-sm mono" value="${esc(cond.input || '')}" placeholder="checks.totalMatches" oninput="updateRouteCustomCond(${i}, 'input', this.value, ${subArg})" />
+            <input class="input-sm mono" data-pick="route" data-route="${i}" data-sub="${subArg}" ${PICK_ATTRS} value="${esc(cond.input || '')}" title="${esc(cond.input || '')}" placeholder="${esc(t('routes.pathPh'))}" oninput="updateRouteCustomCond(${i}, 'input', this.value, ${subArg})" />
           </label>
           <label class="field">
             <span>${esc(t('routes.compareType'))}</span>
@@ -4582,8 +4582,9 @@ function routeInputLeafEditorHtml(i, subArg, cond) {
           </label>
           <label class="field">
             <span>${esc(t('routes.value'))}</span>
-            <input class="input-sm mono" value="${esc(cond.stringValue ?? cond.value ?? '')}" title="${esc(t('routes.inputValueHint'))}" oninput="updateRouteCustomCond(${i}, 'inputValue', this.value, ${subArg})" />
+            <span class="pick-value" data-pick-value="${i}:${subArg}">${routeInputValueHtml(i, subArg, cond)}</span>
           </label>
+          <div class="pick-note" data-pick-note="${i}:${subArg}">${routeInputNoteHtml(cond.input)}</div>
         </div>`;
 }
 
@@ -4627,6 +4628,7 @@ function routeCompoundEditorHtml(i, cond, qs) {
 }
 
 function renderRoutesEditor() {
+  closePickList();
   const container = document.getElementById('routesEditorList');
   const routes = state.doc?.profile?.routes || [];
   const qs = state.doc?.profile?.questions || [];
@@ -4843,7 +4845,7 @@ function renderEscalationEditor() {
     <div class="form-grid-2">
       <label class="field">
         <span>${esc(t('step4.model'))} <span class="field-key">escalation.model</span></span>
-        <input class="input mono" list="modelSuggestions" value="${esc(e.model || '')}" placeholder="${esc(t('step4.modelPh'))}" oninput="updateEscalation('model', this.value)" />
+        <input class="input mono" data-pick="list" data-pick-list="modelSuggestions" ${PICK_ATTRS} value="${esc(e.model || '')}" placeholder="${esc(t('step4.modelPh'))}" oninput="updateEscalation('model', this.value)" />
       </label>
       <label class="field">
         <span>${esc(t('routes.desc'))}</span>
@@ -5191,7 +5193,9 @@ function updateRouteCustomValueType(idx, valType, sub = null) {
   clearThresholdFlags(cond);
   if (valType === 'input') {
     for (const k of ['question', 'field', 'value']) delete cond[k];
-    Object.assign(cond, { input: cond.input || 'checks.', operator: 'eq', stringValue: 'true' });
+    const item = cond.input ? null : defaultInputItem();
+    Object.assign(cond, { input: cond.input || item?.path || 'checks.', operator: 'eq', stringValue: 'true' });
+    if (item) fitInputComparison(cond, item);
     refreshRouteConditionViews();
     return;
   }
@@ -5241,7 +5245,11 @@ function updateRouteCustomCond(idx, field, val, sub = null) {
   markDirty(true);
   document.querySelector(`#r-card-${idx} .route-cond-preview`).textContent = describeRouteCondition(state.doc.profile.routes[idx]);
   if (field === 'stringValue' || field === 'input') renderRouteWarnings();
-  if (field === 'input') renderInputContractWarnings();
+  if (field === 'input') {
+    renderInputContractWarnings();
+    document.querySelector(`#r-card-${idx} [data-pick-note="${idx}:${sub}"]`).innerHTML = routeInputNoteHtml(cond.input);
+    document.querySelector(`#r-card-${idx} [data-pick-value="${idx}:${sub}"]`).innerHTML = routeInputValueHtml(idx, sub, cond);
+  }
   renderProfileHeader();
   renderFlowDiagram();
 }

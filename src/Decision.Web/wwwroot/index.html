@@ -467,7 +467,7 @@
                 </label>
                 <label class="field">
                   <span><span data-i18n="field.model">Model (blank = default model)</span> <span class="field-key">model</span></span>
-                  <input id="editModel" class="input mono" list="modelSuggestions" placeholder="default (optional)" data-i18n-placeholder="field.modelPh" oninput="syncProfileMetaFromEditor()" />
+                  <input id="editModel" class="input mono" data-pick="list" data-pick-list="modelSuggestions" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="default (optional)" data-i18n-placeholder="field.modelPh" oninput="syncProfileMetaFromEditor()" />
                   <datalist id="modelSuggestions"></datalist>
                 </label>
                 <div class="field">
@@ -902,7 +902,7 @@
                     </label>
                     <label class="field">
                       <span data-i18n="pipe.prevRouteFilter">Filter by route (blank = all)</span>
-                      <input id="pipePrevRouteFilter" class="input mono" placeholder="e.g. review" oninput="syncPipelineFromForm()" />
+                      <input id="pipePrevRouteFilter" class="input mono" data-pick="prevRoutes" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="review" oninput="syncPipelineFromForm()" />
                     </label>
                   </div>
                 </div>
@@ -995,7 +995,7 @@
                         <option value="claude">Claude Code</option>
                         <option value="copilot">GitHub Copilot</option>
                       </select>
-                      <input id="pipePreLlmModel" class="input-sm mono" style="width:140px;" placeholder="haiku / sonnet" data-i18n-placeholder="pipe.preLlmModelPh" oninput="syncPipelineFromForm()" />
+                      <input id="pipePreLlmModel" class="input-sm mono" style="width:140px;" data-pick="aiModels" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="haiku / sonnet" data-i18n-placeholder="pipe.preLlmModelPh" oninput="syncPipelineFromForm()" />
                       <label class="pipe-inline-field">
                         <span class="muted small" data-i18n="pipe.preLlmConcurrency">Concurrency</span>
                         <input id="pipePreLlmConcurrency" class="input-sm mono" type="number" min="1" max="8" value="2" style="width:56px;" oninput="syncPipelineFromForm()" />
@@ -1100,7 +1100,6 @@
                   <div id="pipeProfileSummary" class="pipe-profile-preview muted small">-</div>
                 </div>
                 <div id="pipeBranchesBox" class="pipe-branches-box hidden"></div>
-                <datalist id="pipeBranchFieldSuggestions"></datalist>
                 <label class="field pipe-concurrency-field">
                   <span data-i18n="pipe.concurrency">Records judged at once</span>
                   <input id="pipeConcurrency" type="number" min="1" max="64" step="1" value="4" class="input mono" oninput="syncPipelineFromForm()" />
@@ -1668,7 +1667,7 @@
                 </span>
                 <span class="field">
                   <span data-i18n="provider.jevModel">Default Jev model</span>
-                  <input id="providerJevModel" class="input mono" list="providerJevModelList" autocomplete="off" spellcheck="false" placeholder="jev-latest" />
+                  <input id="providerJevModel" class="input mono" data-pick="list" data-pick-list="providerJevModelList" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="jev-latest" />
                   <datalist id="providerJevModelList">
                     <option value="jev-latest"></option>
                     <option value="jev-preview"></option>
@@ -2189,6 +2188,7 @@
   <script src="/home-i18n.js?v=3"></script>
   <script src="/use-i18n.js?v=1"></script>
   <script>applyI18n();</script>
+  <script src="/pick-list.js?v=1"></script>
   <script src="/app.js?v=boot1"></script>
   <script src="/code-format.js?v=fmt2"></script>
   <script src="/connector-form.js?v=1"></script>

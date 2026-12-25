@@ -353,7 +353,7 @@
       api('/api/connectors/excel/files').then(r => { files = r.files || []; refresh(); }).catch(() => {});
     }
     let html = `<div class="field"><span title="path">${esc(t('cf.book'))} <span class="pipe-connector-required">*</span></span>
-      <div class="cf-row"><input class="input input-sm" list="${listId}" data-cf-book data-cf-key="path" value="${esc(path)}" placeholder="${esc(t('cf.bookPh'))}" aria-label="${esc(t('cf.book'))}" />
+      <div class="cf-row"><input class="input input-sm" data-pick="list" data-pick-list="${listId}" ${PICK_ATTRS} data-cf-book data-cf-key="path" value="${esc(path)}" placeholder="${esc(t('cf.bookPh'))}" aria-label="${esc(t('cf.book'))}" />
       ${isDesktop ? `<button type="button" class="btn btn-default btn-sm" data-cf-act="browse">${esc(t('cf.browse'))}</button>` : ''}
       ${path ? `<button type="button" class="icon-btn" data-cf-act="reload" title="${esc(t('cf.reload'))}" aria-label="${esc(t('cf.reload'))}">↻</button>` : ''}</div>
       <datalist id="${listId}">${files.map(f => `<option value="${esc(f)}"></option>`).join('')}</datalist>
@@ -393,7 +393,7 @@
     const has = n => headers.some(h => low(h) === low(n));
     const list = `cf-cols-${path.replace(/\W/g, '_')}`;
     const map = `<datalist id="${list}">${headers.map(h => `<option value="${esc(h)}"></option>`).join('')}</datalist><div class="cf-map">${rows.map((r, i) =>
-      `<div class="cf-map-row"><div class="cf-map-name"><input class="input input-sm" list="${list}" data-cf-col="${i}" data-cf-key="c${i}.name" value="${esc(r.name)}" placeholder="${esc(t('cf.colPh'))}" aria-label="${esc(t('cf.colPh'))}" />
+      `<div class="cf-map-row"><div class="cf-map-name"><input class="input input-sm" data-pick="list" data-pick-list="${list}" ${PICK_ATTRS} data-cf-col="${i}" data-cf-key="c${i}.name" value="${esc(r.name)}" placeholder="${esc(t('cf.colPh'))}" aria-label="${esc(t('cf.colPh'))}" />
         ${r.name && b?.sheets ? `<small class="cf-tag" ${has(r.name) ? 'data-tone="warn"' : ''}>${esc(t(has(r.name) ? 'cf.colReplace' : 'cf.colNew'))}</small>` : ''}</div>
         <span class="cf-arrow" aria-hidden="true">←</span><div class="cf-map-value">${valueHtml(cfg, r.tpl, 'c' + i, groups, t('cf.valueFor', { name: r.name || i + 1 }))}</div>
         <button type="button" class="icon-btn" data-cf-remove="${i}" aria-label="${esc(t('cf.colRemove', { name: r.name || i + 1 }))}">✕</button></div>`).join('')}</div>

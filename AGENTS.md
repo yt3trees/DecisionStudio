@@ -200,6 +200,8 @@ GUI のルート編集では、分岐条件の種類で「複合条件 (AND / OR
 ```
 
 - 入力条件 (`input`) が参照するパスはすべて `inputSchema` で宣言し、`description` を書く。`save_decision_profile` は未宣言のパスや、スキーマに合わないテストケース入力を警告する
+- STEP 3 の「入力のパス」は、`inputSchema` とテストケースの JSON 入力から集めた項目を一覧で選ばせる。`description` はそこにそのまま出る
+- 候補を出す入力欄は `pick-list.js` にまとめ、`<input data-pick="<候補の出どころ>">` と書く (`pickSources` に足す)。`<datalist>` を `list` 属性で直接つなぐと、値が入った後にほかの候補が見えなくなるので使わず、`data-pick="list"` と `data-pick-list="<datalist の id>"` にする。パイプラインの分岐条件の候補は `pipeline.js` の `branchInputOptions`
 - 判定時、種類の指定がない入力はプロファイルの `contextKind` で読む。JSON プロファイルに text として JSON オブジェクトや配列が来たときは JSON として読む
 - スキーマと合わない入力は判定を止めず、結果の `inputWarnings` に返す。結果の `contextKind` は実際の読み方。エージェントは `inputWarnings` があれば入力を直して再実行してから、ルートに従って動く
 

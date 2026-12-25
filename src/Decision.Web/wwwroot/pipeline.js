@@ -2307,7 +2307,6 @@ output_records = rows`
 
     const cols = (pre.columns || []).filter(c => c.toLowerCase() !== 'content' || pre.columns.length === 1).slice(0, 8);
     const showBranchCol = isBranchedPipeline() || records.some(r => r.branchId);
-    updateBranchFieldSuggestions(pre.columns || []);
 
     thead.innerHTML = `<tr>
       <th style="width:46px;">#</th>
@@ -4677,9 +4676,47 @@ output_records = rows`
       .then(list => {
         aiModelCache[e] = Array.isArray(list) ? list : [];
         renderPostActionsEditor();
+        refreshPickList('pipePreLlmModel');
       });
     return [];
   }
+
+  pickSources.aiModels = {
+    items: () => {
+      const engine = document.getElementById('pipePreLlmEngine').value;
+      const models = aiModelsFor(engine);
+      return {
+        items: models.filter(m => m.id && m.id !== 'auto').map(m => ({ path: m.id, group: '', description: m.name !== m.id ? m.name : '' })),
+        loading: aiModelCache[engine] === 'loading', empty: esc(t('pipe.modelsNone'))
+      };
+    }
+  };
+
+  /** The routes the records of the chosen earlier run went to. */
+  const prevRouteCache = {};
+  pickSources.prevRoutes = {
+    items: () => {
+      const id = pState.pipeline.input?.previousRunId || '';
+      if (id && !prevRouteCache[id]) {
+        prevRouteCache[id] = 'loading';
+        fetch(`/api/pipeline-runs/${encodeURIComponent(id)}`).then(r => (r.ok ? r.json() : null)).catch(() => null).then(run => {
+          const routes = new Map();
+          for (const { execution: ex } of run?.records || []) {
+            if (!ex?.route) continue;
+            const x = routes.get(ex.route) || { path: ex.route, group: '', description: ex.routeLabel !== ex.route ? ex.routeLabel || '' : '', n: 0 };
+            x.typeText = t('pipe.recordsCountUnit', { n: ++x.n });
+            routes.set(ex.route, x);
+          }
+          if (run) prevRouteCache[id] = [...routes.values()];
+          else delete prevRouteCache[id];
+          if (run) refreshPickList('pipePrevRouteFilter');
+          else if (pickOpen?.input.id === 'pipePrevRouteFilter') closePickList();
+        });
+      }
+      const routes = prevRouteCache[id];
+      return { items: Array.isArray(routes) ? routes : [], loading: routes === 'loading', empty: esc(t(id ? 'pipe.prevRoutesNone' : 'pipe.prevRoutesPickRun')) };
+    }
+  };
 
   function aiModelSelectHtml(group, c, p) {
     const models = aiModelsFor(c.engine).filter(m => m.id && m.id !== 'auto');
@@ -5021,7 +5058,7 @@ output_records = rows`
       <div class="field">
         <span title="agent.workDirectory">${esc(t('pipe.agentWorkDir'))}</span>
         <div class="pipe-ai-folder-row">
-          <input class="input input-sm mono" list="pipeAgentFolderList" data-agent-work-folder value="${esc(value)}" placeholder="samples/ai-steps/workspace" oninput="onAgentWorkFolderInput('${p}', this)" />
+          <input class="input input-sm mono" data-pick="list" data-pick-list="pipeAgentFolderList" ${PICK_ATTRS} data-agent-work-folder value="${esc(value)}" placeholder="samples/ai-steps/workspace" oninput="onAgentWorkFolderInput('${p}', this)" />
           ${canPick ? `<button class="pipe-icon-btn" type="button" onclick="pickAgentWorkFolder('${p}')" title="${esc(t('pipe.agentPickFolder'))}" aria-label="${esc(t('pipe.agentPickFolder'))}">
             <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V4.5a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1V15.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"></path></svg>
           </button>` : ''}
@@ -6073,21 +6110,73 @@ output_records = rows`
     return NUMERIC_BRANCH_OPS.has(String(op || '').toLowerCase());
   }
 
-  function updateBranchFieldSuggestions(cols = []) {
-    const dl = document.getElementById('pipeBranchFieldSuggestions');
-    if (!dl) return;
-    const set = new Set(cols || []);
-    const preCols = pState.previewResult?.columns || pState.runResult?.columns || [];
-    for (const c of preCols) set.add(c);
-    try {
-      const inferred = typeof inferUpstreamRecordFields === 'function' ? inferUpstreamRecordFields() : null;
-      for (const f of inferred?.fields || []) set.add(f);
-    } catch { /* ignore */ }
-    set.add('_source');
-    set.add('_recordId');
-    set.add('_index');
-    dl.innerHTML = Array.from(set).map(c => `<option value="${esc(c)}"></option>`).join('');
+  /**
+   * What a branch condition can read: the fields of a record, then its JSON input.
+   * After a preprocessing test or a run these are the real ones; before that, what the definitions say.
+   */
+  function branchInputOptions() {
+    const p = pState.pipeline;
+    const run = pState.previewResult || pState.runResult;
+    const records = (run?.records || []).slice(0, 50);
+    const later = new Set(run === pState.runResult ? aiProducedFields() : []); // written after the branches
+    const samples = records.map(r => Object.fromEntries(Object.entries(r.fields || {}).filter(([k]) => !later.has(k))));
+    // An input that a branch wrote with its own template did not exist when the branches were decided.
+    const rewritten = new Set((p.branches || []).filter(b => b.contextTemplate || b.contextKind).map(b => b.id));
+    for (const r of records) {
+      if (r.contextKind !== 'json' || rewritten.has(r.branchId)) continue;
+      try { samples.push(JSON.parse(r.contextText)); } catch { /* cut short */ }
+    }
+    const llm = p.preprocess?.llm;
+    const schemas = [llm?.enabled && llm.outputSchema, ...(p.branches || []).map(b =>  getProfileByKey(b.profileKey)?.inputSchema)];
+    const options = collectInputItems({ schemas, samples, dotted: true });
+    if (records.length) {
+      options.items = options.items.filter(x => x.seen);
+    } else {
+      const known = new Set(options.items.flatMap(x => x.path.split('.')));
+      for (const f of inferUpstreamRecordFields().fields) {
+        if (!known.has(f) && !aiProducedFields().includes(f)) options.items.push({ path: f, group: '', types: [], values: [], description: '' });
+      }
+      options.items.sort((a, b) => !!a.group - !!b.group);
+      options.foot = t('pipe.branchFieldsGuessed');
+      options.guess = true;
+    }
+    for (const [path, type] of [['_source', 'string'], ['_recordId', 'string'], ['_index', 'number']]) {
+      if (!findInputItem(options, path)) options.items.push({ path, group: '', types: [type], values: [], description: t(`pipe.branchField.${path}`) });
+    }
+    return options;
   }
+
+  const branchLeafAt = (idx, itemIdx) => {
+    const cond = pState.pipeline.branches[idx].condition;
+    const mode = branchCondModeOf(cond);
+    return mode === 'single' ? cond : cond[mode][itemIdx];
+  };
+
+  pickSources.branch = {
+    items: () => branchInputOptions(),
+    pick(input, item) {
+      const { branch, term } = input.dataset;
+      const scope = input.closest('#pipeInspector') ? '#pipeInspector ' : '';
+      updatePipelineBranchCondLeaf(Number(branch), Number(term), 'input', item.path);
+      const leaf = branchLeafAt(Number(branch), Number(term));
+      fitInputComparison(leaf, item);
+      renderStep3DecisionUi();
+      renderPostActionsEditor();
+      renderPipelineCanvas();
+      updatePipelineDirtyUi();
+      focusAfterPick(document.querySelector(`${scope}[data-pick="branch"][data-branch="${branch}"][data-term="${term}"]`), '.pipe-cond-row', leaf);
+    }
+  };
+
+  function branchValueHtml(branchIdx, itemIdx, leaf, options) {
+    const op = branchLeafOperator(leaf);
+    const handler = `updatePipelineBranchCondLeaf(${branchIdx}, ${itemIdx}, 'rawValue', this.value)`;
+    const value = String((isNumericBranchOp(op) ? leaf?.value : leaf?.stringValue ?? leaf?.value) ?? '');
+    if (isNumericBranchOp(op)) return `<input class="input input-sm mono" data-compare-value type="number" step="any" value="${esc(value)}" placeholder="0" oninput="${handler}" />`;
+    return inputValueHtml(findInputItem(options, leaf?.input), value, 'input input-sm mono', handler, ['eq', 'neq'].includes(op));
+  }
+
+  const branchNoteHtml = (leaf, options) => inputNoteHtml(options, leaf?.input, options.guess ? '' : t('pipe.branchFieldUnseen'));
 
   function formatLeafConditionSummary(c) {
     if (!c) return t('pipe.branchCondEmpty');
@@ -6358,6 +6447,12 @@ output_records = rows`
 
     if (field === 'input') {
       leaf.input = val;
+      const options = branchInputOptions();
+      document.querySelectorAll(`[data-pick="branch"][data-branch="${idx}"][data-term="${itemIdx}"]`).forEach(el => {
+        const row = el.closest('.pipe-cond-row');
+        row.querySelector('.pick-value').innerHTML = branchValueHtml(idx, itemIdx, leaf, options);
+        row.querySelector('.pick-note').innerHTML = branchNoteHtml(leaf, options);
+      });
     } else if (field === 'operator') {
       const prevVal = leaf.stringValue != null ? leaf.stringValue : (leaf.value != null ? String(leaf.value) : '');
       leaf.operator = val;
@@ -6448,7 +6543,6 @@ output_records = rows`
       box.innerHTML = '';
       return;
     }
-    updateBranchFieldSuggestions();
     const branches = pState.pipeline.branches || [];
     const selectedBranchPath = pState.sel?.kind === 'branch'
       ? pState.sel.path
@@ -6502,10 +6596,7 @@ output_records = rows`
       </div>`;
     }
     const op = branchLeafOperator(leaf);
-    const isNum = isNumericBranchOp(op);
-    const val = isNum
-      ? (leaf?.value != null ? String(leaf.value) : '')
-      : (leaf?.stringValue != null ? leaf.stringValue : (leaf?.value != null ? String(leaf.value) : ''));
+    const options = branchInputOptions();
     const ops = [
       ['eq', t('pipe.opEq')],
       ['neq', t('pipe.opNeq')],
@@ -6518,12 +6609,13 @@ output_records = rows`
     ];
     return `
       <div class="pipe-cond-row">
-        <input class="input input-sm mono" list="pipeBranchFieldSuggestions" value="${esc(leaf?.input || '')}" placeholder="category / checks.totalMatches" oninput="updatePipelineBranchCondLeaf(${branchIdx}, ${itemIdx}, 'input', this.value)" />
+        <input class="input input-sm mono" data-pick="branch" data-branch="${branchIdx}" data-term="${itemIdx}" ${PICK_ATTRS} aria-label="${esc(t('pipe.branchCondField'))}" value="${esc(leaf?.input || '')}" title="${esc(leaf?.input || '')}" placeholder="${esc(t('routes.pathPh'))}" oninput="updatePipelineBranchCondLeaf(${branchIdx}, ${itemIdx}, 'input', this.value)" />
         <select class="input input-sm" onchange="updatePipelineBranchCondLeaf(${branchIdx}, ${itemIdx}, 'operator', this.value)">
           ${ops.map(([k, lbl]) => `<option value="${k}" ${op === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
         </select>
-        <input class="input input-sm mono" type="${isNum ? 'number' : 'text'}" step="any" value="${esc(val)}" placeholder="${isNum ? '0' : 'value'}" oninput="updatePipelineBranchCondLeaf(${branchIdx}, ${itemIdx}, 'rawValue', this.value)" />
+        <span class="pick-value">${branchValueHtml(branchIdx, itemIdx, leaf, options)}</span>
         ${removable ? `<button type="button" class="icon-btn" onclick="removePipelineBranchCondItem(${branchIdx}, ${itemIdx})" aria-label="Remove">✕</button>` : '<span></span>'}
+        <div class="pick-note">${branchNoteHtml(leaf, options)}</div>
       </div>`;
   }
 
@@ -6685,7 +6777,7 @@ output_records = rows`
               </label>
               <label class="field">
                 <span>${esc(t('pipe.branchOverrideTpl'))}</span>
-                <textarea class="input input-sm mono" rows="3" placeholder="{{_json}} / {{body}}" oninput="updatePipelineBranchField(${idx}, 'contextTemplate', this.value)">${esc(b.contextTemplate || '')}</textarea>
+                <textarea class="input input-sm mono" rows="3" data-tpl-field="" placeholder="{{_json}} / {{body}}" oninput="updatePipelineBranchField(${idx}, 'contextTemplate', this.value)">${esc(b.contextTemplate || '')}</textarea>
               </label>
             </details>
           `}
@@ -8001,7 +8093,7 @@ output_records = rows`
 
   function tplTargetOf(el) {
     if (!el) return null;
-    if (el.id === 'pipeContextTemplate' || el.dataset?.tplField || el.dataset?.aiTplPath) return el;
+    if (el.id === 'pipeContextTemplate' || el.dataset?.tplField !== undefined || el.dataset?.aiTplPath) return el;
     if (el.id === 'pipeCodeEditorTextarea' && (el.dataset?.modalEditorKind === 'template' || el.dataset?.modalEditorKind === 'post-template')) return el;
     return null;
   }

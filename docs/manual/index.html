@@ -1252,6 +1252,9 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
 
         <h3>入力 JSON の値で分岐する (入力値条件)</h3>
         <p><code>contextKind</code> が <code>json</code> のプロファイルでは、比較タイプ「入力値 (JSON)」で入力の項目を AI を通さずに直接比べられます。前処理で計算した検算結果 (<code>checks</code>) で確実に分岐させたいときに使います。</p>
+        <p>「入力のパス」の欄を押すと、使える項目が型・説明・例つきで一覧に出ます。文字を入れると名前と説明で絞り込め、<kbd>↑</kbd> <kbd>↓</kbd> と <kbd>Enter</kbd> でも選べます。<kbd>Esc</kbd> で入力前のパスに戻ります。候補は STEP 5 の <code>inputSchema</code> と、テストケースの JSON 入力から集めます。説明は <code>inputSchema</code> の <code>description</code> に書いたものです。一覧にないパスも直接入力できます。</p>
+        <p>選んだ項目の型に合わないときは、演算子と比較する値も合うものに変わります (true / false の項目なら <code>eq true</code>、一覧の項目なら 1 件以上)。「比較する値」は、true / false や決まった選択肢の項目なら選択式になり、文字の項目ならテストケースにある値が候補に出ます。</p>
+        <p>パイプラインの分岐条件の項目名と値も同じように選べます。候補は前処理テストか直近の実行の結果から出します。まだ実行していないときは、スクリプトとプロファイルから拾った項目を出します。モデル名、「過去の実行」のルートの絞り込み、Excel の列名などの欄も、押すと候補が並びます。</p>
         <div class="code-wrap">
           <div class="code-head"><span>入力値条件の例</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
           <pre>{ "input": "checks.bankMatchesMaster", "operator": "eq", "stringValue": "false" }
