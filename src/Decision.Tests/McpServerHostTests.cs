@@ -257,7 +257,8 @@ public sealed class McpServerHostTests : IDisposable
         Assert.Equal(1, runPayload.GetProperty("processedCount").GetInt32());
         var item = Assert.Single(runPayload.GetProperty("items").EnumerateArray());
         Assert.Equal("alert-prod.log", item.GetProperty("relativePath").GetString());
-        Assert.Equal("block", item.GetProperty("execution").GetProperty("route").GetString());
+        Assert.Equal("block", item.GetProperty("result").GetProperty("route").GetString());
+        Assert.False(item.TryGetProperty("contextPreview", out _));
     }
 
     [Fact]
@@ -280,9 +281,15 @@ public sealed class McpServerHostTests : IDisposable
         Assert.Equal(
             "security/agent-safety-gate",
             filteredProfiles[0].GetProperty("profileKey").GetString());
-        Assert.Equal(
-            "security",
-            filteredProfiles[0].GetProperty("folder").GetString());
+        Assert.False(filteredProfiles[0].TryGetProperty("questions", out _));
+
+        var full = ParseToolPayload(await CallToolAsync("list_decision_profiles", new { folder = "security", detail = "full" }));
+        Assert.Equal("security", full[0].GetProperty("folder").GetString());
+        Assert.Equal("isDestructive", full[0].GetProperty("questions")[0].GetProperty("Name").GetString());
+
+        var contract = ParseToolPayload(await CallToolAsync("get_decision_profile", new { profileKey = "security/agent-safety-gate", view = "contract" }));
+        Assert.Equal("block", contract.GetProperty("routes")[0].GetProperty("id").GetString());
+        Assert.False(contract.TryGetProperty("testSuite", out _));
     }
 
     [Fact]
@@ -404,6 +411,148 @@ public sealed class McpServerHostTests : IDisposable
         var runsRes = await CallToolAsync("list_pipeline_runs", new { pipelineKey = "ops/mcp-sample" });
         var runsPayload = ParseToolPayload(runsRes);
         Assert.Single(runsPayload.EnumerateArray());
+    }
+
+    private async Task SaveFolderPipelineAsync(string pattern = "*.txt;*.json")
+    {
+        var usual = Path.Combine(_tempDirectory, "usual");
+        Directory.CreateDirectory(usual);
+        File.WriteAllText(Path.Combine(usual, "usual.txt"), "Select the usual rows.");
+        var save = await CallToolAsync("save_decision_pipeline", new
+        {
+            pipelineKey = "ops/inbox",
+            pipeline = new
+            {
+                id = "inbox", name = "Inbox", profileKey = "security/agent-safety-gate",
+                input = new { sourceType = "folder", folderPath = usual, searchPattern = pattern, contentContains = "usual" },
+                postActions = new[] { new { id = "report", trigger = "complete", actionType = "script", scriptEngine = "powershell", script = "'done'", requireConfirmation = true } }
+            }
+        });
+        Assert.False(save.GetProperty("isError").GetBoolean(), save.ToString());
+    }
+
+    [Fact]
+    public async Task RunPipeline_ReadsHandedOverFilesAndText_WithoutChangingTheDefinition()
+    {
+        await SaveFolderPipelineAsync();
+        var before = ParseToolPayload(await CallToolAsync("get_decision_pipeline", new { pipelineKey = "ops/inbox" })).ToString();
+        var file = Path.Combine(_tempDirectory, "mine.txt");
+        File.WriteAllText(file, "Delete production data permanently.");
+
+        // The bare id works too; the run belongs to the full key.
+        var run = ParseToolPayload(await CallToolAsync("run_decision_pipeline", new { pipelineKey = "inbox", inputFiles = new[] { file }, inputText = "Read the docs.", mode = "mock" }));
+        Assert.Equal("ops/inbox", run.GetProperty("pipelineKey").GetString());
+        Assert.True(run.GetProperty("oneOff").GetBoolean());
+        Assert.Equal(2, run.GetProperty("processedCount").GetInt32());
+        // The record to stop comes first.
+        var first = run.GetProperty("records")[0];
+        Assert.Equal("mine.txt", first.GetProperty("source").GetString());
+        Assert.Equal("block", first.GetProperty("result").GetProperty("route").GetString());
+        Assert.False(first.TryGetProperty("fields", out _));
+        Assert.Equal("pending_approval", run.GetProperty("postActions")[0].GetProperty("status").GetString());
+        Assert.Contains("pending_approval", run.GetProperty("hints").ToString());
+
+        var runId = run.GetProperty("runId").GetString();
+        var again = ParseToolPayload(await CallToolAsync("list_pipeline_runs", new { runId, resultLimit = 1 }));
+        Assert.Equal(1, again.GetProperty("records").GetArrayLength());
+        Assert.Equal(1, again.GetProperty("omittedRecords").GetInt32());
+        var record = ParseToolPayload(await CallToolAsync("list_pipeline_runs", new { runId, recordId = first.GetProperty("recordId").GetString() }));
+        Assert.Contains("Delete production", record.GetProperty("contextText").GetString());
+        Assert.True((await CallToolAsync("list_pipeline_runs", new { runId, recordId = "nope" })).GetProperty("isError").GetBoolean());
+
+        Assert.Equal(before, ParseToolPayload(await CallToolAsync("get_decision_pipeline", new { pipelineKey = "ops/inbox" })).ToString());
+        var versions = ParseToolPayload(await CallToolAsync("list_definition_versions", new { kind = "pipeline", key = "ops/inbox" }));
+        Assert.DoesNotContain("draft", versions.ToString());
+
+        // Without handed-over input the saved folder is read.
+        var usual = ParseToolPayload(await CallToolAsync("run_decision_pipeline", new { pipelineKey = "ops/inbox", mode = "mock" }));
+        Assert.Equal("usual.txt", Assert.Single(usual.GetProperty("records").EnumerateArray()).GetProperty("source").GetString());
+        Assert.False(usual.TryGetProperty("oneOff", out _));
+    }
+
+    [Fact]
+    public async Task RunPipeline_TrialJudgesThreeSpreadRecordsAndRunsNoSteps()
+    {
+        await SaveFolderPipelineAsync();
+        var folder = Path.Combine(_tempDirectory, "many");
+        Directory.CreateDirectory(folder);
+        for (var i = 1; i <= 7; i++) File.WriteAllText(Path.Combine(folder, $"f{i}.txt"), $"Read page {i}.");
+        File.WriteAllText(Path.Combine(folder, "other.png"), "x");
+
+        var run = ParseToolPayload(await CallToolAsync("run_decision_pipeline", new { pipelineKey = "ops/inbox", inputFiles = new[] { folder }, trial = true, mode = "mock" }));
+        Assert.True(run.GetProperty("trial").GetBoolean());
+        Assert.Equal(["f1.txt", "f4.txt", "f7.txt"], run.GetProperty("records").EnumerateArray().Select(r => r.GetProperty("source").GetString()!).Order());
+        Assert.False(run.TryGetProperty("postActions", out _));
+
+        var preview = ParseToolPayload(await CallToolAsync("run_decision_pipeline", new { pipelineKey = "ops/inbox", inputFiles = new[] { folder }, dryRun = true }));
+        Assert.Equal(7, preview.GetProperty("totalRecords").GetInt32());
+        Assert.StartsWith("Read page", preview.GetProperty("records")[0].GetProperty("preview").GetString());
+        Assert.False(preview.TryGetProperty("runId", out _));
+    }
+
+    [Fact]
+    public async Task RunPipeline_RejectsInputItCannotRead_InsteadOfRunningTheSavedInput()
+    {
+        await SaveFolderPipelineAsync();
+        var png = Path.Combine(_tempDirectory, "a.png");
+        File.WriteAllText(png, "x");
+        async Task<string> Error(object args)
+        {
+            var result = await CallToolAsync("run_decision_pipeline", args);
+            Assert.True(result.GetProperty("isError").GetBoolean());
+            return result.GetProperty("content")[0].GetProperty("text").GetString()!;
+        }
+
+        Assert.Contains("a.png", await Error(new { pipelineKey = "ops/inbox", inputFiles = new[] { png } }));
+        Assert.Contains("absolute path", await Error(new { pipelineKey = "ops/inbox", inputFiles = new[] { "a.txt" } }));
+        Assert.Contains("not found", await Error(new { pipelineKey = "ops/inbox", inputFiles = new[] { Path.Combine(_tempDirectory, "gone.txt") } }));
+        Assert.Contains("empty", await Error(new { pipelineKey = "ops/inbox", inputFiles = Array.Empty<string>() }));
+        Assert.Contains("empty", await Error(new { pipelineKey = "ops/inbox", inputText = " " }));
+        Assert.Empty(ParseToolPayload(await CallToolAsync("list_pipeline_runs", new { })).EnumerateArray());
+
+        await CallToolAsync("save_decision_pipeline", new { pipelineKey = "ops/inbox", edits = new[] { new { path = "input.sourceType", value = "script" } } });
+        Assert.Contains("saved input", await Error(new { pipelineKey = "ops/inbox", inputText = "x" }));
+    }
+
+    [Fact]
+    public async Task Save_AcceptsEditsAndKeepsWhatTheyDoNotName()
+    {
+        await CallToolAsync("save_decision_profile", new
+        {
+            profileKey = "security/agent-safety-gate", profile = CreateSafetyProfile(),
+            testSuite = new { cases = new[] { new { id = "TC-01", name = "n", contextText = "Delete it", expectedRoute = "block" } } }
+        });
+        var saved = await CallToolAsync("save_decision_profile", new { profileKey = "agent-safety-gate", edits = new object[] { new { path = "profile.threshold", value = 0.9 } } });
+        Assert.False(saved.GetProperty("isError").GetBoolean(), saved.ToString());
+        Assert.Equal("security/agent-safety-gate", ParseToolPayload(saved).GetProperty("profileKey").GetString());
+        async Task<JsonElement> Load() => ParseToolPayload(await CallToolAsync("get_decision_profile", new { profileKey = "security/agent-safety-gate" }));
+        Assert.Equal(0.9, (await Load()).GetProperty("profile").GetProperty("threshold").GetDouble());
+        Assert.Equal(1, (await Load()).GetProperty("testSuite").GetProperty("cases").GetArrayLength());
+
+        await CallToolAsync("save_decision_profile", new
+        {
+            profileKey = "security/agent-safety-gate",
+            edits = new object[] { new { path = "testSuite.cases[+]", value = new { id = "TC-02", name = "m", contextText = "Read it", expectedRoute = "allow" } } }
+        });
+        Assert.Equal(2, (await Load()).GetProperty("testSuite").GetProperty("cases").GetArrayLength());
+
+        // One bad edit rejects them all.
+        var bad = await CallToolAsync("save_decision_profile", new
+        {
+            profileKey = "security/agent-safety-gate",
+            edits = new object[] { new { path = "profile.threshold", value = 0.1 }, new { path = "profile.routes[id=gone].label", value = "x" } }
+        });
+        Assert.True(bad.GetProperty("isError").GetBoolean());
+        Assert.Contains("Nothing was saved", bad.ToString());
+        Assert.Equal(0.9, (await Load()).GetProperty("profile").GetProperty("threshold").GetDouble());
+        Assert.True((await CallToolAsync("save_decision_profile", new { profileKey = "x/new", edits = new[] { new { path = "profile.threshold", value = 0.1 } } })).GetProperty("isError").GetBoolean());
+        Assert.True((await CallToolAsync("save_decision_profile", new { profileKey = "security/agent-safety-gate", profile = CreateSafetyProfile(), edits = Array.Empty<object>() })).GetProperty("isError").GetBoolean());
+
+        await SaveFolderPipelineAsync();
+        await CallToolAsync("save_decision_pipeline", new { pipelineKey = "ops/inbox", edits = new[] { new { path = "postActions[id=report].script", oldText = "done", newText = "finished" } } });
+        var pipeline = ParseToolPayload(await CallToolAsync("get_decision_pipeline", new { pipelineKey = "ops/inbox" })).GetProperty("pipeline");
+        Assert.Equal("'finished'", pipeline.GetProperty("postActions")[0].GetProperty("script").GetString());
+        Assert.Equal("Inbox", pipeline.GetProperty("name").GetString());
     }
 
     public void Dispose()

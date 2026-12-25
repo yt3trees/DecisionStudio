@@ -902,7 +902,7 @@ output_records = rows`
     const histSel = document.getElementById('pipelineRunHistorySelect');
     if (histSel) {
       histSel.innerHTML = `<option value="">${esc(t('pipe.latestSession'))}</option>` +
-        pState.ownRuns.map(r => `<option value="${esc(r.runId)}">${esc(formatShortTime(r.timestamp))} · ${esc(r.mode || 'mock')} · ${esc(t('pipe.recordsCountUnit', { n: r.processedCount }))}</option>`).join('');
+        pState.ownRuns.map(r => `<option value="${esc(r.runId)}">${esc(formatShortTime(r.timestamp))} · ${esc(r.mode || 'mock')} · ${esc(t('pipe.recordsCountUnit', { n: r.processedCount }))}${r.oneOff ? ` · ${esc(t('history.oneOff'))}` : ''}</option>`).join('');
       const cur = pState.currentRunId;
       if (cur && !pState.ownRuns.some(r => r.runId === cur)) {
         const run = pState.runResult?.runId === cur ? pState.runResult : null;
@@ -920,7 +920,7 @@ output_records = rows`
       let html = `<option value="">${esc(t(pState.runs.length ? 'pipe.prevRunUnset' : 'pipe.noPrevRuns'))}</option>` +
         pState.runs.map(r => {
           const ts = formatShortTime(r.timestamp);
-          return `<option value="${esc(r.runId)}">${esc(ts)} · ${esc(r.pipelineName || r.runId)} (${r.processedCount})</option>`;
+          return `<option value="${esc(r.runId)}">${esc(ts)} · ${esc(r.pipelineName || r.runId)} (${r.processedCount})${r.oneOff ? ` · ${esc(t('history.oneOff'))}` : ''}</option>`;
         }).join('');
       if (savedRunId && !pState.runs.some(r => r.runId === savedRunId)) {
         html += `<option value="${esc(savedRunId)}">${esc(savedRunId)}</option>`;
@@ -1152,6 +1152,7 @@ output_records = rows`
   }
 
   function fillNewPipelineDraftState() {
+    pState.inlineFiles = [];
     pState.currentKey = '';
     pState.pipeline = createBlankPipeline();
     const folder = pState.newDraftFolder ? `${pState.newDraftFolder}/` : '';
@@ -1210,6 +1211,7 @@ output_records = rows`
   }
 
   function fillPipelineState(doc) {
+    if (doc.pipelineKey !== pState.currentKey) pState.inlineFiles = []; // They were picked for the other pipeline.
     pState.currentKey = doc.pipelineKey;
     pState.pipeline = cloneJson(doc.pipeline);
     if (isBranchedPipeline()) pState.pipeline.branches = defaultBranchesLast(pState.pipeline.branches);
@@ -1445,6 +1447,7 @@ output_records = rows`
 
   function renderPipelineForm() {
     const p = pState.pipeline;
+    renderInlineFilesHint();
     setVal('pipelineNameInput', p.name || '');
     setVal('pipelineKeyInput', pState.currentKey || p.id || '');
     setVal('pipelineDescInput', p.description || '');
@@ -1950,8 +1953,12 @@ output_records = rows`
     const loaded = [];
     for (const f of files) {
       try {
-        const text = await f.text();
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        const text = new TextDecoder().decode(bytes);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
         loaded.push({
+          data: btoa(binary),
           name: f.name,
           relativePath: (f.webkitRelativePath || f.name).replace(/\\/g, '/'),
           text,
@@ -1972,7 +1979,21 @@ output_records = rows`
     updateInlineFilesHint();
   }
 
+  /* Picked files stand in for the folder, or add to the file list. Other sources never read them. A folder is sent
+     as bytes, because scripts and Shift_JIS or Excel files need them; the file list goes to scripts as text. */
+  function inlineFilesToSend() {
+    const type = pState.pipeline.input?.sourceType || 'folder';
+    if (!pState.inlineFiles.length || !['folder', 'files'].includes(type)) return null;
+    return pState.inlineFiles.map(({ data, text, ...f }) => type === 'folder' && data != null ? { ...f, data } : { ...f, text });
+  }
+
   function updateInlineFilesHint() {
+    renderInlineFilesHint();
+    updateStepperBadges();
+    renderPipelineFlowDiagram();
+  }
+
+  function renderInlineFilesHint() {
     const count = pState.inlineFiles.length;
     const el = document.getElementById('pipeBrowserFilesHint');
     if (el) {
@@ -1982,10 +2003,8 @@ output_records = rows`
     const txt = document.getElementById('pipeFolderStagedText');
     if (badge && txt) {
       badge.classList.toggle('hidden', count === 0);
-      txt.textContent = count ? t('pipe.stagedFiles', { n: count }) : '';
+      txt.textContent = count ? t('pipe.stagedInstead', { n: count }) : '';
     }
-    updateStepperBadges();
-    renderPipelineFlowDiagram();
   }
 
   function pickScriptFile(target, actionPath = '') {
@@ -2050,7 +2069,7 @@ output_records = rows`
         body: JSON.stringify({
           pipeline: pState.pipeline,
           pipelineKey: pState.currentKey || pipelineSaveKey(),
-          inlineFiles: pState.inlineFiles.length ? pState.inlineFiles : null,
+          inlineFiles: inlineFilesToSend(),
           mode: preMode
         })
       });
@@ -2121,8 +2140,9 @@ output_records = rows`
           autoRunPostActions: autoPost,
           allowAutoScripts: false,
           ...(use?.trial ? { trial: true } : {}),
+          ...(use?.oneOff ? { oneOff: true } : {}),
           preloadedRecords: use ? use.records : canUsePreloaded ? pState.previewResult.records : null,
-          inlineFiles: pState.inlineFiles.length ? pState.inlineFiles : null
+          inlineFiles: inlineFilesToSend()
       };
       /* Stream records as they are judged when kit.js is loaded; fall back to the one-shot call. */
       const res = typeof window.kitRunPipelineStream === 'function'
@@ -7200,7 +7220,7 @@ output_records = rows`
       const srcType = p.input?.sourceType || 'folder';
       const srcName = { folder: t('pipe.srcFolder'), files: t('pipe.srcFiles'), script: t('pipe.srcScript'), 'previous-run': t('pipe.srcPrev'), connector: t('pipe.srcConnector') }[srcType] || srcType;
       let inSub = '';
-      if (srcType === 'folder') inSub = p.input?.folderPath || (pState.inlineFiles.length ? t('pipe.stagedFiles', { n: pState.inlineFiles.length }) : t('pipe.folderMissing'));
+      if (srcType === 'folder') inSub = pState.inlineFiles.length ? t('pipe.stagedFiles', { n: pState.inlineFiles.length }) : p.input?.folderPath || t('pipe.folderMissing');
       else if (srcType === 'files') inSub = t('pipe.srcFiles') + ` (${(p.input?.filePaths?.length || 0) + pState.inlineFiles.length})`;
       else if (srcType === 'previous-run') inSub = p.input?.previousRunId || '-';
       else if (srcType === 'connector') inSub = [connectorName(p.input?.connector), p.input?.connector?.settings?.path].filter(Boolean).join(' · ');
@@ -8477,11 +8497,11 @@ output_records = rows`
     let inSummary = '';
     let inDot = 'is-idle';
     if (srcType === 'folder') {
-      if (p.input?.folderPath) {
-        inSummary = `${t('pipe.srcFolder')}: ${p.input.folderPath}`;
-        inDot = 'is-ok';
-      } else if (pState.inlineFiles.length) {
+      if (pState.inlineFiles.length) {
         inSummary = t('pipe.stagedFiles', { n: pState.inlineFiles.length });
+        inDot = 'is-ok';
+      } else if (p.input?.folderPath) {
+        inSummary = `${t('pipe.srcFolder')}: ${p.input.folderPath}`;
         inDot = 'is-ok';
       } else {
         inSummary = `${t('pipe.srcFolder')} · ${t('pipe.folderMissing')}`;
@@ -11528,6 +11548,7 @@ output_records = rows`
     get state() { return pState; },
     getProfileByKey,
     previewFingerprint,
+    inlineFilesToSend,
     renderPipelineResultsTable,
     selectPipelineRecord,
     openPipelineRecordDetail,
@@ -11648,7 +11669,8 @@ output_records = rows`
           : document.getElementById('pipelineEnvModal')?.classList.contains('hidden') === false
           ? 'env'
           : document.getElementById('pipelineScheduleModal')?.classList.contains('hidden') === false
-          ? 'schedule / Windows: ' + taskSummary(winTask) : formatPipelineSelection(pState.sel),
+          ? 'schedule / Windows: ' + taskSummary(winTask) : formatPipelineSelection(pState.sel)
+            + (inlineFilesToSend() ? ` (the next run reads ${pState.inlineFiles.length} files the user picked in the browser ${pState.pipeline.input?.sourceType === 'files' ? 'as well as input.filePaths' : 'instead of input.folderPath'})` : ''),
         scriptDependencies: scriptDependenciesForChat()
       };
     },
@@ -11690,6 +11712,7 @@ output_records = rows`
         if (previousKey !== cleanKey) {
           // Another pipeline's results must not stay under the proposed one. An unsaved draft keeps its own.
           if (previousKey) {
+            pState.inlineFiles = [];
             pState.runResult = null;
             pState.trail = null;
             pState.selectedRecordIndex = -1;

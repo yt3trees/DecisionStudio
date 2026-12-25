@@ -27,7 +27,8 @@
       why: '',
       editing: null,        // text of the folder field while it is being changed
       drop: null,           // [{ name, size, data }] handed over for this check only, instead of the saved input
-      ranDrop: null,        // what the results on screen were made from
+      ranDrop: null,        // what the last check here was made from, and its run
+      dropRun: '',
       staged: null,         // { drop, pipe, folder } where the server put them
       paste: null,          // text of the paste box while it is open
       verdicts: new Map(),  // recordId -> { ok } | { to, label }
@@ -118,7 +119,13 @@
 
   /* ---------- Files or text handed over for one check. The saved input stays as it is. ---------- */
   const canDrop = () => ['folder', 'files'].includes(ps().pipeline.input?.sourceType || 'folder');
-  const newInput = () => use.drop !== use.ranDrop;
+  /** The results on screen are not from what would be read now. */
+  function newInput() {
+    const run = currentRun();
+    if (!run) return false;
+    if (use.drop) return use.drop !== use.ranDrop || run.runId !== use.dropRun;
+    return !!run.oneOff || (!run.runId && !!use.ranDrop); // Stopped halfway: there is no saved run to tell.
+  }
 
   function patterns() {
     const input = ps().pipeline.input || {};
@@ -213,7 +220,7 @@
   function source() {
     if (use.drop) return { text: use.drop.map(f => f.name).join(', '), n: use.drop.length, drop: true };
     const input = ps().pipeline.input || {};
-    const files = ps().inlineFiles || [];
+    const files = K().inlineFilesToSend() || [];
     if (files.length) return { text: t('use.sourceInline', { n: files.length }), n: files.length };
     if (input.sourceType === 'connector') {
       const c = input.connector || {}, s = c.settings || {};
@@ -459,6 +466,8 @@
       ${btn('change-source', t('use.changeSource'), 'home-link')}</div></div>`;
   }
 
+  const liveRuns = () => ps().ownRuns.filter(r => String(r.mode).toLowerCase() === 'live');
+
   function startHtml(run) {
     const src = source();
     const n = src.n ?? (src.folder && use.count?.exists ? use.count.n : null);
@@ -483,7 +492,7 @@
       const first = !run || trial || newInput();
       const canTry = (!run || newInput()) && (n == null || n > TRIAL);
       // Never checked before: start small.
-      const fresh = canTry && !ps().ownRuns.some(r => String(r.mode).toLowerCase() === 'live');
+      const fresh = canTry && !liveRuns().some(r => !r.oneOff);
       const tryBtn = canTry ? btn('try', t('use.tryFew', { n: TRIAL }), `btn ${fresh ? 'btn-primary' : 'btn-default'}`, off) : '';
       const runBtn = changedSince(run) && !newInput() ? '' : btn('run', first ? all : t('use.runAgain'), `btn ${first && !fresh ? 'btn-primary' : 'btn-default'}`, off);
       actions = (trial && !changedSince(run) ? `<div class="use-note"><b>${esc(t('use.trialDone'))}</b><p>${esc(t('use.trialDoneBody'))}</p></div>` : '')
@@ -499,9 +508,12 @@
     }
     const missing = !nothing ? '' : `<p class="use-warn">${esc(!use.count.exists ? t('use.noFolder')
       : ps().pipeline.input.searchPattern && ps().pipeline.input.searchPattern !== '*' ? t('use.noFilesPattern', { pattern: ps().pipeline.input.searchPattern }) : t('use.noFiles'))}</p>`;
-    const last = !run && !running() ? ps().ownRuns.find(r => String(r.mode).toLowerCase() === 'live') : null;
+    // A check of a few dropped files must not hide the last one of the usual input.
+    const runs = run || running() ? [] : liveRuns();
+    const last = runs.find(r => !r.oneOff), once = runs[0]?.oneOff ? runs[0] : null;
+    const lastHtml = (r, label) => r ? `<p class="use-hint">${esc(t(label, { at: shortTime(r.timestamp), n: r.totalRecords }))} ${btn('last', t('use.lastOpen'), 'home-link', `data-run="${esc(r.runId)}"`)}</p>` : '';
     return `<section class="use-card">${sourceHtml(src)}${dropHtml()}${missing}${actions}
-      ${last ? `<p class="use-hint">${esc(t('use.last', { at: shortTime(last.timestamp), n: last.totalRecords }))} ${btn('last', t('use.lastOpen'), 'home-link', `data-run="${esc(last.runId)}"`)}</p>` : ''}</section>`;
+      ${lastHtml(last, 'use.last')}${lastHtml(once, 'use.lastOnce')}</section>`;
   }
 
   function problemHtml() {
@@ -611,7 +623,7 @@
     const list = records(run, groups);
     const tile = (id, label, n, color) => `<button type="button" class="use-tile${color ? ` is-${COLORS.includes(color) ? color : 'info'}` : ''}" data-use="filter" data-id="${esc(id)}" aria-pressed="${use.filter === id}" ${n || !id ? '' : 'disabled'}><b>${n}</b><span>${esc(label)}</span></button>`;
     const at = run.timestamp || run.startedAt || ps().ownRuns.find(r => r.runId === run.runId)?.timestamp;
-    return `<section class="use-results"><div class="use-head"><h2>${esc(t('use.results'))}</h2>
+    return `<section class="use-results"><div class="use-head"><h2>${esc(t('use.results'))}</h2>${run.oneOff ? `<span class="use-by">${esc(t('history.oneOff'))}</span>` : ''}
       <span class="muted">${esc(at ? t('use.resultsLead', { n: run.records.length, at: shortTime(at) }) : '')}</span>${btn('excel', t('use.excel'))}</div>
       <div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>
       <ul class="use-list">${list.slice(0, use.limit).map(x => rowHtml(x, groups)).join('') || `<li class="muted">${esc(t('use.none'))}</li>`}</ul>
@@ -736,7 +748,7 @@
       if (drop) pipeline = await dropPipeline(pipeline, ac.signal);
       const pre = await api('/api/pipelines/preprocess', {
         method: 'POST', signal: ac.signal,
-        body: JSON.stringify({ pipeline, pipelineKey: ps().currentKey, mode: 'live', inlineFiles: !drop && ps().inlineFiles?.length ? ps().inlineFiles : null })
+        body: JSON.stringify({ pipeline, pipelineKey: ps().currentKey, mode: 'live', inlineFiles: drop ? null : K().inlineFilesToSend() })
       });
       if (!pre.success) throw new Error(pre.errorMessage || pre.logs?.filter(l => l.level === 'error').map(l => l.message).join(' ') || t('use.failed'));
       if (!pre.records?.length) throw new Error(t('use.noRecords'));
@@ -751,12 +763,13 @@
       use.verdicts.clear();
       ps().runResult = null;
       render();
-      const res = await window.runFullPipeline({ records: list, trial, abort: ac, onError: e => { mine.error = e.message; } });
+      const res = await window.runFullPipeline({ records: list, trial, oneOff: !!drop, abort: ac, onError: e => { mine.error = e.message; } });
       if (mine !== use) return;
       const shown = ps().runResult;
       if (res?.runId) {
         use.sig = { runId: res.runId, ...sig };
         use.trialRun = trial ? res.runId : '';
+        use.dropRun = drop ? res.runId : '';
         const bad = res.records.filter(failed);
         if (bad.length && bad.length === res.records.length && !use.error) use.error = bad[0].note || bad[0].execution?.errorMessage || bad[0].status;
       } else if (ac.signal.aborted && shown) use.stopped = { done: shown.records.length, n: list.length };
@@ -815,7 +828,7 @@
     if (use.error) out.push('Shown error: ' + use.error);
     const run = currentRun();
     if (!run?.records?.length) { out.push('No results on screen yet.'); return out.join('\n'); }
-    out.push(`Results on screen${isTrial(run) ? ' (a trial of a few records)' : ''}: ` + resultGroups(run).filter(g => g.n).map(g => `${g.label} ${g.n}`).join(', '));
+    out.push(`Results on screen${isTrial(run) ? ' (a trial of a few records)' : ''}${run.oneOff ? ' (files handed over once, not the saved input)' : ''}: ` + resultGroups(run).filter(g => g.n).map(g => `${g.label} ${g.n}`).join(', '));
     const change = changedSince(run);
     if (change) out.push('The definition was changed after these results.');
     const describe = r => JSON.stringify({

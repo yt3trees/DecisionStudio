@@ -112,6 +112,54 @@ public sealed class PipelineEngineTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => service.StageQuickInputAsync(pipeline, []));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PickedFolder_IsReadInsteadOfTheSavedOne_AndTheRunIsMarked(bool script)
+    {
+        var saved = Path.Combine(_tempDir, "saved");
+        Directory.CreateDirectory(saved);
+        await File.WriteAllTextAsync(Path.Combine(saved, "saved.txt"), "saved");
+        var profiles = new DecisionProfileStore(Path.Combine(_tempDir, "profiles"));
+        profiles.SaveProfile("gate", CreateSafetyProfile("gate"));
+        var runs = new PipelineRunStore(Path.Combine(_tempDir, "history", "pipeline-runs"));
+        var mock = new MockDecisionBackend();
+        var service = new PipelineExecutionService(profiles, new DecisionExecutionService(profiles, mock, mock),
+            new PipelineStore(Path.Combine(_tempDir, "pipelines")), runs, new ScriptExecutionService());
+        var request = new PipelineRunRequest
+        {
+            PipelineKey = "job",
+            Pipeline = new()
+            {
+                Id = "job", ProfileKey = "gate",
+                Input = new() { FolderPath = saved, SearchPattern = "*.txt", IncludeSubdirectories = true, ModifiedWithinHours = 24 },
+                Preprocess = new()
+                {
+                    Enabled = script, Engine = "powershell",
+                    Script = "$InputFiles | ForEach-Object { [PSCustomObject]@{ source = (Split-Path -Leaf $_) } }"
+                }
+            },
+            InlineFiles =
+            [
+                new() { Name = "a.txt", RelativePath = "picked/a.txt", Data = [0x90, 0xBF] },
+                new() { Name = "b.txt", RelativePath = "picked/sub/b.txt", Text = "text only" },
+                new() { Name = "old.txt", RelativePath = "picked/old.txt", Text = "old", LastModifiedMs = 1_000_000_000_000 },
+                new() { Name = "c.png", RelativePath = "picked/c.png", Data = [0, 1] }
+            ]
+        };
+
+        var picked = await service.ExecutePipelineAsync(request);
+        Assert.Null(picked.ErrorMessage);
+        Assert.Equal(["a.txt", "b.txt"], picked.Records.Select(r => Path.GetFileName(r.Source)).Order());
+        Assert.True(picked.OneOff);
+
+        request.InlineFiles = null;
+        var usual = await service.ExecutePipelineAsync(request);
+        Assert.Equal("saved.txt", Path.GetFileName(Assert.Single(usual.Records).Source));
+        Assert.False(usual.OneOff);
+        Assert.Equal([picked.RunId], runs.ListSummaries().Where(r => r.OneOff).Select(r => r.RunId));
+    }
+
     [Fact]
     public void RecordTemplateRenderer_RendersPlaceholdersNestedAndFallbacks()
     {

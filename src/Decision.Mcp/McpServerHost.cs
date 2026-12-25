@@ -9,7 +9,7 @@ using Decision.Core.Storage;
 
 namespace Decision.Mcp;
 
-public sealed class McpServerHost
+public sealed partial class McpServerHost
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -166,12 +166,15 @@ public sealed class McpServerHost
             ["serverInfo"] = new JsonObject
             {
                 ["name"] = "decision-studio-mcp",
-                ["version"] = "0.2.0"
+                ["version"] = "0.4.0"
             },
             ["instructions"] =
                 "Decision Studio MCP server: asks parallel questions (boolean/choice/score) about an input text or JSON, " +
                 "gets a probability for each answer, and picks an action using a gate threshold and routes evaluated top to bottom. " +
-                "Before creating or editing a profile, always call get_authoring_guide and list_decision_profiles to review the structure, schema, and existing examples. " +
+                "To judge something: find the profile with list_decision_profiles, read what input it expects with get_decision_profile(view='contract'), then call run_decision_profile and follow agentAction. " +
+                "To check files or text the user names with a saved pipeline, pass them to run_decision_pipeline as inputFiles or inputText; the saved input stays as it is. " +
+                "Before creating or editing a profile, call get_authoring_guide (section='profile', or 'pipeline' for a pipeline) and list_decision_profiles. " +
+                "Change an existing definition with edits instead of sending all of it again. " +
                 "After saving with save_decision_profile, verify the unit tests with run_decision_tests (mode='mock') and fix any warnings."
         };
     }
@@ -382,10 +385,16 @@ public sealed class McpServerHost
         return new JsonObject { ["tools"] = tools };
     }
 
-    private static JsonObject EditsSchema(string description) => new()
+    private static JsonObject EditsSchema(string description) =>
+        EditList(description, " They do not build on earlier proposals the user has not applied.");
+
+    private static JsonObject SavedEditsSchema(string description) =>
+        EditList(description, " If one edit fails, nothing is saved.");
+
+    private static JsonObject EditList(string description, string rule) => new()
     {
         ["type"] = "array",
-        ["description"] = description + " Each item has a path and exactly one of oldText with newText (inside a string field; oldText must occur once), value (any JSON) or remove. Array steps: [n], [id=x], [name=x], [+] (append a value). They do not build on earlier proposals the user has not applied.",
+        ["description"] = description + " Each item has a path and exactly one of oldText with newText (inside a string field; oldText must occur once), value (any JSON) or remove. Array steps: [n], [id=x], [name=x], [+] (append a value)." + rule,
         ["items"] = new JsonObject
         {
             ["type"] = "object",
@@ -404,6 +413,12 @@ public sealed class McpServerHost
     /// <summary>The chat's list tools return keys and names only, so their descriptions point to the get tools for details.</summary>
     private static JsonObject ForChat(JsonObject tool)
     {
+        if (tool["name"]!.GetValue<string>() is "list_decision_profiles" or "list_decision_pipelines" or "get_decision_profile")
+        {
+            tool["inputSchema"]!["properties"]!.AsObject().Remove("detail");
+            tool["inputSchema"]!["properties"]!.AsObject().Remove("view");
+        }
+
         switch (tool["name"]!.GetValue<string>())
         {
             case "list_decision_profiles":
@@ -411,10 +426,12 @@ public sealed class McpServerHost
                 break;
             case "list_decision_pipelines":
                 tool["description"] = "Lists saved pipelines: pipelineKey, name, description, and referencedProfileKeys (every profile the pipeline uses).";
-                tool["inputSchema"]!["properties"]!["folder"] = new JsonObject { ["type"] = "string", ["description"] = "Optional folder path filter" };
                 break;
             case "run_decision_profile":
-                tool["description"] = tool["description"]!.GetValue<string>().Replace("(list_decision_profiles)", "(get_decision_profile)");
+                tool["description"] = tool["description"]!.GetValue<string>().Replace("(get_decision_profile with view='contract')", "(get_decision_profile)");
+                break;
+            case "get_authoring_guide":
+                tool["inputSchema"]!["properties"]!["section"]!["description"] = "Return only what profile or pipeline authoring needs (default: all). Prefer one section: it is much shorter.";
                 break;
         }
         return tool;
@@ -486,7 +503,7 @@ public sealed class McpServerHost
                         {
                             ["type"] = "string",
                             ["enum"] = new JsonArray("all", "profile", "pipeline"),
-                            ["description"] = "Return only what profile or pipeline authoring needs (default: all). Prefer one section: it is much shorter."
+                            ["description"] = "What you are about to write: a profile (default) or a pipeline. all returns both and is long."
                         }
                     }
                 }
@@ -494,7 +511,7 @@ public sealed class McpServerHost
             new JsonObject
             {
                 ["name"] = "list_decision_profiles",
-                ["description"] = "Lists Decision Studio profiles organized in folders, including folder path, questions, route definitions, and the input each expects (contextKind and inputSchema, a JSON Schema of the JSON input).",
+                ["description"] = "Lists Decision Studio profiles: profileKey, name, description and contextKind. For the input a profile expects and what its routes tell you to do, call get_decision_profile(view='contract').",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
@@ -504,14 +521,15 @@ public sealed class McpServerHost
                         {
                             ["type"] = "string",
                             ["description"] = "Optional folder path filter (e.g. security, engineering)"
-                        }
+                        },
+                        ["detail"] = DetailSchema("full adds questions, routes and inputSchema of every profile (long; combine it with folder). Default: summary")
                     }
                 }
             },
             new JsonObject
             {
                 ["name"] = "run_decision_profile",
-                ["description"] = "Runs a decision profile and returns the probability distribution for each question and the selected route from the threshold gate. Check the profile's contextKind and inputSchema (list_decision_profiles) first and send input in that shape. The result's inputWarnings lists format or schema mismatches; when it is present, fix the input and run again before acting on the route. Act on the result's agentAction: proceed (continue), ask_human (pause and ask the user, citing routeLabel and routeDescription) or stop (do not continue). agentAction is also set when the judgement fails (errorKind), from the profile's onErrorAction (default stop). When agentAction is absent, follow routeDescription.",
+                ["description"] = "Runs a decision profile and returns the probability distribution for each question and the selected route from the threshold gate. Check the profile's contextKind and inputSchema (get_decision_profile with view='contract') first and send input in that shape. The result's inputWarnings lists format or schema mismatches; when it is present, fix the input and run again before acting on the route. Act on the result's agentAction: proceed (continue), ask_human (pause and ask the user, citing routeLabel and routeDescription) or stop (do not continue). agentAction is also set when the judgement fails (errorKind), from the profile's onErrorAction (default stop). When agentAction is absent, follow routeDescription.",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
@@ -550,7 +568,7 @@ public sealed class McpServerHost
             new JsonObject
             {
                 ["name"] = "get_decision_profile",
-                ["description"] = "Returns the configuration JSON and unit test definitions of a decision profile. Use it to review an existing profile together with the user.",
+                ["description"] = "Returns a decision profile: with view='contract' only what a caller needs (contextKind, inputSchema, questions, routes with agentAction, onErrorAction), otherwise its complete configuration JSON and unit tests for reviewing or editing it.",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
@@ -561,6 +579,12 @@ public sealed class McpServerHost
                         {
                             ["type"] = "string",
                             ["description"] = "Profile ID or folder-qualified key (e.g. security/agent-safety-gate)"
+                        },
+                        ["view"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["enum"] = new JsonArray("full", "contract"),
+                            ["description"] = "contract: what you need to run it. full (default): everything, to edit it"
                         }
                     }
                 }
@@ -568,11 +592,11 @@ public sealed class McpServerHost
             new JsonObject
             {
                 ["name"] = "save_decision_profile",
-                ["description"] = "Creates or updates a decision profile and its unit tests. Changes appear in the Decision Studio web GUI immediately.",
+                ["description"] = "Creates or updates a decision profile and its unit tests on disk. Send edits to change an existing profile, or the complete profile for a new one.",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
-                    ["required"] = new JsonArray("profileKey", "profile"),
+                    ["required"] = new JsonArray("profileKey"),
                     ["properties"] = new JsonObject
                     {
                         ["profileKey"] = new JsonObject
@@ -583,13 +607,14 @@ public sealed class McpServerHost
                         ["profile"] = new JsonObject
                         {
                             ["type"] = "object",
-                            ["description"] = "DecisionProfile JSON (id, name, description, primaryQuestion, threshold, warnBand, questions, routes)"
+                            ["description"] = "Complete DecisionProfile JSON (id, name, description, primaryQuestion, threshold, warnBand, questions, routes). Leave it out when you send edits."
                         },
                         ["testSuite"] = new JsonObject
                         {
                             ["type"] = "object",
-                            ["description"] = "Optional unit test suite (profileId, cases[])"
-                        }
+                            ["description"] = "Optional complete unit test suite (profileId, cases[]); it replaces the saved one"
+                        },
+                        ["edits"] = SavedEditsSchema("Changes to the saved profile instead of profile, applied in order. Paths start with profile. or testSuite., e.g. profile.threshold, profile.questions[name=hasRisk].instructions, testSuite.cases[+].")
                     }
                 }
             },
@@ -625,7 +650,7 @@ public sealed class McpServerHost
             new JsonObject
             {
                 ["name"] = "run_decision_folder",
-                ["description"] = "Runs a profile against every matching file in a local folder (with filters) and returns the route per file plus a summary. Use dryRun=true to preview the target files only.",
+                ["description"] = "Runs a profile against every matching file in a local folder (with filters) and returns the route per file plus a summary, files that need attention first. Use dryRun=true to preview the target files only.",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
@@ -643,7 +668,8 @@ public sealed class McpServerHost
                         ["contentContains"] = new JsonObject { ["type"] = "string", ["description"] = "Only files whose content contains this string (case-insensitive)" },
                         ["dryRun"] = new JsonObject { ["type"] = "boolean", ["description"] = "If true, return the list of target files without calling the AI" },
                         ["maxFiles"] = new JsonObject { ["type"] = "integer", ["description"] = "Maximum number of files to process (1-200, default: 50)" },
-                        ["mode"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("live", "mock") }
+                        ["mode"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("live", "mock") },
+                        ["detail"] = DetailSchema("full adds every probability, a text preview and the file details (long). Default: summary")
                     }
                 }
             },
@@ -678,11 +704,15 @@ public sealed class McpServerHost
             new JsonObject
             {
                 ["name"] = "list_decision_pipelines",
-                ["description"] = "Lists saved Decision Studio pipelines (*.pipeline.json), including input source, preprocess settings, target profile, and post-actions.",
+                ["description"] = "Lists saved Decision Studio pipelines: pipelineKey, name, description, sourceType (files or text can be handed over to folder and files) and referencedProfileKeys.",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
-                    ["properties"] = new JsonObject()
+                    ["properties"] = new JsonObject
+                    {
+                        ["folder"] = new JsonObject { ["type"] = "string", ["description"] = "Optional folder path filter" },
+                        ["detail"] = DetailSchema("full adds id, profileKey, branch and post-action counts. Default: summary")
+                    }
                 }
             },
             new JsonObject
@@ -702,22 +732,23 @@ public sealed class McpServerHost
             new JsonObject
             {
                 ["name"] = "save_decision_pipeline",
-                ["description"] = "Creates or updates a pipeline (.pipeline.json) with input source, PowerShell/Python preprocess script, {{field}} prompt template, target profileKey (or deterministic branches[]), and postActions.",
+                ["description"] = "Creates or updates a pipeline (.pipeline.json) on disk: input source, PowerShell/Python preprocess script, {{field}} prompt template, target profileKey (or deterministic branches[]), and postActions. Send edits to change an existing pipeline, or the complete pipeline for a new one.",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
-                    ["required"] = new JsonArray("pipelineKey", "pipeline"),
+                    ["required"] = new JsonArray("pipelineKey"),
                     ["properties"] = new JsonObject
                     {
                         ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Pipeline key (e.g. design-review)" },
-                        ["pipeline"] = new JsonObject { ["type"] = "object", ["description"] = "PipelineDefinition JSON" }
+                        ["pipeline"] = new JsonObject { ["type"] = "object", ["description"] = "Complete PipelineDefinition JSON. Leave it out when you send edits." },
+                        ["edits"] = SavedEditsSchema("Changes to the saved pipeline instead of pipeline, applied in order. Paths start at the pipeline root, e.g. preprocess.script, branches[id=review].label, postActions[+].")
                     }
                 }
             },
             new JsonObject
             {
                 ["name"] = "run_decision_pipeline",
-                ["description"] = "Runs a saved pipeline (preprocess -> decision -> postActions). Use dryRun=true to preview extracted records without calling the AI.",
+                ["description"] = "Runs a saved pipeline (preprocess -> decision -> postActions) on its saved input, or only this time on inputFiles / inputText. Returns counts and the records that need attention first. Use dryRun=true to preview the records without judging them, or trial=true to judge up to 3 of them without post-actions.",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
@@ -727,21 +758,30 @@ public sealed class McpServerHost
                         ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Pipeline key or ID" },
                         ["dryRun"] = new JsonObject { ["type"] = "boolean", ["description"] = "Preview preprocessed records only (default: false)" },
                         ["mode"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("live", "mock") },
-                        ["allowScripts"] = new JsonObject { ["type"] = "boolean", ["description"] = "Allow post-action scripts to run automatically (default: false)" }
+                        ["allowScripts"] = new JsonObject { ["type"] = "boolean", ["description"] = "Allow post-action scripts to run automatically (default: false)" },
+                        ["inputFiles"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "Absolute paths of files to check this time instead of the saved input (a folder stands for the matching files directly in it). For pipelines that read files. They are copied; the definition does not change." },
+                        ["inputText"] = new JsonObject { ["type"] = "string", ["description"] = "Text to check this time instead of the saved input, read like a file. Can be combined with inputFiles." },
+                        ["inputTextName"] = new JsonObject { ["type"] = "string", ["description"] = "File name for inputText when the type matters, e.g. claims.csv (default: input.json for JSON, input.txt otherwise)" },
+                        ["trial"] = new JsonObject { ["type"] = "boolean", ["description"] = "Judge up to 3 records spread over the input. Post-actions do not run and nothing enters the review inbox (default: false)" },
+                        ["resultLimit"] = new JsonObject { ["type"] = "integer", ["description"] = "How many records to return in the summary (0-200, default 20). All records are processed either way" },
+                        ["detail"] = DetailSchema("full returns every record with its fields, text and probabilities (long). Default: summary")
                     }
                 }
             },
             new JsonObject
             {
                 ["name"] = "list_pipeline_runs",
-                ["description"] = "Lists recent saved pipeline run summaries.",
+                ["description"] = "Lists recent saved pipeline runs. With runId: the results of that run, or with recordId too, one record in full (fields, text, answers, reasons).",
                 ["inputSchema"] = new JsonObject
                 {
                     ["type"] = "object",
                     ["properties"] = new JsonObject
                     {
                         ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Optional pipeline key filter" },
-                        ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "Maximum entries to return (default: 20)" }
+                        ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "Maximum entries to return (default: 20)" },
+                        ["runId"] = new JsonObject { ["type"] = "string", ["description"] = "Return the results of this run" },
+                        ["recordId"] = new JsonObject { ["type"] = "string", ["description"] = "With runId: return this record in full" },
+                        ["resultLimit"] = new JsonObject { ["type"] = "integer", ["description"] = "With runId: how many records to return (0-200, default 20)" }
                     }
                 }
             },
@@ -872,7 +912,7 @@ public sealed class McpServerHost
                 await HandleProposeAsync(id, name, args, cancellationToken),
             "read_local_file" when _chatMode => HandleReadLocalFile(id, args),
             "get_authoring_guide" => BuildToolTextSuccess(id, _authoring.Guide((args["template"]?.GetValue<string>() ?? "all").Trim().ToLowerInvariant(),
-                (args["section"]?.GetValue<string>() ?? "all").Trim().ToLowerInvariant()), false),
+                (args["section"]?.GetValue<string>() ?? (_chatMode ? "all" : "profile")).Trim().ToLowerInvariant()), false),
             "list_decision_profiles" => HandleListProfiles(id, args),
             "get_decision_profile" => HandleGetProfile(id, args),
             "save_decision_profile" => HandleSaveProfile(id, args),
@@ -911,6 +951,11 @@ public sealed class McpServerHost
             {
                 profileKey = p.ProfileKey, name = p.Profile.Name, description = p.Profile.Description, contextKind = p.Profile.ContextKind
             }), JsonOptions), isError: false);
+        }
+
+        if (!IsFull(args))
+        {
+            return ToolJson(id, all.Select(p => new { p.ProfileKey, p.Profile.Name, p.Profile.Description, p.Profile.ContextKind }));
         }
 
         var payload = all.Select(p => new
@@ -994,16 +1039,37 @@ public sealed class McpServerHost
             return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = $"Decision profile not found: {profileId}" }, JsonOptions), isError: true);
         }
 
+        if (!_chatMode && args["view"]?.GetValue<string>() == "contract")
+        {
+            return ToolJson(id, new
+            {
+                doc.ProfileKey, doc.Profile.Name, doc.Profile.Description, doc.Profile.ContextKind, doc.Profile.InputSchema,
+                questions = doc.Profile.Questions.Select(q => new { q.Name, q.Kind, q.Instructions }),
+                routes = doc.Profile.Routes.Select(r => new { r.Id, r.Label, r.Description, r.AgentAction }),
+                onErrorAction = AgentActions.Normalize(doc.Profile.OnErrorAction) ?? AgentActions.DefaultOnError
+            });
+        }
+
         return BuildToolTextSuccess(id, JsonSerializer.Serialize(doc, JsonOptions), isError: false);
     }
 
     private string HandleSaveProfile(JsonNode? id, JsonObject args)
     {
         var profileKey = (args["profileKey"] ?? args["profileId"])?.GetValue<string>();
+        var (input, editError) = ExpandSaveEdits("propose_decision_profile", "profileKey", profileKey, "profile", args);
+        if (editError is not null) return ToolJson(id, new { error = editError }, isError: true);
+        // Edits outside the tests leave the tests file alone.
+        if (args["edits"] is JsonArray edits && args["testSuite"] is null
+            && !edits.Any(e => e?["path"]?.GetValue<string>().TrimStart().StartsWith("testSuite", StringComparison.OrdinalIgnoreCase) == true))
+        {
+            input!.Remove("testSuite");
+        }
+        args = input!;
+        profileKey = (args["profileKey"] ?? args["profileId"])?.GetValue<string>();
         var profileNode = args["profile"];
         if (string.IsNullOrWhiteSpace(profileKey) || profileNode is null)
         {
-            return BuildToolTextSuccess(id, "{\"error\":\"profileKey and profile are required\"}", isError: true);
+            return BuildToolTextSuccess(id, "{\"error\":\"profileKey and profile (or edits) are required\"}", isError: true);
         }
 
         try
@@ -1041,6 +1107,20 @@ public sealed class McpServerHost
         {
             return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), isError: true);
         }
+    }
+
+    /// <summary>Turns edits into the complete definition to save. The saved file is the base: outside the in-app chat there is no draft.</summary>
+    private (JsonObject? Input, string? Error) ExpandSaveEdits(string tool, string keyName, string? key, string body, JsonObject args)
+    {
+        if (args["edits"] is null) return (args, null);
+        if (args["edits"] is not JsonArray) return (null, "edits must be an array.");
+        if (args[body] is not null) return (null, $"Send either edits or the complete {body}, not both.");
+        var input = (JsonObject)args.DeepClone();
+        input[keyName] = key;
+        input.Remove("fromTestedDraft");
+        var (expanded, error) = _authoring.ExpandEdits(tool, input, new ChatDrafts(null));
+        return (expanded, error?.Replace("Nothing was proposed.", "Nothing was saved.").Replace("Nothing was changed.", "Nothing was saved.")
+            .Replace("the current editor draft, not to proposals that were not applied", "the saved definition"));
     }
 
     private async Task<string> HandleTestDraftAsync(JsonNode? id, JsonObject args, CancellationToken cancellationToken)
@@ -1127,7 +1207,9 @@ public sealed class McpServerHost
                 doc.Profile,
                 batchRequest,
                 cancellationToken);
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: false);
+            return IsFull(args)
+                ? BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: false)
+                : ToolJson(id, CompactFolder(result));
         }
         catch (Exception ex)
         {
@@ -1180,11 +1262,12 @@ public sealed class McpServerHost
 
     private string HandleListPipelines(JsonNode? id, JsonObject args)
     {
+        var folder = ChatDrafts.NormalizeKey(args["folder"]?.GetValue<string>());
+        var all = _pipelineStore.ListAllPipelines()
+            .Where(d => folder is null || d.PipelineKey.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase));
         if (_chatMode)
         {
-            var folder = ChatDrafts.NormalizeKey(args["folder"]?.GetValue<string>());
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(_pipelineStore.ListAllPipelines()
-                .Where(d => folder is null || d.PipelineKey.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))
+            return BuildToolTextSuccess(id, JsonSerializer.Serialize(all
                 .Select(d => new
                 {
                     pipelineKey = d.PipelineKey, name = d.Pipeline.Name, description = d.Pipeline.Description,
@@ -1192,7 +1275,16 @@ public sealed class McpServerHost
                 }), JsonOptions), isError: false);
         }
 
-        var payload = _pipelineStore.ListAllPipelines().Select(d => new
+        if (!IsFull(args))
+        {
+            return ToolJson(id, all.Select(d => new
+            {
+                d.PipelineKey, d.Pipeline.Name, d.Pipeline.Description, d.Pipeline.Input.SourceType,
+                referencedProfileKeys = ProfileReferences(d.Pipeline).Distinct()
+            }));
+        }
+
+        var payload = all.Select(d => new
         {
             pipelineKey = d.PipelineKey,
             id = d.Pipeline.Id,
@@ -1304,10 +1396,13 @@ public sealed class McpServerHost
     private string HandleSavePipeline(JsonNode? id, JsonObject args)
     {
         var key = (args["pipelineKey"] ?? args["id"])?.GetValue<string>();
-        var node = args["pipeline"];
+        var (input, editError) = ExpandSaveEdits("propose_decision_pipeline", "pipelineKey", key, "pipeline", args);
+        if (editError is not null) return ToolJson(id, new { error = editError }, isError: true);
+        key = (input!["pipelineKey"] ?? input["id"])?.GetValue<string>();
+        var node = input["pipeline"];
         if (string.IsNullOrWhiteSpace(key) || node is null)
         {
-            return BuildToolTextSuccess(id, "{\"error\":\"pipelineKey and pipeline are required\"}", isError: true);
+            return BuildToolTextSuccess(id, "{\"error\":\"pipelineKey and pipeline (or edits) are required\"}", isError: true);
         }
 
         try
@@ -1353,19 +1448,27 @@ public sealed class McpServerHost
 
         try
         {
-            var result = await _pipelineService.ExecutePipelineAsync(
-                new PipelineRunRequest
-                {
-                    PipelineKey = key,
-                    DryRun = args["dryRun"]?.GetValue<bool>() ?? false,
-                    Mode = args["mode"]?.GetValue<string>() ?? _defaultMode,
-                    AutoRunPostActions = !(args["dryRun"]?.GetValue<bool>() ?? false),
-                    AllowAutoScripts = args["allowScripts"]?.GetValue<bool>() ?? false
-                },
-                cancellationToken);
+            var dryRun = args["dryRun"]?.GetValue<bool>() ?? false;
+            var trial = args["trial"]?.GetValue<bool>() ?? false;
+            var files = await HandedOverAsync(args, key, cancellationToken);
+            var request = new PipelineRunRequest
+            {
+                // The full key, so that the run shows up in the history of the pipeline.
+                PipelineKey = _pipelineStore.ResolvePipelineKey(key) ?? key,
+                DryRun = dryRun,
+                Mode = args["mode"]?.GetValue<string>() ?? _defaultMode,
+                AutoRunPostActions = !dryRun,
+                AllowAutoScripts = args["allowScripts"]?.GetValue<bool>() ?? false,
+                Trial = trial
+            };
+            var result = files is null && !trial
+                ? await _pipelineService.ExecutePipelineAsync(request, cancellationToken)
+                : await _pipelineService.ExecuteHandedOverAsync(request, files, cancellationToken);
 
             var hasErr = !string.IsNullOrEmpty(result.ErrorMessage);
-            return BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: hasErr);
+            return IsFull(args)
+                ? BuildToolTextSuccess(id, JsonSerializer.Serialize(result, JsonOptions), isError: hasErr)
+                : ToolJson(id, CompactRun(result, args, trial, saved: !dryRun && !hasErr), isError: hasErr);
         }
         catch (Exception ex)
         {
@@ -1388,6 +1491,15 @@ public sealed class McpServerHost
     private string HandleListPipelineRuns(JsonNode? id, JsonObject args)
     {
         var key = args["pipelineKey"]?.GetValue<string>();
+        if (args["runId"]?.GetValue<string>() is { Length: > 0 } runId)
+        {
+            if (_pipelineRunStore.GetRun(runId) is not { } run) return ToolJson(id, new { error = $"Run not found: {runId}" }, isError: true);
+            if (args["recordId"]?.GetValue<string>() is not { Length: > 0 } recordId) return ToolJson(id, CompactRun(run, args));
+            return run.Records.FirstOrDefault(r => string.Equals(r.RecordId, recordId, StringComparison.OrdinalIgnoreCase)) is { } record
+                ? BuildToolTextSuccess(id, JsonSerializer.Serialize(record, JsonOptions), isError: false)
+                : ToolJson(id, new { error = $"Record '{recordId}' is not in run {runId}." }, isError: true);
+        }
+
         var limit = args["limit"]?.GetValue<int>() ?? 20;
         var summaries = _pipelineRunStore.ListSummaries(key, limit);
         return BuildToolTextSuccess(id, JsonSerializer.Serialize(summaries, JsonOptions), isError: false);

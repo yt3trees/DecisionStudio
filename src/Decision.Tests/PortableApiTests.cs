@@ -247,7 +247,7 @@ public sealed class PortableApiTests : IDisposable
         Assert.True(payload.TryGetProperty("defaultOutputDirectory", out _));
         Assert.True(payload.GetProperty("runtime").TryGetProperty("found", out _));
 
-        var guide = ToolPayload(await Call(host, "get_authoring_guide", new { }), out _);
+        var guide = ToolPayload(await Call(host, "get_authoring_guide", new { section = "pipeline" }), out _);
         Assert.True(guide.TryGetProperty("portableExport", out var pe));
         Assert.Contains("Export portable version", pe.GetProperty("summary").GetString());
         Assert.Contains("llm / agent", pe.GetProperty("aiChoice").GetString());

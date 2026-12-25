@@ -74,6 +74,28 @@ public sealed class PipelineEditorRegressionTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task PickedFolder_IsWhatTheRunReads_AndDoesNotFollowToAnotherPipeline()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var picked = Path.Combine(s.Root, "picked");
+        Directory.CreateDirectory(picked);
+        await File.WriteAllTextAsync(Path.Combine(picked, "only.txt"), "請求元: 選んだ商店\n請求金額: 100円");
+        await s.OpenAsync("#/pipeline/Sample/invoice-risk-batch");
+        await Expect(s.Page.Locator("#pipeCanvas")).ToBeVisibleAsync();
+        await s.Page.Locator("#batchDirInput").SetInputFilesAsync(picked);
+        await Expect(s.Page.Locator("#pipeFolderStagedText")).ToContainTextAsync("代わりに");
+        Assert.Contains("instead of input.folderPath", await s.EvalAsync<string>("JSON.stringify(editorContext())"));
+
+        await s.EvalAsync<bool>("runPipelinePreprocessOnly().then(() => true)");
+        Assert.Equal("選んだ商店", await s.EvalAsync<string>("kitPipeline.state.previewResult.records.map(r => r.fields.vendor).join()"));
+
+        await s.EvalAsync<bool>("navigateTo('pipeline', 'Sample/expense-claim-batch')");
+        Assert.Equal(0, await s.EvalAsync<int>("kitPipeline.state.inlineFiles.length"));
+        await Expect(s.Page.Locator("#pipeFolderStagedBadge")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("hidden"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task DisabledLlmStep_WithOtherSettings_IsNotDeleted()
     {
         await using var s = await AppSession.StartAsync(fixture);

@@ -158,8 +158,10 @@ public sealed class PipelineSchedulerEdgeTests : IDisposable
             _now += TimeSpan.FromMinutes(1);
             svc.CheckAndStartDuePipelines(default);
         }
-        Assert.Equal(1, Volatile.Read(ref starts));
+        // The run starts in the background: on a busy PC it may not have got going yet.
+        for (var i = 0; i < 1000 && Volatile.Read(ref starts) == 0; i++) await Task.Delay(10);
         gate.SetResult();
         await svc.WaitForRunsAsync();
+        Assert.Equal(1, Volatile.Read(ref starts));
     }
 }

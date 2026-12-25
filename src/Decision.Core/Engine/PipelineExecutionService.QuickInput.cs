@@ -29,13 +29,7 @@ public sealed partial class PipelineExecutionService
     public async Task<string> StageQuickInputAsync(PipelineDefinition pipeline, IReadOnlyList<QuickInputFile> files, CancellationToken cancellationToken = default)
     {
         if (files is not { Count: > 0 }) throw new ArgumentException("No files were given.");
-
-        var root = Path.Combine(
-            DefinitionVersionStore.SiblingOfRuns(_runStore.RootDirectory, "quick-input"),
-            $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}");
-        var folder = Path.Combine(root, "input");
-        Directory.CreateDirectory(folder);
-
+        var (root, folder) = NewQuickInput();
         foreach (var file in files)
         {
             await File.WriteAllBytesAsync(FreePath(folder, SafeFileName(file.Name)), file.Data ?? [], cancellationToken);
@@ -43,6 +37,47 @@ public sealed partial class PipelineExecutionService
 
         CopyReferencedSiblings(pipeline, root);
         return folder;
+    }
+
+    /// <summary>Files picked on the Edit side. A picked folder keeps its subfolders and file times, so the input filters work on it.</summary>
+    private async Task<string> StageInlineFilesAsync(PipelineDefinition pipeline, IReadOnlyList<PipelineInlineFile> files, CancellationToken cancellationToken)
+    {
+        var (root, folder) = NewQuickInput();
+        foreach (var file in files)
+        {
+            var parts = (string.IsNullOrWhiteSpace(file.RelativePath) ? file.Name : file.RelativePath)
+                .Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => p is not ("." or ".."))
+                .Select(SafeFileName)
+                .ToArray();
+            // The first part is the name of the picked folder itself.
+            var target = parts.Length > 2 ? Path.Combine([folder, .. parts[1..^1]]) : folder;
+            Directory.CreateDirectory(target);
+            var path = FreePath(target, parts.Length > 0 ? parts[^1] : SafeFileName(file.Name));
+            await File.WriteAllBytesAsync(path, file.Data ?? System.Text.Encoding.UTF8.GetBytes(file.Text ?? string.Empty), cancellationToken);
+            if (file.LastModifiedMs is > 0 and < 32_503_680_000_000) // The year 3000: beyond it is not a file time.
+            {
+                File.SetLastWriteTimeUtc(path, DateTimeOffset.FromUnixTimeMilliseconds(file.LastModifiedMs.Value).UtcDateTime);
+            }
+        }
+
+        CopyReferencedSiblings(pipeline, root);
+        return folder;
+    }
+
+    /// <summary>True when the records come from files handed over for this run, not from what the pipeline is set to read.</summary>
+    private static bool IsOneOff(PipelineRunRequest request, PipelineDefinition pipeline) =>
+        request.OneOff || (request.InlineFiles is { Count: > 0 }
+            && (pipeline.Input?.SourceType ?? "folder").Trim().ToLowerInvariant() is "folder" or "files" or "");
+
+    private (string Root, string Folder) NewQuickInput()
+    {
+        var root = Path.Combine(
+            DefinitionVersionStore.SiblingOfRuns(_runStore.RootDirectory, "quick-input"),
+            $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}");
+        var folder = Path.Combine(root, "input");
+        Directory.CreateDirectory(folder);
+        return (root, folder);
     }
 
     private static string SafeFileName(string? name)

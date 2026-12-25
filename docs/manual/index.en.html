@@ -915,6 +915,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>A copy of the files stays in <code>quick-input</code> in the history folder, one folder per run, because steps you approve later may need them. Copies are not deleted automatically. You can delete the folders you no longer need.</li>
           <li>Files beside the input folder that a script names, such as a vendor master, are copied along. Steps that write beside the input folder write beside this copy, not to the usual output place.</li>
         </ul>
+        <p>These runs are marked "Just once" in the results and the run history. "Last time" keeps showing the usual input, and the one-time results open from a line of their own.</p>
         <h3>Making this side easy to read</h3>
         <ul>
           <li>The descriptions of the pipeline, its routes and its post-actions, and the route labels, appear as written. Use short everyday words.</li>
@@ -1852,6 +1853,7 @@ dotnet test DecisionStudio.slnx</pre>
           <div class="card">
             <h4>STEP 1 · Input source</h4>
             <p>Choose Folder, Files, Script, Previous result, or <a href="#connectors">Connector</a>. Automatically expands CSV rows and JSON arrays, with exclude patterns, content keyword, modified time, size, and max-record filters.</p>
+            <p>A folder chosen with "Browser pick" is read instead of the saved folder, with the same filters. "Clear uploaded" or opening another pipeline goes back to the saved one.</p>
           </div>
           <div class="card">
             <h4>STEP 2 · Preprocess &amp; AI input</h4>

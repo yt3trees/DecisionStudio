@@ -319,99 +319,90 @@ public sealed partial class PipelineExecutionService
                     return FailPreprocess(sw, logs, "Input folder path is required.");
                 }
 
-                if (inlineFiles is { Count: > 0 } && string.IsNullOrWhiteSpace(input.FolderPath))
+                // Files picked in the browser stand in for the folder and are read with the same settings.
+                var fullFolder = inlineFiles is { Count: > 0 }
+                    ? await StageInlineFilesAsync(pipeline, inlineFiles, cancellationToken)
+                    : NormalizeFolderPath(input.FolderPath);
+                if (!Directory.Exists(fullFolder))
                 {
-                    foreach (var f in inlineFiles)
+                    return FailPreprocess(sw, logs, $"Folder not found: {fullFolder}");
+                }
+
+                var matchedFiles = EnumerateFilteredFiles(fullFolder, input, cancellationToken, out filteredOut);
+                logs.Add(Log("info", "input", $"Matched {matchedFiles.Count} file(s) in {fullFolder} (filtered out: {filteredOut})."));
+
+                if (pre.Enabled)
+                {
+                    var scriptContent = ResolveScriptText(pre.Script, pre.ScriptFile);
+                    if (string.IsNullOrWhiteSpace(scriptContent))
                     {
-                        var rel = string.IsNullOrWhiteSpace(f.RelativePath) ? f.Name : f.RelativePath;
-                        var ext = Path.GetExtension(f.Name);
-                        AppendTextContentRecords(rawRecords, rel, f.Name, ext, f.SizeBytes, f.Text, input.ExpandStructuredFiles);
+                        return FailPreprocess(sw, logs, "Preprocess is enabled, but the script is empty.");
                     }
+
+                    logs.Add(Log("info", "preprocess", $"Running {pre.Engine} preprocess script..."));
+                    var scriptOut = await _scriptService.RunPreprocessAsync(
+                        pre.Engine,
+                        scriptContent,
+                        fullFolder,
+                        matchedFiles,
+                        null,
+                        pre.TimeoutSec,
+                        cancellationToken,
+                        scriptEnv.Env,
+                        scriptEnv.Secrets);
+
+                    AppendScriptLogs(logs, "preprocess", scriptOut.Logs);
+                    if (!scriptOut.Success)
+                    {
+                        return FailPreprocess(sw, logs, scriptOut.ErrorMessage ?? "Preprocess script failed.");
+                    }
+
+                    rawRecords = scriptOut.Records;
                 }
                 else
                 {
-                    var fullFolder = NormalizeFolderPath(input.FolderPath);
-                    if (!Directory.Exists(fullFolder))
-                    {
-                        return FailPreprocess(sw, logs, $"Folder not found: {fullFolder}");
-                    }
+                    var maxSize = input.MaxSizeBytes is > 0 ? input.MaxSizeBytes.Value : 5L * 1024 * 1024;
+                    var keyword = string.IsNullOrWhiteSpace(input.ContentContains) ? null : input.ContentContains.Trim();
 
-                    var matchedFiles = EnumerateFilteredFiles(fullFolder, input, cancellationToken, out filteredOut);
-                    logs.Add(Log("info", "input", $"Matched {matchedFiles.Count} file(s) in {fullFolder} (filtered out: {filteredOut})."));
-
-                    if (pre.Enabled)
+                    foreach (var filePath in matchedFiles)
                     {
-                        var scriptContent = ResolveScriptText(pre.Script, pre.ScriptFile);
-                        if (string.IsNullOrWhiteSpace(scriptContent))
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (rawRecords.Count >= maxRecords)
                         {
-                            return FailPreprocess(sw, logs, "Preprocess is enabled, but the script is empty.");
+                            break;
                         }
 
-                        logs.Add(Log("info", "preprocess", $"Running {pre.Engine} preprocess script..."));
-                        var scriptOut = await _scriptService.RunPreprocessAsync(
-                            pre.Engine,
-                            scriptContent,
-                            fullFolder,
-                            matchedFiles,
-                            null,
-                            pre.TimeoutSec,
-                            cancellationToken,
-                            scriptEnv.Env,
-                            scriptEnv.Secrets);
-
-                        AppendScriptLogs(logs, "preprocess", scriptOut.Logs);
-                        if (!scriptOut.Success)
+                        var relPath = Path.GetRelativePath(fullFolder, filePath).Replace('\\', '/');
+                        var info = new FileInfo(filePath);
+                        if (BinaryExtensions.Contains(info.Extension))
                         {
-                            return FailPreprocess(sw, logs, scriptOut.ErrorMessage ?? "Preprocess script failed.");
+                            skipped++;
+                            logs.Add(Log("warn", "input", $"Skipped binary extension: {relPath}"));
+                            continue;
                         }
 
-                        rawRecords = scriptOut.Records;
-                    }
-                    else
-                    {
-                        var maxSize = input.MaxSizeBytes is > 0 ? input.MaxSizeBytes.Value : 5L * 1024 * 1024;
-                        var keyword = string.IsNullOrWhiteSpace(input.ContentContains) ? null : input.ContentContains.Trim();
-
-                        foreach (var filePath in matchedFiles)
+                        if (info.Length > maxSize)
                         {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            if (rawRecords.Count >= maxRecords)
-                            {
-                                break;
-                            }
-
-                            var relPath = Path.GetRelativePath(fullFolder, filePath).Replace('\\', '/');
-                            var info = new FileInfo(filePath);
-                            if (BinaryExtensions.Contains(info.Extension))
-                            {
-                                skipped++;
-                                logs.Add(Log("warn", "input", $"Skipped binary extension: {relPath}"));
-                                continue;
-                            }
-
-                            if (info.Length > maxSize)
-                            {
-                                skipped++;
-                                logs.Add(Log("warn", "input", $"Skipped size limit: {relPath} ({info.Length:N0} bytes)"));
-                                continue;
-                            }
-
-                            if (await HasNulByteAsync(filePath, info.Length, cancellationToken))
-                            {
-                                skipped++;
-                                logs.Add(Log("warn", "input", $"Skipped binary NUL bytes: {relPath}"));
-                                continue;
-                            }
-
-                            var rawText = await File.ReadAllTextAsync(filePath, cancellationToken);
-                            if (keyword is not null && !rawText.Contains(keyword, StringComparison.OrdinalIgnoreCase))
-                            {
-                                filteredOut++;
-                                continue;
-                            }
-
-                            AppendTextContentRecords(rawRecords, relPath, info.Name, info.Extension, info.Length, rawText, input.ExpandStructuredFiles);
+                            skipped++;
+                            logs.Add(Log("warn", "input", $"Skipped size limit: {relPath} ({info.Length:N0} bytes)"));
+                            continue;
                         }
+
+                        if (await HasNulByteAsync(filePath, info.Length, cancellationToken))
+                        {
+                            skipped++;
+                            logs.Add(Log("warn", "input", $"Skipped binary NUL bytes: {relPath}"));
+                            continue;
+                        }
+
+                        var rawText = await File.ReadAllTextAsync(filePath, cancellationToken);
+                        if (keyword is not null && !rawText.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                        {
+                            filteredOut++;
+                            continue;
+                        }
+
+                        AppendTextContentRecords(rawRecords, relPath, info.Name, info.Extension, info.Length, rawText, input.ExpandStructuredFiles);
                     }
                 }
             }
@@ -745,6 +736,7 @@ public sealed partial class PipelineExecutionService
             ProfileName = string.IsNullOrWhiteSpace(profile.Name) ? profile.Id : profile.Name,
             Mode = mode,
             DryRun = request.DryRun,
+            OneOff = IsOneOff(request, pipeline),
             Threshold = effectiveThreshold,
             Columns = columns,
             QuestionColumns = profile.Questions.Select(q => new PipelineQuestionColumn
@@ -1090,6 +1082,7 @@ public sealed partial class PipelineExecutionService
             BranchSummaries = branchSummaries,
             Mode = mode,
             DryRun = request.DryRun,
+            OneOff = IsOneOff(request, pipeline),
             Threshold = firstThreshold,
             Columns = columns,
             QuestionColumns = mergedQuestions,

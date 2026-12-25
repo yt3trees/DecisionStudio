@@ -173,8 +173,34 @@ public sealed class UseTests(BrowserFixture fixture)
         Assert.True(await s.EvalAsync<bool>("!kitPipeline.isDirty()"));
 
         // Back to the usual folder: it offers to check that one, not "again".
+        await Expect(s.Page.Locator(".use-head")).ToContainTextAsync("今回だけ");
         await s.Page.Locator("[data-use=drop-clear]").ClickAsync();
         await Expect(s.Page.Locator("[data-use=run]")).ToContainTextAsync("24");
+        await s.Page.Locator("[data-use=run]").ClickAsync();
+        await Expect(s.Page.Locator(".use-tile").First).ToContainTextAsync("24", new() { Timeout = 60_000 });
+        await Expect(s.Page.Locator(".use-head")).Not.ToContainTextAsync("今回だけ");
+
+        // Later, a newer one-time check does not take the place of the last usual one. (The server judged with Mock.)
+        await HandOverAsync(s, "drop", "one.txt");
+        await s.Page.Locator("[data-use=run]").ClickAsync();
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(1, new() { Timeout = 60_000 });
+        await s.Page.RouteAsync("**/api/pipeline-runs*", async route =>
+        {
+            var response = await route.FetchAsync();
+            await route.FulfillAsync(new() { Response = response, Body = Regex.Replace(await response.TextAsync(), "\"mode\"\\s*:\\s*\"mock\"", "\"mode\":\"live\"") });
+        });
+        await s.Page.RouteAsync("**/api/pipeline-runs/*", async route =>
+        {
+            var response = await route.FetchAsync();
+            await route.FulfillAsync(new() { Response = response, Body = Regex.Replace(await response.TextAsync(), "\"mode\"\\s*:\\s*\"mock\"", "\"mode\":\"live\"") });
+        });
+        await s.OpenAsync("#/use/" + Key);
+        await Expect(s.Page.Locator("[data-use=last]")).ToHaveCountAsync(2);
+        await Expect(s.Page.Locator(".use-hint:has([data-use=last])").First).ToContainTextAsync("24 件");
+        await s.Page.Locator("[data-use=last]").Nth(1).ClickAsync();
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(1);
+        await Expect(s.Page.Locator(".use-head")).ToContainTextAsync("今回だけ");
+        await Expect(s.Page.Locator("[data-use=run]")).ToContainTextAsync("24"); // Not "again": this would read the usual folder.
         await s.AssertNoProblemsAsync();
     }
 

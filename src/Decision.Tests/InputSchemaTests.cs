@@ -191,7 +191,7 @@ public sealed class InputSchemaTests : IDisposable
         var backend = new MockDecisionBackend();
         var host = new McpServerHost(store, new DecisionExecutionService(store, backend, backend), defaultMode: "mock");
 
-        var list = Payload(await CallToolAsync(host, "list_decision_profiles", new { }));
+        var list = Payload(await CallToolAsync(host, "list_decision_profiles", new { detail = "full" }));
         var entry = list.EnumerateArray().Single();
         Assert.Equal("json", entry.GetProperty("contextKind").GetString());
         Assert.Equal("object", entry.GetProperty("inputSchema").GetProperty("type").GetString());

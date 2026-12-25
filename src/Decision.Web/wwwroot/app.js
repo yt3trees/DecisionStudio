@@ -6148,7 +6148,7 @@ function renderHistoryRunRow(r, scoped, childCount = 0) {
       <td class="mono nowrap">${toggle}${formatHistoryTime(r.timestamp)}</td>
       ${scoped ? '' : `<td class="mono nowrap history-profile" title="${esc(r.pipelineKey)}">${esc(r.pipelineName || r.pipelineKey)}</td>`}
       <td class="nowrap"><span class="badge badge-purple">${esc(t('source.pipelineRun'))}</span></td>
-      <td class="nowrap"><span class="badge history-mode ${r.mode === 'live' ? 'badge-danger is-live' : 'is-mock'}">${esc(r.mode || 'mock')}</span></td>
+      <td class="nowrap"><span class="badge history-mode ${r.mode === 'live' ? 'badge-danger is-live' : 'is-mock'}">${esc(r.mode || 'mock')}</span>${r.oneOff ? ` <span class="badge">${esc(t('history.oneOff'))}</span>` : ''}</td>
       <td class="history-run-routes">${historyRunRouteBadges(r) || '-'}</td>
       <td class="mono num">-</td>
       <td class="mono num nowrap">${formatHistoryDuration(r.durationMs)}</td>

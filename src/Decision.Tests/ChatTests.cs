@@ -1798,8 +1798,9 @@ public sealed class ChatTests : IDisposable
         Assert.Contains("点検", await Text(true, "get_decision_profile", new { profileId = "risk/chat-draft" }));
         Assert.DoesNotContain("questions", await Text(true, "list_decision_profiles", new { }));
         Assert.DoesNotContain("answers", await Text(true, "run_decision_tests", new { profileId = "risk/chat-draft" }));
-        // External MCP clients keep the full results.
-        Assert.Contains("questions", await Text(false, "list_decision_profiles", new { }));
+        // External MCP clients get the short list too, and the full one on request.
+        Assert.DoesNotContain("questions", await Text(false, "list_decision_profiles", new { }));
+        Assert.Contains("questions", await Text(false, "list_decision_profiles", new { detail = "full" }));
         Assert.Contains("answers", await Text(false, "run_decision_tests", new { profileId = "risk/chat-draft" }));
 
         var all = await Text(true, "get_authoring_guide", new { });

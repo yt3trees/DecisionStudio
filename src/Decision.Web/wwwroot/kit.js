@@ -1414,7 +1414,7 @@
           res = await api('/api/pipelines/preprocess', {
             method: 'POST',
             signal,
-            body: JSON.stringify({ pipeline: ps.pipeline, inlineFiles: ps.inlineFiles.length ? ps.inlineFiles : null })
+            body: JSON.stringify({ pipeline: ps.pipeline, inlineFiles: window.kitPipeline.inlineFilesToSend() })
           });
         } finally {
           clearInterval(timer);

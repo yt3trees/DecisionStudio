@@ -898,6 +898,11 @@ public sealed class PipelineInlineFile
     [JsonPropertyName("text")]
     public string Text { get; set; } = string.Empty;
 
+    /// <summary>The bytes of the file, so one that is not UTF-8 text survives. Text is used without them.</summary>
+    [JsonPropertyName("data")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? Data { get; set; }
+
     [JsonPropertyName("sizeBytes")]
     public long SizeBytes { get; set; }
 
@@ -934,6 +939,10 @@ public sealed class PipelineRunRequest
     /// <summary>A few records tried from Home while a pipeline is being made: they do not enter the review inbox.</summary>
     [JsonPropertyName("trial")]
     public bool Trial { get; set; }
+
+    /// <summary>The preloaded records came from files handed over once, not from the saved input.</summary>
+    [JsonPropertyName("oneOff")]
+    public bool OneOff { get; set; }
 
     [JsonPropertyName("approvedActionIds")]
     public List<string>? ApprovedActionIds { get; set; }
@@ -999,6 +1008,11 @@ public sealed class PipelineRunResult
 
     [JsonPropertyName("threshold")]
     public double Threshold { get; set; }
+
+    /// <summary>Run on files handed over once: its results are not those of the usual input.</summary>
+    [JsonPropertyName("oneOff")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OneOff { get; set; }
 
     /// <summary>How many records were judged at the same time in this run.</summary>
     [JsonPropertyName("concurrency")]
@@ -1153,6 +1167,11 @@ public sealed class PipelineRunSummary
     [JsonPropertyName("branchCount")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int BranchCount { get; set; }
+
+    /// <summary>Run on files handed over once: its results are not those of the usual input.</summary>
+    [JsonPropertyName("oneOff")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OneOff { get; set; }
 
     /// <summary>Per-branch counts (no question columns) so a run list can show "要対応 12 · 要確認 18" without loading the run.</summary>
     [JsonPropertyName("branches")]

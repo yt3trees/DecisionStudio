@@ -220,7 +220,7 @@
   function rowHtml(key, run, pinned) {
     const name = run?.pipelineName || window.kitPipeline?.state.pipelines.find(d => d.pipelineKey === key)?.pipeline?.name || key;
     const label = t(pinned ? 'home.unpin' : 'home.pin', { name });
-    return `<div class="home-row" data-key="${esc(key)}"><button type="button" data-home="recent" data-key="${esc(key)}"><b>${esc(name)}</b>${run ? `<span>${esc(t('home.recentRun', { at: formatHistoryTime(run.timestamp).slice(0, 16), n: run.processedCount }))}</span>` : ''}</button>
+    return `<div class="home-row" data-key="${esc(key)}"><button type="button" data-home="recent" data-key="${esc(key)}"><b>${esc(name)}</b>${run ? `<span>${esc(t(run.oneOff ? 'home.recentOnce' : 'home.recentRun', { at: formatHistoryTime(run.timestamp).slice(0, 16), n: run.processedCount }))}</span>` : ''}</button>
       <button type="button" class="home-pin" data-home="pin" data-key="${esc(key)}" aria-pressed="${pinned}" aria-label="${esc(label)}" title="${esc(label)}"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5.5 1.8h5l-.7 4.4 2.4 2.6H3.8l2.4-2.6zM8 8.8v5.4" fill="${pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg></button></div>`;
   }
 

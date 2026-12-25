@@ -156,6 +156,7 @@ public sealed class PipelineRunStore
                     ErrorCount = run.ErrorCount,
                     RouteCounts = run.RouteCounts,
                     DurationMs = run.DurationMs,
+                    OneOff = run.OneOff,
                     HasBranches = run.HasBranches,
                     BranchCount = run.BranchSummaries?.Count ?? 0,
                     Branches = run.BranchSummaries?.Select(b => new PipelineBranchRunSummary
