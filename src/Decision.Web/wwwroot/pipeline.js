@@ -221,12 +221,11 @@ output_records = rows`
   }
 
   function createBlankPipeline() {
-    const profileKey = state?.selectedKey || '';
     return {
       id: 'new-pipeline',
       name: 'New Pipeline',
       description: '',
-      profileKey,
+      profileKey: '',
       input: {
         sourceType: 'folder',
         folderPath: '',
@@ -290,9 +289,6 @@ output_records = rows`
       openLastPipelineOrEmpty();
       await ensurePipelineProfilesLoaded();
     } else {
-      if (!pState.pipeline.profileKey && state?.selectedKey) {
-        pState.pipeline.profileKey = state.selectedKey;
-      }
       renderPipelineForm();
       await ensurePipelineProfilesLoaded();
     }
@@ -857,16 +853,11 @@ output_records = rows`
     const profiles = getAllProfileItems();
     const pipeSel = document.getElementById('pipeProfileSelect');
     if (pipeSel) {
-      const cur = pState.pipeline.profileKey || state?.selectedKey || profiles[0]?.key || '';
-      pipeSel.innerHTML = profiles.map(p => `<option value="${esc(p.key)}">${esc(p.name)} (${esc(p.key)})</option>`).join('');
+      // Never pick one for the user: a wrong profile looks like a finished setting.
+      const cur = pState.pipeline.profileKey || '';
+      pipeSel.innerHTML = `<option value="" disabled>${esc(t('pipe.pickProfile'))}</option>` + profiles.map(p => `<option value="${esc(p.key)}">${esc(p.name)} (${esc(p.key)})</option>`).join('');
       if (cur && !profiles.some(item => item.key === cur)) pipeSel.add(new Option(cur, cur));
-      if (cur) pipeSel.value = cur;
-      if (!isBranchedPipeline() && !pState.pipeline.profileKey && pipeSel.value) {
-        // Filling in the default is not an edit. While a pipeline is loading, the snapshot is still the previous one.
-        const wasClean = !pState.formSyncSuspended && buildRawSnapshot() === pState.savedSnapshot;
-        pState.pipeline.profileKey = pipeSel.value;
-        if (wasClean) rebasePipelineHistory(() => { pState.savedSnapshot = buildRawSnapshot(); });
-      }
+      pipeSel.value = cur;
     }
 
     const chainSel = document.getElementById('chainModalProfileSelect');
@@ -946,9 +937,10 @@ output_records = rows`
   function updateProfileSummaryLabel() {
     const el = document.getElementById('pipeProfileSummary');
     if (!el) return;
-    const key = pState.pipeline.profileKey || state?.selectedKey || '';
+    const key = pState.pipeline.profileKey || '';
+    document.getElementById('pipeProfileOpenBtn').disabled = !key;
     if (!key) {
-      el.textContent = '-';
+      el.textContent = t('pipe.pickProfileHint');
       return;
     }
     const prof = getProfileByKey(key);
@@ -3299,7 +3291,7 @@ output_records = rows`
         return;
       }
 
-      const profileKey = pState.pipeline.profileKey || state?.selectedKey;
+      const profileKey = pState.pipeline.profileKey;
       const profileDraft = state?.doc && state.doc.profileKey === profileKey ? state.doc.profile : null;
       const res = await api('/api/pipelines/rerun-records', {
         method: 'POST',
@@ -3550,6 +3542,80 @@ output_records = rows`
     updatePipelineDirtyUi();
   }
 
+  const ADD_ACTION_TYPES = [
+    ['script', '⚙', 'pipe.actScript', 'pipe.addScriptDesc'],
+    ['connector', '⇄', 'pipe.actConnector', 'pipe.addConnectorDesc'],
+    ['llm', '✦', 'pipe.actLlm', 'pipe.addLlmDesc'],
+    ['agent', '⚑', 'pipe.actAgent', 'pipe.addAgentDesc'],
+    ['profile', '↗', 'pipe.actProfile', 'pipe.addProfileDesc']
+  ];
+
+  /** Asks which kind of action to add, next to the "+" that was pressed. */
+  function openAddActionMenu(ev, trigger, routeId = '', parentPath = '') {
+    ev.stopPropagation();
+    const btn = ev.currentTarget;
+    const reopened = pState.addMenu?.btn === btn;
+    pState.addMenu?.close();
+    if (reopened) return;
+
+    const menu = document.createElement('div');
+    menu.className = 'split-pop pipe-add-menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', t('pipe.addMenuTitle'));
+    menu.innerHTML = `<div class="split-pop-head">${esc(t('pipe.addMenuTitle'))}</div>`
+      + ADD_ACTION_TYPES.map(([type, icon, title, desc]) => `
+        <button class="split-item" type="button" role="menuitem" data-type="${type}">
+          <span class="pipe-add-icon" aria-hidden="true">${icon}</span>
+          <span class="split-item-text">
+            <span class="split-item-title">${esc(t(title))}</span>
+            <span class="split-item-desc">${esc(t(desc))}</span>
+          </span>
+        </button>`).join('');
+    document.body.appendChild(menu);
+
+    const r = btn.getBoundingClientRect();
+    const fitsBelow = r.bottom + 6 + menu.offsetHeight <= window.innerHeight - 8;
+    const top = fitsBelow ? r.bottom + 6 : r.top - 6 - menu.offsetHeight;
+    menu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - menu.offsetHeight - 8))}px`;
+    menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+
+    const items = [...menu.querySelectorAll('.split-item')];
+    const close = () => {
+      menu.remove();
+      document.removeEventListener('pointerdown', onOutside, true);
+      document.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', close);
+      pState.addMenu = null;
+    };
+    const onOutside = e => { if (!menu.contains(e.target) && !btn.contains(e.target)) close(); };
+    const onScroll = e => { if (!menu.contains(e.target)) close(); };
+    document.addEventListener('pointerdown', onOutside, true);
+    document.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', close);
+    menu.addEventListener('click', e => {
+      const type = e.target.closest('[data-type]')?.dataset.type;
+      if (!type) return;
+      close();
+      addPipelinePostActionForRoute(trigger, routeId, parentPath, type);
+    });
+    menu.addEventListener('keydown', e => {
+      const at = items.indexOf(document.activeElement);
+      const to = { ArrowDown: (at + 1) % items.length, ArrowUp: (at - 1 + items.length) % items.length, Home: 0, End: items.length - 1 }[e.key];
+      if (to !== undefined) {
+        e.preventDefault();
+        items[to].focus();
+      } else if (e.key === 'Escape') {
+        // Only the menu: full screen and focus mode also close on Escape.
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        btn.focus();
+      } else if (e.key === 'Tab') close();
+    });
+    pState.addMenu = { btn, close };
+    items[0].focus({ preventScroll: true });
+  }
+
   function addPipelinePostAction() {
     const routes = getProfileByKey(pState.pipeline.profileKey)?.routes || [];
     addPipelinePostActionForRoute('route', routes[0]?.id || '');
@@ -3684,7 +3750,7 @@ output_records = rows`
               <span class="pipe-insp-route-name">${esc(cr.label || cr.id)}</span>
               <span class="pipe-insp-route-stat ${n ? 'has-act' : ''}">${esc(statusTxt)}</span>
             </button>
-            <button type="button" class="pipe-insp-route-add" title="${esc(t('pipe.cvAdd'))}" onclick="addPipelinePostActionForRoute('route', '${jsAttr(esc(cr.id))}', '${jsAttr(safePath)}', 'script')">+</button>
+            <button type="button" class="pipe-insp-route-add" title="${esc(t('pipe.cvAdd'))}" aria-haspopup="menu" onclick="openAddActionMenu(event, 'route', '${jsAttr(esc(cr.id))}', '${jsAttr(safePath)}')">+</button>
           </div>`;
         }).join('');
         nestedHtml = `<div class="pipe-insp-nested">
@@ -3766,10 +3832,6 @@ output_records = rows`
               <span>${esc(t('pipe.descLabel'))}</span>
               <input class="input input-sm" value="${esc(act.description || '')}" placeholder="${esc(t('pipe.postDescPh'))}" oninput="updatePostActionField('${jsAttr(safePath)}', 'description', this.value)" />
             </label>
-            <label class="field pipe-memo-field">
-              <span>${esc(t('memo.label'))} <span class="field-key">note</span></span>
-              <textarea class="input input-sm" rows="2" placeholder="${esc(t('memo.ph'))}" oninput="updatePostActionNote('${jsAttr(safePath)}', this.value)">${esc(act.note || '')}</textarea>
-            </label>
             ${actType === 'profile' ? `
               <div class="${insp ? 'pipe-insp-stack' : 'form-grid-2'}">
                 <label class="field">
@@ -3825,6 +3887,7 @@ output_records = rows`
             ${actType === 'llm' ? renderLlmFieldsHtml(act, safePath, insp) : ''}
             ${actType === 'agent' ? renderAgentFieldsHtml(act, safePath, insp) : ''}
             ${actType === 'connector' ? renderConnectorFieldsHtml(act, actionPath) : ''}
+            ${memoFieldHtml('note', act.note, `oninput="updatePostActionNote('${jsAttr(safePath)}', this.value)"`)}
           </div>
         ` : ''}
       </div>
@@ -3882,7 +3945,7 @@ output_records = rows`
                 <code class="pipe-route-id-code">${esc(r.id)}</code>
                 ${r.description ? `<span class="muted small pipe-route-desc">${esc(r.description)}</span>` : ''}
               </div>
-              <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('route', '${jsAttr(esc(r.id))}', '${jsAttr(safeParentPath)}')">${esc(t('pipe.addForRoute'))}</button>
+              <button class="btn btn-default btn-sm" type="button" aria-haspopup="menu" onclick="openAddActionMenu(event, 'route', '${jsAttr(esc(r.id))}', '${jsAttr(safeParentPath)}')">${esc(t('pipe.addForRoute'))}</button>
             </div>
             <div class="pipe-route-lane-body">
               ${laneActions.length
@@ -3900,7 +3963,7 @@ output_records = rows`
             <div class="pipe-route-lane-title">
               <span class="badge badge-info">${esc(t('pipe.triggerRoute'))}</span>
             </div>
-            <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('route', '', '${jsAttr(safeParentPath)}')">${esc(t('pipe.addForRoute'))}</button>
+            <button class="btn btn-default btn-sm" type="button" aria-haspopup="menu" onclick="openAddActionMenu(event, 'route', '', '${jsAttr(safeParentPath)}')">${esc(t('pipe.addForRoute'))}</button>
           </div>
           <div class="pipe-route-lane-body">
             ${routeActions.length
@@ -3918,7 +3981,7 @@ output_records = rows`
           <div class="pipe-route-lane-title">
             <span class="badge">${esc(t('pipe.laneCompleteTitle'))}</span>
           </div>
-          <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${jsAttr(safeParentPath)}')">${esc(t('pipe.addForRoute'))}</button>
+          <button class="btn btn-default btn-sm" type="button" aria-haspopup="menu" onclick="openAddActionMenu(event, 'complete', '', '${jsAttr(safeParentPath)}')">${esc(t('pipe.addForRoute'))}</button>
         </div>
         <div class="pipe-route-lane-body">
           ${completeActions.length
@@ -3983,7 +4046,7 @@ output_records = rows`
               <div class="pipe-route-lane is-${esc(bColor)}">
                 <div class="pipe-route-lane-head">
                   <div class="pipe-route-lane-title"><span class="badge badge-${esc(bColor)}">${esc(t('pipe.branchSkipLane'))}</span></div>
-                  <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '${bp}')">${esc(t('pipe.addForRoute'))}</button>
+                  <button class="btn btn-default btn-sm" type="button" aria-haspopup="menu" onclick="openAddActionMenu(event, 'complete', '', '${bp}')">${esc(t('pipe.addForRoute'))}</button>
                 </div>
                 <div class="pipe-route-lane-body">
                   ${bActs.length
@@ -4002,7 +4065,7 @@ output_records = rows`
           <div class="pipe-route-lane is-complete">
             <div class="pipe-route-lane-head">
               <div class="pipe-route-lane-title"><span class="badge badge-purple">${esc(t('pipe.branchGlobalComplete'))}</span></div>
-              <button class="btn btn-default btn-sm" type="button" onclick="addPipelinePostActionForRoute('complete', '', '')">${esc(t('pipe.addForRoute'))}</button>
+              <button class="btn btn-default btn-sm" type="button" aria-haspopup="menu" onclick="openAddActionMenu(event, 'complete', '', '')">${esc(t('pipe.addForRoute'))}</button>
             </div>
             <div class="pipe-route-lane-body">
               ${globalIndexed.length
@@ -4429,7 +4492,7 @@ output_records = rows`
     return `
       <div class="field">
         <div class="pipe-ai-field-head">
-          <span>${esc(t(labelKey))} <span class="field-key">${group}.${field}</span></span>
+          <span title="${group}.${field}">${esc(t(labelKey))}</span>
           <button class="pipe-expand-btn pipe-expand-btn-xs" type="button" data-ai-expand="${kind}" onclick="openCodeEditorModal('${kind}', '${p}')" title="${esc(t('pipe.expandEditor'))}" aria-label="${esc(t('pipe.expandEditor'))}">
             <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 3.5h4v4M16.5 3.5l-5 5M7.5 16.5h-4v-4M3.5 16.5l5-5"></path></svg>
           </button>
@@ -4458,7 +4521,7 @@ output_records = rows`
       <div class="pipe-ai-schema" data-ai-schema="${group}">
         <label class="checkbox-inline">
           <input type="checkbox" data-ai-json="${group}" ${sch ? 'checked' : ''} onchange="toggleAiOutputSchema('${p}', '${group}', this.checked)" />
-          <span>${esc(t('pipe.aiJsonOutput'))} <span class="field-key">${group}.outputSchema</span></span>
+          <span title="${group}.outputSchema">${esc(t('pipe.aiJsonOutput'))}</span>
         </label>
         <div class="muted small pipe-ai-hint">${esc(t(group === 'agent' ? 'pipe.aiJsonHintAgent' : 'pipe.aiJsonHint'))}</div>
         ${sch ? `
@@ -4637,7 +4700,7 @@ output_records = rows`
     const writes = st.all || st.names.has('Write') || st.names.has('Edit');
     return `
       <div class="field pipe-agent-tools">
-        <span>${esc(t('pipe.agentTools'))} <span class="field-key">agent.allowedTools</span></span>
+        <span title="agent.allowedTools">${esc(t('pipe.agentTools'))}</span>
         <div class="pipe-agent-tool-row">
           <label class="checkbox-inline"><input type="checkbox" data-agent-tool="all" ${st.all ? 'checked' : ''} onchange="setAgentTool('${p}', 'all', this.checked)" /> <strong>${esc(t('pipe.agentToolAll'))}</strong></label>
           ${AGENT_TOOL_CHOICES.map(n => `<label class="checkbox-inline" title="${esc(t('pipe.agentTool' + n))}"><input type="checkbox" data-agent-tool="${n}" ${st.all || st.names.has(n) ? 'checked' : ''} ${st.all ? 'disabled' : ''} onchange="setAgentTool('${p}', '${n}', this.checked)" /> ${esc(t('pipe.agentTool' + n))}</label>`).join('')}
@@ -4724,7 +4787,7 @@ output_records = rows`
     const canPick = typeof isDesktop !== 'undefined' && isDesktop;
     return `
       <div class="field">
-        <span>${esc(t('pipe.agentWorkDir'))} <span class="field-key">agent.workDirectory</span></span>
+        <span title="agent.workDirectory">${esc(t('pipe.agentWorkDir'))}</span>
         <div class="pipe-ai-folder-row">
           <input class="input input-sm mono" list="pipeAgentFolderList" data-agent-work-folder value="${esc(value)}" placeholder="samples/ai-steps/workspace" oninput="onAgentWorkFolderInput('${p}', this)" />
           ${canPick ? `<button class="pipe-icon-btn" type="button" onclick="pickAgentWorkFolder('${p}')" title="${esc(t('pipe.agentPickFolder'))}" aria-label="${esc(t('pipe.agentPickFolder'))}">
@@ -4753,18 +4816,18 @@ output_records = rows`
         <div class="muted small pipe-ai-hint">${esc(t('pipe.llmHint'))}</div>
         <div class="${insp ? 'pipe-insp-stack' : 'form-grid-2'}">
           <label class="field">
-            <span>${esc(t('pipe.aiModel'))} <span class="field-key">llm.model</span></span>
+            <span title="llm.model">${esc(t('pipe.aiModel'))}</span>
             ${aiModelSelectHtml('llm', c, p)}
           </label>
           ${perItem ? `<label class="field">
-            <span>${esc(t('pipe.llmOutputField'))} <span class="field-key">llm.outputField</span></span>
+            <span title="llm.outputField">${esc(t('pipe.llmOutputField'))}</span>
             <input class="input input-sm mono" value="${esc(c.outputField || '')}" placeholder="${esc(c.outputSchema ? t('pipe.llmOutputFieldSchemaPh') : 'llmOutput')}" oninput="updatePostActionAiField('${p}', 'llm', 'outputField', this.value.trim())" />
           </label>` : ''}
         </div>
         ${aiTemplateFieldHtml(act, safePath, 'llm', 'prompt', 'pipe.llmPrompt', 6)}
         ${aiSchemaHtml(act, safePath, 'llm')}
         <label class="field">
-          <span>${esc(t('pipe.aiMock'))} <span class="field-key">llm.mockOutput</span></span>
+          <span title="llm.mockOutput">${esc(t('pipe.aiMock'))}</span>
           <input class="input input-sm" value="${esc(c.mockOutput || '')}" placeholder="${esc(c.outputSchema ? t('pipe.aiMockSchemaPh') : perItem ? '[mock] {{_routeLabel}} {{_source}}' : '[mock] {{_count}} record(s)')}" oninput="updatePostActionAiField('${p}', 'llm', 'mockOutput', this.value)" />
         </label>
       </div>`;
@@ -4787,24 +4850,24 @@ output_records = rows`
         ${agentWorkFolderHtml(c, p)}
         <div class="${insp ? 'pipe-insp-stack' : 'form-grid-2'}">
           <label class="field">
-            <span>${esc(t('pipe.aiModel'))} <span class="field-key">agent.model</span></span>
+            <span title="agent.model">${esc(t('pipe.aiModel'))}</span>
             ${aiModelSelectHtml('agent', c, p)}
           </label>
           <label class="field">
-            <span>${esc(t('pipe.agentMaxTurns'))} <span class="field-key">agent.maxTurns</span></span>
+            <span title="agent.maxTurns">${esc(t('pipe.agentMaxTurns'))}</span>
             <input type="number" min="1" max="200" class="input input-sm" value="${esc(String(c.maxTurns ?? ''))}" placeholder="20" oninput="updatePostActionAiField('${p}', 'agent', 'maxTurns', this.value ? Number(this.value) : null)" />
           </label>
         </div>
         ${agentToolsHtml(c, p)}
         ${aiTemplateFieldHtml(act, safePath, 'agent', 'task', 'pipe.agentTask', 7)}
         <label class="field">
-          <span>${esc(t('pipe.agentOutputField'))} <span class="field-key">agent.outputField</span></span>
+          <span title="agent.outputField">${esc(t('pipe.agentOutputField'))}</span>
           <input class="input input-sm mono" value="${esc(c.outputField || '')}" placeholder="agentOutput" oninput="updatePostActionAiField('${p}', 'agent', 'outputField', this.value.trim())" />
           <span class="muted small">${esc(t('pipe.agentOutputHint'))}</span>
         </label>
         ${aiSchemaHtml(act, safePath, 'agent')}
         <label class="field">
-          <span>${esc(t('pipe.aiMock'))} <span class="field-key">agent.mockOutput</span></span>
+          <span title="agent.mockOutput">${esc(t('pipe.aiMock'))}</span>
           <input class="input input-sm" value="${esc(c.mockOutput || '')}" placeholder="${esc(c.outputSchema ? t('pipe.aiMockSchemaPh') : '[mock] ...')}" oninput="updatePostActionAiField('${p}', 'agent', 'mockOutput', this.value)" />
         </label>
       </div>`;
@@ -4853,22 +4916,35 @@ output_records = rows`
     updatePipelineDirtyUi();
   }
 
-  /** Puts a memo field at the top of each step card (STEP 1-4) and fills it from the pipeline. */
+  /** An optional memo: a small link while empty, open when there is something to read. `attrs` goes on the textarea. */
+  function memoFieldHtml(key, value, attrs) {
+    return `<details class="pipe-memo-field" ${String(value || '').trim() ? 'open' : ''}>
+      <summary title="${esc(key)}" onclick="focusMemoOnOpen(this)" data-i18n="memo.label">${esc(t('memo.label'))}</summary>
+      <textarea class="input input-sm" rows="2" ${attrs} aria-label="${esc(t('memo.label'))}" data-i18n-aria-label="memo.label" placeholder="${esc(t('memo.ph'))}" data-i18n-placeholder="memo.ph">${esc(value || '')}</textarea>
+    </details>`;
+  }
+
+  function focusMemoOnOpen(summary) {
+    const box = summary.parentElement;
+    // The click runs before <details> toggles.
+    setTimeout(() => { if (box.open) box.querySelector('textarea').focus(); });
+  }
+
+  /** Puts a memo field at the end of each step card (STEP 1-4) and fills it from the pipeline. */
   function renderStepNoteFields() {
     for (const step of ['input', 'preprocess', 'decision', 'post']) {
       const body = document.querySelector(`.pipe-acc-card[data-acc-step="${step}"] > .pipe-acc-body`);
       if (!body) continue;
       let ta = body.querySelector(':scope > .pipe-memo-field textarea');
       if (!ta) {
-        const label = document.createElement('label');
-        label.className = 'field pipe-memo-field';
-        label.innerHTML = `<span>${esc(t('memo.label'))} <span class="field-key">stepNotes.${step}</span></span>
-          <textarea class="input input-sm" rows="2" data-step-note="${step}" placeholder="${esc(t('memo.ph'))}"></textarea>`;
-        body.prepend(label);
-        ta = label.querySelector('textarea');
+        body.insertAdjacentHTML('beforeend', memoFieldHtml(`stepNotes.${step}`, '', `data-step-note="${step}"`));
+        ta = body.querySelector(':scope > .pipe-memo-field textarea');
         ta.addEventListener('input', () => setPipelineStepNote(step, ta.value));
       }
-      if (document.activeElement !== ta) ta.value = stepNoteOf(step);
+      if (document.activeElement !== ta && ta.value !== stepNoteOf(step)) {
+        ta.value = stepNoteOf(step);
+        ta.closest('details').open = !!ta.value.trim();
+      }
       // On the canvas, STEP 4's card also hosts a selected action or route: show the step memo only for the step itself.
       const own = pState.view !== 'canvas' || step !== 'post' || pState.sel?.kind === 'step';
       ta.closest('.pipe-memo-field').classList.toggle('hidden', !own);
@@ -6367,15 +6443,11 @@ output_records = rows`
           `}
         </div>
 
-        <label class="field pipe-memo-field">
-          <span>${esc(t('memo.label'))} <span class="field-key">note</span></span>
-          <textarea class="input input-sm" rows="2" placeholder="${esc(t('memo.ph'))}" oninput="updatePipelineBranchField(${idx}, 'note', this.value)">${esc(b.note || '')}</textarea>
-        </label>
-
         <div class="pipe-branch-section">
           <span class="pipe-branch-section-title">${esc(t('pipe.branchPostHeading'))}</span>
           ${postQuickHtml}
         </div>
+        ${memoFieldHtml('note', b.note, `oninput="updatePipelineBranchField(${idx}, 'note', this.value)"`)}
       </div>`;
   }
 
@@ -6681,7 +6753,7 @@ output_records = rows`
         ${actions.map(({ act, path }) => actionNodeHtml(act, path, ctx)).join('')}
         <div class="pc-col-foot">
           ${wireHtml('', 'is-ghost')}
-          <button type="button" class="pc-add" title="${esc(t('pipe.cvAdd'))}" onclick="addPipelinePostActionForRoute('${addTrigger}', '${jsAttr(esc(addRouteId))}', '${pp}', 'script')">${esc(t('pipe.cvAdd'))}</button>
+          <button type="button" class="pc-add" title="${esc(t('pipe.cvAdd'))}" aria-haspopup="menu" onclick="openAddActionMenu(event, '${addTrigger}', '${jsAttr(esc(addRouteId))}', '${pp}')">${esc(t('pipe.cvAdd'))}</button>
         </div>
       </div>`;
   }
@@ -6728,7 +6800,7 @@ output_records = rows`
                 ${r.note ? `<span class="pc-memo-mark" title="${esc(r.note)}">✎</span>` : ''}
                 <span class="pc-chip-state">${cnt != null ? esc(String(cnt)) : esc(logOnly)}</span>
               </button>
-              <button type="button" class="pc-chip-add" title="${esc(t('pipe.cvAdd'))}" onclick="addPipelinePostActionForRoute('route', '${jsAttr(esc(r.id))}', '${jsAttr(esc(prefix))}', 'script')">+</button>
+              <button type="button" class="pc-chip-add" title="${esc(t('pipe.cvAdd'))}" aria-haspopup="menu" onclick="openAddActionMenu(event, 'route', '${jsAttr(esc(r.id))}', '${jsAttr(esc(prefix))}')">+</button>
             </div>`);
         }
       }
@@ -6765,7 +6837,7 @@ output_records = rows`
         title="${esc(t('pipe.cvAddCompleteTitle'))}"
         ondragover="onPipelineCanvasDragOver(event, '${esc(prefix)}')"
         ondrop="onPipelineCanvasDrop(event, 'complete', '${esc(prefix)}', '')"
-        onclick="addPipelinePostActionForRoute('complete', '', '${jsAttr(esc(prefix))}', 'script')">${esc(t('pipe.cvAddComplete'))}</button>`;
+        aria-haspopup="menu" onclick="openAddActionMenu(event, 'complete', '', '${jsAttr(esc(prefix))}')">${esc(t('pipe.cvAddComplete'))}</button>`;
     const title = ctx.fanTitle ? `<div class="pc-fan-title">${esc(t('pipe.cvFanTitle', { profile: profileDisplayName(profileKey) || '-' }))}</div>` : '';
     return `<div class="pc-fan-wrap">${title}<div class="pc-fan ${cols.length === 1 ? 'is-single' : ''}">${cols.join('')}</div>${completeBtn}</div>`;
   }
@@ -6781,7 +6853,7 @@ output_records = rows`
         <div class="pc-branch-sub">
           <div class="pc-col-foot">
             <span class="muted small" style="margin-bottom:4px;">${esc(t('pipe.cvRecordOnly'))}</span>
-            <button type="button" class="pc-add" onclick="addPipelinePostActionForRoute('complete', '', '${jsAttr(esc(branchPath))}', 'script')">${esc(t('pipe.cvAdd'))}</button>
+            <button type="button" class="pc-add" aria-haspopup="menu" onclick="openAddActionMenu(event, 'complete', '', '${jsAttr(esc(branchPath))}')">${esc(t('pipe.cvAdd'))}</button>
           </div>
         </div>`;
     }
@@ -6907,7 +6979,7 @@ output_records = rows`
           </div>
         </div>`
       : `<div class="pc-global-complete-wrap">
-          <button type="button" class="pc-add-complete ${selKey(pState.sel) === cKey ? 'is-selected' : ''}" data-node="${esc(cKey)}" onclick="addPipelinePostActionForRoute('complete', '', '', 'script')">${esc(t('pipe.cvAddComplete'))}</button>
+          <button type="button" class="pc-add-complete ${selKey(pState.sel) === cKey ? 'is-selected' : ''}" data-node="${esc(cKey)}" aria-haspopup="menu" onclick="openAddActionMenu(event, 'complete', '', '')">${esc(t('pipe.cvAddComplete'))}</button>
         </div>`;
 
     if (ctx.list) {
@@ -6977,7 +7049,7 @@ output_records = rows`
       } else {
         const prof = getProfileByKey(p.profileKey);
         const qs = prof?.questions?.length || 0;
-        const decSub = p.profileKey ? `${p.profileKey}${qs ? ` · ${t('pipe.cvQuestions', { n: qs })}` : ''}` : t('pipe.chkNoProfile');
+        const decSub = p.profileKey ? `${p.profileKey}${qs ? ` · ${t('pipe.cvQuestions', { n: qs })}` : ''}` : t('pipe.pickProfileSub');
         const uses = ctx.uses.get(p.profileKey) || 0;
         const decMeta = uses > 1 ? `<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>` : '';
         const ancestors = new Set();
@@ -6987,7 +7059,7 @@ output_records = rows`
           ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
           ${stepNodeHtml('preprocess', preSub, preActive ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `${preLlmOn ? '✦ ' : ''}2 · ${t('pipe.cvPre')}`, { ai: preLlmOn, issue: ctx.issues.get('step:preprocess') })}
           ${wireHtml()}
-          ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || '-', `✦ 3 · ${t('pipe.cvDecision')}`, { ai: true, warn: !p.profileKey, meta: decMeta, issue: ctx.issues.get('step:decision') })}
+          ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || t('pipe.pickProfile'), `✦ 3 · ${t('pipe.cvDecision')}`, { ai: true, warn: !p.profileKey, meta: decMeta, issue: ctx.issues.get('step:decision') })}
           ${wireHtml('', 'is-fan-in')}
         </div>`;
         html += fanHtml(p.postActions || [], p.profileKey, '', { ...ctx, ancestors });
@@ -10823,22 +10895,9 @@ output_records = rows`
     document.getElementById(id)?.classList.remove('hidden');
   }
 
-  function openPipelineAiModal() {
-    syncPipelineFromForm();
-    const key = pState.currentKey || (pState.emptyState ? '' : pState.pipeline.id) || 'my-pipeline';
-    const profKey = pState.pipeline.profileKey || state?.selectedKey || '<profileKey>';
-    const promptEl = document.getElementById('pipeAiPromptPre');
-    if (promptEl) {
-      promptEl.textContent = [
-        `Using the Decision Studio MCP server (decision-studio), design and save a preprocessing script + pipeline "${key}" targeting profile "${profKey}".`,
-        `1. Inspect my sample files/schema and write a PowerShell (or Python) script that outputs PSCustomObject records with clean fields.`,
-        `2. Call get_authoring_guide to review pipelineSchema and preprocessConventions.`,
-        `3. Call save_decision_pipeline(pipelineKey="${key}", pipeline={...}) with contextTemplate using {{field}} placeholders.`,
-        `4. Test with run_decision_pipeline(pipelineKey="${key}", dryRun=true) and report the extracted record count.`
-      ].join('\n');
-    }
-
-    openModalById('pipelineAiModal');
+  /** Starts a request in the side chat: a whole pipeline, or the script of STEP 2. */
+  function askPipelineAi(target = '') {
+    askChat(t(target === 'preprocess' ? 'pipe.aiAskPreprocess' : 'pipe.aiAskNew'));
   }
 
   function openPipelineScheduleModal() {
@@ -12027,7 +12086,9 @@ output_records = rows`
     exportPipelineCsv,
     exportPipelineXlsx,
     exportPipelineJson,
-    openPipelineAiModal,
+    askPipelineAi,
+    focusMemoOnOpen,
+    openAddActionMenu,
     openPortableExport,
     closePortableModal,
     onPipelineProfileContextChanged: () => {

@@ -871,6 +871,17 @@ function autoSizeChatInput() {
   el.style.height = Math.min(220, el.scrollHeight) + 'px';
 }
 
+/** Opens the chat with a request for the user to finish and send. Text already typed there is kept. */
+function askChat(message) {
+  toggleChat(true);
+  const input = chatEl('chatInput');
+  if (!input.value.trim()) {
+    input.value = message;
+    autoSizeChatInput();
+  }
+  setTimeout(() => input.setSelectionRange(input.value.length, input.value.length), 60);
+}
+
 /* ---------- Applying a proposal ---------- */
 function cloneJson(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
 

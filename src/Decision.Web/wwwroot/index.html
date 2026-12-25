@@ -17,7 +17,7 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=grips2" />
+  <link rel="stylesheet" href="/styles.css?v=easier1" />
   <link rel="stylesheet" href="/pipeline-flow-lr.css?v=2" />
   <link rel="stylesheet" href="/chat.css?v=grips1" />
   <link rel="stylesheet" href="/kit.css?v=uistacks7" />
@@ -682,7 +682,7 @@
           <p class="pipeline-empty-msg" data-i18n="pipe.emptyMessage">パイプラインを選ぶか、新しく作成してください</p>
           <div class="pipeline-empty-actions">
             <button id="pipelineEmptyNewBtn" class="btn btn-primary" type="button" onclick="newPipelineFromSidebar()" data-i18n="pipe.emptyNew">新規パイプライン</button>
-            <button id="pipelineEmptyAiBtn" class="btn btn-default" type="button" onclick="openPipelineAiModal()"><span class="btn-icon-slot" aria-hidden="true"></span><span data-i18n="pipe.emptyAi">AI で作る</span></button>
+            <button id="pipelineEmptyAiBtn" class="btn btn-default" type="button" onclick="askPipelineAi()"><span class="btn-icon-slot" aria-hidden="true"></span><span data-i18n="pipe.emptyAi">AI で作る</span></button>
           </div>
         </div>
 
@@ -941,7 +941,7 @@
                         <option value="log-blocks" data-i18n="pipe.tplLogBlocks">Log error blocks</option>
                         <option value="python-csv" data-i18n="pipe.tplPyCsv">CSV / JSON (Python)</option>
                       </select>
-                      <button class="btn btn-default btn-sm" type="button" onclick="openPipelineAiModal('preprocess')" data-i18n="pipe.aiCreateScript">Create with AI</button>
+                      <button class="btn btn-default btn-sm" type="button" onclick="askPipelineAi('preprocess')" data-i18n="pipe.aiCreateScript">Create with AI</button>
                       <input id="pipeScriptFilePicker" type="file" accept=".ps1,.py,.txt" class="hidden" onchange="onScriptFileLoaded(this)" />
                       <span class="pipe-toolbar-end">
                       <button class="pipe-icon-btn" type="button" onclick="pickScriptFile('preprocess')" title="Load file" aria-label="Load file" data-i18n-title="pipe.loadScriptFile" data-i18n-aria-label="pipe.loadScriptFile">
@@ -1078,7 +1078,7 @@
                     <span data-i18n="pipe.targetProfile">Decision profile</span>
                     <span class="input-with-btn">
                       <select id="pipeProfileSelect" class="input mono" onchange="onPipelineProfileSelectChanged(this.value)"></select>
-                      <button class="btn btn-default btn-sm" type="button" onclick="openPipelineProfile()" data-i18n="pipe.openProfile">Open profile ↗</button>
+                      <button id="pipeProfileOpenBtn" class="btn btn-default btn-sm" type="button" onclick="openPipelineProfile()" data-i18n="pipe.openProfile">Open profile ↗</button>
                     </span>
                   </label>
                   <div id="pipeProfileSummary" class="pipe-profile-preview muted small">-</div>
@@ -1900,22 +1900,6 @@
   </div>
 
   <!-- AI Script Helper & Schedule Modal -->
-  <div id="pipelineAiModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'pipelineAiModal')">
-    <div class="modal-dialog modal-lg">
-      <div class="modal-head">
-        <h3 data-i18n="pipe.aiOnlyModalTitle">Build with AI</h3>
-        <button class="icon-btn" type="button" onclick="closeModal('pipelineAiModal')">✕</button>
-      </div>
-      <div class="modal-body">
-        <div class="panel-head">
-          <span data-i18n="pipe.aiPromptHeading">Prompt for Claude Code / GitHub Copilot / Codex</span>
-          <button class="btn btn-primary btn-sm" type="button" onclick="copyTextById('pipeAiPromptPre')" data-i18n="common.copy">Copy</button>
-        </div>
-        <pre id="pipeAiPromptPre" class="code-pre" style="max-height:190px;"></pre>
-      </div>
-    </div>
-  </div>
-
   <!-- Pipeline Environment Variables Modal -->
   <div id="pipelineEnvModal" data-chat-modal class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'pipelineEnvModal')">
     <div class="modal-dialog modal-lg">
@@ -2114,18 +2098,18 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/i18n.js?v=reviews2"></script>
+  <script src="/i18n.js?v=easier1"></script>
   <script src="/chat-i18n.js?v=reviews1"></script>
   <script>applyI18n();</script>
   <script src="/app.js?v=escmodal1"></script>
   <script src="/code-format.js?v=fmt2"></script>
   <script src="/connector-form.js?v=1"></script>
-  <script src="/pipeline.js?v=select1"></script>
+  <script src="/pipeline.js?v=easier1"></script>
   <script src="/kit.js?v=reviews1"></script>
   <script src="/chat-review.js?v=panels2"></script>
-  <script src="/chat.js?v=reviews1"></script>
+  <script src="/chat.js?v=easier1"></script>
   <script src="/reviews.js?v=1"></script>
-  <script src="/connectors.js?v=1"></script>
+  <script src="/connectors.js?v=2"></script>
   <script src="/tour.js?v=tour4"></script>
 </body>
 </html>

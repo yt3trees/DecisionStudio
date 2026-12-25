@@ -84,17 +84,6 @@
       + '<div class="con-custom"><p><strong>' + esc(t('con.makeTitle')) + '</strong>' + esc(t('con.makeBody')) + '</p><button type="button" class="btn btn-default" data-act="make">' + esc(t('con.make')) + '</button></div>';
   }
 
-  /** Puts a request in the chat box for the user to finish and send. */
-  function askChat(message) {
-    toggleChat(true);
-    const input = $('chatInput');
-    if (!input.value.trim()) {
-      input.value = message;
-      autoSizeChatInput();
-    }
-    setTimeout(() => input.setSelectionRange(input.value.length, input.value.length), 60);
-  }
-
   /* ---------- Add to a pipeline ---------- */
   async function openPicker(side, id) {
     con.pick = { side, id };
