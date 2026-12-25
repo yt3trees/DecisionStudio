@@ -559,6 +559,7 @@ public sealed class ChatTests : IDisposable
         Assert.Contains("The Use side", system);
         Assert.Contains("drop files on the screen", system);
         Assert.Contains("recently used pipeline on Home", system);
+        Assert.Contains("adds that record to the tests of the profile", system);
         Assert.DoesNotContain("invoice-7", system);
 
         var guide = await ToolAsync(CreateHost(chatMode: true), "get_authoring_guide", new { section = "pipeline" });

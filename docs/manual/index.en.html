@@ -903,6 +903,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li><strong>Check what it reads.</strong> The place and the number of files are shown. Press "Change the folder" to use another folder. What a script or a connector reads is changed on the Edit side. Files you add are counted when you come back to the window.</li>
           <li><strong>Try 3 first.</strong> Three items spread over the input are judged. Nothing is written or sent.</li>
           <li><strong>Check everything.</strong> Results appear as a count for each outcome and a list. Press a count to see only those. Press an item to see why, what the AI answered and what was read. "Calculated" reasons come from a script, "AI" reasons from the AI.</li>
+          <li><strong>Press Right when a result is right.</strong> The item is added, with what was read, to the tests of the profile that judged it. The name of the profile is shown below the button. When you change the rules later, the tests show whether results that were right have changed. Open the added test with "See the tests". "Undo and take it out of the tests" reverses it.</li>
           <li><strong>Press Wrong when a result is wrong.</strong> Choose the right one and the AI proposes a fix in the chat. Nothing changes until you review it with "See the change" and save. You can then check only the corrected items again.</li>
           <li><strong>Go on with what is not done yet.</strong> Steps that need your confirmation, such as copying or writing files, are listed here. Look at what they do, then run them.</li>
         </ol>
@@ -912,6 +913,8 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>After you change how it sorts, "Check again" appears so that later steps do not run on old results.</li>
           <li>To go back to an earlier version, use the version history in Edit.</li>
           <li>Results that need a person also enter the review inbox.</li>
+          <li>If the tests already have the same content, "Right" does not add it again. An item that another profile judged afterwards, or whose content was cut off for its length, cannot be added. The text below the button says so in both cases.</li>
+          <li>Tests keep the content exactly as it was read. If an item holds something you may not share, check the Tests tab before you give the profile to others.</li>
         </ul>
         <h3>Finding, going through and saving results</h3>
         <ul>

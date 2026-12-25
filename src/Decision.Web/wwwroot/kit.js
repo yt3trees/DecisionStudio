@@ -2034,21 +2034,24 @@
     if (picked.length && await addCases(lab.profileKey, picked, lab.profile?.name)) closeKitModal($('kitLabelModal'));
   }
 
+  // Test cases of judged records, numbered after those there are. Also used by the Use side (use.js).
+  function makeCases(cases, picked) {
+    let max = 0;
+    cases.forEach(c => { const m = /^TC-(\d+)$/.exec(c.id || ''); if (m) max = Math.max(max, Number(m[1])); });
+    return picked.map((l, k) => ({
+      id: `TC-${String(max + k + 1).padStart(2, '0')}`,
+      name: `Review: ${String(l.rec.source || l.rec.recordId).split(/[\\/]/).pop()}`,
+      caller: 'Review labeler',
+      contextKind: l.rec.contextKind || 'text',
+      contextText: l.rec.contextText || l.rec.contextPreview || '',
+      expectedRoute: l.expectedRoute,
+      mockAnswers: l.rec.execution?.answers?.length ? l.rec.execution.answers : null
+    }));
+  }
+
   // Also used by the review inbox (reviews.js). picked: [{ rec, expectedRoute }]
   async function addCases(key, picked, profileName) {
-    const mk = (cases) => {
-      let max = 0;
-      cases.forEach(c => { const m = /^TC-(\d+)$/.exec(c.id || ''); if (m) max = Math.max(max, Number(m[1])); });
-      return picked.map((l, k) => ({
-        id: `TC-${String(max + k + 1).padStart(2, '0')}`,
-        name: `Review: ${String(l.rec.source || l.rec.recordId).split(/[\\/]/).pop()}`,
-        caller: 'Review labeler',
-        contextKind: l.rec.contextKind || 'text',
-        contextText: l.rec.contextText || l.rec.contextPreview || '',
-        expectedRoute: l.expectedRoute,
-        mockAnswers: l.rec.execution?.answers?.length ? l.rec.execution.answers : null
-      }));
-    };
+    const mk = cases => makeCases(cases, picked);
     const name = profileName || key;
     try {
       if (state.doc && state.doc.profileKey === key) {
@@ -2107,6 +2110,7 @@
     kitAfterPipelineResults: afterPipelineResults,
     kitAfterPreprocess: renderPreviewEstimate,
     kitAddCases: addCases,
+    kitMakeCases: makeCases,
     kitRunPipelineStream: runPipelineStream,
     kitGateLiveRun: gateLiveRun
   });

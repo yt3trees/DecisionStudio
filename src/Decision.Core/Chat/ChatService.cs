@@ -788,6 +788,9 @@ public sealed class ChatService
             sorts", "result", "what is read". Do not send the user to the Edit side unless they ask.
           - When a result is called wrong, propose the smallest edit that fixes the cause (usually propose_decision_profile
             on the profile that judged it) and add that record to the tests with the right expectedRoute.
+          - Pressing "Right" (「合っている」) adds that record to the tests of the profile that judged it, unless the same
+            content is there already; undoing takes it out again. The screen says so. [Screen] lists these: do not add them
+            a second time, and keep them passing when you change the rules.
           - Accepting a proposal there also saves it. The user then checks the corrected records again with a button.
           - To check something just once, the user can drop files on the screen, choose them or paste text there. The saved
             input stays as it is. Suggest this instead of changing the input when they only want to look at a few files.

@@ -36,7 +36,7 @@
       dropRun: '',
       staged: null,         // { drop, pipe, folder } where the server put them
       paste: null,          // text of the paste box while it is open
-      verdicts: new Map(),  // recordId -> { ok } | { to, label }
+      verdicts: new Map(),  // recordId -> { ok, test, key, caseId } | { to, label }; test: see right()
       trialRun: '',
       sig: null,            // the definition the results on screen were made with
       partial: false        // some records were judged again after a change
@@ -621,12 +621,19 @@
         <input id="useWhy" class="input" value="${esc(use.why)}" placeholder="${esc(t('use.reason'))}" aria-label="${esc(t('use.reason'))}">
         <div class="home-actions">${others.map(x => btn('to', x.label, 'btn btn-default', `data-id="${id}" data-to="${esc(x.id)}"`)).join('')}${btn('pick-cancel', t('use.cancel'), 'home-link')}</div></div>`;
     }
-    if (v) return `<div class="use-verdict"><span class="${v.ok ? 'home-ok' : ''}">${esc(verdictText(r, v))}</span>${btn('undo', t('use.undo'), 'home-link', `data-id="${id}"`)}</div>`;
-    return `<div class="use-verdict"><span>${esc(t('use.isIt'))}</span>${btn('right', t('use.right'), 'btn btn-default btn-sm', `data-id="${id}"`)}${btn('wrong', t('use.wrong'), 'btn btn-default btn-sm', `data-id="${id}"`)}</div>`;
+    if (v?.ok) {
+      const name = profileName(v.key), told = { added: 'use.testAdded', draft: 'use.testDraft', known: 'use.testKnown', other: 'use.testOther', none: 'use.testNone' }[v.test];
+      return `<div class="use-verdict"><span class="home-ok">${esc(t('use.rightDone'))}</span>${v.busy ? '' : btn('undo', t(v.caseId ? 'use.undoTest' : 'use.undo'), 'home-link', `data-id="${id}"`)}
+        <p class="use-tested" role="status">${esc(v.busy ? t('use.testBusy') : t(told, { name }))}${v.busy || v.test === 'none' ? '' : ` ${btn('tests', t('use.testOpen'), 'home-link', `data-id="${esc(v.key)}"`)}`}</p></div>`;
+    }
+    if (v) return `<div class="use-verdict"><span>${esc(verdictText(r, v))}</span>${btn('undo', t('use.undo'), 'home-link', `data-id="${id}"`)}</div>`;
+    const key = testProfile(r);
+    return `<div class="use-verdict"><span>${esc(t('use.isIt'))}</span>${btn('right', t('use.right'), 'btn btn-default btn-sm', `data-id="${id}"`)}${btn('wrong', t('use.wrong'), 'btn btn-default btn-sm', `data-id="${id}"`)}
+      <p class="use-tested">${esc(key ? t('use.rightHint', { name: profileName(key) }) : t('use.testNone'))}</p></div>`;
   }
 
   function verdictText(r, v) {
-    if (v.ok) return t('use.rightDone');
+    if (v.ok) return t(v.caseId && !v.busy ? 'use.rightTested' : 'use.rightDone');
     if (groupOf(r).id === v.to) return t('use.fixedDone');
     return t(use.partial ? 'use.stillWrong' : 'use.wrongDone', { to: v.label });
   }
@@ -982,6 +989,93 @@
     }
   }
 
+  /* ---------- "Right" keeps the record as a test of the profile that judged it ---------- */
+  const profileName = key => K().getProfileByKey(key)?.name || baseName(key);
+
+  /** The profile whose tests can take this record, or ''. A later profile judged another input, and a shortened input or a result that is gone would test something else. */
+  function testProfile(r) {
+    const ex = r.execution, key = ex?.profileKey || r.profileKey || ps().pipeline.profileKey;
+    return ex && verdictOf(r) === ex && !r.truncated && r.contextText && K().getProfileByKey(key)?.routes?.some(x => x.id === ex.route) ? key : '';
+  }
+
+  let testsQueue = Promise.resolve(); // One at a time: each change reads the file and writes it back.
+  /** change(cases) edits the list and says whether it did. With unsaved edits open in the editor the case joins them, or saving those would drop it. */
+  function editTests(key, change) {
+    const open = () => state.doc?.profileKey === key;
+    const redraw = dirty => {
+      markDirty(dirty);
+      document.getElementById('tabTestCount').textContent = String(state.doc.testSuite.cases.length);
+      renderQuickTestButtons();
+      renderTestCasesTable();
+      autoRunTests();
+    };
+    const work = async () => {
+      if (open() && state.dirty) {
+        if (change(state.doc.testSuite.cases)) redraw(true);
+        return true;
+      }
+      const doc = await api(`/api/profiles/${encodeKeyPath(key)}`);
+      const suite = doc.testSuite || { profileId: doc.profile.id, cases: [] };
+      suite.cases ||= [];
+      if (!change(suite.cases)) return false;
+      await api(`/api/tests/${encodeKeyPath(key)}`, { method: 'PUT', body: JSON.stringify(suite) });
+      if (open() && !state.dirty) { state.doc.testSuite = suite; redraw(false); }
+      return false;
+    };
+    return testsQueue = testsQueue.catch(() => {}).then(work);
+  }
+
+  /** test: 'added' | 'draft' (added to unsaved edits) | 'known' (was there) | 'other' (there with another result) | 'none' (cannot be one) */
+  async function right(id) {
+    const mine = use, r = currentRun().records.find(x => x.recordId === id), key = testProfile(r);
+    const v = { ok: true, test: 'none', key, busy: !!key };
+    mine.verdicts.set(id, v);
+    render();
+    if (!key) return;
+    try {
+      const draft = await editTests(key, cases => {
+        const twin = cases.find(c => c.contextText === r.contextText);
+        if (twin) { v.test = same(twin.expectedRoute, r.execution.route) ? 'known' : 'other'; return false; }
+        const [made] = window.kitMakeCases(cases, [{ rec: r, expectedRoute: r.execution.route }]);
+        cases.push(made);
+        Object.assign(v, { test: 'added', caseId: made.id });
+        return true;
+      });
+      if (draft && v.caseId) v.test = 'draft';
+    } catch (e) {
+      mine.verdicts.delete(id);
+      showToast(t('use.testFailed', { msg: e.message }), true);
+    }
+    v.busy = false;
+    render();
+  }
+
+  async function undo(id) {
+    const mine = use, v = mine.verdicts.get(id), r = currentRun().records.find(x => x.recordId === id);
+    if (v.caseId) {
+      v.busy = true;
+      render();
+      try {
+        await editTests(v.key, cases => {
+          const at = cases.findIndex(c => c.id === v.caseId && c.contextText === r.contextText);
+          if (at >= 0) cases.splice(at, 1);
+          return at >= 0;
+        });
+      } catch (e) {
+        v.busy = false;
+        showToast(t('use.testFailed', { msg: e.message }), true);
+        return render();
+      }
+    }
+    mine.verdicts.delete(id);
+    render();
+  }
+
+  async function showTests(key) {
+    await openProfileFromPipeline(key, ps().currentKey);
+    if (state.view === 'profile' && state.selectedKey === key) switchMode('tests');
+  }
+
   /* ---------- Talking to the AI ---------- */
   async function tell(text) {
     if (chat.running) { showToast(t('chat.busy'), true); return false; }
@@ -1028,6 +1122,8 @@
     if (opened) out.push('Opened result: ' + describe(opened));
     const wrong = run.records.filter(r => use.verdicts.get(r.recordId)?.to).slice(-3);
     for (const r of wrong) out.push(`The user says this one is wrong and should be route "${use.verdicts.get(r.recordId).to.split('|')[1]}": ` + (r === opened ? r.source : describe(r)));
+    const right = run.records.filter(r => use.verdicts.get(r.recordId)?.ok);
+    if (right.length) out.push('The user says these are right: ' + right.slice(0, 20).map(r => `${r.source}${use.verdicts.get(r.recordId).caseId ? ` (added to the tests of ${use.verdicts.get(r.recordId).key} as ${use.verdicts.get(r.recordId).caseId})` : ''}`).join(', ') + (right.length > 20 ? ` and ${right.length - 20} more` : ''));
     return out.join('\n');
   }
 
@@ -1204,8 +1300,9 @@
       case 'filter': use.filter = id; use.limit = PAGE; return render();
       case 'more': use.limit += PAGE; return render();
       case 'open': use.open = use.open === id ? '' : id; use.picking = ''; return render();
-      case 'right': use.verdicts.set(id, { ok: true }); return render();
-      case 'undo': use.verdicts.delete(id); return render();
+      case 'right': return void right(id);
+      case 'undo': return void undo(id);
+      case 'tests': return void showTests(id);
       case 'wrong': Object.assign(use, { picking: id, why: '' }); render(); return document.getElementById('useWhy')?.focus();
       case 'pick-cancel': use.picking = ''; return render();
       case 'to': return void correct(id, b.dataset.to);

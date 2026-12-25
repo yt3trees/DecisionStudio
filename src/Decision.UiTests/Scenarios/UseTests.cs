@@ -450,6 +450,90 @@ public sealed class UseTests(BrowserFixture fixture)
         await s.AssertNoProblemsAsync();
     }
 
+    private static JsonArray ReadCases(AppSession s) =>
+        JsonNode.Parse(File.ReadAllText(Path.Combine(s.Root, "profiles", ProfileKey + ".tests.json")))!["cases"]!.AsArray();
+
+    /// <summary>"Right" says beforehand that it adds a test and to which profile, then what came of it.</summary>
+    [UiFact]
+    public async Task SayingAResultIsRight_AddsATest_AndUndoTakesItOut()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await MockBehindLiveAsync(s);
+        await s.OpenAsync("#/use/" + Key);
+        await s.Page.Locator("[data-use=try]").ClickAsync();
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(3, new() { Timeout = 60_000 });
+        var before = ReadCases(s).Count;
+        await s.Page.Locator(".use-line").First.ClickAsync();
+        var told = s.Page.Locator(".use-tested");
+        await Expect(told).ToContainTextAsync("「合っている」を押すと");
+        await Expect(told).ToContainTextAsync("「請求書リスクチェック」のテストに追加します");
+        Assert.Equal(before, ReadCases(s).Count);
+
+        await s.Page.Locator("[data-use=right]").ClickAsync();
+        await Expect(told).ToContainTextAsync("「請求書リスクチェック」のテストに追加しました。");
+        await Expect(s.Page.Locator(".use-item.is-open .use-mark")).ToHaveTextAsync("合っている (テストに追加済み)");
+        var added = ReadCases(s)[^1]!;
+        Assert.Equal(before + 1, ReadCases(s).Count);
+        var record = JsonNode.Parse(await s.EvalAsync<string>("(() => { const r = window.kitPipeline.state.runResult.records.find(x => x.recordId === document.querySelector('.use-item.is-open .use-line').dataset.id); return JSON.stringify({ text: r.contextText, route: r.execution.route }); })()"))!;
+        Assert.Equal(record["text"]!.GetValue<string>(), added["contextText"]!.GetValue<string>());
+        Assert.Equal(record["route"]!.GetValue<string>(), added["expectedRoute"]!.GetValue<string>());
+        Assert.Contains($"as {added["id"]}", await s.EvalAsync<string>("editorContext().useContext"));
+
+        // Undo leaves the file without it; pressing twice in a row on two results adds both.
+        await s.Page.Locator("[data-use=undo]").ClickAsync();
+        await Expect(s.Page.Locator("[data-use=right]")).ToBeVisibleAsync();
+        Assert.Equal(before, ReadCases(s).Count);
+        await s.Page.EvaluateAsync(
+            "() => { const lines = () => [...document.querySelectorAll('.use-line')]; document.querySelector('[data-use=right]').click(); lines()[1].click(); document.querySelector('[data-use=right]').click(); }");
+        await Expect(s.Page.Locator(".use-mark")).ToHaveTextAsync(["合っている (テストに追加済み)", "合っている (テストに追加済み)"]);
+        Assert.Equal(before + 2, ReadCases(s).Count);
+        Assert.Equal(before + 2, ReadCases(s).Select(c => c!["id"]!.GetValue<string>()).Distinct().Count());
+
+        // The same content after another check is not added a second time.
+        await s.Page.Locator("[data-use=run]").First.ClickAsync();
+        await Expect(s.Page.Locator(".use-tile").First).ToContainTextAsync("24", new() { Timeout = 60_000 });
+        await Expect(s.Page.Locator(".use-mark")).ToHaveCountAsync(0);
+        var id = await s.Page.EvaluateAsync<string>("text => window.kitPipeline.state.runResult.records.find(r => r.contextText === text).recordId", record["text"]!.GetValue<string>());
+        await s.Page.Locator($".use-line[data-id='{id}']").ClickAsync();
+        await s.Page.Locator("[data-use=right]").ClickAsync();
+        await Expect(told).ToContainTextAsync("すでに入っているため");
+        Assert.Equal(before + 2, ReadCases(s).Count);
+
+        await s.Page.Locator("[data-use=tests]").ClickAsync();
+        await s.Page.WaitForFunctionAsync("k => state.view === 'profile' && state.selectedKey === k && state.profileMode === 'tests'", ProfileKey);
+        Assert.Equal(before + 2, await s.EvalAsync<int>("state.doc.testSuite.cases.length"));
+        Assert.True(await s.Page.EvaluateAsync<bool>("async () => { setMode('mock'); await runCurrentTests(true); const added = state.lastSuiteResult.cases.slice(-2); return added.length === 2 && added.every(x => x.actualRoute === x.expectedRoute); }"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task SayingAResultIsRight_JoinsUnsavedEditsOfTheProfile_AndAFailureIsNotShownAsDone()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await MockBehindLiveAsync(s);
+        await s.OpenAsync("#/use/" + Key);
+        await s.Page.Locator("[data-use=try]").ClickAsync();
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(3, new() { Timeout = 60_000 });
+        var before = ReadCases(s).Count;
+        await s.Page.Locator(".use-line").First.ClickAsync();
+
+        await s.Page.RouteAsync("**/api/tests/**", r => r.FulfillAsync(new() { Status = 400, ContentType = "application/json", Body = """{"error":"disk full"}""" }));
+        s.AllowProblem("400");
+        await s.Page.Locator("[data-use=right]").ClickAsync();
+        Assert.Contains("disk full", await s.Page.ToastAsync());
+        await Expect(s.Page.Locator("[data-use=right]")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator(".use-mark")).ToHaveCountAsync(0);
+        await s.Page.UnrouteAsync("**/api/tests/**");
+
+        await s.Page.EvaluateAsync("async k => { await selectProfile(k, { force: true, keepView: true }); state.doc.profile.description = 'edited'; markDirty(true); }", ProfileKey);
+        await s.Page.Locator("[data-use=right]").ClickAsync();
+        await Expect(s.Page.Locator(".use-tested")).ToContainTextAsync("未保存の変更があるため");
+        Assert.Equal(before, ReadCases(s).Count);
+        Assert.Equal(before + 1, await s.EvalAsync<int>("state.doc.testSuite.cases.length"));
+        Assert.True(await s.EvalAsync<bool>("state.dirty"));
+        await s.AssertNoProblemsAsync();
+    }
+
     [UiFact]
     public async Task SayingAResultIsWrong_AsksTheAi_AndSavesOnlyAfterTheReview()
     {

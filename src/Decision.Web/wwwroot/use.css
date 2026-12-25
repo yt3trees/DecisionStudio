@@ -97,6 +97,7 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-reasons small { margin-left: 8px; color: var(--fg-muted); font-size: 12px; white-space: nowrap; }
 .use-by { flex: none; padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 5px; color: var(--fg-muted); font-size: 11.5px; }
 .use-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 0; border-block: 1px solid var(--border-default); }
+.use-tested { flex: 1 0 100%; margin: 0; color: var(--fg-muted); font-size: 12.5px; }
 .use-verdict > .input, .use-verdict > .home-actions, .use-verdict > b { flex: 1 0 100%; margin: 0; }
 .pipe-use summary { width: fit-content; cursor: pointer; color: var(--fg-muted); }
 .pipe-use pre { max-height: 340px; margin: 6px 0 0; padding: 10px 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: 8px; font-size: 12.5px; }
