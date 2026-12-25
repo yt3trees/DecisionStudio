@@ -167,6 +167,7 @@ output_records = rows`
     folders: [],
     expandedFolders: loadExpandedPipelineFolders(),
     expandedPipelines: loadExpandedPipelines(),
+    openedPipeline: '', // the open pipeline shows its profiles without being expanded by hand
     newDraftFolder: '',
     runScope: localStorage.getItem('ds.pipeRunScope') || 'post',
     view: localStorage.getItem('ds.pipeView') === 'outline' ? 'outline' : 'canvas',
@@ -306,6 +307,7 @@ output_records = rows`
     pState.pipelines = pipelines || [];
     pState.folders = folders || [];
     pState.listLoaded = pipelines !== null;
+    pState.listTried = true;
     renderPipelineSelect();
   }
 
@@ -357,6 +359,14 @@ output_records = rows`
     if (state?.view !== 'pipeline' && typeof navigateTo === 'function') await navigateTo('pipeline');
     if (!(await confirmLeavePipeline())) return;
     pState.newDraftFolder = typeof folder === 'string' ? folder : '';
+    createNewPipelineDraft();
+    window.showPipelineSide?.('edit');
+  }
+
+  /* From a profile no pipeline uses yet: a new draft that already judges with it. */
+  async function newPipelineForProfile(profileKey) {
+    if (!(await navigateTo('pipeline')) || !(await confirmLeavePipeline())) return;
+    pState.newDraftProfile = profileKey || '';
     createNewPipelineDraft();
     window.showPipelineSide?.('edit');
   }
@@ -562,9 +572,15 @@ output_records = rows`
     return !!(prof?.name && prof.name.toLowerCase().includes(filter));
   }
 
+  function isPipelineExpanded(path) {
+    return pState.expandedPipelines.has(path) || pState.openedPipeline === path;
+  }
+
   function togglePipelineProfiles(path) {
-    if (pState.expandedPipelines.has(path)) pState.expandedPipelines.delete(path);
-    else pState.expandedPipelines.add(path);
+    if (isPipelineExpanded(path)) {
+      pState.expandedPipelines.delete(path);
+      if (pState.openedPipeline === path) pState.openedPipeline = '';
+    } else pState.expandedPipelines.add(path);
     saveExpandedPipelines();
     renderPipelineTree();
   }
@@ -652,7 +668,7 @@ output_records = rows`
         const refs = pipelineProfiles.get(node.doc);
         const hasRefs = refs.length > 0;
         const refFilterHit = filter && refs.some(r => profileRefMatches(r, filter));
-        const expanded = hasRefs && (refFilterHit || pState.expandedPipelines.has(node.path));
+        const expanded = hasRefs && (refFilterHit || isPipelineExpanded(node.path));
         const caretHtml = hasRefs
           ? `<button type="button" class="tree-caret tree-caret-btn ${expanded ? 'is-open' : ''}" title="${esc(t('pipe.toggleProfiles'))}" aria-label="${esc(t('pipe.toggleProfiles'))}" aria-expanded="${expanded}" onclick="event.stopPropagation(); togglePipelineProfiles('${jsAttr(safePath)}')">${icons.chevron || ''}</button>`
           : `<span class="tree-caret-spacer" aria-hidden="true"></span>`;
@@ -684,6 +700,9 @@ output_records = rows`
             const roleTag = missing
               ? `<span class="tree-meta tree-ref-missing">${esc(t('pipe.profileMissing'))}</span>`
               : (showRole ? `<span class="tree-meta tree-ref-role">${esc(t(roleKey))}</span>` : '');
+            const users = missing ? 0 : pipelinesUsingProfile(profNode.path || ref.key).length;
+            const sharedTag = users > 1
+              ? `<span class="tree-meta tree-ref-shared" title="${esc(t('pipe.sharedTitle', { count: users }))}">${esc(t('pipe.shared', { count: users }))}</span>` : '';
             const safeProfKey = esc(ref.key);
             const clickAttr = missing
               ? ''
@@ -694,7 +713,7 @@ output_records = rows`
             html += `<div class="tree-item tree-child-profile ${profSelected ? 'selected' : ''} ${missing ? 'is-missing' : ''}" role="treeitem" style="padding-left:${childIndent}px;" ${clickAttr}>
                 <span class="tree-icon tree-icon-profile" aria-hidden="true">${icons.profile || ''}</span>
                 <span class="tree-label" title="${esc(titleText)}">${esc(profName)}</span>
-                ${roleTag}
+                ${roleTag}${sharedTag}
               </div>`;
           }
         }
@@ -718,7 +737,8 @@ output_records = rows`
         </div>`;
     }
     html += renderPipelineTreeNodes(buildPipelineTreeNodes(), 0, filter, onView);
-    el.innerHTML = html || `<div class="muted small" style="padding:14px;">${esc(t(filter ? 'tree.noMatch' : 'pipe.noneYet'))}</div>`;
+    // Still loading is not the same as having none.
+    el.innerHTML = html || (pState.listTried ? `<div class="muted small" style="padding:14px;">${esc(t(filter ? 'tree.noMatch' : 'pipe.noneYet'))}</div>` : '');
   }
 
   function collectPipelineFolderPaths() {
@@ -1155,6 +1175,8 @@ output_records = rows`
     pState.inlineFiles = [];
     pState.currentKey = '';
     pState.pipeline = createBlankPipeline();
+    pState.pipeline.profileKey = pState.newDraftProfile || '';
+    pState.newDraftProfile = '';
     const folder = pState.newDraftFolder ? `${pState.newDraftFolder}/` : '';
     pState.pipeline.id = freePipelineKey(folder + pState.pipeline.id).slice(folder.length);
     pState.savedSecretNames = new Set();
@@ -1184,6 +1206,8 @@ output_records = rows`
 
   function loadPipelineIntoForm(doc) {
     setPipelineEmpty(false);
+    // Only on a change of pipeline: reloading the same one must not undo a collapse.
+    if (doc.pipelineKey !== pState.currentKey) pState.openedPipeline = doc.pipelineKey;
     rememberLastPipelineKey(doc.pipelineKey);
     withFormSyncSuspended(() => fillPipelineState(doc));
     renderPreviewTable();
@@ -12184,6 +12208,7 @@ output_records = rows`
     refreshSavedPipeline,
     renderPipelineTree,
     newPipelineFromSidebar,
+    newPipelineForProfile,
     togglePipelineFolder,
     togglePipelineProfiles,
     pipelineUsageKnown: () => pState.listLoaded,

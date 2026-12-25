@@ -808,6 +808,8 @@ public sealed class ChatService
         - When editing a profile opened from a pipeline, use get_decision_pipeline for its context.
           Check list_decision_pipelines (referencedProfileKeys) for shared impact. Use propose_decision_profile
           for profile edits and propose_decision_pipeline for reference changes. Unused means no saved pipeline references.
+          An open profile lists the pipelines that use it under its name; an unused one offers a button there that
+          opens a new pipeline draft with that profile selected.
         - To resize profile results or pipeline settings beside the flow, drag the divider or focus it and use
           Left/Right. Double-click or press Enter to reset. Widths are browser-local per view, outside definition JSON.
         - Each user message starts with a [Screen] block showing the active screen, open tab/node, selected

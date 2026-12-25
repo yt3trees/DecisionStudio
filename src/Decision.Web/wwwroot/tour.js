@@ -19,11 +19,11 @@
     'tour.count': '{n} / {total}',
     'tour.keys': '← → to move · Esc to close',
     'tour.welcome.title': 'Welcome to Decision Studio',
-    'tour.welcome.body': 'Build <b>profiles</b> that let AI make business decisions, then try them, test them and run them over whole folders of files, all from one screen.<br>This tour shows the main areas in about a minute.',
+    'tour.welcome.body': 'Let AI sort and check your files and messages. You build the flow, called a <b>pipeline</b>, try it and run it, all from one screen.<br>This tour shows the main areas in about a minute.',
     'tour.home.title': 'Start here with the AI',
     'tour.home.body': 'Write what you want to sort or check. The AI asks a few questions, builds it with you and lets you try a few records. You do not need to know the screens that follow.',
-    'tour.view.title': 'Profiles and pipelines',
-    'tour.view.body': 'A <b>profile</b> is one decision: questions for the AI and the routes its answers lead to.<br>A <b>pipeline</b> wraps a profile with preprocessing, batch input and follow-up actions.',
+    'tour.view.title': 'Pipelines and profiles',
+    'tour.view.body': 'A <b>pipeline</b> is the whole flow: it reads the input, judges it and runs the follow-up actions.<br>A <b>profile</b> is the judging rule used inside it: questions for the AI and the routes its answers lead to.',
     'tour.tree.title': 'Profile list',
     'tour.tree.body': 'Profiles are grouped in folders. Click one to open it. <kbd>Ctrl</kbd>+<kbd>K</kbd> jumps to the search box, and <b>+</b> creates a new profile.',
     'tour.tabs.title': 'Five tabs per profile',
@@ -57,7 +57,7 @@
     'tour.finish.title': 'You are ready',
     'tour.finish.body': 'Start with a sample, or write your own goal. For the detailed screens, open <b>Profiles</b> and press this button again.',
     'tour.end.title': 'You are ready',
-    'tour.end.body': 'Open a sample profile and press Run to start. You can replay this tour from here at any time.'
+    'tour.end.body': 'Open a sample pipeline to start. You can replay this tour from here at any time.'
   });
 
   Object.assign(I18N.ja, {
@@ -70,11 +70,11 @@
     'tour.count': '{n} / {total}',
     'tour.keys': '← → で移動 · Esc で閉じる',
     'tour.welcome.title': 'Decision Studio へようこそ',
-    'tour.welcome.body': 'AI に業務判定をさせる<b>プロファイル</b>を作り、試し、テストし、フォルダ単位の一括処理に組み込むまでを 1 つの画面で行えます。<br>主な場所を 1 分ほどで案内します。',
+    'tour.welcome.body': 'ファイルや文章の仕分け・チェックを AI に任せる流れ (<b>パイプライン</b>) を作り、試し、実行するまでを 1 つの画面で行えます。<br>主な場所を 1 分ほどで案内します。',
     'tour.home.title': 'まずはここから AI と作る',
     'tour.home.body': '仕分け・チェックしたいことを書くと、AI が質問しながら一緒に作り、数件で試せます。この先の画面を覚えなくても始められます。',
-    'tour.view.title': 'プロファイルとパイプライン',
-    'tour.view.body': '<b>プロファイル</b>は 1 つの判定です。AI への設問と、回答に応じた分岐ルートを持ちます。<br><b>パイプライン</b>はプロファイルに前処理・一括入力・後続処理をつないだものです。',
+    'tour.view.title': 'パイプラインとプロファイル',
+    'tour.view.body': '<b>パイプライン</b>は、入力の読み込みから判定、後続処理までの流れ全体です。<br><b>プロファイル</b>はその中で使う判定のルールです。AI への設問と、回答に応じた分岐ルートを持ちます。',
     'tour.tree.title': 'プロファイル一覧',
     'tour.tree.body': 'プロファイルはフォルダで整理されています。クリックで開きます。<kbd>Ctrl</kbd>+<kbd>K</kbd> で検索欄へ移動し、<b>+</b> で新規作成します。',
     'tour.tabs.title': 'プロファイルの 5 つのタブ',
@@ -108,7 +108,7 @@
     'tour.finish.title': '準備ができました',
     'tour.finish.body': '見本を開くか、やりたいことを書いて始めてください。細かい画面の案内は、<b>プロファイル</b>を開いてからこのボタンを押すと見られます。',
     'tour.end.title': '準備ができました',
-    'tour.end.body': 'まずはサンプルのプロファイルを開いて実行してみてください。このツアーはここからいつでも見直せます。'
+    'tour.end.body': 'まずはサンプルのパイプラインを開いてみてください。このツアーはここからいつでも見直せます。'
   });
 
   // applyI18n() ran before these strings existed: translate the sidebar entry now.
@@ -122,6 +122,7 @@
     { id: 'welcome' },
     { id: 'home', target: '#homeNavBtn', placement: 'right' },
     { id: 'view', target: '.view-switch', placement: 'right' },
+    { id: 'pipeline', target: '#pipeStudio .pipe-canvas-pane', view: 'pipeline', side: 'edit', placement: 'left' },
     { id: 'tree', target: '#folderTree', view: 'profile', placement: 'right' },
     { id: 'tabs', target: '#profileWorkspace .mode-tabs', view: 'profile', placement: 'bottom' },
     { id: 'flow', target: '#profileWorkspace .canvas-card', view: 'profile', mode: 'try', placement: 'bottom' },
@@ -131,7 +132,6 @@
     { id: 'editor', target: '#tabbtn-editor', view: 'profile', mode: 'editor', placement: 'bottom' },
     { id: 'save', target: '#saveProfileBtn', view: 'profile', placement: 'bottom' },
     { id: 'chat', target: '#profileWorkspace [data-chat-toggle]', view: 'profile', placement: 'bottom' },
-    { id: 'pipeline', target: '#pipeStudio .pipe-canvas-pane', view: 'pipeline', side: 'edit', placement: 'left' },
     { id: 'nav', target: '.sidebar-nav', placement: 'right' },
     { id: 'end', target: '#tourNavBtn', placement: 'right' }
   ];

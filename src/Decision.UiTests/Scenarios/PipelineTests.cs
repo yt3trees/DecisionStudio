@@ -53,11 +53,104 @@ public sealed class PipelineTests(BrowserFixture fixture)
         await Expect(s.Page.Locator(".tree-child-profile")).ToHaveCountAsync(3);
         await s.Page.Locator($".tree-child-profile .tree-label[title*='{profile}']").ClickAsync();
         await Expect(s.Page.Locator("#pipelineOrigin")).ToBeVisibleAsync();
+        // The profile is shown under its pipeline, not in the other list.
+        await Expect(s.Page.Locator("#folderTree")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator(".tree-child-profile.selected")).ToHaveCountAsync(1);
+        await Expect(s.Page.Locator(".tree-child-profile.selected .tree-ref-shared")).ToBeVisibleAsync();
         Assert.Equal("editor", await s.EvalAsync<string>("state.profileMode"));
         Assert.Equal(key, await s.EvalAsync<string>("editorContext().originPipelineKey"));
         await s.Page.Locator("#pipelineOrigin").ClickAsync();
         await s.Page.WaitForFunctionAsync("k => window.kitPipeline.state.currentKey === k", key);
         await Expect(TreePipeline(s.Page, key)).ToHaveClassAsync(new Regex("selected"));
+
+        // Opening another pipeline moves the open branch; the Profiles tab still lists every profile.
+        await s.Page.Locator("#treeFilterInput").FillAsync("");
+        await TreePipeline(s.Page, key).Locator(".tree-caret-btn").ClickAsync();
+        await Expect(s.Page.Locator(".tree-child-profile")).ToHaveCountAsync(0);
+        await OpenPipelineAsync(s, "Sample/invoice-risk-batch");
+        await Expect(s.Page.Locator(".tree-child-profile")).ToHaveCountAsync(1);
+        await s.Page.Locator(".tree-child-profile").ClickAsync();
+        await Expect(s.Page.Locator(".tree-child-profile.selected")).ToHaveCountAsync(1);
+        await s.Page.Locator("#viewTabProfile").ClickAsync();
+        await Expect(s.Page.Locator("#folderTree")).ToBeVisibleAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task Home_StartsWithThePipelineList()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync("#/home");
+        await Expect(s.Page.Locator("#viewTabPipeline")).ToHaveAttributeAsync("aria-selected", "true");
+        await Expect(s.Page.Locator("#pipelineTree .tree-item").First).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#folderTree")).ToBeHiddenAsync();
+        Assert.Equal("home", await s.EvalAsync<string>("state.view"));
+
+        // New items go to the list on screen.
+        await s.EvalAsync<object?>("(handleCommand('new-folder'), null)");
+        Assert.Equal("pipeline", await s.EvalAsync<string>("state.folderModalScope"));
+        await s.Page.Keyboard.PressAsync("Escape");
+        await s.EvalAsync<object?>("(handleCommand(runShortcut({ ctrlKey: true, key: 'n' })), null)");
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToBeVisibleAsync();
+        await s.Page.WaitForFunctionAsync("() => window.kitPipeline.state.initialized && !window.kitPipeline.state.emptyState && !window.kitPipeline.state.currentKey");
+
+        // An address typed into the open page, then the same address on a fresh page.
+        await s.EvalAsync<object?>("(location.hash = '#/profile/Sample/engineering/bug-triage-ja', null)");
+        await Expect(s.Page.Locator("#viewTabProfile")).ToHaveAttributeAsync("aria-selected", "true");
+        await s.OpenAsync("?fresh=1#/profile/Sample/engineering/bug-triage-ja");
+        await Expect(s.Page.Locator("#viewTabProfile")).ToHaveAttributeAsync("aria-selected", "true");
+        await Expect(s.Page.Locator("#folderTree")).ToBeVisibleAsync();
+        await s.WaitForProfileAsync("Sample/engineering/bug-triage-ja");
+        await s.EvalAsync<object?>("(handleCommand(runShortcut({ ctrlKey: true, key: 'n' })), null)");
+        await Expect(s.Page.Locator("#newProfileModal")).ToBeVisibleAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task Shortcuts_ActOnThePipelineOnScreen_NotTheProfileBehindIt()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, "Sample/invoice-risk-batch");
+        var writes = new List<string>();
+        s.Page.Request += (_, r) => { if (r.Method is "PUT" or "POST") writes.Add(r.Method + " " + new Uri(r.Url).AbsolutePath); };
+
+        await s.EvalAsync<object?>("(handleCommand('run'), handleCommand('run-tests'), null)");
+        Assert.False(await s.EvalAsync<bool>("!!state.playAbort"));
+        await s.Page.Keyboard.PressAsync("Control+s");
+        await s.Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+        await s.Page.WaitForTimeoutAsync(500);
+        Assert.Contains(writes, w => w.Contains("/api/pipelines"));
+        Assert.DoesNotContain(writes, w => w.Contains("/api/profiles") || w.Contains("test-run"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task Profile_ShowsItsPipelines_AndAnUnusedOneStartsADraft()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        var tabs = s.Page.Locator(".view-switch .view-tab");
+        await Expect(tabs.First).ToHaveAttributeAsync("data-view-tab", "pipeline");
+
+        const string used = "Sample/security/agent-safety-gate-ja";
+        await s.SelectProfileAsync(used);
+        var links = s.Page.Locator("#profileUsedBy .link-btn");
+        await Expect(links.First).ToBeVisibleAsync();
+        var target = await s.EvalAsync<string>("pipelinesUsingProfile(state.selectedKey)[0].pipelineKey");
+        await links.First.ClickAsync();
+        await s.Page.WaitForFunctionAsync("k => window.kitPipeline.state.currentKey === k", target);
+
+        await s.Page.Locator("#viewTabProfile").ClickAsync();
+        const string unused = "Sample/engineering/bug-triage";
+        await s.SelectProfileAsync(unused);
+        await Expect(links).ToHaveCountAsync(1);
+        await links.First.ClickAsync();
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#pipeProfileSelect")).ToHaveValueAsync(unused);
+        Assert.Equal("", await s.EvalAsync<string>("window.kitPipeline.state.currentKey"));
+        await s.AssertNoProblemsAsync();
     }
 
     [UiFact]

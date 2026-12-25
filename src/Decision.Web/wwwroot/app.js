@@ -46,7 +46,7 @@ const state = {
   view: 'profile',        // profile | pipeline | history
   navSeq: 0,              // counts navigations, so startup does not undo one made while it was loading
   sidebarSearch: { profile: '', pipeline: '' },
-  sidebarList: 'profile', // which list the sidebar shows: profile | pipeline
+  sidebarList: 'pipeline', // which list the sidebar shows: profile | pipeline
   profileEmpty: false,
   profileMode: 'try',     // try | editor | tests | history | json
   historyScope: null,     // profile | global (where the history panel is mounted)
@@ -583,7 +583,7 @@ function runShortcut(e) {
   if (ctrl && e.shiftKey && key === 'h') return 'history-all';
   if (ctrl && key === 'h') return 'history';
   if (ctrl && key === 'm') return 'toggle-mode';
-  if (ctrl && key === 'n') return 'new-profile';
+  if (ctrl && key === 'n') return 'new-item';
   if (ctrl && key === 'o') return 'open-file';
   if (ctrl && !e.shiftKey && ['1', '2', '3', '4', '5'].includes(key)) return `tab-${key}`;
   if (key === 'f1') return 'manual';
@@ -595,10 +595,13 @@ function handleCommand(cmd) {
   if (state.flowFocused) toggleFlowFocus(false);
   const tabs = PROFILE_MODES;
   switch (cmd) {
-    case 'run': return state.doc && runPlayground();
-    case 'run-tests': return state.doc && runCurrentTests();
+    // The open profile stays loaded behind the other screens: never judge or save what is not on screen.
+    case 'run': return onProfileScreen() && state.doc && runPlayground();
+    case 'run-tests': return onProfileScreen() && state.doc && runCurrentTests();
     case 'run-all': return runAllTests();
-    case 'save': return state.doc && saveCurrentProfile();
+    case 'save':
+      if (state.view === 'pipeline') return saveShownPipeline();
+      return onProfileScreen() && state.doc && saveCurrentProfile();
     case 'search': {
       setSidebarCollapsed(false);
       const input = document.getElementById('treeFilterInput');
@@ -613,7 +616,10 @@ function handleCommand(cmd) {
     case 'view-pipeline': return navigateTo('pipeline');
     case 'toggle-mode': return requestMode(state.mode === 'live' ? 'mock' : 'live');
     case 'new-profile': return openNewProfileModal('');
-    case 'new-folder': return openCreateFolderModal('');
+    case 'new-pipeline': return getTopOpenModal() ? undefined : window.newPipelineFromSidebar?.();
+    // These two follow the list on screen, so what is made shows up where the user is looking.
+    case 'new-item': return handleCommand(state.sidebarList === 'pipeline' ? 'new-pipeline' : 'new-profile');
+    case 'new-folder': return openCreateFolderModal('', state.sidebarList);
     case 'open-file': return pickSingleFile();
     case 'mcp': return openMcpModal();
     case 'manual': return window.open(manualUrl(), '_blank');
@@ -631,6 +637,20 @@ function handleCommand(cmd) {
   }
 }
 window.desktopCommand = handleCommand;
+
+function onProfileScreen() {
+  if (state.view === 'profile') return true;
+  showToast(t('toast.profileScreenOnly'));
+  return false;
+}
+
+function saveShownPipeline() {
+  const pipe = window.kitPipeline?.state;
+  // An open dialog may hold edits that are not in the pipeline yet; the Use side has nothing to save unless it is dirty.
+  if (!pipe || pipe.emptyState || getTopOpenModal()) return;
+  if (window.isUseSide?.() && !window.chatPipelineBridge.getContext()?.dirty) return;
+  return window.saveCurrentPipeline();
+}
 
 function setSidebarCollapsed(collapsed) {
   const shell = document.getElementById('appShell');
@@ -1070,6 +1090,9 @@ async function init() {
   if (route.view === 'home') {
     showView('home');
     syncHash(true);
+  } else if (route.view === 'profile') {
+    state.sidebarList = 'profile';
+    renderSidebarChrome();
   }
 
   try {
@@ -1253,7 +1276,10 @@ function syncHash(replace = false) {
 function showView(view) {
   const changed = state.view !== view;
   state.view = view;
-  if ((view === 'profile' || view === 'pipeline') && view !== state.sidebarList) {
+  // A profile opened from its pipeline stays under it in the pipeline list.
+  const underPipeline = view === 'profile' && state.sidebarList === 'pipeline' &&
+    (state.openingFromPipeline || (state.pipelineOrigin && state.pipelineOrigin.profileKey === state.selectedKey));
+  if ((view === 'profile' || view === 'pipeline') && view !== state.sidebarList && !underPipeline) {
     const search = document.getElementById('treeFilterInput');
     state.sidebarSearch[state.sidebarList] = search.value;
     state.sidebarList = view;
@@ -1321,6 +1347,7 @@ async function navigateTo(view, key = '', side = '') {
   if (window.matchMedia('(max-width: 960px)').matches) document.getElementById('appShell').classList.remove('sidebar-open');
   if (state.view === 'pipeline' && view !== 'pipeline' && !(await window.confirmLeavePipeline?.() ?? true)) return false;
   if (view === 'profile') {
+    if (!key) state.pipelineOrigin = null; // The Profiles tab: leave the pipeline and show every profile.
     if (key && key !== state.selectedKey) {
       if (!(await selectProfile(key, { keepView: true }))) return false;
     }
@@ -1393,9 +1420,15 @@ window.onPipelineSelectionChanged = () => {
 };
 
 async function openProfileFromPipeline(profileKey, pipelineKey) {
-  if (!await navigateTo('profile', profileKey)) return;
+  state.openingFromPipeline = true;
+  try {
+    if (!await navigateTo('profile', profileKey)) return;
+  } finally {
+    state.openingFromPipeline = false;
+  }
   state.pipelineOrigin = { key: pipelineKey, profileKey: state.selectedKey };
   renderProfilePipelines();
+  renderSidebarList(); // Marks the profile under its pipeline.
   switchMode('editor');
   window.renderChatContext?.();
 }
@@ -1414,6 +1447,27 @@ function renderProfilePipelines() {
   el.innerHTML = !window.pipelineUsageKnown?.() ? esc(t('usage.unknown')) : docs.length
     ? docs.map(doc => `<button class="link-btn" type="button" onclick="navigateTo('pipeline', '${jsAttr(esc(doc.pipelineKey))}')">${esc(doc.pipeline?.name || doc.pipelineKey)} ↗</button>`).join('')
     : `<span class="muted small">${esc(t('meta.pipelinesNone'))}</span>`;
+  renderProfileUsedBy(docs);
+}
+
+/* The line under the profile name. The full list stays in Details. */
+const USED_BY_SHOWN = 3;
+function renderProfileUsedBy(docs) {
+  const el = document.getElementById('profileUsedBy');
+  const known = !!state.selectedKey && !!window.pipelineUsageKnown?.();
+  el.classList.toggle('hidden', !known);
+  if (!known) { el.innerHTML = ''; return; }
+  if (!docs.length) {
+    el.innerHTML = `<span>${esc(t('usedBy.none'))}</span><button class="link-btn" type="button" onclick="newPipelineForProfile(state.selectedKey)">${esc(t('usedBy.create'))}</button>`;
+    return;
+  }
+  const links = docs.slice(0, USED_BY_SHOWN).map(doc => {
+    const name = doc.pipeline?.name || doc.pipelineKey;
+    return `<button class="link-btn" type="button" title="${esc(name)}&#10;${esc(doc.pipelineKey)}" onclick="navigateTo('pipeline', '${jsAttr(esc(doc.pipelineKey))}')">${esc(name)}</button>`;
+  }).join('');
+  const rest = docs.length - USED_BY_SHOWN;
+  el.innerHTML = `<span>${esc(t('usedBy.label'))}</span>${links}` + (rest > 0
+    ? `<button class="link-btn used-by-more" type="button" onclick="event.stopPropagation(); document.querySelector('.profile-meta').open = true">${esc(t('usedBy.more', { count: rest }))}</button>` : '');
 }
 
 const svgIcon = (body, size = 15) => `<svg viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;

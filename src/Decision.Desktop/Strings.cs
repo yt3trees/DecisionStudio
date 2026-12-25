@@ -25,6 +25,7 @@ internal static class Strings
     public static string AboutVersion(string version) => L($"Version {version}", $"バージョン {version}");
 
     public static string MenuFile => L("&File", "ファイル(&F)");
+    public static string NewPipeline => L("New Pipeline", "新しいパイプライン");
     public static string NewProfile => L("New Profile", "新しいプロファイル");
     public static string NewFolder => L("New Folder", "新しいフォルダ");
     public static string OpenInputFile => L("Open Input File…", "入力ファイルを開く…");
@@ -41,7 +42,7 @@ internal static class Strings
 
     public static string MenuView => L("&View", "表示(&V)");
     public static string Sidebar => L("Sidebar", "サイドバー");
-    public static string SearchProfiles => L("Search Profiles", "プロファイルを検索");
+    public static string SearchList => L("Search the List", "一覧を検索");
     public static string History => L("Run History (This Profile)", "実行履歴 (このプロファイル)");
     public static string HistoryAll => L("Run History (All Profiles)", "実行履歴 (全体)");
     public static string ProfilesView => L("Profiles", "プロファイル");

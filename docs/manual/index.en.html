@@ -946,7 +946,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <rect x="12" y="10" width="200" height="310" rx="10" fill="#161b22" stroke="#58a6ff" stroke-opacity="0.6"/>
             <text x="26" y="32" font-size="12" font-weight="700" fill="#79c0ff">[A] Sidebar</text>
             <rect x="24" y="42" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="57" text-anchor="middle" font-size="10.5" fill="#c9d1d9">Profiles | Pipelines</text>
+            <text x="112" y="57" text-anchor="middle" font-size="10.5" fill="#c9d1d9">Pipelines | Profiles</text>
             <rect x="24" y="70" width="176" height="20" rx="6" fill="#0d1117" stroke="#30363d"/>
             <text x="34" y="84" font-size="10" fill="#8b949e">Search (Ctrl+K)</text>
             <text x="28" y="110" font-size="11" fill="#e6edf3">› Sample / security</text>
@@ -1009,8 +1009,8 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <div class="diagram-caption">Figure 2: Layout of the Sidebar, header, decision flow, modes, result, and AI chat</div>
           <p>When profile results or pipeline settings appear on the right, drag the divider beside the flow to resize the pane. Each view remembers its own width. Double-click the divider to restore the default. With the divider focused, use the arrow keys to resize and Enter to reset.</p>
           <h3>Finding and editing linked profiles</h3>
-          <p>Expand the arrow beside a pipeline to see profiles referenced by the main decision or branches and by nested post-actions. Search by profile name, select a child to edit it, then use the ← link above the title to return. For a Missing entry, check the saved profile key.</p>
-          <p>In Profiles, combine search with Used in pipelines or Unused in pipelines. The count includes each saved pipeline once, even if it references the profile several times. Unused profiles may still be called directly from the CLI or MCP. Before editing a shared profile, ask AI chat which pipelines the change would affect. The link icon on each profile row in the sidebar shows its usage; unused rows are dimmed, and hovering shows the full status and the referencing pipelines.</p>
+          <p>When you open a pipeline, the profiles it uses appear under it. Expand the arrow beside any other pipeline to see its profiles, too: those referenced by the main decision or branches and by nested post-actions. Search by profile name, select a child to edit it (the list stays as it is), then use the ← link above the title to return. "Shared n" marks a profile used in several pipelines; a change affects all of them. For a Missing entry, check the saved profile key.</p>
+          <p>In Profiles, combine search with Used in pipelines or Unused in pipelines. The count includes each saved pipeline once, even if it references the profile several times. Unused profiles may still be called directly from the CLI or MCP. Before editing a shared profile, ask AI chat which pipelines the change would affect. The link icon on each profile row in the sidebar shows its usage; unused rows are dimmed, and hovering shows the full status and the referencing pipelines. When you open a profile, "Used in" under its name lists up to three pipelines that use it; click one to go there. "n more" opens the full list in Details. For a profile nothing uses yet, "Create a pipeline with this profile" opens a new draft with that profile selected.</p>
         </div>
 
         <figure class="shot-figure">
@@ -1022,7 +1022,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <div class="card">
             <h4>[A] Sidebar</h4>
             <ul>
-              <li>Switch between "Profiles" and "Pipelines" at the top. Both support nested folders (e.g. <code>Sample/engineering/pr-review</code>), with buttons at the top to create a folder, create a new item (Ctrl+N), and reload.</li>
+              <li>Switch between "Pipelines" and "Profiles" at the top. A pipeline is the whole flow; a profile is the judging rule used inside it. The app starts with the pipeline list. Both support nested folders (e.g. <code>Sample/engineering/pr-review</code>), with buttons at the top to create a folder, create a new item (Ctrl+N), and reload.</li>
               <li>Hover over a folder row to add an item or subfolder, rename, or delete. Hover over an item row to duplicate, move, or delete it.</li>
               <li>The "● 4" at the right is the number of unit tests. The dot color shows the last test result (green = PASS, yellow = has WARN, red = has FAIL).</li>
               <li>Drag the right edge to resize the Sidebar (220-480px; double-click to reset to the default width; Ctrl+B toggles it). Open Settings at the bottom to change the theme (Auto / Light / Dark), language (EN / 日本語), or profiles storage folder.</li>
@@ -1125,7 +1125,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <div class="step-badge">1</div>
             <div class="step-body">
               <h4>Create a folder and a profile</h4>
-              <p>Use the new-folder button in the Sidebar to create a folder for the business area (e.g. <code>finance/invoice-check</code>), then create a profile (Ctrl+N) from a template. The template generates questions, routes, and sample tests for you.</p>
+              <p>Use the new-folder button in the Sidebar to create a folder for the business area (e.g. <code>finance/invoice-check</code>), then create a profile (Ctrl+N on the Profiles tab) from a template. The template generates questions, routes, and sample tests for you.</p>
             </div>
           </div>
 
@@ -2275,17 +2275,17 @@ foreach ($item in $data) { $item }</code></pre>
           <table>
             <thead><tr><th>Key</th><th>Action</th></tr></thead>
             <tbody>
-              <tr><td><code>Ctrl+Enter</code></td><td>Run decision (sends message when focused in AI chat)</td></tr>
+              <tr><td><code>Ctrl+Enter</code></td><td>Run decision (on a profile; sends message when focused in AI chat)</td></tr>
               <tr><td><code>Esc</code></td><td>Cancel a running decision / clear node selection / close a dialog</td></tr>
-              <tr><td><code>Ctrl+Shift+Enter</code></td><td>Run tests</td></tr>
-              <tr><td><code>Ctrl+S</code></td><td>Save</td></tr>
+              <tr><td><code>Ctrl+Shift+Enter</code></td><td>Run tests (on a profile)</td></tr>
+              <tr><td><code>Ctrl+S</code></td><td>Save the profile or pipeline on screen</td></tr>
               <tr><td><code>Ctrl+K</code></td><td>Search profiles / pipelines</td></tr>
               <tr><td><code>Ctrl+B</code></td><td>Toggle the Sidebar</td></tr>
               <tr><td><code>Ctrl+H</code></td><td>History of the open profile (History mode)</td></tr>
               <tr><td><code>Ctrl+Shift+H</code></td><td>Run history (all profiles)</td></tr>
               <tr><td><code>Ctrl+M</code></td><td>Switch Mock / Live (asks before switching to Live)</td></tr>
               <tr><td><code>Ctrl+J</code></td><td>Open or close the AI chat</td></tr>
-              <tr><td><code>Ctrl+N</code></td><td>New profile</td></tr>
+              <tr><td><code>Ctrl+N</code></td><td>New pipeline or profile, whichever the Sidebar is listing</td></tr>
               <tr><td><code>Ctrl+O</code></td><td>Open an input file</td></tr>
               <tr><td><code>Ctrl+1</code>–<code>5</code></td><td>Try / Edit / Tests / History / JSON modes</td></tr>
               <tr><td><code>F1</code> / <code>F5</code></td><td>Manual / reload (desktop app)</td></tr>

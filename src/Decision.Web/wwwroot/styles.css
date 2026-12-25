@@ -1865,11 +1865,17 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 @media (forced-colors: active) {
   #profileUsage { appearance: auto; background: none; padding-inline: 8px; }
 }
+/* Which pipelines use the open profile; folds away with the header while scrolled. */
+.profile-used-by { display: flex; align-items: baseline; gap: 0 12px; margin-top: 3px; color: var(--fg-muted); font-size: 12.5px; }
+.profile-used-by > span, .profile-used-by .used-by-more { flex: none; }
+.profile-used-by .link-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .profile-used-by { flex-wrap: wrap; } }
+#profileWorkspace > .page-head.is-header-compact .profile-used-by { display: none; }
 #pipelineOrigin { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-caret-btn { padding: 0; height: 24px; border: 0; background: transparent; cursor: pointer; }
 .tree-caret-btn:hover { color: var(--fg-default); }
 .tree-caret-spacer { flex: 0 0 12px; }
-.tree-ref-count, .tree-usage, .tree-ref-role, .tree-ref-missing { flex: none; display: inline-flex; align-items: center; gap: 3px; }
+.tree-ref-count, .tree-usage, .tree-ref-shared, .tree-ref-role, .tree-ref-missing { flex: none; display: inline-flex; align-items: center; gap: 3px; }
 .tree-usage { width: 18px; height: 18px; padding: 0; justify-content: center; border-radius: 4px; background: transparent; color: var(--accent-emphasis); }
 .tree-usage.is-unused { color: var(--fg-subtle); opacity: 0.45; }
 .tree-usage svg { display: block; }
@@ -2777,6 +2783,8 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
   padding: 7px 8px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--fg-subtle);
   transition: background-color 0.15s, color 0.15s;
 }
+.view-tab { flex-wrap: wrap; gap: 1px 7px; }
+.view-tab small { flex-basis: 100%; font-size: 12px; font-weight: 400; line-height: 1.35; color: var(--fg-subtle); }
 .view-tab svg { flex-shrink: 0; opacity: 0.85; }
 .view-tab:hover { color: var(--fg-default); }
 .view-tab.active { background: var(--bg-elevated); color: var(--fg-default); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--border-muted); }

@@ -325,7 +325,9 @@ internal sealed partial class MainForm : Form
         menu.Items.AddRange(
         [
             Root(Strings.MenuFile,
-                Cmd(Strings.NewProfile, "Ctrl+N", "new-profile"),
+                // Ctrl+N makes whichever of the two the sidebar is listing, so neither item claims it.
+                Cmd(Strings.NewPipeline, null, "new-pipeline"),
+                Cmd(Strings.NewProfile, null, "new-profile"),
                 Cmd(Strings.NewFolder, null, "new-folder"),
                 Cmd(Strings.OpenInputFile, "Ctrl+O", "open-file"),
                 new ToolStripSeparator(),
@@ -343,12 +345,12 @@ internal sealed partial class MainForm : Form
                 Cmd(Strings.LiveMode, null, "mode-live")),
             Root(Strings.MenuView,
                 Cmd(Strings.Sidebar, "Ctrl+B", "toggle-sidebar"),
-                Cmd(Strings.SearchProfiles, "Ctrl+K", "search"),
+                Cmd(Strings.SearchList, "Ctrl+K", "search"),
                 Cmd(Strings.History, "Ctrl+H", "history"),
                 Cmd(Strings.HistoryAll, "Ctrl+Shift+H", "history-all"),
                 new ToolStripSeparator(),
-                Cmd(Strings.ProfilesView, null, "view-profile"),
                 Cmd(Strings.PipelinesView, null, "view-pipeline"),
+                Cmd(Strings.ProfilesView, null, "view-profile"),
                 new ToolStripSeparator(),
                 Cmd(Strings.TryMode, "Ctrl+1", "tab-1"),
                 Cmd(Strings.EditMode, "Ctrl+2", "tab-2"),
