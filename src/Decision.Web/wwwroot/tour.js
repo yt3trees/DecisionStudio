@@ -46,6 +46,16 @@
     'tour.pipeline.body': 'Connect input (folders, files, scripts), preprocessing, the decision and follow-up actions into one flow. Pipelines can run on a schedule and wait for approval.',
     'tour.nav.title': 'History and integration',
     'tour.nav.body': 'See every run, connect Claude Code or GitHub Copilot through MCP, and open the full manual (<kbd>F1</kbd>).',
+    'tour.hello.title': 'Welcome to Decision Studio',
+    'tour.hello.body': 'Let the AI read invoices, inquiries or lists and sort them by your rules.<br>Here are the places to know first. It takes about 30 seconds.',
+    'tour.ask.title': 'Write what you want to do',
+    'tour.ask.body': 'Plain words are enough. The AI asks a few questions, builds the check with you, and lets you try 3 records. Nothing is saved until you press the button.',
+    'tour.samples.title': 'Not sure yet? Open a sample',
+    'tour.samples.body': 'These are finished and come with data. Press <b>Try 3 first</b> on the next screen to see how results look.',
+    'tour.places.title': 'What you make is kept here',
+    'tour.places.body': '<b>Pipelines</b> are the checks you run. <b>Profiles</b> are the judging rules they use. You only need to open <b>Profiles</b> to adjust the rules in detail.',
+    'tour.finish.title': 'You are ready',
+    'tour.finish.body': 'Start with a sample, or write your own goal. For the detailed screens, open <b>Profiles</b> and press this button again.',
     'tour.end.title': 'You are ready',
     'tour.end.body': 'Open a sample profile and press Run to start. You can replay this tour from here at any time.'
   });
@@ -87,6 +97,16 @@
     'tour.pipeline.body': '入力 (フォルダ・ファイル・スクリプト)、前処理、判定、後続処理を 1 本の流れにつなぎます。スケジュール実行や承認待ちも設定できます。',
     'tour.nav.title': '履歴と外部連携',
     'tour.nav.body': 'すべての実行履歴を見たり、MCP で Claude Code や GitHub Copilot とつないだり、詳しいマニュアル (<kbd>F1</kbd>) を開いたりできます。',
+    'tour.hello.title': 'Decision Studio へようこそ',
+    'tour.hello.body': '請求書や問い合わせ、一覧表などを AI が読み、決めたルールで仕分けます。<br>最初に知っておくとよい場所を 30 秒ほどで案内します。',
+    'tour.ask.title': 'やりたいことを書く',
+    'tour.ask.body': 'ふだんの言葉で大丈夫です。AI が質問しながら一緒に作り、3 件だけ試せます。ボタンを押すまで何も保存されません。',
+    'tour.samples.title': '迷ったら見本から',
+    'tour.samples.body': '完成した見本で、データも入っています。開いた画面で<b>まず 3 件で試す</b>を押すと、結果の見え方が分かります。',
+    'tour.places.title': '作ったものはここに入ります',
+    'tour.places.body': '<b>パイプライン</b>は実行する自動処理、<b>プロファイル</b>はその中で使う判定のルールです。<b>プロファイル</b>を開くのは、ルールを細かく直したいときだけで大丈夫です。',
+    'tour.finish.title': '準備ができました',
+    'tour.finish.body': '見本を開くか、やりたいことを書いて始めてください。細かい画面の案内は、<b>プロファイル</b>を開いてからこのボタンを押すと見られます。',
     'tour.end.title': '準備ができました',
     'tour.end.body': 'まずはサンプルのプロファイルを開いて実行してみてください。このツアーはここからいつでも見直せます。'
   });
@@ -114,6 +134,15 @@
     { id: 'pipeline', target: '#pipeStudio .pipe-canvas-pane', view: 'pipeline', side: 'edit', placement: 'left' },
     { id: 'nav', target: '.sidebar-nav', placement: 'right' },
     { id: 'end', target: '#tourNavBtn', placement: 'right' }
+  ];
+
+  // Started from Home: only what a first-time user needs. The detailed screens keep the full tour.
+  const HOME_STEPS = [
+    { id: 'hello' },
+    { id: 'ask', target: '#homeStart .home-ask', placement: 'bottom' },
+    { id: 'samples', target: '#homeSamples', placement: 'top' },
+    { id: 'places', target: '.view-switch', placement: 'right' },
+    { id: 'finish', target: '#tourNavBtn', placement: 'right' }
   ];
 
   const PAD = 6;
@@ -198,31 +227,31 @@
     tour.pending = index;
     // Walk in the chosen direction until a step can be shown (its target is on screen).
     let i = index;
-    while (i >= 0 && i < STEPS.length) {
-      const step = STEPS[i];
+    while (i >= 0 && i < tour.steps.length) {
+      const step = tour.steps[i];
       const ready = await prepare(step);
       if (!tour || seq !== tour.seq) return;
       if (ready && (!step.target || targetsOf(step).length)) break;
       i += dir || 1;
     }
     if (i < 0) i = tour.index; // nothing earlier: stay
-    if (i >= STEPS.length) { end(false); return; }
+    if (i >= tour.steps.length) { end(false); return; }
     tour.index = i;
     tour.pending = null;
-    const step = STEPS[i];
+    const step = tour.steps[i];
     const els = targetsOf(step);
     if (els.length) els[0].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     render();
   }
 
   function render() {
-    const step = STEPS[tour.index];
+    const step = tour.steps[tour.index];
     const root = tour.root;
-    const last = tour.index === STEPS.length - 1;
+    const last = tour.index === tour.steps.length - 1;
     root.querySelector('#tourTitle').textContent = t(`tour.${step.id}.title`);
     root.querySelector('#tourBody').innerHTML = t(`tour.${step.id}.body`);
-    root.querySelector('#tourCount').textContent = t('tour.count', { n: tour.index + 1, total: STEPS.length });
-    root.querySelector('#tourDots').innerHTML = STEPS.map((_, k) => `<i class="${k === tour.index ? 'on' : k < tour.index ? 'past' : ''}"></i>`).join('');
+    root.querySelector('#tourCount').textContent = t('tour.count', { n: tour.index + 1, total: tour.steps.length });
+    root.querySelector('#tourDots').innerHTML = tour.steps.map((_, k) => `<i class="${k === tour.index ? 'on' : k < tour.index ? 'past' : ''}"></i>`).join('');
     const first = tour.index === 0;
     const back = root.querySelector('#tourBack');
     const next = root.querySelector('#tourNext');
@@ -242,7 +271,7 @@
 
   function position() {
     if (!tour) return;
-    const step = STEPS[tour.index];
+    const step = tour.steps[tour.index];
     const spot = tour.root.querySelector('.tour-spot');
     const pop = tour.root.querySelector('.tour-pop');
     const els = targetsOf(step);
@@ -297,7 +326,7 @@
     if (!tour) return;
     // Pressing again while a step is still loading moves on from that step, not from the one on screen.
     const nextIndex = (tour.pending ?? tour.index) + delta;
-    if (nextIndex >= STEPS.length) { end(false); return; }
+    if (nextIndex >= tour.steps.length) { end(false); return; }
     if (nextIndex < 0) return;
     show(nextIndex, delta);
   }
@@ -333,7 +362,10 @@
   function start() {
     if (tour) return;
     const shell = document.getElementById('appShell');
+    const steps = typeof state !== 'undefined' && state.view === 'home'
+      ? HOME_STEPS.filter(x => !x.target || Array.from(document.querySelectorAll(x.target)).some(isShown)) : STEPS;
     tour = {
+      steps,
       index: 0,
       seq: 0,
       raf: 0,

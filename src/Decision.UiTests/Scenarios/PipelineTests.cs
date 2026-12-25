@@ -250,7 +250,7 @@ public sealed class PipelineTests(BrowserFixture fixture)
         await OpenPipelineViewAsync(s);
         await OpenPipelineAsync(s, "Sample/invoice-risk-batch");
         var folder = await s.Page.Locator("#batchFolderPath").InputValueAsync();
-        Assert.StartsWith(s.Root, folder, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("samples/invoice-risk/inbox", folder); // Relative: read from the sandbox, checked by the paths below.
 
         await s.Page.Locator("#pipeDrawer [data-subtab=preview]").ClickAsync();
         await s.Page.Locator("#pipeSubPanel-preview button[onclick^='runPipelinePreprocessOnly']").ClickAsync();
@@ -265,6 +265,8 @@ public sealed class PipelineTests(BrowserFixture fixture)
         await s.Page.WaitForFunctionAsync("() => window.kitPipeline.state.previewResult", null, new() { Timeout = 60_000 });
         Assert.True(await s.EvalAsync<bool>("window.kitPipeline.state.previewResult.success"),
             await s.EvalAsync<string>("JSON.stringify(window.kitPipeline.state.previewResult.errorMessage || window.kitPipeline.state.previewResult.logs || '')"));
+        var paths = await s.EvalAsync<string[]>("window.kitPipeline.state.previewResult.records.map(r => r.fields.path)");
+        Assert.All(paths, p => Assert.StartsWith(s.Root, p, StringComparison.OrdinalIgnoreCase));
         var inbox = Directory.GetFiles(Path.Combine(s.Root, "samples", "invoice-risk", "inbox"), "*.txt").Length;
         await Expect(s.Page.Locator("#pipePreviewTbody tr")).ToHaveCountAsync(inbox);
         Assert.False(await PipelineDirtyAsync(s), "a preview must not change the pipeline");

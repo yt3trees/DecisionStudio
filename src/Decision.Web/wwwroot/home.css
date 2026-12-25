@@ -91,3 +91,7 @@
 .chat-home-item > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .chat-home-item > :last-child { flex: none; }
 .home-step.is-empty { border-color: var(--border-strong); }
+.home-notice { margin-top: 14px; padding: 11px 14px; font-size: 13px; line-height: 1.65; border: 1px solid var(--warn-fg); border-radius: 10px; }
+.home-notice p { margin: 0 0 4px; }
+.home-notice .home-link { margin-right: 12px; padding-left: 0; }
+#homeSamples .home-hint { margin: -4px 0 10px !important; }

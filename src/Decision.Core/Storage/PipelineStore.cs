@@ -21,6 +21,21 @@ public sealed class PipelineStore
 
     public string RootDirectory { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Full path of an input folder or file. A relative one starts at the folder that holds pipelines/, so the samples work
+    /// wherever the app is installed. When only the current folder has it, that one is used.
+    /// </summary>
+    public string ResolveInputPath(string path)
+    {
+        var trimmed = path.Trim().Trim('"');
+        var fromCurrent = Path.GetFullPath(trimmed);
+        if (Path.IsPathRooted(trimmed)) return fromCurrent;
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(RootDirectory));
+        if (string.IsNullOrEmpty(parent)) return fromCurrent;
+        var fromData = Path.GetFullPath(Path.Combine(parent, trimmed));
+        return !Path.Exists(fromData) && Path.Exists(fromCurrent) ? fromCurrent : fromData;
+    }
+
     /// <summary>Past versions of the pipelines. Null keeps no history.</summary>
     public DefinitionVersionStore? Versions { get; set; }
 

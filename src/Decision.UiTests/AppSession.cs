@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Decision.Web;
 using Microsoft.AspNetCore.Builder;
@@ -60,7 +59,7 @@ public sealed class AppSession : IAsyncDisposable
         {
             CopyDirectory(Path.Combine(UiTestEnvironment.RepoRoot, "profiles", "Sample"), Path.Combine(profilesDir, "Sample"));
             CopyDirectory(Path.Combine(UiTestEnvironment.RepoRoot, "pipelines", "Sample"), Path.Combine(pipelinesDir, "Sample"));
-            CopySamplesAndRepointPipelines(root, pipelinesDir);
+            CopySamples(root);
         }
 
         var app = DecisionWebApp.Create(
@@ -215,11 +214,10 @@ public sealed class AppSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Sample pipelines point at absolute folders in the repository (samples/*/inbox). Copy those folders into
-    /// the sandbox and point the copied pipelines there, so running them never writes into the repository.
-    /// The stored paths name the main checkout, so match on the samples folder: tests also run in a worktree.
+    /// The sample pipelines read samples/ next to pipelines/ and write output/ beside it. Copy the samples into the sandbox,
+    /// so running them never writes into the repository.
     /// </summary>
-    private static void CopySamplesAndRepointPipelines(string root, string pipelinesDir)
+    private static void CopySamples(string root)
     {
         var repoSamples = Path.Combine(UiTestEnvironment.RepoRoot, "samples");
         var sandboxSamples = Path.Combine(root, "samples");
@@ -228,21 +226,6 @@ public sealed class AppSession : IAsyncDisposable
             foreach (var sample in Directory.EnumerateDirectories(repoSamples))
             {
                 CopyDirectory(sample, Path.Combine(sandboxSamples, Path.GetFileName(sample)), skipDirectoryName: "output");
-            }
-        }
-
-        foreach (var file in Directory.EnumerateFiles(pipelinesDir, "*.pipeline.json", SearchOption.AllDirectories))
-        {
-            var node = JsonNode.Parse(File.ReadAllText(file))!;
-            if (node["input"]?["folderPath"]?.GetValue<string>() is { Length: > 0 } folder
-                && Regex.Match(folder, @"[\\/]samples(?=[\\/])", RegexOptions.IgnoreCase | RegexOptions.RightToLeft) is { Success: true } samples)
-            {
-                node["input"]!["folderPath"] = sandboxSamples + folder[(samples.Index + samples.Length)..];
-                File.WriteAllText(file, node.ToJsonString(new JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                }));
             }
         }
     }

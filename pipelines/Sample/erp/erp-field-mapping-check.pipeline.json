@@ -5,7 +5,7 @@
   "profileKey": "Sample/erp/field-mapping-check-ja",
   "input": {
     "sourceType": "folder",
-    "folderPath": "C:\\work\\GenAI\\tool\\Decision\\DecisionStudio\\samples\\erp-field-mapping\\inbox",
+    "folderPath": "samples/erp-field-mapping/inbox",
     "searchPattern": "*.xlsx",
     "excludePattern": "~$*",
     "includeSubdirectories": false,

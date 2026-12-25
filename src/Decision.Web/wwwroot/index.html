@@ -23,7 +23,7 @@
   <link rel="stylesheet" href="/kit.css?v=uistacks7" />
   <link rel="stylesheet" href="/reviews.css?v=1" />
   <link rel="stylesheet" href="/connectors.css?v=1" />
-  <link rel="stylesheet" href="/home.css?v=1" />
+  <link rel="stylesheet" href="/home.css?v=2" />
   <link rel="stylesheet" href="/use.css?v=1" />
 </head>
 <body>
@@ -47,8 +47,8 @@
       </div>
 
       <div class="view-switch" role="tablist" aria-label="View" data-i18n-aria-label="view.aria">
-        <button id="viewTabProfile" class="view-tab active" type="button" role="tab" aria-selected="true" data-view-tab="profile" onclick="navigateTo('profile')"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l7 7-7 7-7-7z"></path></svg><span data-i18n="view.profiles">Profiles</span></button>
-        <button id="viewTabPipeline" class="view-tab" type="button" role="tab" aria-selected="false" data-view-tab="pipeline" onclick="navigateTo('pipeline')"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="4.5" height="4" rx="1"></rect><rect x="8" y="8" width="4.5" height="4" rx="1"></rect><rect x="13" y="12" width="4.5" height="4" rx="1"></rect><path d="M7 6h2.5v2M12.5 10H15v2"></path></svg><span data-i18n="view.pipelines">Pipelines</span></button>
+        <button id="viewTabProfile" class="view-tab active" type="button" role="tab" aria-selected="true" data-view-tab="profile" title="" data-i18n-title="view.profilesTitle" onclick="navigateTo('profile')"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l7 7-7 7-7-7z"></path></svg><span data-i18n="view.profiles">Profiles</span></button>
+        <button id="viewTabPipeline" class="view-tab" type="button" role="tab" aria-selected="false" data-view-tab="pipeline" title="" data-i18n-title="view.pipelinesTitle" onclick="navigateTo('pipeline')"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="4.5" height="4" rx="1"></rect><rect x="8" y="8" width="4.5" height="4" rx="1"></rect><rect x="13" y="12" width="4.5" height="4" rx="1"></rect><path d="M7 6h2.5v2M12.5 10H15v2"></path></svg><span data-i18n="view.pipelines">Pipelines</span></button>
       </div>
 
       <label class="sidebar-search">
@@ -1298,7 +1298,17 @@
             </div>
           </div>
           <p id="homeError" class="home-error" role="alert"></p>
-          <h2 data-i18n="home.examples">Start from an example</h2>
+          <div id="homeAiOff" class="home-notice hidden" role="status">
+            <p data-i18n="home.aiOff"></p>
+            <a class="home-link" href="/manual?lang=en" data-manual-link data-manual-hash="home-ai" target="_blank" rel="noopener noreferrer" data-i18n="home.aiOffHelp"></a>
+            <button class="home-link" type="button" data-home="ai-check" data-i18n="home.aiOffCheck"></button>
+          </div>
+          <div id="homeSamples" class="hidden">
+            <h2 data-i18n="home.samples">Try a finished sample</h2>
+            <p class="home-hint" data-i18n="home.samplesHint"></p>
+            <div id="homeSampleList" class="home-examples"></div>
+          </div>
+          <h2 data-i18n="home.examples">Build your own with the AI, starting from an example</h2>
           <div class="home-examples">
             <button class="home-example" type="button" data-home="example" data-n="1"><b data-i18n="home.ex1.title"></b><span data-i18n="home.ex1.body"></span></button>
             <button class="home-example" type="button" data-home="example" data-n="2"><b data-i18n="home.ex2.title"></b><span data-i18n="home.ex2.body"></span></button>
@@ -2168,7 +2178,7 @@
 
   <script src="/i18n.js?v=mcp1"></script>
   <script src="/chat-i18n.js?v=home1"></script>
-  <script src="/home-i18n.js?v=2"></script>
+  <script src="/home-i18n.js?v=3"></script>
   <script src="/use-i18n.js?v=1"></script>
   <script>applyI18n();</script>
   <script src="/app.js?v=mcp1"></script>
@@ -2178,11 +2188,11 @@
   <script src="/kit.js?v=reviews1"></script>
   <script src="/chat-review.js?v=panels2"></script>
   <script src="/chat.js?v=mcp1"></script>
-  <script src="/home.js?v=5"></script>
-  <script src="/use.js?v=1"></script>
+  <script src="/home.js?v=6"></script>
+  <script src="/use.js?v=2"></script>
   <script src="/reviews.js?v=3"></script>
   <script src="/connectors.js?v=3"></script>
   <script src="/mcp-register.js?v=1"></script>
-  <script src="/tour.js?v=tour6"></script>
+  <script src="/tour.js?v=tour7"></script>
 </body>
 </html>

@@ -81,6 +81,59 @@ public sealed class HomeTests(BrowserFixture fixture)
         await s.AssertNoProblemsAsync();
     }
 
+    [UiFact]
+    public async Task FirstVisit_OffersSamples_AndTheShortTour_WithoutStartingAnything()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await CannedAiAsync(s);
+        var started = false;
+        s.Page.Request += (_, r) => started |= r.Url.Contains("/pipelines/run") || r.Url.Contains("/pipelines/preprocess") || r.Url.Contains("/chat/send");
+
+        await s.OpenAsync("#/home");
+        await Expect(s.Page.Locator("#homeSampleList .home-example")).ToHaveCountAsync(3);
+        await Expect(s.Page.Locator("#homeAiOff")).ToBeHiddenAsync();
+
+        await s.Page.Locator("#tourNavBtn").ClickAsync();
+        var root = s.Page.Locator("#tourRoot");
+        await Expect(s.Page.Locator("#tourCount")).ToHaveTextAsync("1 / 5");
+        for (var i = 0; i < 10 && await root.IsVisibleAsync(); i++)
+        {
+            await s.Page.Keyboard.PressAsync("ArrowRight");
+            await s.Page.WaitForTimeoutAsync(200);
+        }
+        await Expect(root).ToBeHiddenAsync();
+        Assert.Equal("home", await s.EvalAsync<string>("state.view"));
+
+        await s.Page.Locator("[data-home=sample]").First.ClickAsync();
+        await Expect(s.Page.Locator(".use-path")).ToHaveTextAsync("samples/invoice-risk/inbox");
+        await Expect(s.Page.Locator(".use-source")).ToContainTextAsync("24");
+        Assert.False(started);
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task WithoutAnAi_HomeSaysSoBeforeAnythingIsWritten()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var available = "false";
+        await s.Page.RouteAsync("**/api/chat/backends", r => r.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = $$"""[{"id":"mock","name":"Mock","available":{{available}},"allowCustomModel":true}]"""
+        }));
+        await s.OpenAsync("#/home");
+        await Expect(s.Page.Locator("#homeAiOff")).ToBeVisibleAsync();
+
+        await s.Page.Locator("#homeAsk").FillAsync("メールを確認したい");
+        await s.Page.Locator("[data-home=start]").ClickAsync();
+        await Expect(s.Page.Locator("#homeError")).Not.ToBeEmptyAsync();
+        await Expect(s.Page.Locator("#homeAsk")).ToHaveValueAsync("メールを確認したい");
+
+        available = "true";
+        await s.Page.Locator("[data-home=ai-check]").ClickAsync();
+        await Expect(s.Page.Locator("#homeAiOff")).ToBeHiddenAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
     private static object ProfileProposal(string id) => new
     {
         type = "proposal", proposalKind = "profile", toolId = id, profileKey = "demo/mail-check", text = "rules",

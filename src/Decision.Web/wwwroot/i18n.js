@@ -8,6 +8,8 @@ const I18N = {
     'tabs.try': 'Try',
     'view.aria': 'View',
     'view.profiles': 'Profiles',
+    'view.profilesTitle': 'Judging rules: what the AI is asked and how its answers are sorted',
+    'view.pipelinesTitle': 'Automatic checks: read files, judge them with the rules, then do what follows',
     'view.pipelines': 'Pipelines',
     'tour.nav': 'Guided tour',
     'view.pipelineKicker': 'Pipeline',
@@ -1803,6 +1805,8 @@ const I18N = {
     'tabs.try': '試す',
     'view.aria': '表示',
     'view.profiles': 'プロファイル',
+    'view.profilesTitle': '判定のルール: AI に何を聞き、答えをどう分けるか',
+    'view.pipelinesTitle': '自動処理: ファイルなどを読み込み、ルールで判定し、その後の処理まで行う流れ',
     'view.pipelines': 'パイプライン',
     'tour.nav': 'ガイドツアー',
     'view.pipelineKicker': 'パイプライン',
@@ -3639,7 +3643,7 @@ function applyI18n(root = document) {
   root.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
   root.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
   root.querySelectorAll('[data-i18n-aria-label]').forEach(el => { el.setAttribute('aria-label', t(el.dataset.i18nAriaLabel)); });
-  root.querySelectorAll('[data-manual-link]').forEach(el => { el.setAttribute('href', manualUrl()); });
+  root.querySelectorAll('[data-manual-link]').forEach(el => { el.setAttribute('href', manualUrl() + (el.dataset.manualHash ? '#' + el.dataset.manualHash : '')); });
   root.querySelectorAll('.lang-btn[data-lang]').forEach(b => {
     const on = b.dataset.lang === currentLang;
     b.classList.toggle('active', on);

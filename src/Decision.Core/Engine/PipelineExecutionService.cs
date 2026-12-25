@@ -140,7 +140,7 @@ public sealed partial class PipelineExecutionService
                 var scriptOut = await _scriptService.RunPreprocessAsync(
                     pre.Engine,
                     scriptContent,
-                    string.IsNullOrWhiteSpace(input.FolderPath) ? null : NormalizeFolderPath(input.FolderPath),
+                    string.IsNullOrWhiteSpace(input.FolderPath) ? null : _pipelineStore.ResolveInputPath(input.FolderPath),
                     input.FilePaths,
                     null,
                     pre.TimeoutSec,
@@ -238,7 +238,7 @@ public sealed partial class PipelineExecutionService
             {
                 var diskPaths = (input.FilePaths ?? [])
                     .Where(p => !string.IsNullOrWhiteSpace(p))
-                    .Select(p => Path.GetFullPath(p.Trim().Trim('"')))
+                    .Select(_pipelineStore.ResolveInputPath)
                     .ToList();
 
                 if (pre.Enabled)
@@ -322,7 +322,7 @@ public sealed partial class PipelineExecutionService
                 // Files picked in the browser stand in for the folder and are read with the same settings.
                 var fullFolder = inlineFiles is { Count: > 0 }
                     ? await StageInlineFilesAsync(pipeline, inlineFiles, cancellationToken)
-                    : NormalizeFolderPath(input.FolderPath);
+                    : _pipelineStore.ResolveInputPath(input.FolderPath);
                 if (!Directory.Exists(fullFolder))
                 {
                     return FailPreprocess(sw, logs, $"Folder not found: {fullFolder}");

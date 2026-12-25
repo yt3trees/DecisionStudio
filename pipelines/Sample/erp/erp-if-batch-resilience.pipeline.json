@@ -12,7 +12,7 @@
   },
   "input": {
     "sourceType": "folder",
-    "folderPath": "C:\\work\\GenAI\\tool\\Decision\\DecisionStudio\\samples\\erp-if-batch\\inbox",
+    "folderPath": "samples/erp-if-batch/inbox",
     "searchPattern": "*.xlsx",
     "excludePattern": "~$*",
     "includeSubdirectories": false,

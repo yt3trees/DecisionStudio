@@ -906,12 +906,13 @@ namespace Decision.Web
             });
 
             // The Use side shows how much a check would read before anything runs.
-            api.MapPost("/pipelines/count-input", (PipelineInputConfig input, CancellationToken ct) =>
+            api.MapPost("/pipelines/count-input", (PipelineInputConfig input, PipelineStore store, CancellationToken ct) =>
             {
                 try
                 {
+                    if (!string.IsNullOrWhiteSpace(input.FolderPath)) input.FolderPath = store.ResolveInputPath(input.FolderPath);
                     var (exists, count) = PipelineExecutionService.CountInputFiles(input, ct);
-                    return Results.Ok(new { exists, count });
+                    return Results.Ok(new { exists, count, folder = input.FolderPath });
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
@@ -1111,7 +1112,7 @@ namespace Decision.Web
                     runOut = await scriptService.RunPreprocessAsync(
                         engine,
                         script,
-                        inputFolder: req.InputFolder,
+                        inputFolder: string.IsNullOrWhiteSpace(req.InputFolder) ? req.InputFolder : pipelineStore.ResolveInputPath(req.InputFolder),
                         inputFiles: req.InputFiles,
                         inputRecords: records,
                         timeoutSec: timeout,
@@ -1278,7 +1279,7 @@ namespace Decision.Web
 
             ReviewEndpoints.Map(api);
 
-            api.MapPost("/local/open-path", (HttpContext http, OpenLocalPathRequest req) =>
+            api.MapPost("/local/open-path", (HttpContext http, OpenLocalPathRequest req, PipelineStore pipelineStore) =>
             {
                 var remoteIp = http.Connection.RemoteIpAddress;
                 if (remoteIp is not null && !System.Net.IPAddress.IsLoopback(remoteIp))
@@ -1287,15 +1288,15 @@ namespace Decision.Web
                 }
 
                 var raw = req.Path?.Trim();
-                if (string.IsNullOrWhiteSpace(raw) || !Path.IsPathRooted(raw))
+                if (string.IsNullOrWhiteSpace(raw))
                 {
-                    return Results.BadRequest(new { error = "An absolute path is required." });
+                    return Results.BadRequest(new { error = "A path is required." });
                 }
 
                 string fullPath;
                 try
                 {
-                    fullPath = Path.GetFullPath(raw);
+                    fullPath = pipelineStore.ResolveInputPath(raw);
                 }
                 catch (Exception ex)
                 {

@@ -99,10 +99,10 @@ public sealed partial class PipelineExecutionService
         return path;
     }
 
-    private static void CopyReferencedSiblings(PipelineDefinition pipeline, string root)
+    private void CopyReferencedSiblings(PipelineDefinition pipeline, string root)
     {
         if (string.IsNullOrWhiteSpace(pipeline.Input?.FolderPath)) return;
-        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(NormalizeFolderPath(pipeline.Input.FolderPath)));
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(_pipelineStore.ResolveInputPath(pipeline.Input.FolderPath)));
         if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent)) return;
 
         var scripts = PortablePipelineWalker.AllActions(pipeline)

@@ -198,7 +198,7 @@ public sealed class PipelinePortableExporter
     /// ファイル名で参照していれば、同じ位置関係になるようバンドル直下 (input の 1 つ上) に同梱する。
     /// スクリプトは書き換えないため、`Split-Path -Parent $InputFolder` のような相対的な参照がそのまま動く。
     /// </summary>
-    private static void AddScriptReferencedSiblings(PipelineDefinition work, PipelineDefinition original, PortableExportPlan plan)
+    private void AddScriptReferencedSiblings(PipelineDefinition work, PipelineDefinition original, PortableExportPlan plan)
     {
         var folderPath = original.Input?.FolderPath;
         if (string.IsNullOrWhiteSpace(folderPath)) return;
@@ -206,7 +206,7 @@ public sealed class PipelinePortableExporter
         string parent;
         try
         {
-            var inputFolder = Path.GetFullPath(folderPath.Trim().Trim('"'));
+            var inputFolder = _pipelines.ResolveInputPath(folderPath);
             parent = Path.GetDirectoryName(inputFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? string.Empty;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
@@ -313,7 +313,7 @@ public sealed class PipelinePortableExporter
         plan.Warnings.Add(new PortableWarning { Code = code, Message = message });
     }
 
-    private static void RewriteInput(PipelineDefinition work, PipelineDefinition original, PortableExportPlan plan, PortableExportOptions options)
+    private void RewriteInput(PipelineDefinition work, PipelineDefinition original, PortableExportPlan plan, PortableExportOptions options)
     {
         var input = work.Input ??= new PipelineInputConfig();
         var sourceType = (input.SourceType ?? "folder").Trim().ToLowerInvariant().Replace("-", string.Empty).Replace("_", string.Empty);
@@ -384,7 +384,7 @@ public sealed class PipelinePortableExporter
             {
                 foreach (var f in originalInput.FilePaths
                              .Where(p => !string.IsNullOrWhiteSpace(p))
-                             .Select(p => Path.GetFullPath(p.Trim().Trim('"')))
+                             .Select(_pipelines.ResolveInputPath)
                              .Where(File.Exists))
                 {
                     AddFile(plan, f, $"{InputFolderName}/{Path.GetFileName(f)}");
@@ -392,7 +392,7 @@ public sealed class PipelinePortableExporter
             }
             else if (!string.IsNullOrWhiteSpace(originalInput.FolderPath))
             {
-                var folder = Path.GetFullPath(originalInput.FolderPath.Trim().Trim('"'));
+                var folder = _pipelines.ResolveInputPath(originalInput.FolderPath);
                 if (Directory.Exists(folder))
                 {
                     var option = originalInput.IncludeSubdirectories ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;

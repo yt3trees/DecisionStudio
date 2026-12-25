@@ -5,7 +5,7 @@
   "profileKey": "Sample/finance/expense-claim-check-ja",
   "input": {
     "sourceType": "folder",
-    "folderPath": "C:\\work\\GenAI\\tool\\Decision\\DecisionStudio\\samples\\expense-claim\\inbox",
+    "folderPath": "samples/expense-claim/inbox",
     "searchPattern": "*.csv",
     "excludePattern": "",
     "includeSubdirectories": false,

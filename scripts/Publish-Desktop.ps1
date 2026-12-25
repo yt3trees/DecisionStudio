@@ -24,7 +24,8 @@ if ($running) {
 }
 
 # 出力先で作成・編集されたユーザーデータは再発行しても残す (退避 → 出力先を作り直し → 戻す)
-$userDataFolders = @('profiles', 'pipelines', 'history')
+# samples は見本パイプラインの入力データ。ホームで AI と作った見本データもここに入る
+$userDataFolders = @('profiles', 'pipelines', 'samples', 'history')
 $backupRoot = Join-Path ([IO.Path]::GetTempPath()) ("DecisionStudio-userdata-" + [Guid]::NewGuid().ToString('N'))
 $backedUp = @()
 foreach ($name in $userDataFolders) {
@@ -99,6 +100,13 @@ finally {
         } elseif ($name -ne 'history' -and (Test-Path (Join-Path $root $name))) {
             Write-Host "==> copy sample $name" -ForegroundColor Cyan
             Copy-FolderContent (Join-Path $root $name) (Join-Path $out $name)
+            if ($name -eq 'samples') {
+                # 手元で見本を実行した結果は配らない
+                Get-ChildItem (Join-Path $out $name) -Directory | ForEach-Object {
+                    $result = Join-Path $_.FullName 'output'
+                    if (Test-Path $result) { Remove-Item $result -Recurse -Force }
+                }
+            }
         }
     }
     # 戻し切れたときだけ退避先を消す (何か残っていれば手で戻せるよう残す)

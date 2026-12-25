@@ -5,7 +5,7 @@
   "profileKey": "Sample/finance/invoice-risk-check-ja",
   "input": {
     "sourceType": "folder",
-    "folderPath": "C:\\work\\GenAI\\tool\\Decision\\DecisionStudio\\samples\\invoice-risk\\inbox",
+    "folderPath": "samples/invoice-risk/inbox",
     "searchPattern": "*.txt",
     "excludePattern": "",
     "includeSubdirectories": false,

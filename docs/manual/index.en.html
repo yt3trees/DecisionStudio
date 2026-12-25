@@ -799,7 +799,7 @@
 
         <div class="card">
           <h4>New here? Build it with the AI from Home</h4>
-          <p>The app opens on Home. Write what you want to sort or check and start; you do not need step 3 below or the detailed screens first. <a href="#home">How Home works</a></p>
+          <p>The app opens on Home. Write what you want to sort or check and start; you do not need step 3 below or the detailed screens first. To see a finished one first, open a sample on Home. <a href="#home">How Home works</a></p>
         </div>
 
         <div class="steps">
@@ -862,6 +862,16 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <h2>Home: write a goal and build it with the AI</h2>
         </div>
         <p>Home is the first screen when you open the app without an address. From other screens, choose Home under Workspace in the Sidebar. It needs Claude Code or GitHub Copilot.</p>
+        <h3 id="home-ai">Set up the AI</h3>
+        <ul>
+          <li><strong>Claude Code</strong>: install it and run <code>claude auth login</code> in a terminal. It can build with you.</li>
+          <li><strong>GitHub Copilot</strong>: sign in to your GitHub account with the <code>copilot</code> CLI. It can build with you and also judge.</li>
+          <li>Claude Code cannot judge. To judge with something other than GitHub Copilot, choose it under Settings, Decision engine.</li>
+          <li>While no AI is ready to build with, Home shows "No AI is connected yet". Press "Check again" after setting one up.</li>
+        </ul>
+        <h3 id="home-samples">Try a finished sample</h3>
+        <p>Under "Try a finished sample", Home opens samples for invoices, expense claims and incident reports in Excel, with data included. Press "Try 3 first" on the screen that opens to see results judged by the AI. Opening a sample does not start it. The section goes away once three pipelines are listed under "Recently used"; the samples stay in the Sidebar, under Pipelines, <code>Sample</code>.</p>
+        <h3>Build with the AI</h3>
         <ol>
           <li><strong>Write what you want to do</strong>, for example "Check incoming invoices for wrong totals and anything suspicious", or pick an example. If you have a real file, attach it and the AI reads the fields from it.</li>
           <li><strong>Answer the questions.</strong> They appear one at a time in the chat on the right. Choose a button or type your own answer. What is settled is drawn in "The flow being made"; press Change to revise a step.</li>

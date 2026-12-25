@@ -242,7 +242,7 @@
     if (!force && mine.count?.sig === sig) return;
     try {
       const res = await api('/api/pipelines/count-input', { method: 'POST', body: JSON.stringify(input) });
-      if (mine === use) mine.count = { sig, exists: res.exists, n: res.count };
+      if (mine === use) mine.count = { sig, exists: res.exists, n: res.count, folder: res.folder };
     } catch { if (mine === use) mine.count = null; }
   }
 
@@ -525,7 +525,8 @@
     }
     if (use.error) {
       return `<section class="home-card is-error" role="alert"><h2>${esc(t('use.failed'))}</h2><p>${esc(use.error)}</p>
-        <div class="home-actions">${btn('fix', t('use.fix'))}</div></section>`;
+        ${use.engineError ? `<p>${esc(t('use.engineHint'))}</p>` : ''}
+        <div class="home-actions">${use.engineError ? btn('engine', t('use.engineOpen')) : ''}${btn('fix', t('use.fix'))}</div></section>`;
     }
     return use.stopped ? `<p class="use-warn">${esc(t('use.stopped', use.stopped))}</p>` : '';
   }
@@ -585,8 +586,9 @@
     if (abs(r.fields?.path)) return r.fields.path;
     if (abs(r.source)) return r.source;
     const input = ps().pipeline.input || {};
-    return (input.sourceType || 'folder') === 'folder' && abs(input.folderPath) && r.source && !ps().inlineFiles?.length
-      ? input.folderPath.replace(/[\\/]+$/, '') + '\\' + r.source.replace(/\//g, '\\') : '';
+    const folder = abs(input.folderPath) ? input.folderPath : use.count?.folder; // A relative folder starts at the data folder.
+    return (input.sourceType || 'folder') === 'folder' && abs(folder) && r.source && !ps().inlineFiles?.length
+      ? folder.replace(/[\\/]+$/, '') + '\\' + r.source.replace(/\//g, '\\') : '';
   }
 
   function detailHtml(r, g, groups) {
@@ -730,11 +732,14 @@
     return Array.from({ length: TRIAL }, (_, i) => all[Math.round(i * (all.length - 1) / (TRIAL - 1))]);
   }
 
+  /* The judging AI is not signed in or not set up: changing the pipeline cannot help. */
+  const NOT_READY = ['unauthenticated', 'unauthorized', 'notEnabled', 'noModel', 'unavailable'];
+
   async function run(trial) {
     if (running()) return;
     const mine = use, ac = new AbortController();
     use.issues = K().issues().filter(i => i.level === 'error' && !(trial && i.node?.kind === 'action') && !(use.drop && i.node?.step === 'input')).map(i => i.text);
-    Object.assign(use, { error: '', stopped: null });
+    Object.assign(use, { error: '', engineError: false, stopped: null });
     if (use.issues.length) return render();
     Object.assign(use, { phase: 'read', abort: ac, total: 0, picking: '' });
     setMode('live', true);
@@ -771,7 +776,10 @@
         use.trialRun = trial ? res.runId : '';
         use.dropRun = drop ? res.runId : '';
         const bad = res.records.filter(failed);
-        if (bad.length && bad.length === res.records.length && !use.error) use.error = bad[0].note || bad[0].execution?.errorMessage || bad[0].status;
+        if (bad.length && bad.length === res.records.length && !use.error) {
+          use.error = bad[0].note || bad[0].execution?.errorMessage || bad[0].status;
+          use.engineError = NOT_READY.includes(bad[0].execution?.errorKind);
+        }
       } else if (ac.signal.aborted && shown) use.stopped = { done: shown.records.length, n: list.length };
     } catch (e) {
       if (!ac.signal.aborted) mine.error = e.message;
@@ -1010,6 +1018,7 @@
       case 'paste': return openPaste();
       case 'paste-add': return void addPaste();
       case 'paste-cancel': use.paste = null; return render();
+      case 'engine': return void openProviderModal();
       case 'fix': return void tell(t('use.fixText', { msg: use.issues?.length ? use.issues.join(' / ') : use.error }));
       case 'save': await window.saveCurrentPipeline(); return render();
       case 'discard': K().discard(); return render();

@@ -234,6 +234,24 @@
     $('homeRecentHint').classList.toggle('hidden', !rows.length);
     $('homeRecentList').innerHTML = (waiting ? `<button type="button" data-home="reviews"><b>${esc(t('home.waiting', { n: waiting }))}</b></button>` : '')
       + rows.join('');
+    renderSamples();
+  }
+
+  /* Finished pipelines that ship with the app. They step aside once enough pipelines of one's own are listed. */
+  const SAMPLES = ['Sample/invoice-risk-batch', 'Sample/expense-claim-batch', 'Sample/excel/excel-connector-sample'];
+  function renderSamples() {
+    const listed = document.querySelectorAll('#homeRecentList .home-row');
+    const used = new Set([...listed].map(r => r.dataset.key));
+    const left = listed.length >= 3 ? [] : SAMPLES.map((key, i) => ({ key, n: i + 1 })).filter(x => !used.has(x.key) && window.chatPipelineBridge?.exists?.(x.key));
+    $('homeSamples').classList.toggle('hidden', !left.length);
+    $('homeSampleList').innerHTML = left.map(x => `<button class="home-example" type="button" data-home="sample" data-key="${esc(x.key)}"><b>${esc(t(`home.sample${x.n}.title`))}</b><span>${esc(t(`home.sample${x.n}.body`))}</span></button>`).join('');
+  }
+
+  /* Say that no AI is there before someone has written what they want. */
+  const aiReady = () => chat.backends.some(b => b.available);
+  async function checkAi(again = false) {
+    if (again || !chat.backends.length) await loadChatBackends();
+    $('homeAiOff').classList.toggle('hidden', !chat.backends.length || aiReady());
   }
 
   /* ---------- Starting ---------- */
@@ -244,7 +262,7 @@
     if (chat.running) { showToast(t('chat.busy'), true); return; }
     toggleChat(true);
     if (!chat.backends.length) await loadChatBackends();
-    if (!currentBackend()) { hint.textContent = t('home.noAi'); return; }
+    if (!aiReady()) { hint.textContent = t('home.noAi'); checkAi(); return; }
     newChat(); // Also forgets what the previous conversation saved.
     chatEl('chatInput').value = text;
     const sending = sendChatMessage(); // Takes the attachments along.
@@ -428,6 +446,8 @@
       case 'example': start(t(`home.ex${b.dataset.n}.prompt`)); break;
       case 'attach': $('homeFile').click(); break;
       case 'pin': togglePin(b.dataset.key); break;
+      case 'sample': navigateTo('pipeline', b.dataset.key, 'use'); break;
+      case 'ai-check': b.disabled = true; checkAi(true).finally(() => { b.disabled = false; }); break;
       case 'recent': navigateTo('pipeline', b.dataset.key); break;
       case 'reviews': navigateTo('reviews'); break;
       case 'chat': toggleChat(true); render(); break;
@@ -480,7 +500,7 @@
     else if (at) addChatFiles(files);
   });
 
-  window.openHomeView = () => { home.html = ''; render(); loadRecent().then(render); }; // The list tells what is on disk.
+  window.openHomeView = () => { home.html = ''; render(); loadRecent().then(render); checkAi(); }; // The list tells what is on disk.
   window.renderHome = render;
   window.homeSessionChanged = resetSession;
   window.homeReviewsChanged = () => { if (state.view === 'home') loadRecent(); };

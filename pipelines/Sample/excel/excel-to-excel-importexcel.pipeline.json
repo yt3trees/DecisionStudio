@@ -5,7 +5,7 @@
   "profileKey": "Sample/engineering/bug-triage-ja",
   "input": {
     "sourceType": "folder",
-    "folderPath": "C:\\work\\GenAI\\tool\\Decision\\DecisionStudio\\samples\\bug-triage-excel\\inbox",
+    "folderPath": "samples/bug-triage-excel/inbox",
     "searchPattern": "*.xlsx",
     "excludePattern": "~$*",
     "includeSubdirectories": false,

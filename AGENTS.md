@@ -23,8 +23,12 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 - ホームは開いているチャットの質問と提案から描く。`editorContext()` は、ホームでは未保存の変更がない限り、裏で選択中のプロファイルとパイプラインを送らない。このチャットで保存したキーと直近の試行結果は `homeContext` で渡る
 - 保存は利用者がボタンを押したときだけ。直接保存できるのは新規のキーと、ホームで作ってから他で変わっていないキー。それ以外は通常の差分確認に回す
 - 「最近使ったもの」にファイルをドロップすると、そのパイプラインの「使う」を開いて今回だけの入力にする (`handOverToPipeline`)。実行はしない。ピン留めは `localStorage` の `ds.homePins` に残し、最近の 3 件より上に出す。目的の入力欄へのドロップは添付にする
+- 「完成した見本を使ってみる」は `home.js` の `SAMPLES` にある、データ付きの見本を「使う」で開く。実行はしない。最近使ったものとピン留めの合計が 3 件になると出さない。見本を足すときは `home.sample<n>.*` の文言も足す
+- 使える AI がないときは、開いた時点で `#homeAiOff` に案内を出す (`checkAi`)
+- ガイドツアーはホームから始めると短い版 (`tour.js` の `HOME_STEPS`)、ほかの画面からは全体版になる
 - 試行は `PipelineRunRequest.trial: true` で、後続処理を動かさず「確認待ち」にも入れない
-- `input.folderPath` などの `samples/...` は、保存時にプロファイルフォルダの隣を基準に絶対パスにする
+- `input.folderPath` と `input.filePaths` の相対パスは、`pipelines/` を置いたフォルダを基準に読む (`PipelineStore.ResolveInputPath`)。同梱する見本は `samples/<名前>/inbox` のように相対パスで書き、PC 固有の絶対パスを入れない。`samples/` は配布 zip にも入る
+- ホームで作ったものの `samples/...` は、保存時にプロファイルフォルダの隣を基準に絶対パスにする
 
 GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ - . / :` 以外があると全体を拒否します (64 文字まで)。`CopilotDecisionBackend.SendableOptions` が送信時だけ置き換えて回答で元に戻すので、定義には日本語の値を書けます。
 

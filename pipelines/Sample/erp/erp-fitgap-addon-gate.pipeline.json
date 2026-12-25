@@ -5,7 +5,7 @@
   "profileKey": "Sample/erp/fitgap-addon-gate-ja",
   "input": {
     "sourceType": "folder",
-    "folderPath": "C:\\work\\GenAI\\tool\\Decision\\DecisionStudio\\samples\\erp-fitgap\\inbox",
+    "folderPath": "samples/erp-fitgap/inbox",
     "searchPattern": "*.xlsx",
     "excludePattern": "~$*",
     "includeSubdirectories": false,

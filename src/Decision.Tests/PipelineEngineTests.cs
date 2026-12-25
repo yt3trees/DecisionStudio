@@ -47,6 +47,53 @@ public sealed class PipelineEngineTests : IDisposable
     }
 
     [Fact]
+    public void ResolveInputPath_StartsAtTheFolderThatHoldsPipelines()
+    {
+        var store = new PipelineStore(Path.Combine(_tempDir, "pipelines"));
+        Assert.Equal(Path.Combine(_tempDir, "samples", "a", "inbox"), store.ResolveInputPath("samples/a/inbox"));
+        Assert.Equal(Path.Combine(_tempDir, "x"), store.ResolveInputPath($"\"{Path.Combine(_tempDir, "x")}\""));
+
+        // A folder only the current directory has keeps working.
+        var name = "resolve-input-" + Guid.NewGuid().ToString("N");
+        var here = Path.GetFullPath(name);
+        Directory.CreateDirectory(here);
+        try { Assert.Equal(here, store.ResolveInputPath(name)); }
+        finally { Directory.Delete(here); }
+    }
+
+    [Fact]
+    public async Task Preprocess_ReadsARelativeFolder_NextToPipelines()
+    {
+        var root = Path.Combine(_tempDir, "relative");
+        Directory.CreateDirectory(Path.Combine(root, "samples", "a", "inbox"));
+        File.WriteAllText(Path.Combine(root, "samples", "a", "inbox", "1.txt"), "hello");
+        var profiles = new DecisionProfileStore(Path.Combine(root, "profiles"));
+        var service = new PipelineExecutionService(profiles, new DecisionExecutionService(profiles, new MockDecisionBackend()),
+            new PipelineStore(Path.Combine(root, "pipelines")), new PipelineRunStore(Path.Combine(root, "runs")), new ScriptExecutionService());
+
+        var result = await service.PreprocessAsync(new PipelineDefinition { Input = new() { SourceType = "folder", FolderPath = "samples/a/inbox", SearchPattern = "*.txt" } });
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Single(result.Records);
+    }
+
+    [Fact]
+    public void ShippedSamples_ReadFoldersThatShipWithThem()
+    {
+        var repo = new DirectoryInfo(AppContext.BaseDirectory);
+        while (repo is not null && !File.Exists(Path.Combine(repo.FullName, "DecisionStudio.slnx"))) repo = repo.Parent;
+        Assert.NotNull(repo);
+        var store = new PipelineStore(Path.Combine(repo!.FullName, "pipelines"));
+        foreach (var doc in store.ListAllPipelines().Where(d => d.PipelineKey.StartsWith("Sample/")))
+        {
+            var folder = doc.Pipeline.Input?.FolderPath;
+            if (string.IsNullOrWhiteSpace(folder)) continue;
+            Assert.False(Path.IsPathRooted(folder), $"{doc.PipelineKey}: {folder} exists only on one PC");
+            Assert.True(Directory.Exists(store.ResolveInputPath(folder)), $"{doc.PipelineKey}: {folder} is missing");
+        }
+    }
+
+    [Fact]
     public void CountInputFiles_FollowsTheInputSettings_WithoutReadingAnything()
     {
         var folder = Path.Combine(_tempDir, "count");
