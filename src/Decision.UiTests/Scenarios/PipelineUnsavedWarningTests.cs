@@ -226,4 +226,135 @@ public sealed class PipelineUnsavedWarningTests(BrowserFixture fixture)
         await Expect(name).ToHaveValueAsync(original + "X");
         await s.AssertNoProblemsAsync();
     }
+
+    /// <summary>Opens the profile listed under the pipeline, as from the sidebar, and leaves its name edited.</summary>
+    private static async Task<string> EditProfileUnderPipelineAsync(AppSession s, string draft)
+    {
+        await OpenPipelineAsync(s);
+        await s.Page.Locator(".tree-child-profile").First.ClickAsync();
+        await Expect(s.Page.Locator("#pipelineOrigin")).ToBeVisibleAsync();
+        var name = s.Page.Locator("#editName");
+        var original = await name.InputValueAsync();
+        await name.FillAsync(draft);
+        await Expect(s.Page.Locator("#dirtyBadge")).ToBeVisibleAsync();
+        return original;
+    }
+
+    private static ILocator PipelineRow(AppSession s) =>
+        s.Page.Locator($"#pipelineTree .tree-item:has(.tree-label[title$=\"{Key}\"])").First;
+
+    private static string SavedProfileName(AppSession s, string key) =>
+        JsonNode.Parse(File.ReadAllText(Path.Combine(s.ProfilesDir, key.Replace('/', Path.DirectorySeparatorChar) + ".decision.json")))!["name"]!.GetValue<string>();
+
+    [UiFact]
+    public async Task EditedProfile_ClickingItsPipeline_AsksFirst()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        var original = await EditProfileUnderPipelineAsync(s, "Draft name");
+        var profileKey = await s.EvalAsync<string>("state.selectedKey");
+
+        // Cancel: still on the edited profile.
+        await PipelineRow(s).ClickAsync();
+        await s.Page.CancelConfirmAsync();
+        Assert.Equal("profile", await s.EvalAsync<string>("state.view"));
+        await Expect(s.Page.Locator("#editName")).ToHaveValueAsync("Draft name");
+        await Expect(s.Page.Locator("#dirtyBadge")).ToBeVisibleAsync();
+
+        // Discard: the pipeline opens, and the profile is back to what is saved.
+        await PipelineRow(s).ClickAsync();
+        await s.Page.ExpectModalOpenAsync("confirmModal");
+        await s.Page.Locator("#confirmModalAltBtn").ClickAsync();
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToBeVisibleAsync();
+        Assert.False(await s.EvalAsync<bool>("state.dirty"));
+        await s.Page.Locator(".tree-child-profile").First.ClickAsync();
+        await Expect(s.Page.Locator("#editName")).ToHaveValueAsync(original);
+        Assert.Equal(original, SavedProfileName(s, profileKey));
+
+        // Save: written, then the pipeline opens.
+        await s.Page.Locator("#editName").FillAsync("Saved on the way out");
+        await PipelineRow(s).ClickAsync();
+        await s.Page.ExpectModalOpenAsync("confirmModal");
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToBeVisibleAsync();
+        Assert.Equal("Saved on the way out", SavedProfileName(s, profileKey));
+
+        // Nothing left to save: moving between the two does not ask.
+        await s.Page.Locator(".tree-child-profile").First.ClickAsync();
+        await Expect(s.Page.Locator("#editName")).ToBeVisibleAsync();
+        await PipelineRow(s).ClickAsync();
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToBeVisibleAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task EditedProfile_OtherWaysOut_AskToo()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await EditProfileUnderPipelineAsync(s, "Draft name");
+
+        async Task StaysAsync(string way, Func<Task> leave)
+        {
+            await leave();
+            await s.Page.CancelConfirmAsync();
+            Assert.True(await s.EvalAsync<bool>("state.view === 'profile' && state.dirty && location.hash.startsWith('#/profile/')"), way);
+            await Expect(s.Page.Locator("#editName")).ToHaveValueAsync("Draft name");
+        }
+
+        await StaysAsync("home", () => s.Page.Locator("#homeNavBtn").ClickAsync());
+        await StaysAsync("reviews", () => s.Page.Locator("#reviewsNavBtn").ClickAsync());
+        await StaysAsync("link back", () => s.Page.Locator("#pipelineOrigin").ClickAsync());
+        await StaysAsync("new pipeline", () => s.EvalAsync<object?>("(newPipelineFromSidebar(), null)"));
+        // The new draft must not have replaced the pipeline behind the profile.
+        Assert.Equal(Key, await s.EvalAsync<string>("window.kitPipeline.state.currentKey"));
+        await StaysAsync("browser Back", () => s.Page.EvaluateAsync("() => { history.back(); }"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    /// <summary>Accepting a profile and a pipeline from one answer: both stay unsaved until the user saves them.</summary>
+    [UiFact]
+    public async Task EditedProfile_ReviewingAPipelineProposal_KeepsTheDraft()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await EditProfileUnderPipelineAsync(s, "Draft name");
+
+        await s.Page.EvaluateAsync(
+            """
+            k => {
+              const pipeline = structuredClone(window.chatPipelineBridge.getCurrentPipeline());
+              pipeline.description = 'Changed by AI';
+              reviewPipelineProposal({ toolId: 'p1', proposalKind: 'pipeline', pipelineKey: k, pipeline });
+            }
+            """, Key);
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#confirmModal")).ToBeHiddenAsync();
+        Assert.True(await s.EvalAsync<bool>("state.dirty && state.doc.profile.name === 'Draft name'"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task NeverSavedProfile_Discarded_GivesWayToASavedOne()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await s.SwitchTabAsync("editor");
+        await s.Page.EvaluateAsync(
+            """
+            () => {
+              const profile = structuredClone(state.doc.profile);
+              profile.id = 'only-proposed';
+              applyChatProposal({ toolId: 'p1', profileKey: 'demo/only-proposed', profile }, { profileId: profile.id, cases: [] }, true);
+            }
+            """);
+        await Expect(s.Page.Locator("#dirtyBadge")).ToBeVisibleAsync();
+
+        await s.Page.Locator("#homeNavBtn").ClickAsync();
+        await s.Page.ExpectModalOpenAsync("confirmModal");
+        await s.Page.Locator("#confirmModalAltBtn").ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => state.view === 'home'");
+        Assert.True(await s.EvalAsync<bool>("!state.dirty && state.selectedKey !== 'demo/only-proposed' && state.doc.profileKey === state.selectedKey"));
+        await s.AssertNoProblemsAsync();
+    }
 }

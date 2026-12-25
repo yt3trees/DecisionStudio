@@ -359,7 +359,7 @@ output_records = rows`
   }
 
   async function newPipelineFromSidebar(folder = '') {
-    if (state?.view !== 'pipeline' && typeof navigateTo === 'function') await navigateTo('pipeline');
+    if (state?.view !== 'pipeline' && typeof navigateTo === 'function' && !(await navigateTo('pipeline'))) return;
     if (!(await confirmLeavePipeline())) return;
     pState.newDraftFolder = typeof folder === 'string' ? folder : '';
     createNewPipelineDraft();

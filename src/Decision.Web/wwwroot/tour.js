@@ -208,7 +208,7 @@
 
   async function prepare(step) {
     if (step.view && typeof state !== 'undefined' && state.view !== step.view) {
-      const ok = await navigateTo(step.view, '', step.side);
+      const ok = await navigateTo(step.view, '', step.side, { keepProfileDraft: true });
       if (ok === false) return false;
     }
     if (step.mode && typeof state !== 'undefined' && state.profileMode !== step.mode) switchMode(step.mode);

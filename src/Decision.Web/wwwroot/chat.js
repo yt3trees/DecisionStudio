@@ -1071,7 +1071,8 @@ async function reviewPipelineProposal(p) {
   const exists = !!window.chatPipelineBridge?.exists?.(key);
 
   if (state.view !== 'pipeline') {
-    const ok = await navigateTo('pipeline', exists ? key : '');
+    // Proposals for both are applied first and saved afterwards, so the profile draft stays.
+    const ok = await navigateTo('pipeline', exists ? key : '', '', { keepProfileDraft: true });
     if (ok === false) return;
   }
   const curKey = window.chatPipelineBridge?.getContext?.()?.pipelineKey || '';

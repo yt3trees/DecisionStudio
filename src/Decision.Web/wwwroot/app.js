@@ -563,6 +563,26 @@ async function confirmLeaveDirty() {
   return true;
 }
 
+/** Leaving the profile editor itself: the same question, but the form stays loaded, so Discard puts the saved profile back. */
+async function confirmLeaveProfile() {
+  if (!state.dirty || !state.doc) return true;
+  const choice = await askUnsavedChanges();
+  if (choice === 'cancel') return false;
+  if (choice === 'save') return await saveCurrentProfile();
+  if (findProfileInTree(state.tree, state.selectedKey)) return await selectProfile(state.selectedKey, { force: true, keepView: true });
+  markDirty(false); // Never saved (an applied proposal): there is nothing to go back to, so the first profile takes its place.
+  await loadTree();
+  return true;
+}
+
+/** Asks about unsaved edits of the editor on screen. False means stay. */
+async function confirmLeaveView(next, opts = {}) {
+  if (state.view === next) return true;
+  if (state.view === 'pipeline') return await window.confirmLeavePipeline?.() ?? true;
+  if (state.view === 'profile' && !opts.keepProfileDraft) return await confirmLeaveProfile();
+  return true;
+}
+
 window.addEventListener('beforeunload', e => {
   if (state.dirty) {
     e.preventDefault();
@@ -1416,11 +1436,14 @@ function renderSidebarList() {
   else renderTree();
 }
 
-/** side: 'use' or 'edit' opens that side of the pipeline; left out, the side it was last used on. */
-async function navigateTo(view, key = '', side = '') {
+/**
+ * side: 'use' or 'edit' opens that side of the pipeline; left out, the side it was last used on.
+ * opts.keepProfileDraft: leave unsaved profile edits in place without asking, for a visit that comes back to them.
+ */
+async function navigateTo(view, key = '', side = '', opts = {}) {
   state.navSeq++;
   if (window.matchMedia('(max-width: 960px)').matches) document.getElementById('appShell').classList.remove('sidebar-open');
-  if (state.view === 'pipeline' && view !== 'pipeline' && !(await window.confirmLeavePipeline?.() ?? true)) return false;
+  if (!(await confirmLeaveView(view, opts))) return false;
   if (view === 'profile') {
     if (!key) state.pipelineOrigin = null; // The Profiles tab: leave the pipeline and show every profile.
     if (key && key !== state.selectedKey) {
@@ -1449,7 +1472,7 @@ async function navigateTo(view, key = '', side = '') {
 async function applyRoute(route) {
   if (!route) return;
   state.navSeq++;
-  if (state.view === 'pipeline' && route.view !== 'pipeline' && !(await window.confirmLeavePipeline?.() ?? true)) {
+  if (!(await confirmLeaveView(route.view))) {
     syncHash(true);
     return;
   }
