@@ -140,6 +140,9 @@ output_records = rows`
     pendingSecrets: {},
     runs: [],
     currentRunId: '',
+    ownRuns: [],
+    sessionRun: null,
+    sessionRunIds: new Set(),
     previewResult: null,
     runResult: null,
     inlineFiles: [],
@@ -706,7 +709,7 @@ output_records = rows`
     pState.pipelines = res.pipelines || pState.pipelines;
     notifyWindowsTaskCleanup(res);
     if (pState.currentKey && pState.currentKey.startsWith(sourcePath + '/')) {
-      pState.currentKey = res.path + pState.currentKey.slice(sourcePath.length);
+      changePipelineKey(res.path + pState.currentKey.slice(sourcePath.length));
       // The file moved on disk: undo must not bring back the old folder in the key.
       rebasePipelineHistory(() => {
         setVal('pipelineKeyInput', pState.currentKey);
@@ -773,6 +776,64 @@ output_records = rows`
       pState.runs = [];
     }
     renderPipelineRunsSelects();
+    await loadOwnPipelineRuns();
+  }
+
+  /** The Runs list of the results screen: only runs of the open pipeline. */
+  async function loadOwnPipelineRuns() {
+    const key = pState.currentKey;
+    let runs = [];
+    if (key) {
+      try {
+        runs = await api(`/api/pipeline-runs?limit=50&pipeline=${encodeURIComponent(key)}`);
+      } catch { /* the list stays empty */ }
+    }
+    if (key !== pState.currentKey) return;
+    pState.ownRuns = runs || [];
+    renderPipelineRunsSelects();
+  }
+
+  /** Another pipeline was opened: nothing of the previous one's runs may stay selected. */
+  function resetPipelineRuns() {
+    pState.currentRunId = '';
+    pState.ownRuns = [];
+    pState.sessionRun = null;
+    pState.sessionRunIds = new Set();
+    renderPipelineRunsSelects();
+    loadOwnPipelineRuns();
+  }
+
+  /** The open pipeline got a new key (saved under it, or its folder was renamed): the results on screen stay its own. */
+  function changePipelineKey(key) {
+    if (key === pState.currentKey) return;
+    if (pState.runResult?.runId && !isForeignRun()) pState.sessionRunIds.add(pState.runResult.runId);
+    pState.currentKey = key;
+    pState.ownRuns = [];
+    loadOwnPipelineRuns();
+  }
+
+  /** True when the results on screen came from another pipeline (opened from the run history of one that is gone).
+      Runs made here count as this pipeline's even if it was saved under a new key afterwards. */
+  function isForeignRun() {
+    const run = pState.runResult;
+    if (!run?.pipelineKey || pState.sessionRunIds.has(run.runId)) return false;
+    return run.pipelineKey.toLowerCase() !== String(pState.currentKey || pState.pipeline.id || '').toLowerCase();
+  }
+
+  /** The run to show on the flow and act on: never another pipeline's, whose action IDs may match by chance. */
+  function flowRun() {
+    return isForeignRun() ? null : pState.runResult;
+  }
+
+  function foreignRunText() {
+    const run = pState.runResult;
+    return t('pipe.foreignRun', { name: run?.pipelineName || run?.pipelineKey || '' });
+  }
+
+  function blockForeignRun() {
+    if (!isForeignRun()) return false;
+    showToast(foreignRunText(), true);
+    return true;
   }
 
   function renderPipelineSelect() {
@@ -802,11 +863,14 @@ output_records = rows`
     const histSel = document.getElementById('pipelineRunHistorySelect');
     if (histSel) {
       histSel.innerHTML = `<option value="">${esc(t('pipe.latestSession'))}</option>` +
-        pState.runs.map(r => {
-          const ts = formatShortTime(r.timestamp);
-          return `<option value="${esc(r.runId)}">${esc(ts)} · ${esc(r.pipelineName || r.pipelineKey || r.runId)} (${r.processedCount})</option>`;
-        }).join('');
-      histSel.value = pState.currentRunId || '';
+        pState.ownRuns.map(r => `<option value="${esc(r.runId)}">${esc(formatShortTime(r.timestamp))} · ${esc(r.mode || 'mock')} · ${esc(t('pipe.recordsCountUnit', { n: r.processedCount }))}</option>`).join('');
+      const cur = pState.currentRunId;
+      if (cur && !pState.ownRuns.some(r => r.runId === cur)) {
+        const run = pState.runResult?.runId === cur ? pState.runResult : null;
+        const name = isForeignRun() ? ` · ${run.pipelineName || run.pipelineKey}` : '';
+        histSel.add(new Option(`${run?.timestamp ? formatShortTime(run.timestamp) : cur}${name}`, cur));
+      }
+      histSel.value = cur || '';
     }
 
     const prevSel = document.getElementById('pipePrevRunId');
@@ -1055,6 +1119,7 @@ output_records = rows`
     pState.pendingSecrets = {};
     pState.previewResult = null;
     pState.runResult = null;
+    resetPipelineRuns();
     pState.selectedRecordIds.clear();
     pState.hiddenColumns = new Set();
     pState.pinnedColumns = [];
@@ -1120,6 +1185,7 @@ output_records = rows`
     pState.tableSort = null;
     pState.previewResult = null;
     pState.runResult = null;
+    resetPipelineRuns();
     pState.selectedRecordIds.clear();
     pState.openSteps = new Set(['input', 'decision', 'post']);
     pState.expandedPostActions.clear();
@@ -1706,7 +1772,7 @@ output_records = rows`
         pState.pendingSecrets = {};
       }
       pState.pipelines = res.pipelines || [];
-      pState.currentKey = savedKey;
+      changePipelineKey(savedKey);
       pState.pipeline = res.document.pipeline;
       // The server sends back its normalised copy: that is the same edit state, not a new step to undo.
       rebasePipelineHistory(() => {
@@ -1979,6 +2045,8 @@ output_records = rows`
       pState.runResult = res;
       pState.trail = null;
       pState.currentRunId = res.runId || '';
+      pState.sessionRun = res;
+      if (res.runId) pState.sessionRunIds.add(res.runId);
       pState.selectedRecordIds.clear();
 
       if (res.errorMessage) {
@@ -2017,19 +2085,20 @@ output_records = rows`
   }
 
   async function loadSavedPipelineRun(runId) {
-    if (!runId) {
-      pState.currentRunId = '';
-      return;
-    }
+    const openedKey = pState.currentKey;
     try {
-      const run = await api(`/api/pipeline-runs/${encodeURIComponent(runId)}`);
+      // "Current session" goes back to the last run made here, or to no result.
+      const run = runId ? await api(`/api/pipeline-runs/${encodeURIComponent(runId)}`) : pState.sessionRun;
+      if (openedKey !== pState.currentKey) return;
       pState.runResult = run;
-      pState.currentRunId = run.runId;
+      pState.currentRunId = run?.runId || '';
+      pState.trail = null;
+      pState.selectedRecordIndex = -1;
       pState.resultBranchFilter = '';
       pState.selectedRecordIds.clear();
       const extraKeys = new Set();
-      if (run.profileKey) extraKeys.add(run.profileKey);
-      for (const bs of run.branchSummaries || []) {
+      if (run?.profileKey) extraKeys.add(run.profileKey);
+      for (const bs of run?.branchSummaries || []) {
         if (bs.profileKey) extraKeys.add(bs.profileKey);
       }
       if (extraKeys.size) {
@@ -2042,8 +2111,10 @@ output_records = rows`
       renderPipelineLogs();
       renderPipelineFlowDiagram();
       updateStepperBadges();
+      renderPipelineRunsSelects();
+      renderRecordTrail();
       switchPipelineSubTab('results');
-      showToast(t('pipe.toastLoadedRun', { id: run.runId }));
+      if (runId) showToast(t('pipe.toastLoadedRun', { id: run.runId }));
     } catch (e) {
       showToast(e.message, true);
     }
@@ -3255,6 +3326,7 @@ output_records = rows`
   }
 
   async function rerunSelectedPipelineRecords() {
+    if (blockForeignRun()) return;
     const selected = getSelectedPipelineRecords();
     if (!selected.length) return;
     try {
@@ -3368,6 +3440,7 @@ output_records = rows`
   }
 
   function openChainProfileModal() {
+    if (blockForeignRun()) return;
     refreshProfileSelects();
     openModalById('chainProfileModal');
   }
@@ -3410,6 +3483,7 @@ output_records = rows`
   }
 
   function openAdhocScriptModal() {
+    if (blockForeignRun()) return;
     openModalById('adhocScriptModal');
     enhanceScriptEditor(document.getElementById('adhocScriptCode'));
   }
@@ -3671,7 +3745,7 @@ output_records = rows`
     const enabled = act.enabled !== false;
     const isRoute = (act.trigger || 'route') === 'route';
     const actType = act.actionType || 'none';
-    const hasRunResults = !!(pState.runResult?.records?.length);
+    const hasRunResults = !!(flowRun()?.records?.length);
     const safePath = esc(actionPath);
     const cardParentPath = parentPathOf(actionPath);
     const cardParentBranch = isBranchNodePath(cardParentPath) ? getBranchByPath(cardParentPath) : null;
@@ -4979,7 +5053,7 @@ output_records = rows`
   function runConfiguredPostActionNow(path) {
     const { list, idx, parent } = getActionListAndIndex(path);
     const act = list && idx >= 0 ? list[idx] : null;
-    const allRecords = pState.runResult?.records || [];
+    const allRecords = flowRun()?.records || [];
     if (!act || !allRecords.length) return;
     const branchId = branchIdForPath(path);
     const branch = branchId ? getBranchByPath(path) : null;
@@ -5046,6 +5120,7 @@ output_records = rows`
   }
 
   async function executePostActionDirect(action, targetRecords, parentActionId = null, opts = {}) {
+    if (blockForeignRun()) return false;
     try {
       const res = await api('/api/pipelines/post-action', {
         method: 'POST',
@@ -5113,6 +5188,12 @@ output_records = rows`
     return `<span class="pipe-post-ctx">${branchPrefix}${esc(profName)} <span class="pipe-post-ctx-sep">›</span> <span class="badge badge-${esc(route?.color || 'info')}">${esc(route?.label || act.routeId || '-')}</span></span>`;
   }
 
+  function approveButtonHtml(idx, size) {
+    return resolvePendingEntry(idx)
+      ? `<button class="btn btn-primary ${size}" type="button" onclick="approvePendingPostAction(${idx})">${esc(t('pipe.approveAndRun'))}</button>`
+      : `<button class="btn btn-default ${size}" type="button" title="${esc(t('pipe.approveInReviewsTitle'))}" onclick="navigateTo('reviews')">${esc(t('pipe.approveInReviews'))}</button>`;
+  }
+
   function postResultCardHtml(pr, idx, act, parentAct, branch = null) {
     const badgeCls = pr.status === 'ok' ? 'badge-pass' : pr.status === 'pending_approval' ? 'badge-warn' : pr.status === 'skipped' ? '' : 'badge-fail';
     const statusTxt = pr.status === 'pending_approval' ? t('pipe.pendingApproval') : pr.status.toUpperCase();
@@ -5140,7 +5221,7 @@ output_records = rows`
           <div class="panel-head-actions">
             <span class="badge ${badgeCls}">${esc(statusTxt)}</span>
             ${pr.status === 'pending_approval'
-              ? `<button class="btn btn-primary btn-sm" type="button" onclick="approvePendingPostAction(${idx})">${esc(t('pipe.approveAndRun'))}</button>`
+              ? approveButtonHtml(idx, 'btn-sm')
               : ''}
           </div>
         </div>
@@ -5167,7 +5248,7 @@ output_records = rows`
     }
 
     const prKey = (bid, aid) => `${String(bid || '').toLowerCase()}|${String(aid || '').toLowerCase()}`;
-    const byKey = new Map(results.map((pr, idx) => [prKey(pr.branchId, pr.actionId), { pr, idx }]));
+    const byKey = new Map((isForeignRun() ? [] : results).map((pr, idx) => [prKey(pr.branchId, pr.actionId), { pr, idx }]));
     const used = new Set();
     const renderLevel = (actions, parentAct, branch) => (actions || []).map(act => {
       const k = prKey(branch?.id || '', act.id);
@@ -5194,8 +5275,9 @@ output_records = rows`
   }
 
   function updatePendingApprovalsUi() {
-    const results = pState.runResult?.postActionResults || [];
-    const n = results.filter(pr => pr.status === 'pending_approval').length;
+    const foreign = isForeignRun();
+    // Only the steps that can be approved here; the others point to Reviews on their card.
+    const n = listPendingEntries().length;
     const btn = document.getElementById('pipelinePendingBtn');
     const countEl = document.getElementById('pipelinePendingCount');
     if (countEl) countEl.textContent = String(n);
@@ -5206,8 +5288,14 @@ output_records = rows`
     bulkBtn?.classList.toggle('hidden', n === 0);
     const banner = document.getElementById('pipeResultsPendingBanner');
     if (banner) {
-      banner.classList.toggle('hidden', n === 0);
-      if (n > 0) {
+      banner.classList.toggle('hidden', n === 0 && !foreign);
+      if (foreign) {
+        banner.innerHTML = `
+          <span class="pipe-pending-banner-msg" title="${esc(foreignRunText())}">⚠ ${esc(foreignRunText())}</span>
+          <span class="panel-head-actions">
+            <button type="button" class="btn btn-default btn-xs" onclick="navigateTo('reviews')">${esc(t('pipe.approveInReviews'))}</button>
+          </span>`;
+      } else if (n > 0) {
         banner.innerHTML = `
           <span class="pipe-pending-banner-msg" title="${esc(t('pipe.pendingBannerText', { n }))}">⚠ ${esc(t('pipe.pendingBannerText', { n }))}</span>
           <span class="panel-head-actions">
@@ -5414,22 +5502,14 @@ output_records = rows`
     showToast(t('pipe.bulkApproveDone', { ok, failed }), failed > 0);
   }
 
+  /** null when the step cannot be run from here: another pipeline's result, or a step deleted since the run.
+      Reviews still has the definition the run used. */
   function resolvePendingEntry(idx) {
-    const pr = pState.runResult?.postActionResults?.[idx];
+    const pr = flowRun()?.postActionResults?.[idx];
     if (!pr) return null;
     const found = findPipelinePostActionById(pr.actionId);
-    const configured = found?.action || null;
-    const action = configured || {
-      id: pr.actionId,
-      trigger: pr.trigger,
-      routeId: pr.routeId,
-      actionType: pr.actionType,
-      executionMode: pr.executionMode,
-      scriptEngine: 'powershell',
-      script: pr.scriptPreview || '',
-      requireConfirmation: true,
-      description: pr.description
-    };
+    const action = found?.action;
+    if (!action) return null;
     const idSet = new Set(pr.targetRecordIds || []);
     const targets = (pState.runResult?.records || []).filter(r => idSet.has(r.recordId));
     return { idx, pr, action, targets, parentActionId: found?.parent?.id || null, branchId: pr.branchId || found?.branch?.id || null };
@@ -5567,7 +5647,7 @@ output_records = rows`
 
   /** Route counts for the fan under parentPath ('' = the pipeline's own profile, 'b0' = branch 0). */
   function routeCountsFor(parentPath) {
-    const run = pState.runResult;
+    const run = flowRun();
     if (!run) return null;
     if (!parentPath) return lowerCountMap(run.routeCounts);
     if (isBranchNodePath(parentPath)) {
@@ -5597,7 +5677,7 @@ output_records = rows`
   function branchRecordCountFor(branchId) {
     if (!branchId) return null;
     const idLow = branchId.toLowerCase();
-    const run = pState.runResult;
+    const run = flowRun();
     if (run?.hasBranches) {
       const s = (run.branchSummaries || []).find(x => (x.branchId || '').toLowerCase() === idLow);
       if (s) return s.recordCount || 0;
@@ -5618,7 +5698,7 @@ output_records = rows`
   };
 
   function postResultEntryFor(actionId, branchId = null) {
-    const list = pState.runResult?.postActionResults || [];
+    const list = flowRun()?.postActionResults || [];
     for (let i = list.length - 1; i >= 0; i--) {
       if (list[i].actionId === actionId && (branchId == null || String(list[i].branchId || '').toLowerCase() === String(branchId || '').toLowerCase())) {
         return { pr: list[i], idx: i };
@@ -5748,7 +5828,7 @@ output_records = rows`
       title = b ? (b.label || b.id || '-') : '';
       const condSum = b ? formatBranchConditionSummary(b.condition) : '';
       const dest = b ? (b.profileKey ? profileDisplayName(b.profileKey) : t('pipe.branchSkipBadge')) : '';
-      ctx = `<span class="pipe-post-ctx"><button type="button" class="btn-link small" onclick="selectPipelineNode('step', 'decision')">${esc(t('pipe.modeBranched'))}</button> <span class="pipe-post-ctx-sep">›</span> <code>${esc(condSum)}</code> <span class="pipe-post-ctx-sep">→</span> ${esc(dest)}</span>`;
+      ctx = `<span class="pipe-post-ctx"><code>${esc(condSum)}</code> <span class="pipe-post-ctx-sep">→</span> ${esc(dest)}</span>`;
     } else if (sel.kind === 'action') {
       const act = getActionByPath(sel.path);
       kicker = t('pipe.inspAction');
@@ -6388,12 +6468,16 @@ output_records = rows`
           </label>
         </div>
 
-        <label class="field">
+        <div class="field" role="group" aria-label="${esc(t('pipe.branchColor'))}">
           <span>${esc(t('pipe.branchColor'))}</span>
-          <select class="input input-sm" onchange="updatePipelineBranchField(${idx}, 'color', this.value)">
-            ${colors.map(c => `<option value="${c}" ${(b.color || 'info') === c ? 'selected' : ''}>${c}</option>`).join('')}
-          </select>
-        </label>
+          <div class="color-swatches">
+            ${colors.map(c => {
+              const on = (b.color || 'info') === c;
+              const name = esc(t(`swatch.${c}`));
+              return `<button type="button" class="swatch swatch-${c} ${on ? 'active' : ''}" title="${name}" aria-label="${name}" aria-pressed="${on}" onclick="updatePipelineBranchField(${idx}, 'color', '${c}')"></button>`;
+            }).join('')}
+          </div>
+        </div>
 
         <div class="pipe-branch-section">
           <span class="pipe-branch-section-title">${esc(t('pipe.branchCondHeading'))}</span>
@@ -6477,7 +6561,7 @@ output_records = rows`
           </div>
           <div class="panel-head-actions">
             ${pr.status === 'pending_approval'
-              ? `<button class="btn btn-primary btn-xs" type="button" onclick="approvePendingPostAction(${idx})">${esc(t('pipe.approveAndRun'))}</button>`
+              ? approveButtonHtml(idx, 'btn-xs')
               : ''}
             <button class="btn btn-ghost btn-xs" type="button" onclick="openPostActionResult(${idx})">${esc(t('pipe.inspOpenPostTab'))}</button>
           </div>
@@ -7005,7 +7089,7 @@ output_records = rows`
     const issues = collectPipelineIssues();
     const ctx = { uses: countProfileUses(), issues: issuesByNode(issues), ancestors: new Set(),
       list: !previewHost && !!host.closest('.is-list:not(.is-fullscreen)') };
-    const run = pState.runResult;
+    const run = flowRun();
     let html = '';
 
     if (!rootAct) {
@@ -8022,7 +8106,7 @@ output_records = rows`
   function renderRecordTrail() {
     const box = document.getElementById('pipeTrail');
     if (!box) return;
-    const rec = pState.runResult?.records?.[pState.selectedRecordIndex];
+    const rec = flowRun()?.records?.[pState.selectedRecordIndex];
     if (!rec || (!rec.execution && !rec.skippedAi)) { box.classList.add('hidden'); box.innerHTML = ''; return; }
     const trail = buildRecordTrail(rec);
     const label = rec.fields?.id || rec.source || `#${rec.index}`;
@@ -8049,7 +8133,7 @@ output_records = rows`
   }
 
   function showPipelineTrailOnCanvas() {
-    const rec = pState.runResult?.records?.[pState.selectedRecordIndex];
+    const rec = flowRun()?.records?.[pState.selectedRecordIndex];
     if (!rec) return;
     const trail = buildRecordTrail(rec);
     pState.trail = { paths: trail.paths, routes: trail.routes, branches: trail.branches, label: String(rec.fields?.id || rec.source || `#${rec.index}`) };
@@ -11479,8 +11563,24 @@ output_records = rows`
       const editor = isCodeEditorModalOpen() ? pState.editorModal : null;
       const previous = editor?.actionPath ? getActionByPath(editor.actionPath) : null;
       withFormSyncSuspended(() => {
+        const previousKey = pState.currentKey;
         pState.currentKey = cleanKey;
         pState.pipeline = next;
+        if (previousKey !== cleanKey) {
+          // Another pipeline's results must not stay under the proposed one. An unsaved draft keeps its own.
+          if (previousKey) {
+            pState.runResult = null;
+            pState.trail = null;
+            pState.selectedRecordIndex = -1;
+            pState.selectedRecordIds.clear();
+            resetPipelineRuns();
+            renderPipelineResultsTable();
+            renderPostResults();
+            renderRecordTrail();
+          } else {
+            loadOwnPipelineRuns();
+          }
+        }
         pState.hiddenColumns = new Set(next.tableConfig.hiddenColumns || []);
         pState.pinnedColumns = [...(next.tableConfig.pinnedColumns || [])];
         if (isNew) {

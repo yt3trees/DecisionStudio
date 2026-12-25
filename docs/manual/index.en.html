@@ -1716,7 +1716,7 @@ dotnet test DecisionStudio.slnx</pre>
         <p>A pipeline is a batch workflow that keeps <strong>reusable decision rules (<code>profiles/**/*.decision.json</code>)</strong> separate from <strong>data ingestion, preprocessing, and follow-up actions (<code>pipelines/**/*.pipeline.json</code>)</strong>. Instead of being limited to one decision per file, you can expand folders, CSV/Excel rows, Markdown sections, or previous run results into records, evaluate them together, and wire route-specific actions. Switch to "Pipelines" at the top of the Sidebar to organize pipelines in nested folders (create, rename, move, delete). Opening the pipeline screen without choosing a pipeline reopens the one you had open last (if it still exists). Otherwise the screen shows an empty state with <strong>New pipeline</strong> and <strong>Build with AI</strong> buttons; no unsaved draft is created. Deleting the open pipeline also returns to this empty state.</p>
 
         <h3>Pipeline overview (the 4-step workflow)</h3>
-        <p>Every pipeline follows four steps. Pushing deterministic checks into Step 2 (preprocessing) and Step 2.5 (mechanical branching) keeps AI calls focused strictly on semantic judgement while reducing API cost and variance.</p>
+        <p>Every pipeline follows four steps. Pushing deterministic checks into Step 2 (preprocessing) and the routing in Step 3 (mechanical branching) keeps AI calls focused strictly on semantic judgement while reducing API cost and variance.</p>
 
         <div class="diagram-box">
           <svg viewBox="0 0 920 220" role="img" aria-label="4-step pipeline workflow overview">
@@ -1841,7 +1841,7 @@ dotnet test DecisionStudio.slnx</pre>
             <path d="M 617 54 L 617 70 L 460 70 L 460 82" fill="none" stroke="#8b949e" stroke-width="1.8" marker-end="url(#mbGrayEn)"/>
 
             <rect x="295" y="88" width="330" height="46" rx="10" fill="#1c2128" stroke="#8b949e" stroke-width="1.6" stroke-dasharray="5 3"/>
-            <text x="460" y="107" text-anchor="middle" font-size="10.5" font-weight="700" fill="#c9d1d9">STEP 2.5 · Mechanical router (0 AI calls)</text>
+            <text x="460" y="107" text-anchor="middle" font-size="10.5" font-weight="700" fill="#c9d1d9">STEP 3 · Mechanical router (0 AI calls)</text>
             <text x="460" y="124" text-anchor="middle" font-size="11.5" fill="#8b949e">Evaluates input rules, AND / OR, and default top to bottom</text>
 
             <line x1="460" y1="134" x2="460" y2="150" stroke="#8b949e" stroke-width="1.6"/>
@@ -2047,6 +2047,7 @@ foreach ($item in $data) { $item }</code></pre>
           <li><strong>Table / Board view toggle</strong>: Switch between the dynamic results table (with column picker and route/keyword filters) and a route-grouped board view.</li>
           <li><strong>Summary row</strong>: After a run, one row shows the total, errors, records per route, mode and duration (the progress row appears only while running). Press a route count to filter the table to that route, and press it again to clear the filter.</li>
           <li><strong>Threshold distribution &amp; review labeling</strong>: "Threshold distribution" in the summary row opens the histogram (closed at first; the browser remembers the state). Drag the handles to preview how a threshold change would affect routing. It is available when the primary question is boolean and there are at least 3 results; with branches, pick one AI branch chip. You can also apply review labels to records.</li>
+          <li><strong>Switching runs</strong>: "Runs" on the Results tab lists only the runs of the open pipeline. "(Current session)" returns to the last run you made since opening it. If you open a run of a pipeline that was deleted or renamed, you can only view and export it. Approve its steps in "Reviews".</li>
           <li><strong>Record trail</strong>: The branches and post-actions the selected record went through are shown in one line at the bottom of the drawer; scroll it sideways when it is long.</li>
           <li><strong>Why this route</strong>: The record detail (press a row) shows the route condition that matched. It is built from the profile version that judged the record, so later edits do not change it. It is not shown when that version is no longer kept, or for error, AI-skipped and unmatched records.</li>
           <li><strong>Bulk actions &amp; exports</strong>: Check rows to Re-run, Run with other profile, Run script, or Use as next input. Turn any row into a unit test with "+ Test", or export as CSV, Excel (<code>.xlsx</code>), or JSON.</li>
