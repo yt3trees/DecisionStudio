@@ -108,6 +108,60 @@ public sealed class UseTests(BrowserFixture fixture)
         await s.AssertNoProblemsAsync();
     }
 
+    /// <summary>Frame by frame: the screen before stays until the pipeline's page is complete. The first one opened used to show the empty editor.</summary>
+    [UiFact]
+    public async Task OpeningAPipelineFromAnotherScreen_ShowsNothingUnfinished()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        const string record = """
+            (() => {
+                const seen = q => { const e = document.querySelector(q); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible'; };
+                window.frames = [];
+                const look = () => {
+                    const page = seen('#pipelineTitle') ? document.getElementById('pipelineTitle').textContent.trim() + (seen('.pipeline-shell') ? '|edit' : seen('[data-use=try]') || seen('[data-use=run]') ? '|use' : '|blank')
+                        : seen('#homeWorkspace') ? 'home@' + Math.round(document.getElementById('homeWorkspace').getBoundingClientRect().left) + ',' + Math.round(document.getElementById('homeWorkspace').getBoundingClientRect().width)
+                        : seen('#profileWorkspace') ? 'profile' : 'nothing';
+                    if (page !== window.frames.at(-1)) window.frames.push(page);
+                    requestAnimationFrame(look);
+                };
+                look();
+                return true;
+            })()
+            """;
+        foreach (var (key, side, first) in new[] { (Key, "use", true), ("Sample/excel/excel-connector-sample", "use", false), ("Sample/log-triage-sample", "edit", true), (Key, "edit", false) })
+        {
+            if (first)
+            {
+                await s.OpenAsync("#/home");
+                await s.EvalAsync<bool>(record);
+            }
+            await s.EvalAsync<bool>("navigateTo('home').then(() => true)");
+            await Expect(s.Page.Locator("#homeWorkspace")).ToBeVisibleAsync();
+            await s.Page.WaitForTimeoutAsync(100);
+            await s.EvalAsync<bool>($"(window.frames.length = 0, navigateTo('pipeline', '{key}', '{side}').then(() => true))");
+            await s.Page.WaitForTimeoutAsync(800);
+            var frames = await s.EvalAsync<string[]>("window.frames");
+            // An open that takes less than a frame leaves no trace of Home.
+            Assert.True(frames.Length is 1 or 2 && frames[..^1].All(f => f.StartsWith("home@")) && frames[^1].EndsWith("|" + side), $"{key}: {string.Join(" -> ", frames)}");
+            Assert.False(await s.EvalAsync<bool>("!!document.querySelector('.is-leaving, .is-arriving') || document.getElementById('homeWorkspace').inert"));
+        }
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task LeavingBeforeThePipelineShows_GoesWhereAsked()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await s.OpenAsync("#/home");
+        await s.EvalAsync<bool>($"(navigateTo('pipeline', '{Key}', 'use'), navigateTo('history'), true)");
+        await s.Page.WaitForTimeoutAsync(1000);
+        await Expect(s.Page.Locator("#historyWorkspace")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#homeWorkspace")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToBeHiddenAsync();
+        Assert.False(await s.EvalAsync<bool>("!!document.querySelector('.is-leaving, .is-arriving')"));
+        await s.AssertNoProblemsAsync();
+    }
+
     [UiFact]
     public async Task WhileASlowFolderIsCounted_NoOtherStartButtonShows()
     {

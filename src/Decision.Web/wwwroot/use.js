@@ -722,7 +722,7 @@
     const title = document.getElementById('pipelineTitle');
     if (on) { title.removeAttribute('role'); title.removeAttribute('tabindex'); }
     else { title.setAttribute('role', 'button'); title.tabIndex = 0; }
-    if (!on) { html = ''; return; }
+    if (!on) { html = ''; window.settleArrival?.(); return; }
     if (use.key !== ps().currentKey) {
       use.abort?.abort();
       open();
@@ -731,7 +731,7 @@
     box.inert = !drawable();
     if (box.inert) return;
     const next = draw();
-    if (next === html) return;
+    if (next === html) return void window.settleArrival?.();
     html = next;
     // Keep the place: the field being typed in, or the button just pressed.
     const active = box.contains(document.activeElement) ? document.activeElement : null;
@@ -743,6 +743,7 @@
     box.querySelectorAll('details > summary').forEach(s => { if (opened.includes(s.textContent)) s.parentElement.open = true; });
     const el = back && box.querySelector(back);
     if (el) { el.focus({ preventScroll: true }); if (caret != null) el.setSelectionRange?.(caret, caret); }
+    window.settleArrival?.();
     window.renderChatContext?.();
   }
 
@@ -1105,6 +1106,6 @@
   // Files are usually added in Explorer: count again when the user comes back.
   window.addEventListener('focus', () => { if (isUse() && !running()) countFiles(true).then(schedule); });
 
-  Object.assign(window, { isUseSide: isUse, showPipelineSide: show, handOverToPipeline: handOver, renderUse: schedule, useChatContext: context, takeProposalInUse: takeProposal, useProposalCard: proposalCard });
+  Object.assign(window, { isUseSide: isUse, isPipelineDrawn: () => !isUse() || use.key === ps().currentKey && !box.inert, showPipelineSide: show, handOverToPipeline: handOver, renderUse: schedule, useChatContext: context, takeProposalInUse: takeProposal, useProposalCard: proposalCard });
   if (state.view === 'pipeline') show();
 })();

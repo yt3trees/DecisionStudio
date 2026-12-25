@@ -1222,6 +1222,10 @@ button.swatch.active { border-color: var(--fg-default); }
 html, body { height: 100%; background: var(--bg-canvas); font-size: 13.5px; }
 body { overflow: hidden; }
 html.is-booting .workspace { visibility: hidden; }
+/* A pipeline being opened is laid out unseen while the screen before it stays (beginArrival in app.js). */
+.pipeline-workspace.is-arriving { visibility: hidden; }
+.workspace:has(> .is-leaving) { position: relative; }
+.workspace > .is-leaving { position: absolute; z-index: 1; margin: 0; }
 ::selection { background: rgba(255, 255, 255, 0.16); }
 :focus-visible { outline: 2px solid var(--border-strong); outline-offset: 2px; }
 * { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }

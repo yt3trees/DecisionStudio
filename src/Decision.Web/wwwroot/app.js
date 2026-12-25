@@ -1274,7 +1274,68 @@ function syncHash(replace = false) {
   else history.pushState(null, '', hash);
 }
 
+/* Opening a pipeline from another screen: that screen stays, out of reach, until the pipeline's page is complete.
+   Otherwise the empty editor, or the pipeline opened before, would show for a moment. */
+const ARRIVAL_LIMIT = 1500;
+let arrival = null; // { from, timer, settled }
+
+function beginArrival() {
+  if (state.view === 'pipeline' && !document.getElementById('pipelineWorkspace').classList.contains('hidden')) {
+    if (arrival) arrival.settled = false; // Another pipeline was chosen before the first one showed.
+    return;
+  }
+  const area = document.querySelector('.workspace'), top = area.scrollTop;
+  const from = document.documentElement.classList.contains('is-booting') ? null : [...area.children].find(el => el.getClientRects().length);
+  const at = from?.getBoundingClientRect(), edge = area.getBoundingClientRect();
+  const place = from && { top: at.top - edge.top + top, left: at.left - edge.left, width: at.width, height: at.height };
+  showView('pipeline');
+  document.getElementById('pipelineWorkspace').classList.add('is-arriving');
+  if (from) {
+    for (const k in place) from.style[k] = place[k] + 'px';
+    from.classList.remove('hidden');
+    from.classList.add('is-leaving');
+    from.inert = true;
+    area.scrollTop = top;
+  }
+  arrival = { from, settled: false, timer: setTimeout(endArrival, ARRIVAL_LIMIT) };
+}
+
+function endArrival() {
+  if (!arrival) return;
+  const { from, timer } = arrival;
+  arrival = null;
+  clearTimeout(timer);
+  if (from) {
+    for (const k of ['top', 'left', 'width', 'height']) from.style[k] = '';
+    from.classList.remove('is-leaving');
+    from.classList.add('hidden');
+    from.inert = false;
+  }
+  document.getElementById('pipelineWorkspace').classList.remove('is-arriving');
+  document.querySelector('.workspace').scrollTop = 0;
+}
+
+/** Called whenever the pipeline's page was drawn; shows it once its side is chosen and complete. */
+function settleArrival() {
+  if (arrival?.settled && (window.isPipelineDrawn?.() ?? true)) endArrival();
+}
+
+async function openPipelineScreen(key, side, push) {
+  beginArrival();
+  try {
+    if (push) syncHash(); // Opening a pipeline replaces the current entry; keep the screen we came from for Back.
+    const opened = await window.openPipelineView?.(key);
+    window.showPipelineSide?.(opened === false ? 'keep' : side);
+    window.renderPipelineTree?.();
+    return opened !== false;
+  } finally {
+    if (arrival) arrival.settled = true;
+    settleArrival();
+  }
+}
+
 function showView(view) {
+  if (view !== 'pipeline') endArrival();
   const changed = state.view !== view;
   state.view = view;
   document.documentElement.classList.remove('is-booting');
@@ -1355,12 +1416,7 @@ async function navigateTo(view, key = '', side = '') {
     }
     showView('profile');
   } else if (view === 'pipeline') {
-    showView('pipeline');
-    syncHash(); // Opening a pipeline replaces the current entry; keep the screen we came from for Back.
-    const opened = await window.openPipelineView?.(key);
-    window.showPipelineSide?.(opened === false ? 'keep' : side);
-    window.renderPipelineTree?.();
-    if (opened === false) return false;
+    if (!(await openPipelineScreen(key, side, true))) return false;
   } else if (view === 'home') {
     showView('home');
     window.openHomeView?.();
@@ -1394,10 +1450,7 @@ async function applyRoute(route) {
     }
     showView('profile');
   } else if (route.view === 'pipeline') {
-    showView('pipeline');
-    const opened = await window.openPipelineView?.(route.key);
-    window.showPipelineSide?.(opened === false ? 'keep' : route.side);
-    window.renderPipelineTree?.();
+    await openPipelineScreen(route.key, route.side, false);
   } else if (route.view === 'home') {
     showView('home');
     window.openHomeView?.();
