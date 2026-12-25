@@ -38,28 +38,28 @@
               "boolean",
               "null"
             ],
-            "description": "転送元桁数が転送先桁数を超えているのに切り詰め・分割ルールが明記されていない場合は true"
+            "description": "転送先の桁数に収まらず、切り詰め方も書かれていない"
           },
           "requiredMismatch": {
             "type": [
               "boolean",
               "null"
             ],
-            "description": "転送元が任意かつ転送先が必須なのに初期値・補完値が空欄の場合は true"
+            "description": "転送先は必須なのに、転送元は任意で初期値もない"
           },
           "typeConversionUnchecked": {
             "type": [
               "boolean",
               "null"
             ],
-            "description": "VARCHAR等の文字列型から数値型・日付型への変換なのにフォーマット検証や変換書式が明記されていない場合は true"
+            "description": "文字から数値や日付への変換なのに、書式や確認方法が書かれていない"
           },
           "missingFields": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "必須記述欄のうち空欄になっている列名の一覧"
+            "description": "書かれていない必須項目"
           },
           "issues": {
             "type": "array",
@@ -201,7 +201,7 @@
       "label": "REWORK (設計差し戻し)",
       "color": "danger",
       "agentAction": "stop",
-      "description": "製造着手不可: 桁落ち・必須逆転・必須欄欠落、または変換ルールの重大な曖昧表現があるため設計を修正して再提出してください",
+      "description": "桁あふれ、必須項目の食い違いや書き漏れ、あいまいな変換ルールがある。製造に進めず、設計を直して出し直す",
       "condition": {
         "any": [
           {
@@ -241,7 +241,7 @@
       "label": "REVIEW (設計リーダー要確認)",
       "color": "warn",
       "agentAction": "ask_human",
-      "description": "要確認: 文字列から数値/日付への型変換書式の未確認、または端数・境界値・異常時処置の曖昧さがあるため設計リーダーが確認してください",
+      "description": "型の変換のしかた、端数、エラー時の扱いにはっきりしない点がある。設計リーダーが確かめる",
       "condition": {
         "any": [
           {
@@ -262,7 +262,7 @@
       "label": "APPROVE (設計承認)",
       "color": "success",
       "agentAction": "proceed",
-      "description": "設計OK: 機械チェック・意味的な仕様記述ともに明確であり、製造工程へ引き渡し可能です",
+      "description": "計算でも文面でも問題がない。製造に進めてよい",
       "condition": {
         "isDefault": true
       }

@@ -34,18 +34,18 @@
         "properties": {
           "missingRerunPolicy": {
             "type": "boolean",
-            "description": "リラン・再開方式またはコミット単位が空欄・未定義なら true"
+            "description": "再実行の方法かコミットの単位が空欄か未定"
           },
           "windowOverflowRisk": {
             "type": "boolean",
-            "description": "ピーク想定件数が10万件超かつ処理時間窓15分以下かつ全件1トランザクション一括コミットなら true"
+            "description": "10 万件を超えるデータを、15 分以下の時間枠で一度にコミットする"
           },
           "missingFields": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "未記入の必須項目名の一覧"
+            "description": "書かれていない必須項目"
           },
           "issues": {
             "type": "array",
@@ -162,7 +162,7 @@
       "label": "BLOCK (設計差し戻し)",
       "color": "danger",
       "agentAction": "stop",
-      "description": "リラン方式・コミット単位の未定義、ピーク時時間窓超過リスク、または重大なデータ不整合・停止リスクがあります。開発着手前にバッチ設計書を差し戻して修正してください。",
+      "description": "失敗したときの再実行の方法が決まっていない、必須項目が書かれていない、時間内に終わらない、またはデータが壊れるおそれがある。開発を始める前に設計を直す",
       "condition": {
         "any": [
           {
@@ -193,7 +193,7 @@
       "label": "REVIEW (設計レビュー要確認)",
       "color": "warn",
       "agentAction": "ask_human",
-      "description": "オンライン競合時の制御や手動リラン手順に曖昧さが残ります。運用担当・DBAとレビューして確定してください。",
+      "description": "画面の操作との競合や、手作業での再実行の手順にはっきりしない点がある。運用担当とデータベース担当で確かめて決める",
       "condition": {
         "question": "hasBatchOpsRisk",
         "operator": "gte",
@@ -205,7 +205,7 @@
       "label": "APPROVE (設計OK)",
       "color": "success",
       "agentAction": "proceed",
-      "description": "途中再開方式・コミット単位・排他制御の設計が明確です。詳細設計・実装へ進めて問題ありません。",
+      "description": "再実行の方法、コミットの単位、競合への対策がはっきりしている。次の工程に進めてよい",
       "condition": {
         "isDefault": true
       }

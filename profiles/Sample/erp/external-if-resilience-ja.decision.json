@@ -34,18 +34,18 @@
         "properties": {
           "missingIdempotency": {
             "type": "boolean",
-            "description": "冪等性・二重取込防止が空欄または未定・検討中なら true"
+            "description": "二重取り込みの防止が空欄か未定"
           },
           "missingErrorPolicy": {
             "type": "boolean",
-            "description": "異常時・未登録コード処置が空欄または未定・検討中なら true"
+            "description": "エラー時や未登録コードの扱いが空欄か未定"
           },
           "missingFields": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "未記入の必須項目名の一覧"
+            "description": "書かれていない必須項目"
           },
           "issues": {
             "type": "array",
@@ -160,7 +160,7 @@
       "label": "BLOCK (設計差し戻し)",
       "color": "danger",
       "agentAction": "stop",
-      "description": "冪等性・異常時処置の未定義、必須項目の欠落、または重大な障害耐性リスクがあります。開発着手前にIF設計書を差し戻して修正してください。",
+      "description": "二重取り込みの防止やエラー時の扱いが決まっていない、必須項目が書かれていない、または障害時の影響が大きい。開発を始める前に設計を直す",
       "condition": {
         "any": [
           {
@@ -191,7 +191,7 @@
       "label": "REVIEW (設計レビュー要確認)",
       "color": "warn",
       "agentAction": "ask_human",
-      "description": "リトライ間隔・一時退避・運用手順の記述に曖昧さが残ります。アーキテクトと運用担当でレビューして確定してください。",
+      "description": "再送の間隔や、エラーになったデータの扱いにはっきりしない点がある。設計担当と運用担当で確かめて決める",
       "condition": {
         "question": "hasResilienceGap",
         "operator": "gte",
@@ -203,7 +203,7 @@
       "label": "APPROVE (設計OK)",
       "color": "success",
       "agentAction": "proceed",
-      "description": "冪等性・リトライ順序制御・異常時退避の設計が明確です。詳細設計・実装へ進めて問題ありません。",
+      "description": "二重取り込みの防止、再送の順番、エラー時の扱いがはっきりしている。次の工程に進めてよい",
       "condition": {
         "isDefault": true
       }

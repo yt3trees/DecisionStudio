@@ -1,7 +1,7 @@
 {
   "id": "erp-if-batch-resilience",
   "name": "ERP基本設計: 外部IF・バッチ一覧 障害耐性＆リラン設計チェック",
-  "description": "2シート構成のERP基本設計ブック (外部IF一覧・バッチジョブ一覧) を前処理で1行=1レコードに展開し、STEP 2 直後の機械分岐 (branches) でシート種別ごとに専用AIプロファイルへ振り分けます。BLOCK 判定行には LLM でアーキテクト指摘を付与し、最後に元ブックのコピーへ両シート同時に判定列と色分けを書き戻します。",
+  "description": "基本設計書 (Excel) の外部 IF 一覧とバッチジョブ一覧を 1 行ずつ読み、障害が起きても困らない設計かを分けます。書き漏れは計算で見つけ、二重計上や再実行できないおそれは AI が見ます。結果は元の Excel のコピーに書き足します。",
   "profileKey": "",
   "concurrency": 4,
   "stepNotes": {
@@ -54,7 +54,7 @@
           "enabled": true,
           "requireConfirmation": false,
           "timeoutSec": 90,
-          "description": "外部IF BLOCK 判定に対するアーキテクト指摘コメントを生成",
+          "description": "外部 IF の設計で直す点を AI が書く",
           "llm": {
             "engine": "claude",
             "model": "haiku",
@@ -88,7 +88,7 @@
           "enabled": true,
           "requireConfirmation": false,
           "timeoutSec": 90,
-          "description": "バッチジョブ BLOCK 判定に対するアーキテクト指摘コメントを生成",
+          "description": "バッチの設計で直す点を AI が書く",
           "llm": {
             "engine": "claude",
             "model": "haiku",
@@ -111,7 +111,7 @@
       "scriptEngine": "python",
       "script": "# 元のブックを output フォルダにコピーし、外部IF一覧・バッチジョブ一覧の両シートに判定列を書き戻す。\nimport datetime, os, shutil\nfrom collections import defaultdict\nfrom openpyxl import load_workbook\nfrom openpyxl.styles import Alignment, Font, PatternFill\nfrom openpyxl.utils import get_column_letter\n\nHEADERS = [\"判定\", \"リスク確率\", \"弱点領域\", \"影響度\", \"機械チェック結果\", \"アーキテクト指摘\", \"判定日時\"]\nWIDTHS = [24, 12, 18, 10, 34, 48, 18]\nFILLS = {\"block\": \"F8CBAD\", \"review\": \"FFE699\", \"approve\": \"C6E0B4\"}\nnow = datetime.datetime.now().strftime(\"%Y-%m-%d %H:%M\")\n\n\ndef answer(rec, name):\n    for a in rec.get(\"_answers\") or []:\n        if a.get(\"name\") == name:\n            return a\n    return {}\n\n\nby_file = defaultdict(list)\nfor rec in Records:\n    by_file[rec[\"path\"]].append(rec)\n\nfor src, recs in by_file.items():\n    out_dir = os.path.join(os.path.dirname(os.path.dirname(src)), \"output\")\n    os.makedirs(out_dir, exist_ok=True)\n    dst = os.path.join(out_dir, os.path.splitext(os.path.basename(src))[0] + \"_判定済.xlsx\")\n    shutil.copyfile(src, dst)\n\n    by_sheet = defaultdict(list)\n    for rec in recs:\n        by_sheet[(rec[\"path\"], rec[\"sheet\"])].append(rec)\n\n    wb = load_workbook(dst)\n    for (_, sheet_name), sheet_recs in by_sheet.items():\n        ws = wb[sheet_name]\n        c0 = ws.max_column + 1\n        header_fill = PatternFill(\"solid\", fgColor=\"404040\")\n        header_font = Font(name=\"Meiryo UI\", size=10, bold=True, color=\"FFFFFF\")\n        for i, h in enumerate(HEADERS):\n            cell = ws.cell(row=1, column=c0 + i, value=h)\n            cell.font = header_font\n            cell.fill = header_fill\n            cell.alignment = Alignment(horizontal=\"center\", vertical=\"center\", wrap_text=True)\n            ws.column_dimensions[get_column_letter(c0 + i)].width = WIDTHS[i]\n\n        body_font = Font(name=\"Meiryo UI\", size=9)\n        for rec in sheet_recs:\n            r = int(rec[\"row\"])\n            weak = answer(rec, \"weakPoint\").get(\"value\") or answer(rec, \"riskArea\").get(\"value\") or \"\"\n            impact = answer(rec, \"outageImpact\").get(\"level\") or answer(rec, \"opsSeverity\").get(\"level\") or \"\"\n            vals = [\n                rec.get(\"_routeLabel\"),\n                rec.get(\"_primaryProbability\"),\n                weak,\n                impact,\n                rec.get(\"issuesText\") or \"OK\",\n                rec.get(\"architectComment\") or \"\",\n                now,\n            ]\n            for i, v in enumerate(vals):\n                cell = ws.cell(row=r, column=c0 + i, value=v)\n                cell.font = body_font\n                cell.alignment = Alignment(vertical=\"top\", wrap_text=True)\n            ws.cell(row=r, column=c0 + 1).number_format = \"0%\"\n            color = FILLS.get(rec.get(\"_route\"))\n            if color:\n                ws.cell(row=r, column=c0).fill = PatternFill(\"solid\", fgColor=color)\n        print(f\"Updated sheet {sheet_name}: {len(sheet_recs)} rows\")\n\n    wb.save(dst)\n    print(f\"Wrote {dst} (total {len(recs)} rows)\")\n",
       "timeoutSec": 120,
-      "description": "元ブックのコピーの両シートに判定列・機械チェック結果・アーキテクト指摘を書き戻して output フォルダに保存する"
+      "description": "元の Excel のコピーの両方のシートに結果と直す点を書き足し、output フォルダに保存する"
     }
   ],
   "tableConfig": {

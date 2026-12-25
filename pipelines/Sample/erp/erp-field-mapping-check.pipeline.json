@@ -1,7 +1,7 @@
 {
   "id": "erp-field-mapping-check",
   "name": "ERP詳細設計: 項目定義・IFマッピング品質チェック",
-  "description": "ERP詳細設計の項目マッピングExcel (項目マッピングシート) を前処理で1行=1レコードに展開し、桁落ち・必須逆転・型変換未確認・必須欄欠落を決定的に計算したうえで、AIが曖昧表現・端数・異常時処置の不備を判定します。差し戻し・要確認行にはLLMが修正指示・確認観点を作成し、元のExcelのコピーに判定列と色を書き戻して出力します。",
+  "description": "項目マッピング表 (Excel) を 1 行ずつ読み、このまま製造に進めてよいかを分けます。桁あふれや書き漏れは計算で確かめ、あいまいな書き方は AI が見ます。結果は元の Excel のコピーに書き足します。",
   "profileKey": "Sample/erp/field-mapping-check-ja",
   "input": {
     "sourceType": "folder",
@@ -36,7 +36,7 @@
       "enabled": true,
       "requireConfirmation": false,
       "timeoutSec": 90,
-      "description": "差し戻し行: 製造トラブルを防ぐ具体的な修正指示を reviewNote に出力",
+      "description": "直し方の案を AI が書く",
       "llm": {
         "engine": "claude",
         "model": "haiku",
@@ -54,7 +54,7 @@
       "enabled": true,
       "requireConfirmation": false,
       "timeoutSec": 90,
-      "description": "要確認行: 設計リーダー向けの確認観点を reviewNote に出力",
+      "description": "設計リーダーが確かめる点を AI が書く",
       "llm": {
         "engine": "claude",
         "model": "haiku",
@@ -73,7 +73,7 @@
       "scriptEngine": "python",
       "script": "# 元のブックを output フォルダにコピーし、右端に判定列を追加して判定色で塗る (元のブックは変更しない)。\nimport datetime, os, shutil\nfrom collections import defaultdict\nfrom openpyxl import load_workbook\nfrom openpyxl.styles import Alignment, Border, Font, PatternFill, Side\nfrom openpyxl.utils import get_column_letter\n\nHEADERS = [\n    \"判定\",\n    \"不備リスク確率\",\n    \"不備区分\",\n    \"重大度\",\n    \"機械チェック結果\",\n    \"レビュー指摘・修正案\",\n    \"判定日時\",\n]\nFILLS = {\n    \"rework\": \"F8CBAD\",\n    \"review\": \"FFE699\",\n    \"approve\": \"C6E0B4\",\n}\nCOL_WIDTHS = [22, 14, 18, 10, 34, 48, 17]\nnow = datetime.datetime.now().strftime(\"%Y-%m-%d %H:%M\")\n\n\ndef answer(rec, name):\n    for a in rec.get(\"_answers\") or []:\n        if a.get(\"name\") == name:\n            return a\n    return {}\n\n\nby_file = defaultdict(list)\nfor rec in Records:\n    by_file[rec[\"path\"]].append(rec)\n\nthin = Side(style=\"thin\", color=\"BFBFBF\")\nborder = Border(left=thin, right=thin, top=thin, bottom=thin)\nheader_fill = PatternFill(\"solid\", fgColor=\"2F5597\")\nheader_font = Font(name=\"Yu Gothic UI\", size=10, bold=True, color=\"FFFFFF\")\nbody_font = Font(name=\"Yu Gothic UI\", size=9.5, color=\"000000\")\n\nfor src, recs in by_file.items():\n    out_dir = os.path.join(os.path.dirname(os.path.dirname(src)), \"output\")\n    os.makedirs(out_dir, exist_ok=True)\n    dst = os.path.join(out_dir, os.path.splitext(os.path.basename(src))[0] + \"_判定済.xlsx\")\n    shutil.copyfile(src, dst)\n\n    wb = load_workbook(dst)\n    ws = wb[recs[0][\"sheet\"]]\n    c0 = ws.max_column + 1\n    for i, h in enumerate(HEADERS):\n        cell = ws.cell(row=1, column=c0 + i, value=h)\n        cell.fill = header_fill\n        cell.font = header_font\n        cell.border = border\n        cell.alignment = Alignment(horizontal=\"center\", vertical=\"center\", wrap_text=True)\n        ws.column_dimensions[get_column_letter(c0 + i)].width = COL_WIDTHS[i]\n\n    for rec in recs:\n        r = int(rec[\"row\"])\n        route = rec.get(\"_route\") or \"\"\n        row_fill = PatternFill(\"solid\", fgColor=FILLS[route]) if route in FILLS else None\n        values = [\n            rec.get(\"_routeLabel\"),\n            rec.get(\"_primaryProbability\"),\n            answer(rec, \"defectCategory\").get(\"value\"),\n            answer(rec, \"implementationRisk\").get(\"level\"),\n            rec.get(\"issuesText\") or \"なし\",\n            rec.get(\"reviewNote\") or \"\",\n            now,\n        ]\n        for i, val in enumerate(values):\n            cell = ws.cell(row=r, column=c0 + i, value=val)\n            cell.font = body_font\n            cell.border = border\n            if i == 1:\n                cell.number_format = \"0%\"\n                cell.alignment = Alignment(horizontal=\"center\", vertical=\"center\")\n            elif i in (0, 2, 3, 6):\n                cell.alignment = Alignment(horizontal=\"center\", vertical=\"center\", wrap_text=True)\n            else:\n                cell.alignment = Alignment(horizontal=\"left\", vertical=\"center\", wrap_text=True)\n            if row_fill is not None and i == 0:\n                cell.fill = row_fill\n\n    ws.auto_filter.ref = f\"A1:{get_column_letter(c0 + len(HEADERS) - 1)}{ws.max_row}\"\n    wb.save(dst)\n    print(f\"Wrote {dst} ({len(recs)} rows)\")\n",
       "timeoutSec": 120,
-      "description": "元のブックのコピーに判定列と色を追加して samples/erp-field-mapping/output に保存する"
+      "description": "元の Excel のコピーに結果と色を付けて、samples/erp-field-mapping/output に保存する"
     }
   ],
   "tableConfig": {

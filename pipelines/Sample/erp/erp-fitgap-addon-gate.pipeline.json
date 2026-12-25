@@ -1,7 +1,7 @@
 {
   "id": "erp-fitgap-addon-gate",
   "name": "ERP要件定義: Fit&Gapアドオン抑制・記述品質ゲート",
-  "description": "inbox の Fit&Gap一覧 Excel (.xlsx) を前処理で1行=1レコード化し、理由/代替検討未記載・低頻度アドオン・必須列欠落を決定的に検査したうえで、プロファイル判定で pushback / review / accept に振り分けます。pushback には標準代替トーク案と顧客確認質問、review にはPMO再ヒアリング観点をLLMで付与し、最後に色付きコピー Excel (_審査済.xlsx) を output フォルダへ書き戻します。",
+  "description": "Fit&Gap 一覧 (Excel) を 1 行ずつ読み、アドオン開発の要望を認めてよいかを分けます。理由の書き漏れやめったに使わない機能は計算で見つけ、今の画面への慣れだけが理由かどうかは AI が見ます。結果は元の Excel のコピーに書き足します。",
   "profileKey": "Sample/erp/fitgap-addon-gate-ja",
   "input": {
     "sourceType": "folder",
@@ -35,7 +35,7 @@
       "enabled": true,
       "requireConfirmation": false,
       "timeoutSec": 90,
-      "description": "PUSHBACK対象に標準機能・運用の代替提案トークと顧客確認質問を生成する",
+      "description": "標準機能を使う代わりの案と、お客様への質問を AI が書く",
       "llm": {
         "engine": "claude",
         "model": "haiku",
@@ -70,7 +70,7 @@
       "enabled": true,
       "requireConfirmation": false,
       "timeoutSec": 90,
-      "description": "REVIEW対象にPMO再ヒアリング観点を生成する",
+      "description": "あらためて聞き取る点を AI が書く",
       "llm": {
         "engine": "claude",
         "model": "haiku",
@@ -89,7 +89,7 @@
       "scriptEngine": "python",
       "script": "import datetime, os, shutil\nfrom collections import defaultdict\nfrom openpyxl import load_workbook\nfrom openpyxl.styles import Alignment, Font, PatternFill\n\nHEADERS = [\n    \"PMO審査結果\",\n    \"現行踏襲バイアス確率\",\n    \"推奨対処区分\",\n    \"機械チェック指摘\",\n    \"標準代替トーク案\",\n    \"顧客確認質問・ヒアリング観点\",\n    \"審査日時\",\n]\nFILLS = {\n    \"pushback\": \"F8CBAD\",\n    \"review\": \"FFE699\",\n    \"accept\": \"C6E0B4\",\n}\nWIDTHS = [28, 16, 22, 34, 48, 48, 18]\nnow = datetime.datetime.now().strftime(\"%Y-%m-%d %H:%M\")\n\n\ndef find_answer(rec, name):\n    for a in rec.get(\"_answers\") or []:\n        if a.get(\"name\") == name:\n            return a\n    return {}\n\n\nby_file = defaultdict(list)\nfor rec in Records:\n    by_file[rec[\"path\"]].append(rec)\n\nfor src, recs in by_file.items():\n    out_dir = os.path.join(os.path.dirname(os.path.dirname(src)), \"output\")\n    os.makedirs(out_dir, exist_ok=True)\n    base = os.path.splitext(os.path.basename(src))[0]\n    dst = os.path.join(out_dir, f\"{base}_審査済.xlsx\")\n    shutil.copyfile(src, dst)\n\n    wb = load_workbook(dst)\n    ws = wb[recs[0][\"sheet\"]]\n    c0 = ws.max_column + 1\n    header_fill = PatternFill(\"solid\", fgColor=\"305496\")\n    header_font = Font(name=\"Yu Gothic UI\", size=10, bold=True, color=\"FFFFFF\")\n    body_font = Font(name=\"Yu Gothic UI\", size=9.5)\n    body_align = Alignment(vertical=\"top\", wrap_text=True)\n\n    for i, h in enumerate(HEADERS):\n        cell = ws.cell(row=1, column=c0 + i, value=h)\n        cell.fill = header_fill\n        cell.font = header_font\n        cell.alignment = Alignment(horizontal=\"center\", vertical=\"center\", wrap_text=True)\n        ws.column_dimensions[cell.column_letter].width = WIDTHS[i]\n\n    for rec in recs:\n        r = int(rec[\"row\"])\n        route = rec.get(\"_route\") or \"\"\n        fill = PatternFill(\"solid\", fgColor=FILLS[route]) if route in FILLS else None\n\n        c_route = ws.cell(row=r, column=c0, value=rec.get(\"_routeLabel\") or route)\n        c_prob = ws.cell(row=r, column=c0 + 1, value=rec.get(\"_primaryProbability\"))\n        c_prob.number_format = \"0%\"\n        c_handling = ws.cell(row=r, column=c0 + 2, value=find_answer(rec, \"recommendedHandling\").get(\"value\") or \"\")\n        c_issues = ws.cell(row=r, column=c0 + 3, value=rec.get(\"issuesText\") or \"\")\n        c_alt = ws.cell(row=r, column=c0 + 4, value=rec.get(\"alternativeProposal\") or \"\")\n        c_q = ws.cell(row=r, column=c0 + 5, value=rec.get(\"customerQuestion\") or \"\")\n        c_at = ws.cell(row=r, column=c0 + 6, value=now)\n\n        for cell in (c_route, c_prob, c_handling, c_issues, c_alt, c_q, c_at):\n            cell.font = body_font\n            cell.alignment = body_align\n        if fill:\n            c_route.fill = fill\n        ws.row_dimensions[r].height = max(ws.row_dimensions[r].height or 0, 68)\n\n    last_col = ws.cell(row=1, column=ws.max_column).column_letter\n    ws.auto_filter.ref = f\"A1:{last_col}{ws.max_row}\"\n    wb.save(dst)\n    print(f\"Wrote {dst} ({len(recs)} rows)\")\n",
       "timeoutSec": 120,
-      "description": "元のFit&Gap一覧ブックのコピーに審査結果・代替提案・確認質問を色付きで書き戻して output フォルダに保存する"
+      "description": "元の Excel のコピーに結果、代わりの案、質問を色付きで書き足し、output フォルダに保存する"
     }
   ],
   "tableConfig": {

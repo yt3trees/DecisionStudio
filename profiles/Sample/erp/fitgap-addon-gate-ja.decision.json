@@ -37,22 +37,22 @@
         "properties": {
           "isAddonRequest": {
             "type": "boolean",
-            "description": "FitGap区分がGapかつ希望対応方式がアドオン開発であればtrue"
+            "description": "アドオン開発を希望している (FitGap 区分が Gap)"
           },
           "missingJustification": {
             "type": "boolean",
-            "description": "アドオン希望なのにGap理由・業務上の必要性または標準代替の検討結果が空欄または15文字未満であればtrue"
+            "description": "アドオンの希望なのに、理由か代わりの検討が空欄か 15 文字未満"
           },
           "lowFrequencyAddon": {
             "type": "boolean",
-            "description": "発生頻度が年1回・月1〜2回レベルの低頻度でアドオン希望かつ法制度・監査要件がない場合にtrue"
+            "description": "法制度や監査の要件がなく、月 1〜2 回以下しか使わないアドオンの希望"
           },
           "missingFields": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "欠落している基本必須列の名称配列"
+            "description": "書かれていない必須項目"
           },
           "issues": {
             "type": "array",
@@ -167,7 +167,7 @@
       "label": "PUSHBACK (アドオン差し戻し・標準代替へ)",
       "color": "danger",
       "agentAction": "stop",
-      "description": "機械チェック不備 (理由/代替検討未記載・低頻度アドオン・必須欠落)、または現行踏襲バイアスが濃厚なアドオン要望: アドオン化を差し戻し標準機能・運用代替案を提示してください",
+      "description": "理由や代わりの検討が書かれていない、めったに使わない、または今のやり方への慣れが主な理由になっている。アドオンにせず、標準機能や運用での代わりの案を示す",
       "condition": {
         "any": [
           {
@@ -207,7 +207,7 @@
       "label": "REVIEW (PMO・業務再ヒアリング)",
       "color": "warn",
       "agentAction": "ask_human",
-      "description": "アドオン要否の判断材料が境界線上: PMOと業務部門で定量効果・マスタ設定や運用回避の可否を再ヒアリングしてください",
+      "description": "アドオンが必要かどうかの決め手が足りない。PMO と業務部門で、効果と代わりの方法をあらためて確かめる",
       "condition": {
         "all": [
           {
@@ -228,7 +228,7 @@
       "label": "ACCEPT (審査通過)",
       "color": "success",
       "agentAction": "proceed",
-      "description": "標準Fit・運用対応、または論拠と代替検討が十分なGapとして次工程の設計へ進んで問題ありません",
+      "description": "標準機能や運用で対応できる、またはアドオンにする理由が十分にある。次の設計に進めてよい",
       "condition": {
         "isDefault": true
       }
