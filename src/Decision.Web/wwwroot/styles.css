@@ -2521,6 +2521,8 @@ input[data-pick] {
 .pipe-col-pin:hover { background: var(--bg-hover); opacity: 1; }
 .pipe-col-pin.is-on { color: var(--accent-fg); opacity: 1; }
 .pipe-table td.pipe-cell-wrap { white-space: normal; min-width: 180px; max-width: 340px; }
+/* A comment of a few sentences: in a narrow column one row would fill the screen. */
+.pipe-table td.pipe-cell-wrap.is-long { min-width: min(440px, 70vw); max-width: 560px; }
 .pipe-route-chip-btn { cursor: pointer; border: 0; background: transparent; padding: 0; }
 .pipe-post-result-card {
   padding: 10px 12px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-inset);

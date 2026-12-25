@@ -405,6 +405,11 @@ public sealed class UseTests(BrowserFixture fixture)
         await s.Page.Locator("[data-use=table]").ClickAsync();
         await Expect(s.Page.Locator("#batchResultsTbody tr")).ToHaveCountAsync(ids.Length);
         await Expect(s.Page.Locator("#recordDetailModal")).ToBeHiddenAsync();
+        // Large, because it was the table that was asked for. An ordinary visit to Edit shows the diagram as before.
+        await Expect(s.Page.Locator("#pipeDrawer")).ToHaveClassAsync(new Regex("is-expanded"));
+        await s.Page.GoBackAsync();
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(ids.Length);
+        await Expect(s.Page.Locator("#pipeDrawer")).Not.ToHaveClassAsync(new Regex("is-expanded"));
         Assert.DoesNotContain("edit", await s.EvalAsync<string>("localStorage.getItem('ds.pipeFace') || ''"));
         await s.AssertNoProblemsAsync();
     }
@@ -434,6 +439,14 @@ public sealed class UseTests(BrowserFixture fixture)
         Assert.NotNull(allowed);
         await s.Page.Locator($".use-line[data-id='{allowed}']").ClickAsync();
         await Expect(wrote).ToHaveCountAsync(0);
+
+        // In the table a long comment gets a wide column, so that one row does not fill the screen; a short answer does not.
+        await s.EvalAsync<bool>("kitPipeline.state.runResult.records.forEach(r => { if (r.fields.saferAlternative) r.fields.saferAlternative = '再送時の扱いを決めてから着手してください。'.repeat(12); }) ?? true");
+        await s.Page.Locator("[data-use=table]").ClickAsync();
+        await Expect(s.Page.Locator("#batchResultsTbody td.is-long").First).ToBeVisibleAsync();
+        var widths = await s.EvalAsync<double[]>("['td.is-long', 'td.pipe-cell-wrap:not(.is-long)'].map(q => [...document.querySelectorAll('#batchResultsTbody ' + q)].find(x => x.textContent && x.offsetWidth)?.offsetWidth ?? 0)");
+        Assert.InRange(widths[0], 430, 580);
+        Assert.InRange(widths[1], 1, 345);
         await s.AssertNoProblemsAsync();
     }
 

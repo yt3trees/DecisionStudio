@@ -2698,7 +2698,7 @@ output_records = rows`
     if (!raw) return '<td></td>';
     const chip = jsonChip(raw);
     if (chip) return `<td title="${esc(chip.title)}"><span class="pipe-json-chip ${chip.cls}">${esc(chip.label)}</span></td>`;
-    return `<td class="${isAiCol ? 'pipe-cell-wrap' : ''}" title="${esc(raw)}">${esc(raw)}</td>`;
+    return `<td class="${!isAiCol ? '' : raw.length > 80 ? 'pipe-cell-wrap is-long' : 'pipe-cell-wrap'}" title="${esc(raw)}">${esc(raw)}</td>`;
   }
 
   function formatFieldVal(fields, key) {
@@ -2766,6 +2766,7 @@ output_records = rows`
     for (const id of ['pipeRouteFilterSelect', 'pipeResultSearchInput']) document.getElementById(id).value = '';
     renderPipelineResultsTable();
     switchPipelineSubTab('results');
+    toggleResultsSize(true); // Who comes for the table has no use for the diagram.
     const at = new Map((pState.runResult?.records || []).map((r, i) => [r.recordId, i]));
     if (!at.has(open)) return;
     selectPipelineRecord(at.get(open));
@@ -11721,6 +11722,7 @@ output_records = rows`
     issues: collectPipelineIssues,
     pendingSteps: listPendingEntries,
     showRecords,
+    toggleResultsSize,
     outputPathsHtml: renderOutputPathsHtml,
     reloadProfiles,
     loadProfiles: ensurePipelineProfilesLoaded,

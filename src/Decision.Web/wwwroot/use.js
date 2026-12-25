@@ -734,10 +734,12 @@
   const filterLabel = run => [use.filter && resultGroups(run).find(g => g.id === use.filter)?.label, use.query.trim() && `"${use.query.trim()}"`].filter(Boolean).join(' · ');
 
   /** The same results in the editor's table, or one of them with everything about its judgement. Only a look: this side stays the one that opens next time. */
+  let lookedIn = ''; // The pipeline whose table was opened large from here.
   function showInEdit(open = '') {
     const run = currentRun(), ids = records(run).map(x => x.r.recordId), label = filterLabel(run);
     choose('edit', false);
     K().showRecords({ ids, label, open });
+    lookedIn = ps().currentKey;
   }
 
   /** The results as listed here, with their reasons. */
@@ -847,6 +849,8 @@
 
   function render() {
     const on = isUse(), root = document.getElementById('pipelineWorkspace');
+    // The look is over: the next visit to Edit shows its diagram again.
+    if (lookedIn && (on || lookedIn !== ps().currentKey)) { lookedIn = ''; K().toggleResultsSize(false); }
     root.classList.toggle('is-use', on);
     document.documentElement.classList.toggle('is-using', on);
     if (on && box.classList.contains('hidden')) box.innerHTML = html = ''; // Left over from the last visit.
