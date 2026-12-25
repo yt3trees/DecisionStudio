@@ -262,4 +262,28 @@ public sealed class HomeTests(BrowserFixture fixture)
         Assert.True(await s.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.workspace').scrollWidth <= document.querySelector('.workspace').clientWidth"));
         await s.AssertNoProblemsAsync();
     }
+
+    /// <summary>The profile editor is the only screen the markup leaves visible; it must not flash before the first screen is chosen.</summary>
+    [UiFact]
+    public async Task Startup_ShowsNoOtherScreenBeforeTheFirstOne()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        const string booting = "getComputedStyle(document.querySelector('#playRunBtn')).visibility === 'hidden'";
+        foreach (var (hash, screen) in new[] { ("#/home", "#homeWorkspace"), ("#/profile", "#profileWorkspace"), ("#/pipeline", "#pipelineWorkspace") })
+        {
+            // Holding app.js back keeps the page in the state it is first painted in.
+            var release = new TaskCompletionSource();
+            await s.Page.RouteAsync("**/app.js*", async route => { await release.Task; await route.ContinueAsync(); });
+            await s.Page.GotoAsync("about:blank");
+            await s.Page.GotoAsync(s.BaseUrl + "/" + hash, new() { WaitUntil = Microsoft.Playwright.WaitUntilState.Commit });
+            await s.Page.Locator("#playRunBtn").WaitForAsync(new() { State = Microsoft.Playwright.WaitForSelectorState.Attached });
+            Assert.True(await s.EvalAsync<bool>(booting), hash);
+            release.SetResult();
+            await s.WaitForAppReadyAsync();
+            await Expect(s.Page.Locator(screen)).ToBeVisibleAsync();
+            Assert.False(await s.EvalAsync<bool>("document.documentElement.classList.contains('is-booting')"));
+            await s.Page.UnrouteAsync("**/app.js*");
+        }
+        await s.AssertNoProblemsAsync();
+    }
 }

@@ -1093,6 +1093,7 @@ async function init() {
   } else if (route.view === 'profile') {
     state.sidebarList = 'profile';
     renderSidebarChrome();
+    document.documentElement.classList.remove('is-booting'); // This screen shows its own loading state.
   }
 
   try {
@@ -1276,6 +1277,7 @@ function syncHash(replace = false) {
 function showView(view) {
   const changed = state.view !== view;
   state.view = view;
+  document.documentElement.classList.remove('is-booting');
   // A profile opened from its pipeline stays under it in the pipeline list.
   const underPipeline = view === 'profile' && state.sidebarList === 'pipeline' &&
     (state.openingFromPipeline || (state.pipelineOrigin && state.pipelineOrigin.profileKey === state.selectedKey));
@@ -5958,7 +5960,8 @@ function renderBatchFilterChips() {
     : `<span class="filter-chip is-empty">${esc(t('chip.none'))}</span>`;
 }
 
-window.addEventListener('DOMContentLoaded', init);
+// A failed start must not leave the workspace blank.
+window.addEventListener('DOMContentLoaded', () => init().finally(() => document.documentElement.classList.remove('is-booting')));
 // Sticky page header height & scrolled state, plus pinned STEP headings underneath it.
 window.addEventListener('DOMContentLoaded', () => {
   const ws = document.querySelector('.workspace');
