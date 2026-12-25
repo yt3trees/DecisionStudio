@@ -197,6 +197,8 @@ Other pipeline options and commands:
 
 ### MCP (Claude Code / GitHub Copilot)
 
+Open "MCP / CLI integration" in the sidebar, enter your project folder, review the change and register it in `.mcp.json`. Other servers in the file stay. To write it by hand:
+
 ```json
 {
   "mcpServers": {
@@ -213,10 +215,10 @@ Other pipeline options and commands:
 |---|---|
 | `run_decision_profile` | Judge text / JSON and return the route |
 | `run_decision_tests` | Run a profile's unit tests |
-| `run_decision_folder` | Judge every file under a folder (supports `dryRun`) |
-| `get_authoring_guide` / `get_decision_profile` / `save_decision_profile` | Read and write profiles |
+| `run_decision_folder` | Judge every file under a folder (supports `dryRun`; `detail: "full"` returns everything) |
+| `get_authoring_guide` / `get_decision_profile` / `save_decision_profile` | Read and write profiles. `view: "contract"` returns only what a caller needs, and `edits` saves only what changes |
 | `list_decision_profiles` / `ask_decision_adhoc` | List profiles, ask unregistered questions directly |
-| `list_decision_pipelines` / `get_decision_pipeline` / `save_decision_pipeline` / `run_decision_pipeline` / `list_pipeline_runs` | Read, write, run, and inspect saved pipelines and runs |
+| `list_decision_pipelines` / `get_decision_pipeline` / `save_decision_pipeline` / `run_decision_pipeline` / `list_pipeline_runs` | Read, write, run, and inspect saved pipelines and runs. `inputFiles` / `inputText` hand over files or text for one run; `trial` judges up to 3 records |
 | `list_pending_reviews` / `list_definition_versions` / `get_definition_version` | Read items that wait for a person, and earlier versions of definitions (read-only) |
 | `check_script_dependencies` | Check which PowerShell modules / Python packages a pipeline script needs and whether they are installed (never installs) |
 | `preview_pipeline_export` / `export_pipeline_portable` | Preview and write a portable bundle of a pipeline |

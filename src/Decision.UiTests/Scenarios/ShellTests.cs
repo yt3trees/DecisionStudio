@@ -267,4 +267,39 @@ public sealed class ShellTests(BrowserFixture fixture)
         await s.Page.ExpectModalClosedAsync("mcpModal");
         await s.AssertNoProblemsAsync();
     }
+
+    [UiFact]
+    public async Task McpModal_RegistersInAProjectAfterShowingTheChange()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var project = Path.Combine(s.Root, "my-project");
+        Directory.CreateDirectory(project);
+        var file = Path.Combine(project, ".mcp.json");
+        File.WriteAllText(file, """{ "mcpServers": { "other": { "command": "npx" } } }""");
+        await s.OpenAsync();
+        await s.Page.Locator("#mcpModalBtn").ClickAsync();
+        await s.Page.Locator("#mcpRegFolder").FillAsync(project);
+        await s.Page.Locator("#mcpRegCheck").ClickAsync();
+        await Expect(s.Page.Locator("#mcpRegResult .diff-add").First).ToBeVisibleAsync();
+        Assert.DoesNotContain("decision-studio", File.ReadAllText(file));
+        Assert.Contains("not written yet: add", await s.EvalAsync<string>("editorContext().mcpContext"));
+
+        await s.Page.Locator("#mcpRegApply").ClickAsync();
+        await Expect(s.Page.Locator("#mcpRegResult li")).ToHaveCountAsync(2);
+        var servers = JsonNode.Parse(File.ReadAllText(file))!["mcpServers"]!;
+        Assert.NotNull(servers["other"]);
+        Assert.NotNull(servers["decision-studio"]);
+
+        await s.Page.Locator("#mcpRegCheck").ClickAsync();
+        await Expect(s.Page.Locator("#mcpRegApply")).ToHaveCountAsync(0);
+        await s.Page.Locator("#mcpRegRemove").ClickAsync();
+        await s.Page.Locator("#mcpRegApply").ClickAsync();
+        await Expect(s.Page.Locator("#mcpRegApply")).ToHaveCountAsync(0);
+        Assert.DoesNotContain("decision-studio", File.ReadAllText(file));
+
+        await s.Page.Keyboard.PressAsync("Escape");
+        await s.Page.ExpectModalClosedAsync("mcpModal");
+        Assert.True(await s.EvalAsync<bool>("editorContext().mcpContext === undefined"));
+        await s.AssertNoProblemsAsync();
+    }
 }

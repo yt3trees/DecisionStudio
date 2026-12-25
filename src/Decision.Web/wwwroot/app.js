@@ -5359,6 +5359,7 @@ function fillMcpModal() {
 function openMcpModal() {
   fillMcpModal();
   document.getElementById('mcpModal').classList.remove('hidden');
+  window.resetMcpRegister?.();
 }
 
 function closeModal(id) {
@@ -5369,7 +5370,7 @@ function closeModal(id) {
     state.confirmOnCancel = null;
     onCancel();
   }
-  if (id === 'pipelineScheduleModal' || id === 'pipelineEnvModal') window.renderChatContext?.();
+  if (id === 'pipelineScheduleModal' || id === 'pipelineEnvModal' || id === 'mcpModal') window.renderChatContext?.();
 }
 
 function closeModalOnBackdrop(e, id) {
@@ -5530,7 +5531,7 @@ function rerenderForLanguage() {
   if (isModalOpen('transferProfileModal')) {
     document.getElementById('transferSourceHint').textContent = t('transfer.source', { key: state.transferSourceKey });
   }
-  if (isModalOpen('mcpModal')) safe(fillMcpModal);
+  if (isModalOpen('mcpModal')) { safe(fillMcpModal); safe(() => window.renderMcpRegister?.()); }
   if (isHistoryVisible()) {
     safe(renderHistoryMeta);
     safe(renderHistoryTable);

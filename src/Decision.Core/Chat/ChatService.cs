@@ -46,6 +46,8 @@ public sealed class ChatEditorContext
     [JsonPropertyName("useContext")] public string? UseContext { get; set; }
     /// <summary>The version history dialog is open, e.g. "kind=profile; key=...; hash=...".</summary>
     [JsonPropertyName("versionContext")] public string? VersionContext { get; set; }
+    /// <summary>The "MCP / CLI integration" dialog is open: the project folder and what registering there would do.</summary>
+    [JsonPropertyName("mcpContext")] public string? McpContext { get; set; }
 }
 
 /// <summary>A file the user attached in the chat; it is saved under the chat log folder's attachments/ first.</summary>
@@ -590,6 +592,11 @@ public sealed class ChatService
         {
             sb.AppendLine($"The version history dialog is OPEN: {Truncate(editor!.VersionContext!, 500)}");
         }
+        if (!string.IsNullOrWhiteSpace(editor?.McpContext))
+        {
+            sb.AppendLine("The \"MCP / CLI integration\" dialog is OPEN. It registers this app in .mcp.json of a project folder for Claude Code and GitHub Copilot. "
+                + $"Only the user registers or unregisters, with its buttons; explain, but never write that file yourself. State: {Truncate(editor!.McpContext!, 1000)}");
+        }
 
         if (view == "pipeline")
         {
@@ -865,6 +872,8 @@ public sealed class ChatService
              userAskedNoApproval to propose_decision_pipeline, and say so in your reply. Fix or explain returned warnings.
              For a system without a connector, propose a custom one under connectors/<id>/ with propose_file_edit.
              The Connectors screen (active screen "connectors"; 「コネクタ」 in the Japanese UI) lists them and where each is used.
+             To let Claude Code or GitHub Copilot call this app from a project, the user opens "MCP / CLI integration" in the
+             sidebar (「MCP / CLI 連携」), enters the project folder, checks the change and registers. You cannot do it for them.
              When later steps need the answer as data, give llm / agent an outputSchema (JSON Schema object): every
              top-level property becomes a record field that nested post-actions and the results table can read. An
              agent's final reply lands in agent.outputField (default agentOutput) on every matching record, and the

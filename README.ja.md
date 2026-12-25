@@ -216,6 +216,8 @@ dotnet run --project src/Decision.Cli -- pipeline-run Sample/multi-branch-triage
 
 ### MCP (Claude Code / GitHub Copilot)
 
+サイドバーの「MCP / CLI 連携」でプロジェクトのフォルダを選ぶと、変更内容を確認してから `.mcp.json` に登録できます。ほかのサーバーの設定は残ります。手で書く場合は次のとおりです。
+
 ```json
 {
   "mcpServers": {
@@ -234,10 +236,10 @@ dotnet run --project src/Decision.Cli -- pipeline-run Sample/multi-branch-triage
 |---|---|
 | `run_decision_profile` | テキスト / JSON を判定してルートを返す |
 | `run_decision_tests` | 単体テストを実行する |
-| `run_decision_folder` | フォルダ配下を一括判定する (`dryRun` 対応) |
-| `get_authoring_guide` / `get_decision_profile` / `save_decision_profile` | プロファイルを読み書きする |
+| `run_decision_folder` | フォルダ配下を一括判定する (`dryRun` 対応。`detail: "full"` で全詳細) |
+| `get_authoring_guide` / `get_decision_profile` / `save_decision_profile` | プロファイルを読み書きする。`view: "contract"` で呼び出しに必要な分だけ読み、`edits` で変更箇所だけ保存できる |
 | `list_decision_profiles` / `ask_decision_adhoc` | 一覧取得、未登録の設問を直接実行 |
-| `list_decision_pipelines` / `get_decision_pipeline` / `save_decision_pipeline` / `run_decision_pipeline` / `list_pipeline_runs` | パイプライン定義の読み書き・実行・履歴参照 |
+| `list_decision_pipelines` / `get_decision_pipeline` / `save_decision_pipeline` / `run_decision_pipeline` / `list_pipeline_runs` | パイプライン定義の読み書き・実行・履歴参照。`inputFiles` / `inputText` で今回だけのファイルや文章を渡せる。`trial` は最大 3 件の試行 |
 | `list_pending_reviews` / `list_definition_versions` / `get_definition_version` | 確認待ちと、定義の過去の版の読み取り (読み取り専用) |
 | `check_script_dependencies` | パイプラインのスクリプトが使う PowerShell モジュール / Python パッケージと、インストール済みかを確認する (インストールはしない) |
 | `preview_pipeline_export` / `export_pipeline_portable` | ポータブル版の事前確認と書き出し |

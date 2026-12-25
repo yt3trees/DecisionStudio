@@ -1470,6 +1470,16 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p><code>src/Decision.Mcp</code> は標準入出力 (stdio) の MCP サーバーです。対象プロジェクトに <code>.mcp.json</code> を配置するだけで、GUI で作ったプロファイルを Claude Code や GitHub Copilot から直接ツール呼び出しできます。</p>
 
         <h3>1. MCP 設定ファイル (<code>.mcp.json</code>) を登録</h3>
+        <p><strong>画面から登録する</strong>　サイドバーの「MCP / CLI 連携」を開き、「プロジェクトに登録する」に Claude Code や GitHub Copilot を使うプロジェクトのフォルダを入れて「変更内容を確認」を押します (デスクトップ版は「参照…」で選べます)。<code>.mcp.json</code> の変更前後が表示され、「登録する」を押すと書き込まれます。</p>
+        <ul>
+          <li>ファイルにあるほかのサーバーや、<code>decision-studio</code> に自分で足した <code>env</code> は残ります。確認したあとにファイルが変わっていたときは書き込みません</li>
+          <li>コメント付きや壊れた JSON、<code>mcpServers</code> 形式ではないファイルは変更しません。直すか、下の方法で手で追加してください</li>
+          <li>登録したあとは、そのフォルダで Claude Code や GitHub Copilot (CLI、VS Code) を開き直し、確認が出たら許可します</li>
+          <li>ファイルにはこの PC のパスが入ります。共有リポジトリにコミットする前に確かめてください。アプリやプロファイルの保存先を移したときは、もう一度登録すると更新されます</li>
+          <li>「登録を解除…」は、同じように変更を表示してから <code>decision-studio</code> だけを外します</li>
+          <li>AI チャットは、この画面の状態を読んで説明できますが、登録や解除はしません</li>
+        </ul>
+        <p><strong>手で追加する</strong></p>
         <p>同梱の <code>.mcp.json.example</code> をコピーするか、サイドバーの「MCP / CLI 連携」からコピーしてください。発行版 (<code>dist\DecisionStudio</code>) では同梱の <code>Decision.Mcp.exe</code> を指す設定が表示されます。</p>
         <div class="code-wrap">
           <div class="code-head"><span>.mcp.json (Claude Code / GitHub Copilot 共通)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
@@ -1505,20 +1515,20 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
               </tr>
             </thead>
             <tbody>
-              <tr><td><code>get_authoring_guide</code></td><td>プロファイル・パイプライン JSON のスキーマ・分岐条件・前処理規約・テンプレートを取得 (作成前に最初に読む)</td><td><code>template</code>, <code>section</code> (profile / pipeline / all) (任意)</td></tr>
-              <tr><td><code>list_decision_profiles</code></td><td>フォルダ・プロファイル一覧を取得。入力形式 (<code>contextKind</code> / <code>inputSchema</code>) とルートの <code>agentAction</code> も返す</td><td><code>folder</code> (任意)</td></tr>
-              <tr><td><code>get_decision_profile</code></td><td>指定プロファイルの設定 JSON と単体テストを取得</td><td><code>profileKey</code></td></tr>
-              <tr><td><code>save_decision_profile</code></td><td>プロファイルと単体テストを作成・更新 (保存後は GUI の再読み込みで反映)</td><td><code>profileKey</code>, <code>profile</code>, <code>testSuite</code></td></tr>
+              <tr><td><code>get_authoring_guide</code></td><td>プロファイル・パイプライン JSON のスキーマ・分岐条件・前処理規約・テンプレートを取得 (作成前に最初に読む)</td><td><code>template</code>, <code>section</code> (profile / pipeline / all。既定は profile) (任意)</td></tr>
+              <tr><td><code>list_decision_profiles</code></td><td>プロファイルのキー・名前・説明・<code>contextKind</code> の一覧を取得。<code>detail="full"</code> で設問・ルート・<code>inputSchema</code> も返す</td><td><code>folder</code>, <code>detail</code> (任意)</td></tr>
+              <tr><td><code>get_decision_profile</code></td><td>指定プロファイルの設定 JSON と単体テストを取得。<code>view="contract"</code> は呼び出しに必要な入力の形とルートだけを返す</td><td><code>profileKey</code>, <code>view</code></td></tr>
+              <tr><td><code>save_decision_profile</code></td><td>プロファイルと単体テストを作成・更新 (保存後は GUI の再読み込みで反映)。既存の変更は <code>edits</code> で変更箇所だけ送れる</td><td><code>profileKey</code>, <code>profile</code> または <code>edits</code>, <code>testSuite</code></td></tr>
               <tr><td><code>run_decision_profile</code></td><td>単発のテキスト / JSON を判定し、<code>route</code>・<code>agentAction</code>・<code>inputWarnings</code> などを返す (<a href="#mcp-agent">結果の読み方</a>)</td><td><code>profileKey</code>, <code>text</code> または <code>json</code>, <code>mode</code></td></tr>
               <tr><td><code>run_decision_tests</code></td><td>単体テストスイートを実行し PASS / WARN / FAIL を返す</td><td><code>profileKey</code>, <code>mode</code></td></tr>
-              <tr><td><code>run_decision_folder</code></td><td>ローカルフォルダ配下のファイルを条件付きで一括判定 (<code>dryRun</code> で対象確認のみ)</td><td><code>folderPath</code>, <code>pattern</code>, <code>dryRun</code> ほか</td></tr>
+              <tr><td><code>run_decision_folder</code></td><td>ローカルフォルダ配下のファイルを条件付きで一括判定 (<code>dryRun</code> で対象確認のみ)</td><td><code>folderPath</code>, <code>searchPattern</code>, <code>dryRun</code>, <code>detail</code> ほか</td></tr>
               <tr><td><code>ask_decision_adhoc</code></td><td>未登録の臨時設問を直接実行</td><td><code>text</code>, <code>questions</code>, <code>mode</code></td></tr>
-              <tr><td><code>list_decision_pipelines</code></td><td>保存済みパイプライン (<code>*.pipeline.json</code>) 一覧を取得</td><td>-</td></tr>
+              <tr><td><code>list_decision_pipelines</code></td><td>保存済みパイプライン (<code>*.pipeline.json</code>) 一覧を取得</td><td><code>folder</code>, <code>detail</code> (任意)</td></tr>
               <tr><td><code>get_decision_pipeline</code></td><td>指定パイプラインの定義 JSON を取得</td><td><code>pipelineKey</code></td></tr>
-              <tr><td><code>save_decision_pipeline</code></td><td>入力・前処理スクリプト・<code>{{field}}</code> テンプレート・後続処理を含むパイプラインを保存</td><td><code>pipelineKey</code>, <code>pipeline</code></td></tr>
-              <tr><td><code>run_decision_pipeline</code></td><td>パイプラインを実行 (<code>dryRun=true</code> で前処理プレビューのみ)</td><td><code>pipelineKey</code>, <code>dryRun</code>, <code>mode</code>, <code>allowScripts</code></td></tr>
+              <tr><td><code>save_decision_pipeline</code></td><td>入力・前処理スクリプト・<code>{{field}}</code> テンプレート・後続処理を含むパイプラインを保存。既存の変更は <code>edits</code> で変更箇所だけ送れる</td><td><code>pipelineKey</code>, <code>pipeline</code> または <code>edits</code></td></tr>
+              <tr><td><code>run_decision_pipeline</code></td><td>パイプラインを実行 (<code>dryRun=true</code> で前処理プレビューのみ)。<a href="#mcp-handover">今回だけのファイルや文章</a>も渡せる</td><td><code>pipelineKey</code>, <code>inputFiles</code>, <code>inputText</code>, <code>trial</code>, <code>dryRun</code>, <code>mode</code>, <code>allowScripts</code>, <code>detail</code></td></tr>
               <tr><td><code>list_connectors</code></td><td><a href="#connectors">コネクタ</a>の一覧と設定項目を取得</td><td>-</td></tr>
-              <tr><td><code>list_pipeline_runs</code></td><td>保存されたパイプライン実行履歴のサマリー一覧を取得</td><td><code>pipelineKey</code>, <code>limit</code></td></tr>
+              <tr><td><code>list_pipeline_runs</code></td><td>保存されたパイプライン実行履歴のサマリー一覧を取得。<code>runId</code> でその回の結果、<code>recordId</code> も付けると 1 件の全詳細</td><td><code>pipelineKey</code>, <code>limit</code>, <code>runId</code>, <code>recordId</code></td></tr>
               <tr><td><code>list_pending_reviews</code></td><td><a href="#review-inbox">確認待ち</a>の一覧、または 1 件の内容を取得 (読み取りのみ。確定と承認は画面で人が行う)</td><td><code>pipelineKey</code>, <code>runId</code>, <code>id</code> (すべて任意)</td></tr>
               <tr><td><code>list_definition_versions</code></td><td>プロファイルやパイプラインの<a href="#version-history">版の履歴</a>を取得</td><td><code>kind</code>, <code>key</code></td></tr>
               <tr><td><code>get_definition_version</code></td><td>過去の版の定義 JSON を取得</td><td><code>kind</code>, <code>key</code>, <code>hash</code></td></tr>
@@ -1526,6 +1536,17 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           </table>
         </div>
 
+
+        <h3 id="mcp-handover">今回だけのファイルや文章を、保存済みのパイプラインで判定する</h3>
+        <p>「この請求書を、いつものパイプラインで見て」のようにエージェントへ頼めます。エージェントは <code>run_decision_pipeline</code> にファイルや文章を渡し、パイプラインの保存済みの入力と定義は変わりません。</p>
+        <ul>
+          <li><code>inputFiles</code>: ファイルの絶対パスの配列。フォルダを書くと、直下にある対象ファイルを読みます (合計 20 MB、200 ファイルまで)。</li>
+          <li><code>inputText</code>: 文章や JSON。種類が大事なときは <code>inputTextName</code> にファイル名 (例 <code>claims.csv</code>) を書きます。</li>
+          <li><code>trial=true</code>: 入力全体から最大 3 件だけを判定します。後続処理は動かず、「確認待ち」にも入りません。</li>
+          <li>使えるのは、入力がフォルダまたはファイルのパイプラインです。読めない種類のファイルやパスの誤りはエラーになり、保存済みの入力では実行しません。</li>
+          <li>結果は件数と最大 20 件です。エラー、<code>stop</code>、<code>ask_human</code> の順に先頭へ並びます。件数は <code>resultLimit</code>、全詳細は <code>detail="full"</code> で変えられます。</li>
+          <li>承認が必要な後続処理は、これまでどおり画面で人が承認するまで止まります。渡したファイルの写しは <code>history/quick-input/</code> に残ります。</li>
+        </ul>
 
         <h3 id="mcp-agent">3. エージェントに判定を使わせる (全体の流れ)</h3>
         <p>エージェントが Decision Studio を「判断の相談相手」として使うときは、<strong>入力の形をそろえて渡し、返ってきた次の動作に従う</strong> という往復になります。プロファイルの側で「どんな入力を受け付けるか」と「各ルートでエージェントに何をさせるか」を宣言しておくと、エージェントは推測せずにこの往復を回せます。</p>
@@ -1564,7 +1585,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <div class="diagram-caption">図3: エージェントと Decision Studio のやり取り。実線は呼び出し、破線は返ってくる情報です。</div>
         </div>
         <ol>
-          <li><strong>プロファイルを探す</strong>: <code>list_decision_profiles</code> は、各プロファイルの設問・ルートに加えて、入力形式 (<code>contextKind</code>)、入力スキーマ (<code>inputSchema</code>)、ルートごとの次の動作 (<code>agentAction</code>)、判定失敗時の動作 (<code>onErrorAction</code>) を返します。</li>
+          <li><strong>プロファイルを探す</strong>: <code>list_decision_profiles</code> で候補を選び、<code>get_decision_profile</code> (<code>view="contract"</code>) を呼びます。設問・ルートに加えて、入力形式 (<code>contextKind</code>)、入力スキーマ (<code>inputSchema</code>)、ルートごとの次の動作 (<code>agentAction</code>)、判定失敗時の動作 (<code>onErrorAction</code>) を返します。</li>
           <li><strong>判定する</strong>: エージェントはスキーマに合わせて入力を組み立て、<code>run_decision_profile</code> を呼びます。Decision Studio は入力の読み方を決め、スキーマと照合してから、設問を AI に判定させてルートを決めます。</li>
           <li><strong>結果を受け取る</strong>: ルートに加えて、ルートの説明 (<code>routeDescription</code>)、次の動作 (<code>agentAction</code>)、入力の問題 (<code>inputWarnings</code>) が返ります。</li>
           <li><strong>動く</strong>: 入力に問題があれば直して呼び直し、なければ <code>agentAction</code> に従います (図4)。</li>

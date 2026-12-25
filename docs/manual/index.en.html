@@ -1470,6 +1470,16 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p><code>src/Decision.Mcp</code> is a stdio MCP server. Just put a <code>.mcp.json</code> in your project, and Claude Code or GitHub Copilot can call the profiles you built in the GUI as tools.</p>
 
         <h3>1. Register the MCP configuration (<code>.mcp.json</code>)</h3>
+        <p><strong>Register from the app.</strong> Open "MCP / CLI integration" in the sidebar, enter the folder of the project where you use Claude Code or GitHub Copilot under "Register in a project", and select "Check the change" (the desktop app also has "Browse…"). The app shows <code>.mcp.json</code> before and after; "Register" writes it.</p>
+        <ul>
+          <li>Other servers in the file stay, and so does any <code>env</code> you added to <code>decision-studio</code>. If the file changed after you checked it, nothing is written</li>
+          <li>Files with comments, broken JSON, or a format other than <code>mcpServers</code> are left alone. Fix the file or add the entry by hand as described below</li>
+          <li>Afterwards, reopen Claude Code or GitHub Copilot (CLI, VS Code) in that folder and approve the server when asked</li>
+          <li>The file contains paths of this PC, so check it before committing it to a shared repository. After moving the app or the profiles folder, register again to update it</li>
+          <li>"Unregister…" shows the change in the same way and removes only <code>decision-studio</code></li>
+          <li>AI chat can read and explain the state of this dialog, but it does not register or unregister</li>
+        </ul>
+        <p><strong>Add it by hand.</strong></p>
         <p>Copy the bundled <code>.mcp.json.example</code>, or copy it from "MCP / CLI integration" in the Sidebar. In a published build (<code>dist\DecisionStudio</code>), the configuration shown points to the bundled <code>Decision.Mcp.exe</code>.</p>
         <div class="code-wrap">
           <div class="code-head"><span>.mcp.json (Claude Code / GitHub Copilot)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
@@ -1505,20 +1515,20 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
               </tr>
             </thead>
             <tbody>
-              <tr><td><code>get_authoring_guide</code></td><td>Get profile &amp; pipeline JSON schemas, route conventions, preprocess conventions, and templates (read this first)</td><td><code>template</code>, <code>section</code> (profile / pipeline / all) (optional)</td></tr>
-              <tr><td><code>list_decision_profiles</code></td><td>List folders and profiles, with each profile's input format (<code>contextKind</code> / <code>inputSchema</code>) and route <code>agentAction</code></td><td><code>folder</code> (optional)</td></tr>
-              <tr><td><code>get_decision_profile</code></td><td>Get a profile's JSON and its unit tests</td><td><code>profileKey</code></td></tr>
-              <tr><td><code>save_decision_profile</code></td><td>Create or update a profile and its unit tests (reload the GUI to see changes)</td><td><code>profileKey</code>, <code>profile</code>, <code>testSuite</code></td></tr>
+              <tr><td><code>get_authoring_guide</code></td><td>Get profile &amp; pipeline JSON schemas, route conventions, preprocess conventions, and templates (read this first)</td><td><code>template</code>, <code>section</code> (profile / pipeline / all; default profile) (optional)</td></tr>
+              <tr><td><code>list_decision_profiles</code></td><td>List the key, name, description, and <code>contextKind</code> of profiles. <code>detail="full"</code> adds questions, routes, and <code>inputSchema</code></td><td><code>folder</code>, <code>detail</code> (optional)</td></tr>
+              <tr><td><code>get_decision_profile</code></td><td>Get a profile's JSON and its unit tests. <code>view="contract"</code> returns only the input format and routes a caller needs</td><td><code>profileKey</code>, <code>view</code></td></tr>
+              <tr><td><code>save_decision_profile</code></td><td>Create or update a profile and its unit tests (reload the GUI to see changes). To change an existing one, send only the changes as <code>edits</code></td><td><code>profileKey</code>, <code>profile</code> or <code>edits</code>, <code>testSuite</code></td></tr>
               <tr><td><code>run_decision_profile</code></td><td>Decide on a single text / JSON input and return the <code>route</code>, <code>agentAction</code>, <code>inputWarnings</code> and more (<a href="#mcp-agent">reading a result</a>)</td><td><code>profileKey</code>, <code>text</code> or <code>json</code>, <code>mode</code></td></tr>
               <tr><td><code>run_decision_tests</code></td><td>Run a unit test suite and return PASS / WARN / FAIL</td><td><code>profileKey</code>, <code>mode</code></td></tr>
-              <tr><td><code>run_decision_folder</code></td><td>Batch-decide files in a local folder with filters (<code>dryRun</code> only lists targets)</td><td><code>folderPath</code>, <code>pattern</code>, <code>dryRun</code>, etc.</td></tr>
+              <tr><td><code>run_decision_folder</code></td><td>Batch-decide files in a local folder with filters (<code>dryRun</code> only lists targets)</td><td><code>folderPath</code>, <code>searchPattern</code>, <code>dryRun</code>, <code>detail</code>, etc.</td></tr>
               <tr><td><code>ask_decision_adhoc</code></td><td>Run ad-hoc questions that are not saved in a profile</td><td><code>text</code>, <code>questions</code>, <code>mode</code></td></tr>
-              <tr><td><code>list_decision_pipelines</code></td><td>List saved pipelines (<code>*.pipeline.json</code>)</td><td>-</td></tr>
+              <tr><td><code>list_decision_pipelines</code></td><td>List saved pipelines (<code>*.pipeline.json</code>)</td><td><code>folder</code>, <code>detail</code> (optional)</td></tr>
               <tr><td><code>get_decision_pipeline</code></td><td>Get a pipeline's JSON definition</td><td><code>pipelineKey</code></td></tr>
-              <tr><td><code>save_decision_pipeline</code></td><td>Create or update a pipeline with input config, preprocess script, <code>{{field}}</code> template, and post-actions</td><td><code>pipelineKey</code>, <code>pipeline</code></td></tr>
-              <tr><td><code>run_decision_pipeline</code></td><td>Run a pipeline (<code>dryRun=true</code> previews preprocessed records only)</td><td><code>pipelineKey</code>, <code>dryRun</code>, <code>mode</code>, <code>allowScripts</code></td></tr>
+              <tr><td><code>save_decision_pipeline</code></td><td>Create or update a pipeline with input config, preprocess script, <code>{{field}}</code> template, and post-actions. To change an existing one, send only the changes as <code>edits</code></td><td><code>pipelineKey</code>, <code>pipeline</code> or <code>edits</code></td></tr>
+              <tr><td><code>run_decision_pipeline</code></td><td>Run a pipeline (<code>dryRun=true</code> previews preprocessed records only). It can also take <a href="#mcp-handover">files or text for one run</a></td><td><code>pipelineKey</code>, <code>inputFiles</code>, <code>inputText</code>, <code>trial</code>, <code>dryRun</code>, <code>mode</code>, <code>allowScripts</code>, <code>detail</code></td></tr>
               <tr><td><code>list_connectors</code></td><td>List <a href="#connectors">connectors</a> and their settings</td><td>-</td></tr>
-              <tr><td><code>list_pipeline_runs</code></td><td>List summaries of saved pipeline runs</td><td><code>pipelineKey</code>, <code>limit</code></td></tr>
+              <tr><td><code>list_pipeline_runs</code></td><td>List summaries of saved pipeline runs. <code>runId</code> returns the results of one run, and <code>recordId</code> with it one record in full</td><td><code>pipelineKey</code>, <code>limit</code>, <code>runId</code>, <code>recordId</code></td></tr>
               <tr><td><code>list_pending_reviews</code></td><td>List the <a href="#review-inbox">reviews</a> that wait, or read one item (read-only; a person confirms and approves on the screen)</td><td><code>pipelineKey</code>, <code>runId</code>, <code>id</code> (all optional)</td></tr>
               <tr><td><code>list_definition_versions</code></td><td>List the <a href="#version-history">version history</a> of a profile or pipeline</td><td><code>kind</code>, <code>key</code></td></tr>
               <tr><td><code>get_definition_version</code></td><td>Get the definition JSON of an earlier version</td><td><code>kind</code>, <code>key</code>, <code>hash</code></td></tr>
@@ -1526,6 +1536,17 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           </table>
         </div>
 
+
+        <h3 id="mcp-handover">Check files or text once with a saved pipeline</h3>
+        <p>You can ask your agent "check this invoice with the usual pipeline". The agent passes the files or text to <code>run_decision_pipeline</code>; the pipeline's saved input and definition do not change.</p>
+        <ul>
+          <li><code>inputFiles</code>: an array of absolute file paths. A folder stands for the matching files directly in it (up to 20 MB and 200 files in total).</li>
+          <li><code>inputText</code>: text or JSON. When the type matters, give a file name in <code>inputTextName</code> (e.g. <code>claims.csv</code>).</li>
+          <li><code>trial=true</code>: judges up to 3 records spread over the input. Post-actions do not run and nothing enters the review inbox.</li>
+          <li>It works for pipelines whose input is a folder or files. A file type the pipeline does not read, or a wrong path, is an error; the saved input is not run instead.</li>
+          <li>The result has the counts and up to 20 records: errors first, then <code>stop</code>, then <code>ask_human</code>. Change the number with <code>resultLimit</code>, or get everything with <code>detail="full"</code>.</li>
+          <li>Post-actions that need approval still wait until a person approves them on the screen. Copies of the files stay in <code>history/quick-input/</code>.</li>
+        </ul>
 
         <h3 id="mcp-agent">3. Letting an agent use decisions (the whole flow)</h3>
         <p>When an agent consults Decision Studio before acting, it goes back and forth: <strong>send input in the shape the profile expects, then follow the action that comes back</strong>. When the profile declares which input it accepts and what the agent should do on each route, the agent can run this loop without guessing.</p>
@@ -1564,7 +1585,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <div class="diagram-caption">Figure 3: How an agent and Decision Studio talk. Solid lines are calls; dashed lines are what comes back.</div>
         </div>
         <ol>
-          <li><strong>Find a profile</strong>: <code>list_decision_profiles</code> returns each profile's questions and routes, plus its input format (<code>contextKind</code>), input schema (<code>inputSchema</code>), each route's next action (<code>agentAction</code>), and the action on failure (<code>onErrorAction</code>).</li>
+          <li><strong>Find a profile</strong>: pick one from <code>list_decision_profiles</code>, then call <code>get_decision_profile</code> (<code>view="contract"</code>). It returns the profile's questions and routes, plus its input format (<code>contextKind</code>), input schema (<code>inputSchema</code>), each route's next action (<code>agentAction</code>), and the action on failure (<code>onErrorAction</code>).</li>
           <li><strong>Decide</strong>: the agent builds input that fits the schema and calls <code>run_decision_profile</code>. Decision Studio decides how to read the input, checks it against the schema, has the AI answer the questions, and picks a route.</li>
           <li><strong>Get the result</strong>: besides the route, it returns the route's description (<code>routeDescription</code>), the next action (<code>agentAction</code>), and any input problems (<code>inputWarnings</code>).</li>
           <li><strong>Act</strong>: if the input has problems, fix it and call again; otherwise follow <code>agentAction</code> (Figure 4).</li>

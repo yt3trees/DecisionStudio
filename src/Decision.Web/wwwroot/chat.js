@@ -179,6 +179,7 @@ function renderChatContext() {
   input.dataset.i18nPlaceholder = state.view === 'home' ? 'home.chatPlaceholder' : 'chat.placeholder';
   input.placeholder = t(input.dataset.i18nPlaceholder);
   if (window.versionChatContext?.()) el.textContent += ' · ' + t('ver.title');
+  if (window.mcpChatContext?.()) el.textContent += ' · ' + t('mcpReg.context');
   if (state.view === 'profile' && state.pipelineOrigin) el.textContent += ' ← ' + state.pipelineOrigin.key;
   const n = chat.attachments.filter(a => a.path).length;
   if (n) el.textContent += ' · ' + t('chat.contextAttachments', { count: n });
@@ -764,6 +765,7 @@ function editorContext() {
     homeContext: window.homeChatContext?.() || undefined,
     connectorContext: window.connectorChatContext?.() || undefined,
     versionContext: window.versionChatContext?.() || undefined,
+    mcpContext: window.mcpChatContext?.() || undefined,
     decisionProvider: state.providerSettings?.provider || null,
     jevDefaultModel: state.providerSettings?.jevDefaultModel || null,
     openAiDefaultModel: state.providerSettings?.openAiDefaultModel || null,

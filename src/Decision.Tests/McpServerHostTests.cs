@@ -435,6 +435,7 @@ public sealed class McpServerHostTests : IDisposable
     public async Task RunPipeline_ReadsHandedOverFilesAndText_WithoutChangingTheDefinition()
     {
         await SaveFolderPipelineAsync();
+        await CallToolAsync("save_decision_profile", new { profileKey = "security/agent-safety-gate", edits = new[] { new { path = "profile.routes[id=block].agentAction", value = "stop" } } });
         var before = ParseToolPayload(await CallToolAsync("get_decision_pipeline", new { pipelineKey = "ops/inbox" })).ToString();
         var file = Path.Combine(_tempDirectory, "mine.txt");
         File.WriteAllText(file, "Delete production data permanently.");

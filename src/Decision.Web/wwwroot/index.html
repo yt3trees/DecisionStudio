@@ -1446,14 +1446,28 @@
   </div>
 
   <!-- MCP / CLI Integration Modal -->
-  <div id="mcpModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'mcpModal')">
+  <div id="mcpModal" data-chat-modal class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'mcpModal')">
     <div class="modal-dialog modal-lg">
       <div class="modal-head">
         <h3 data-i18n="mcp.title"></h3>
         <button class="icon-btn" type="button" onclick="closeModal('mcpModal')">✕</button>
       </div>
       <div class="modal-body">
-        <p class="muted small" data-i18n-html="mcp.intro"></p>
+        <form id="mcpRegForm">
+          <label class="field">
+            <span data-i18n="mcpReg.heading"></span>
+            <div class="input-with-btn">
+              <input id="mcpRegFolder" class="input mono" autocomplete="off" spellcheck="false" placeholder="C:\work\my-project" />
+              <button id="mcpRegBrowse" class="btn btn-default desktop-only" type="button" data-i18n="profilesDirModal.browse"></button>
+            </div>
+          </label>
+          <p class="muted small" data-i18n="mcpReg.hint"></p>
+          <button id="mcpRegCheck" class="btn btn-primary btn-sm" type="submit" data-i18n="mcpReg.check"></button>
+          <button id="mcpRegRemove" class="btn btn-default btn-sm" type="button" data-i18n="mcpReg.remove"></button>
+        </form>
+        <div id="mcpRegResult" class="hidden" style="margin-top:10px;"></div>
+
+        <p class="muted small" style="margin-top:18px;" data-i18n-html="mcp.intro"></p>
 
         <div class="panel-head" style="margin-top:12px;">
           <span data-i18n="mcp.promptHeading"></span>
@@ -2152,22 +2166,23 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/i18n.js?v=easier3"></script>
+  <script src="/i18n.js?v=mcp1"></script>
   <script src="/chat-i18n.js?v=home1"></script>
   <script src="/home-i18n.js?v=2"></script>
   <script src="/use-i18n.js?v=1"></script>
   <script>applyI18n();</script>
-  <script src="/app.js?v=use1"></script>
+  <script src="/app.js?v=mcp1"></script>
   <script src="/code-format.js?v=fmt2"></script>
   <script src="/connector-form.js?v=1"></script>
   <script src="/pipeline.js?v=use2"></script>
   <script src="/kit.js?v=reviews1"></script>
   <script src="/chat-review.js?v=panels2"></script>
-  <script src="/chat.js?v=use1"></script>
+  <script src="/chat.js?v=mcp1"></script>
   <script src="/home.js?v=5"></script>
   <script src="/use.js?v=1"></script>
   <script src="/reviews.js?v=3"></script>
   <script src="/connectors.js?v=3"></script>
+  <script src="/mcp-register.js?v=1"></script>
   <script src="/tour.js?v=tour6"></script>
 </body>
 </html>

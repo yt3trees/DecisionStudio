@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Decision.Core.Copilot;
 using Decision.Core.Engine;
@@ -261,22 +262,23 @@ namespace Decision.Web
             return (FindSiblingExecutable("Decision.Cli"), project);
         }
 
+        /// <summary>The MCP server entry that starts this installation with its current profiles folder.</summary>
+        private static JsonObject BuildMcpServerEntry(DecisionProfileStore store) =>
+            FindSiblingExecutable("Decision.Mcp") is { } exe
+                ? McpRegistration.ServerEntry(exe, ["--profiles", store.RootDirectory])
+                : McpRegistration.ServerEntry("dotnet", ["run", "--project", FindMcpProjectDirectory(store.RootDirectory), "--", "--profiles", store.RootDirectory]);
+
         private static object BuildMetaPayload(
             DecisionProfileStore store,
             PipelineStore pipelineStore,
             StorageLocationCoordinator coordinator)
         {
-            var mcpExe = FindSiblingExecutable("Decision.Mcp");
             var (cliExe, cliProject) = FindCli();
             static string PsLiteral(string value) =>
                 "'" + System.Text.RegularExpressions.Regex.Replace(value, "['‘’‚‛]", "'$&") + "'";
-            var mcpProject = FindMcpProjectDirectory(store.RootDirectory);
-            object mcpServer = mcpExe is not null
-                ? new { command = mcpExe, args = new[] { "--profiles", store.RootDirectory } }
-                : new { command = "dotnet", args = new[] { "run", "--project", mcpProject, "--", "--profiles", store.RootDirectory } };
             var mcpSnippet = JsonSerializer.Serialize(new
             {
-                mcpServers = new Dictionary<string, object> { ["decision-studio"] = mcpServer }
+                mcpServers = new Dictionary<string, object> { [McpRegistration.ServerName] = BuildMcpServerEntry(store) }
             }, new JsonSerializerOptions { WriteIndented = true });
 
             var savedProfilesDir = coordinator.SettingsStore.GetProfilesDir();
@@ -401,6 +403,12 @@ namespace Decision.Web
 
             api.MapGet("/meta", (DecisionProfileStore store, PipelineStore pipelineStore, StorageLocationCoordinator coordinator) =>
                 Results.Ok(BuildMetaPayload(store, pipelineStore, coordinator)));
+
+            // Preview shows the change to the project's .mcp.json; the other one writes exactly that change.
+            api.MapPost("/mcp/register/preview", (McpRegisterRequest req, DecisionProfileStore store) =>
+                Results.Ok(McpRegistration.Preview(req.Folder, BuildMcpServerEntry(store), req.Remove)));
+            api.MapPost("/mcp/register", (McpRegisterRequest req, DecisionProfileStore store) =>
+                Results.Ok(McpRegistration.Apply(req.Folder, BuildMcpServerEntry(store), req.Token, req.Remove)));
 
             api.MapPut("/settings/profiles-dir", (
                 ProfilesDirUpdateRequest req,
@@ -1423,6 +1431,7 @@ namespace Decision.Web
 }
 
 public sealed record QuickInputRequest(PipelineDefinition Pipeline, List<QuickInputFile> Files);
+public sealed record McpRegisterRequest(string? Folder, string? Token = null, bool Remove = false);
 public sealed record ScriptCheckRequest(string? Engine, string? Script);
 public sealed record ScriptDependencyCheckRequest(string? Engine, string? Script, bool? Refresh);
 public sealed record ScriptDependencyInstallRequest(string? Engine, string? Name);

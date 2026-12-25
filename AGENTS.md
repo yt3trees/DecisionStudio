@@ -45,17 +45,26 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 
 ## 利用可能な MCP ツール (`decision-studio`)
 
-- `get_authoring_guide`: プロファイル・パイプライン JSON のスキーマ・規約・テンプレート取得 (`section` で profile / pipeline の片方だけにできる)
-- `list_decision_profiles`: フォルダ・プロファイル一覧取得
-- `get_decision_profile`: 指定プロファイルの設定 JSON と単体テスト取得
-- `save_decision_profile`: プロファイル & 単体テストの作成・更新
+- `get_authoring_guide`: プロファイル・パイプライン JSON のスキーマ・規約・テンプレート取得 (`section` は `profile` が既定。パイプラインを書くときは `pipeline`、両方は `all`)
+- `list_decision_profiles`: プロファイル一覧 (キー・名前・説明・`contextKind`)。設問・ルート・`inputSchema` も要るときは `detail: "full"`
+- `get_decision_profile`: 指定プロファイルの設定 JSON と単体テスト取得。`view: "contract"` は呼び出しに必要な分 (入力の形、設問、ルートと `agentAction`) だけ
+- `save_decision_profile`: プロファイル & 単体テストの作成・更新。既存の変更は `edits` (差分。パスは `profile.` か `testSuite.` から) で送れる
 - `run_decision_profile`: 単発テキスト / JSON の判定実行
 - `run_decision_tests`: 単体テストスイートの実行 (PASS / WARN / FAIL)
-- `run_decision_folder`: ローカルフォルダ配下のファイルを条件フィルタ付きで一括ループ判定 (`dryRun` 対応)
+- `run_decision_folder`: ローカルフォルダ配下のファイルを条件フィルタ付きで一括ループ判定 (`dryRun` 対応)。既定は短い結果で、確率なども要るときは `detail: "full"`
 - `ask_decision_adhoc`: 未登録の臨時設問を直接実行
 - `list_connectors`: コネクタの一覧と設定項目を取得
 - `list_pending_reviews`: 確認待ち (人の判断待ち) の一覧と内容を取得。読み取り専用
 - `list_definition_versions` / `get_definition_version`: プロファイル・パイプラインの過去の版を取得
+
+### プロジェクトへの登録 (画面の「MCP / CLI 連携」)
+
+選んだフォルダの `.mcp.json` に `decision-studio` を書き込みます。Claude Code、GitHub Copilot CLI、VS Code が同じファイルを読みます (`src/Decision.Core/Storage/McpRegistration.cs`、`mcp-register.js`)。
+
+- `POST /api/mcp/register/preview` で変更前後を返し、`POST /api/mcp/register` は確認時の `token` と一致するときだけ書く。書くのは `.mcp.json` だけ
+- ほかのサーバーと、`decision-studio` に利用者が足した項目は残す。コメント付き・壊れた JSON・`mcpServers` 以外の形式は変更しない
+- 書き込む内容は `/api/meta` の `mcpSnippet` と同じ `BuildMcpServerEntry` から作る
+- 登録と解除は人がボタンで行う。AI チャットには `mcpContext` で状態だけを渡し、書き込むツールは足さない
 
 ## プロファイル JSON スキーマ (`*.decision.json`)
 
@@ -162,7 +171,7 @@ GUI のルート編集では、分岐条件の種類で「複合条件 (AND / OR
 
 ### 入力の形を宣言する (`contextKind` / `inputSchema`)
 
-`contextKind: "json"` のプロファイルには、受け取る JSON の形を `inputSchema` (JSON Schema のサブセット: `type`, `required`, `properties`, `additionalProperties: false`, `items`, `enum`, `description`) で書きます (GUI では編集画面の STEP 5)。`list_decision_profiles` と `get_decision_profile` が返すので、MCP 経由で呼ぶ AI エージェントは推測せずに入力を組み立てられます。
+`contextKind: "json"` のプロファイルには、受け取る JSON の形を `inputSchema` (JSON Schema のサブセット: `type`, `required`, `properties`, `additionalProperties: false`, `items`, `enum`, `description`) で書きます (GUI では編集画面の STEP 5)。`get_decision_profile` (`view: "contract"`) と `list_decision_profiles` (`detail: "full"`) が返すので、MCP 経由で呼ぶ AI エージェントは推測せずに入力を組み立てられます。
 
 ```json
 "contextKind": "json",
@@ -274,7 +283,7 @@ AI チャットでは「MCP なし」(direct) と MCP モードのどちらで�
 - システムプロンプト (`BuildSystemPrompt` / `DirectChat.SystemPrompt`) には日時・画面・選択中の項目など変わる値を入れない (プロンプトキャッシュが効かなくなる)。変わる値はメッセージ側に入れる。Claude Code には `--system-prompt-file` で渡し、標準のプロンプトは使わない
 - Copilot SDK は 20KB を超えるツール結果を一時ファイルに逃がし、AI には冒頭しか渡さない。チャットからそのファイルは開けないため、`CopilotChatBackend.MaxToolOutputBytes` で上限を上げている。ガイドなどの戻り値はこの上限に収める
 - AI に返す JSON は `UnsafeRelaxedJsonEscaping` で書き、JSON を文字列として二重に包まない
-- チャット用のテスト結果は `ChatAuthoring.CompactTests` で短くし、合格したケースは 1 行にする。MCP モードの一覧ツールもキー・名前・説明だけを返す。外部の MCP クライアント向けの戻り値は変えない
+- チャット用のテスト結果は `ChatAuthoring.CompactTests` で短くし、合格したケースは 1 行にする。MCP モードの一覧ツールもキー・名前・説明だけを返す。外部の MCP クライアント向けは `McpServerHost.Results.cs` で短くし、全部入りは `detail: "full"` で返す (`run_decision_tests` は常に全部入り)
 - `get_authoring_guide` は `section` (`profile` / `pipeline` / `all`) で必要な側だけを返せる。ガイドに項目を足したら、`ChatAuthoring` の `PipelineOnlyGuide` / `ProfileOnlyGuide` のどちらに入るかも決める
 
 ## パイプライン定義 (`pipelines/**/*.pipeline.json`)
@@ -299,9 +308,17 @@ AI チャットでは「MCP なし」(direct) と MCP モードのどちらで�
 
 - `list_decision_pipelines`: 保存済みパイプライン一覧を取得
 - `get_decision_pipeline`: パイプライン定義 JSON を取得
-- `save_decision_pipeline`: 前処理スクリプト・テンプレート・対象プロファイル・後続処理を保存
+- `save_decision_pipeline`: 前処理スクリプト・テンプレート・対象プロファイル・後続処理を保存。既存の変更は `edits` (差分) で送れる
 - `run_decision_pipeline`: パイプラインを実行 (`dryRun: true` で前処理プレビューのみ)
-- `list_pipeline_runs`: 保存されたパイプライン実行履歴を取得
+- `list_pipeline_runs`: 保存されたパイプライン実行履歴を取得。`runId` でその回の結果、`recordId` も付けると 1 件の全詳細
+
+`run_decision_pipeline` は、保存済みの入力の代わりに今回だけのデータを渡せます (`PipelineExecutionService.ExecuteHandedOverAsync`)。
+
+- `inputFiles`: ファイルの絶対パス (フォルダを書くと、直下の対象ファイル)。`inputText`: 文章や JSON。`inputTextName`: 種類が大事なときのファイル名 (例 `claims.csv`)。合計 20 MB、200 ファイルまで
+- 入力が `folder` / `files` のパイプラインだけで使える。読めない種類やパスの誤りはエラーにし、保存済みの入力では実行しない
+- 定義は変えない。「使う」と同じく `history/quick-input/` に写して読み、履歴には `oneOff` が付く
+- `trial: true`: 入力全体から最大 3 件だけ判定し、後続処理を動かさず「確認待ち」にも入れない
+- 結果は件数と、エラー・`stop`・`ask_human` を先頭にした最大 20 件 (`resultLimit` で 0〜200)。項目や確率まで全件要るときは `detail: "full"`
 
 パイプライン定義の最上位に `"concurrency": 8` のように書くと、判定ステップと連鎖プロファイルで同時に判定する件数を指定できます (省略時 4、1〜64)。Jev のような速い判定モデルで大量のレコードを回すときは上げ、判定 API が `rateLimited` を返すときは下げてください。保存される結果は、終わった順ではなく入力順に並びます。
 
