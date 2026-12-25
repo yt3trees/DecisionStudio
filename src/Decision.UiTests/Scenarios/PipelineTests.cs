@@ -77,6 +77,42 @@ public sealed class PipelineTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task SwitchingProfilesOfAPipeline_KeepsTheBackLinkWhileTestsRun()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, "Sample/pr-to-security-chain-sample");
+        var children = s.Page.Locator(".tree-child-profile");
+        await children.Nth(0).ClickAsync();
+        await Expect(s.Page.Locator("#pipelineOrigin")).ToBeVisibleAsync();
+        await s.EvalAsync<bool>("(switchMode('try'), true)");
+
+        // Hold the automatic test run: what is on screen now is what the user sees before it ends.
+        await s.EvalAsync<bool>(@"(() => {
+            const back = document.getElementById('pipelineOrigin');
+            window.__backHidden = 0;
+            new MutationObserver(() => { if (back.classList.contains('hidden')) window.__backHidden++; })
+                .observe(back, { attributes: true, attributeFilter: ['class'] });
+            const run = window.autoRunTests;
+            window.autoRunTests = async () => { await new Promise(done => { window.__releaseTests = done; }); return run(); };
+            return true;
+        })()");
+        await children.Nth(1).ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => window.__releaseTests");
+        await Expect(s.Page.Locator("#pipelineOrigin")).ToBeVisibleAsync(new() { Timeout = 1_000 });
+        await Expect(children.Nth(1)).ToHaveClassAsync(new Regex("selected"), new() { Timeout = 1_000 });
+        Assert.Equal("editor", await s.EvalAsync<string>("state.profileMode"));
+
+        // A tab picked in the meantime stays picked.
+        await s.EvalAsync<bool>("(switchMode('tests'), window.__releaseTests(), true)");
+        await s.Page.WaitForFunctionAsync("() => !state.openingFromPipeline");
+        Assert.Equal("tests", await s.EvalAsync<string>("state.profileMode"));
+        Assert.Equal(0, await s.EvalAsync<int>("window.__backHidden"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task Home_StartsWithThePipelineList()
     {
         await using var s = await AppSession.StartAsync(fixture);

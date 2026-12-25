@@ -1422,13 +1422,23 @@ window.onPipelineSelectionChanged = () => {
 };
 
 async function openProfileFromPipeline(profileKey, pipelineKey) {
-  state.openingFromPipeline = true;
+  const opening = { profileKey, pipelineKey, entered: false };
+  state.openingFromPipeline = opening;
+  let opened = false;
   try {
-    if (!await navigateTo('profile', profileKey)) return;
+    opened = await navigateTo('profile', profileKey);
   } finally {
-    state.openingFromPipeline = false;
+    if (state.openingFromPipeline === opening) state.openingFromPipeline = null;
+    else opened = false; // Another profile was chosen in the meantime.
   }
-  state.pipelineOrigin = { key: pipelineKey, profileKey: state.selectedKey };
+  // Already done by selectProfile, unless this profile was the open one.
+  if (opened && !opening.entered) enterFromPipeline(opening);
+}
+
+/** The way back, the marked row and the Edit tab. Belongs to the profile's first paint: later it makes the page jump. */
+function enterFromPipeline(opening) {
+  opening.entered = true;
+  state.pipelineOrigin = { key: opening.pipelineKey, profileKey: state.selectedKey };
   renderProfilePipelines();
   renderSidebarList(); // Marks the profile under its pipeline.
   switchMode('editor');
@@ -2010,6 +2020,7 @@ async function selectProfile(key, opts = {}) {
     renderFlowDiagram();
     renderExecutionSummary();
     window.onPipelineProfileContextChanged?.();
+    if (state.openingFromPipeline?.profileKey === key) enterFromPipeline(state.openingFromPipeline);
     if (state.view === 'profile' && state.profileMode === 'history') mountHistory('profile');
     if (!opts.keepView) showView('profile');
     if (state.view === 'profile') syncHash(Boolean(opts.keepView));
