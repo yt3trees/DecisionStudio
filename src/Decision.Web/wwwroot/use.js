@@ -698,7 +698,7 @@
         return `<li><span>${esc(answerText(q, a))}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span></li>`;
       }).join('')}</ul></details>` : ''}
       <details><summary>${esc(t('use.input'))}</summary>${inputHtml(r, profile)}</details>
-      <div class="home-actions">${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}${btn('in-edit', t('use.inEdit'), 'home-link', 'data-id="open"')}</div></div>`;
+      <div class="home-actions">${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}${btn('judgement', t('use.judgement'), 'home-link', `title="${esc(t('use.inEditHint'))}"`)}</div></div>`;
   }
 
   function rowHtml({ r, g, sure }, groups, at, total) {
@@ -733,11 +733,11 @@
 
   const filterLabel = run => [use.filter && resultGroups(run).find(g => g.id === use.filter)?.label, use.query.trim() && `"${use.query.trim()}"`].filter(Boolean).join(' · ');
 
-  /** The same results in the editor, with the same one open. Only a look: this side stays the one that opens next time. */
-  function showInEdit() {
+  /** The same results in the editor's table, or one of them with everything about its judgement. Only a look: this side stays the one that opens next time. */
+  function showInEdit(open = '') {
     const run = currentRun(), ids = records(run).map(x => x.r.recordId), label = filterLabel(run);
     choose('edit', false);
-    K().showRecords({ ids, label, open: ids.includes(use.open) ? use.open : '' });
+    K().showRecords({ ids, label, open });
   }
 
   /** The results as listed here, with their reasons. */
@@ -757,7 +757,7 @@
     const at = run.timestamp || run.startedAt || ps().ownRuns.find(r => r.runId === run.runId)?.timestamp;
     return `<section class="use-results"><div class="use-head"><h2>${esc(t('use.results'))}</h2>${run.oneOff ? `<span class="use-by">${esc(t('history.oneOff'))}</span>` : ''}
       <span class="muted">${esc(at ? t('use.resultsLead', { n: run.records.length, at: shortTime(at) }) : '')}</span>
-      <span class="use-out">${btn('in-edit', t('use.inEdit'), 'home-link', 'data-id="list"')}${btn('excel', list.length < run.records.length ? t('use.excelSome', { n: list.length }) : t('use.excel'), 'btn btn-default', list.length ? '' : 'disabled')}</span></div>
+      <span class="use-out">${btn('table', t('use.table'), 'home-link', `title="${esc(t('use.inEditHint'))}"`)}${btn('excel', list.length < run.records.length ? t('use.excelSome', { n: list.length }) : t('use.excel'), 'btn btn-default', list.length ? '' : 'disabled')}</span></div>
       <div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>
       ${toolsHtml(run, list)}
       <ul class="use-list">${list.slice(0, use.limit).map((x, i) => rowHtml(x, groups, i, list.length)).join('') || `<li class="muted">${esc(t('use.none'))}</li>`}</ul>
@@ -1207,7 +1207,8 @@
       case 'to': return void correct(id, b.dataset.to);
       case 'prev': return walk(b, -1);
       case 'next': return walk(b, 1);
-      case 'in-edit': return showInEdit();
+      case 'table': return showInEdit();
+      case 'judgement': return showInEdit(use.open);
       case 'excel': return saveExcel();
       case 'approve': setMode('live', true); return window.openBulkApproveModal();
       case 'reviews': return void navigateTo('reviews');

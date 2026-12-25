@@ -389,7 +389,7 @@ public sealed class UseTests(BrowserFixture fixture)
         }
         await Expect(s.Page.Locator("[data-use=next]")).ToBeDisabledAsync();
 
-        await s.Page.Locator(".use-detail [data-use=in-edit]").ClickAsync();
+        await s.Page.Locator("[data-use=judgement]").ClickAsync();
         await Expect(s.Page.Locator("#recordDetailModal")).ToBeVisibleAsync();
         await Expect(s.Page.Locator("#recordDetailPos")).ToHaveTextAsync($"{ids.Length} / {ids.Length}");
         await s.Page.Locator("#recordDetailModal .modal-footer .btn").Last.ClickAsync();
@@ -400,6 +400,11 @@ public sealed class UseTests(BrowserFixture fixture)
         // Only a look: going back finds the list as it was, and the pipeline still opens on Use.
         await s.Page.GoBackAsync();
         await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(ids.Length);
+
+        // The table alone, even while a result is open.
+        await s.Page.Locator("[data-use=table]").ClickAsync();
+        await Expect(s.Page.Locator("#batchResultsTbody tr")).ToHaveCountAsync(ids.Length);
+        await Expect(s.Page.Locator("#recordDetailModal")).ToBeHiddenAsync();
         Assert.DoesNotContain("edit", await s.EvalAsync<string>("localStorage.getItem('ds.pipeFace') || ''"));
         await s.AssertNoProblemsAsync();
     }
