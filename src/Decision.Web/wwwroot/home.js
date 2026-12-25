@@ -200,17 +200,40 @@
     try {
       const [runs] = await Promise.all([api('/api/pipeline-runs?limit=50'), window.ensurePipelineList?.()]);
       const seen = new Set();
-      home.recent = (runs || []).filter(r => window.chatPipelineBridge?.exists?.(r.pipelineKey) && !seen.has(r.pipelineKey) && seen.add(r.pipelineKey)).slice(0, 3);
+      home.recent = (runs || []).filter(r => window.chatPipelineBridge?.exists?.(r.pipelineKey) && !seen.has(r.pipelineKey) && seen.add(r.pipelineKey));
     } catch { home.recent = []; }
     renderRecent();
   }
 
+  /* Pinned pipelines stay at the top, also when their runs are no longer among the latest. */
+  const PINS = 'ds.homePins';
+  function pins() {
+    try { const v = JSON.parse(localStorage.getItem(PINS)); return Array.isArray(v) ? v : []; } catch { return []; }
+  }
+  function togglePin(key) {
+    const now = pins();
+    try { localStorage.setItem(PINS, JSON.stringify(now.includes(key) ? now.filter(k => k !== key) : [...now, key])); } catch { /* private window */ }
+    renderRecent();
+    document.querySelector(`#homeRecentList [data-home="pin"][data-key="${CSS.escape(key)}"]`)?.focus();
+  }
+
+  function rowHtml(key, run, pinned) {
+    const name = run?.pipelineName || window.kitPipeline?.state.pipelines.find(d => d.pipelineKey === key)?.pipeline?.name || key;
+    const label = t(pinned ? 'home.unpin' : 'home.pin', { name });
+    return `<div class="home-row" data-key="${esc(key)}"><button type="button" data-home="recent" data-key="${esc(key)}"><b>${esc(name)}</b>${run ? `<span>${esc(t('home.recentRun', { at: formatHistoryTime(run.timestamp).slice(0, 16), n: run.processedCount }))}</span>` : ''}</button>
+      <button type="button" class="home-pin" data-home="pin" data-key="${esc(key)}" aria-pressed="${pinned}" aria-label="${esc(label)}" title="${esc(label)}"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5.5 1.8h5l-.7 4.4 2.4 2.6H3.8l2.4-2.6zM8 8.8v5.4" fill="${pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg></button></div>`;
+  }
+
   function renderRecent() {
     if (!home.recent) return;
+    const kept = pins().filter(k => window.chatPipelineBridge?.exists?.(k));
+    const rows = [...kept.map(k => rowHtml(k, home.recent.find(r => r.pipelineKey === k), true)),
+      ...home.recent.filter(r => !kept.includes(r.pipelineKey)).slice(0, 3).map(r => rowHtml(r.pipelineKey, r, false))];
     const waiting = Number($('reviewNavCount')?.textContent) || 0;
-    $('homeRecent').classList.toggle('hidden', !home.recent.length && !waiting);
+    $('homeRecent').classList.toggle('hidden', !rows.length && !waiting);
+    $('homeRecentHint').classList.toggle('hidden', !rows.length);
     $('homeRecentList').innerHTML = (waiting ? `<button type="button" data-home="reviews"><b>${esc(t('home.waiting', { n: waiting }))}</b></button>` : '')
-      + home.recent.map(r => `<button type="button" data-home="recent" data-key="${esc(r.pipelineKey)}"><b>${esc(r.pipelineName || r.pipelineKey)}</b><span>${esc(t('home.recentRun', { at: formatHistoryTime(r.timestamp).slice(0, 16), n: r.processedCount }))}</span></button>`).join('');
+      + rows.join('');
   }
 
   /* ---------- Starting ---------- */
@@ -404,6 +427,7 @@
       case 'start': start($('homeAsk').value.trim()); break;
       case 'example': start(t(`home.ex${b.dataset.n}.prompt`)); break;
       case 'attach': $('homeFile').click(); break;
+      case 'pin': togglePin(b.dataset.key); break;
       case 'recent': navigateTo('pipeline', b.dataset.key); break;
       case 'reviews': navigateTo('reviews'); break;
       case 'chat': toggleChat(true); render(); break;
@@ -432,6 +456,29 @@
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); start(e.target.value.trim()); }
   });
   $('homeFile').addEventListener('change', async e => { const files = [...e.target.files]; e.target.value = ''; await addChatFiles(files); });
+
+  /* Files: on a pipeline they are checked there once, on the goal box they are attached. Elsewhere a drop does nothing,
+     as the browser would otherwise leave the app and open the file. */
+  const area = $('homeWorkspace');
+  let over = null;
+  const mark = el => { if (el !== over) { over?.classList.remove('is-dragover'); el?.classList.add('is-dragover'); over = el; } };
+  const place = e => e.target.closest?.('.home-row, .home-ask') || null;
+  const dragged = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+  area.addEventListener('dragover', e => {
+    if (!dragged(e)) return;
+    e.preventDefault();
+    mark(place(e));
+    e.dataTransfer.dropEffect = over ? 'copy' : 'none';
+  });
+  area.addEventListener('dragleave', e => { if (!area.contains(e.relatedTarget)) mark(null); });
+  area.addEventListener('drop', e => {
+    if (!dragged(e)) return;
+    e.preventDefault();
+    const at = place(e), files = [...e.dataTransfer.files]; // The list is emptied once this handler returns.
+    mark(null);
+    if (at?.dataset.key) window.handOverToPipeline(at.dataset.key, files);
+    else if (at) addChatFiles(files);
+  });
 
   window.openHomeView = () => { home.html = ''; render(); loadRecent().then(render); }; // The list tells what is on disk.
   window.renderHome = render;

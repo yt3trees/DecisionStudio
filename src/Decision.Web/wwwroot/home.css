@@ -21,6 +21,12 @@
 #homeRecentList button:hover { background: var(--bg-subtle); }
 #homeRecentList b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 #homeRecentList span { flex: none; color: var(--fg-muted); font-size: 12.5px; }
+#homeRecentHint { margin: -4px 0 10px !important; }
+.home-row { display: flex; border-bottom: 1px solid var(--border-default); }
+#homeRecentList .home-row button { border-bottom: 0; }
+#homeRecentList .home-row .home-pin { flex: none; align-items: center; justify-content: center; width: 38px; padding: 0; color: var(--fg-muted); }
+#homeRecentList .home-row .home-pin[aria-pressed="true"] { color: var(--accent-fg); }
+.home-workspace .is-dragover { outline: 2px dashed var(--accent-fg); outline-offset: 2px; background: var(--bg-subtle); }
 
 .home-build { width: 100%; max-width: 720px; margin: 0 auto; padding: 8px 8px 40px; font-size: 13.5px; line-height: 1.65; }
 .home-build-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 18px; }

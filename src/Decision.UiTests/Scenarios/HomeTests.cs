@@ -32,6 +32,55 @@ public sealed class HomeTests(BrowserFixture fixture)
         return sent;
     }
 
+    private static Task DropAsync(AppSession s, string selector, string name) => s.Page.EvaluateAsync(
+        """
+        ([selector, name]) => {
+          const data = new DataTransfer();
+          data.items.add(new File(['請求元: テスト商店\n請求金額: 1,000円'], name));
+          const missed = [];
+          for (const t of ['dragover', 'drop']) {
+            const e = new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: data });
+            if (document.querySelector(selector).dispatchEvent(e)) missed.push(t);
+          }
+          if (missed.length) throw new Error('The browser would open the file: ' + missed);
+        }
+        """, new object[] { selector, name });
+
+    [UiFact]
+    public async Task RecentPipelines_TakeDroppedFiles_AndCanBePinned()
+    {
+        const string invoice = "Sample/invoice-risk-batch", expense = "Sample/expense-claim-batch";
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        var runs = new[] { invoice, expense }.Select(k => new { runId = "r-" + k, pipelineKey = k, pipelineName = k, timestamp = "2026-12-01T10:00:00+09:00", mode = "live", processedCount = 2, totalRecords = 2 });
+        await s.Page.RouteAsync("**/api/pipeline-runs?limit=50", r => r.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(runs) }));
+        var started = false;
+        s.Page.Request += (_, r) => started |= r.Url.Contains("/pipelines/run") || r.Url.Contains("/pipelines/preprocess");
+
+        await s.OpenAsync("#/home");
+        await Expect(s.Page.Locator(".home-row")).ToHaveCountAsync(2);
+        await s.Page.Locator($"[data-home=pin][data-key='{expense}']").ClickAsync();
+        await Expect(s.Page.Locator(".home-row").First).ToHaveAttributeAsync("data-key", expense);
+        await s.OpenAsync("#/home");
+        await Expect(s.Page.Locator(".home-row").First).ToHaveAttributeAsync("data-key", expense);
+
+        // A near miss stays on Home; the goal box attaches.
+        await DropAsync(s, ".home-start h1", "missed.txt");
+        await DropAsync(s, "#homeAsk", "attached.txt");
+        await Expect(s.Page.Locator("#homeAttachments")).ToContainTextAsync("attached.txt");
+        Assert.Equal("#/home", await s.EvalAsync<string>("location.hash"));
+
+        await DropAsync(s, $".home-row[data-key='{invoice}'] b", "first.txt");
+        await Expect(s.Page.Locator(".use-path")).ToHaveTextAsync("first.txt");
+        Assert.Equal("#/use/" + invoice, await s.EvalAsync<string>("location.hash"));
+
+        // Dropping again from Home means these files, not both.
+        await s.Page.GoBackAsync();
+        await DropAsync(s, $".home-row[data-key='{invoice}']", "second.txt");
+        await Expect(s.Page.Locator(".use-path")).ToHaveTextAsync("second.txt");
+        Assert.False(started);
+        await s.AssertNoProblemsAsync();
+    }
+
     private static object ProfileProposal(string id) => new
     {
         type = "proposal", proposalKind = "profile", toolId = id, profileKey = "demo/mail-check", text = "rules",

@@ -784,7 +784,8 @@ public sealed class ChatService
           - Accepting a proposal there also saves it. The user then checks the corrected records again with a button.
           - To check something just once, the user can drop files on the screen, choose them or paste text there. The saved
             input stays as it is. Suggest this instead of changing the input when they only want to look at a few files.
-            It works for pipelines that read a folder or files, with the file types they are set to read.
+            It works for pipelines that read a folder or files, with the file types they are set to read. Dropping files on
+            a recently used pipeline on Home opens its Use side with them. Pipelines can be pinned there.
           You cannot run the check, approve steps, hand over files or save.
 
         - Reviews screen (active screen "reviews"; named 「確認待ち」 in the Japanese UI, and Versions is 「版の履歴」 - use the names of the user's language): the inbox of records whose route asks for a person and of post-actions

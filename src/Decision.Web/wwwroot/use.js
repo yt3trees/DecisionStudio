@@ -163,6 +163,14 @@
     render();
   }
 
+  /** Files dropped on this pipeline from another screen: opens it with them in place of any handed over before. Starts nothing. */
+  async function handOver(key, files) {
+    if (!(await navigateTo('pipeline', key, 'use')) || !isUse() || ps().currentKey !== key) return;
+    if (!running()) use.drop = null;
+    await addFiles(files);
+    render();
+  }
+
   function pickFiles() {
     const el = document.createElement('input');
     el.type = 'file';
@@ -1045,6 +1053,6 @@
   // Files are usually added in Explorer: count again when the user comes back.
   window.addEventListener('focus', () => { if (isUse() && !running()) countFiles(true).then(schedule); });
 
-  Object.assign(window, { isUseSide: isUse, showPipelineSide: show, renderUse: schedule, useChatContext: context, takeProposalInUse: takeProposal, useProposalCard: proposalCard });
+  Object.assign(window, { isUseSide: isUse, showPipelineSide: show, handOverToPipeline: handOver, renderUse: schedule, useChatContext: context, takeProposalInUse: takeProposal, useProposalCard: proposalCard });
   if (state.view === 'pipeline') show();
 })();
