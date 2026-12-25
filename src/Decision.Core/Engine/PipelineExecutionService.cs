@@ -2647,6 +2647,16 @@ public sealed partial class PipelineExecutionService
         });
     }
 
+    /// <summary>How many files a folder input would read now, without opening any of them. Exists is false when the folder is not there.</summary>
+    public static (bool Exists, int Count) CountInputFiles(PipelineInputConfig input, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(input.FolderPath)) return (false, 0);
+        var folder = NormalizeFolderPath(input.FolderPath);
+        if (!Directory.Exists(folder)) return (false, 0);
+        var count = EnumerateFilteredFiles(folder, input, cancellationToken, out _).Count;
+        return (true, input.MaxRecords > 0 ? Math.Min(count, input.MaxRecords) : count);
+    }
+
     private static List<string> EnumerateFilteredFiles(
         string fullFolder,
         PipelineInputConfig input,

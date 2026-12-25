@@ -424,7 +424,7 @@
       case 'open':
         // The detailed screens start in Mock; after a trial with AI, placeholders there would look like real results.
         if (home.trial?.mode === 'live') setMode('live', true);
-        savedKey('pipeline') ? navigateTo('pipeline', savedKey('pipeline')) : navigateTo('profile', savedKey('profile')); break;
+        savedKey('pipeline') ? navigateTo('pipeline', savedKey('pipeline'), 'use') : navigateTo('profile', savedKey('profile')); break;
     }
   });
   document.addEventListener('input', e => { if (e.target.id === 'homeWhy') home.why = e.target.value; });

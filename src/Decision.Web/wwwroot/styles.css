@@ -1318,6 +1318,7 @@ kbd {
   transition: background-color 0.15s, color 0.15s;
 }
 .nav-item span { flex: 1; }
+.nav-item .counter { flex: none; }
 .nav-item:hover { background: var(--bg-subtle); color: var(--fg-default); }
 .nav-item svg { flex-shrink: 0; }
 

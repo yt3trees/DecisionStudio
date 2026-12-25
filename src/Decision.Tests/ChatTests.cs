@@ -544,6 +544,28 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public async Task UseSide_IsDescribedToTheAi_AndInTheGuide()
+    {
+        var prompt = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "this one is wrong",
+            Editor = new ChatEditorContext { View = "pipeline", PipelineKey = "finance/a", UseContext = "Opened result: invoice-7 became HOLD" }
+        });
+        Assert.Contains("The \"Use\" side of this pipeline is open", prompt);
+        Assert.Contains("invoice-7 became HOLD", prompt);
+        Assert.DoesNotContain("\"Use\" side of this pipeline", ChatService.BuildPrompt(new ChatSendRequest { Message = "hi", Editor = new ChatEditorContext { View = "pipeline" } }));
+
+        var system = ChatService.BuildSystemPrompt();
+        Assert.Contains("The Use side", system);
+        Assert.DoesNotContain("invoice-7", system);
+
+        var guide = await ToolAsync(CreateHost(chatMode: true), "get_authoring_guide", new { section = "pipeline" });
+        var text = guide.Payload.ToString();
+        Assert.Contains("useSide", text);
+        Assert.Contains("pinnedColumns", text);
+    }
+
+    [Fact]
     public void CopilotDecisions_SendChoiceValuesTheApiAccepts_AndRestoreThem()
     {
         List<DecisionOptionDef> plain = [new() { Value = "urgent" }, new() { Value = "a_b-c.d/e:1" }];

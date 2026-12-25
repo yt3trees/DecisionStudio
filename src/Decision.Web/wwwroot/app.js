@@ -1221,22 +1221,24 @@ function showEmptyState(empty) {
   document.getElementById('profileWorkspace').classList.toggle('hidden', !(onProfile && !empty));
 }
 
-/* ===== Views and hash routing: #/home, #/profile/<key>, #/pipeline/<key>, #/history, #/reviews, #/connectors ===== */
+/* ===== Views and hash routing: #/home, #/profile/<key>, #/use/<key>, #/pipeline/<key>, #/history, #/reviews, #/connectors ===== */
 function buildHash(view, key = '') {
   const tail = key ? '/' + key.split('/').map(encodeURIComponent).join('/') : '';
   return `#/${view}${tail}`;
 }
 
 function parseHash(hash = location.hash) {
-  const m = /^#\/(home|profile|pipeline|history|reviews|connectors)(?:\/(.+))?$/.exec(hash || '');
+  const m = /^#\/(home|profile|use|pipeline|history|reviews|connectors)(?:\/(.+))?$/.exec(hash || '');
   if (!m) return null;
   let key = '';
   try { key = m[2] ? m[2].split('/').map(decodeURIComponent).join('/') : ''; } catch { key = m[2] || ''; }
-  return { view: m[1], key };
+  // A pipeline has two sides: #/use/<key> runs it, #/pipeline/<key> edits it. Without a key the remembered side is used.
+  if (m[1] === 'use') return { view: 'pipeline', key, side: key ? 'use' : '' };
+  return { view: m[1], key, side: m[1] === 'pipeline' && key ? 'edit' : '' };
 }
 
 function currentRouteHash() {
-  if (state.view === 'pipeline') return buildHash('pipeline', window.currentPipelineKey?.() || '');
+  if (state.view === 'pipeline') return buildHash(window.isUseSide?.() ? 'use' : 'pipeline', window.currentPipelineKey?.() || '');
   if (['home', 'history', 'reviews', 'connectors'].includes(state.view)) return buildHash(state.view);
   return buildHash('profile', state.selectedKey || '');
 }
@@ -1313,7 +1315,8 @@ function renderSidebarList() {
   else renderTree();
 }
 
-async function navigateTo(view, key = '') {
+/** side: 'use' or 'edit' opens that side of the pipeline; left out, the side it was last used on. */
+async function navigateTo(view, key = '', side = '') {
   state.navSeq++;
   if (window.matchMedia('(max-width: 960px)').matches) document.getElementById('appShell').classList.remove('sidebar-open');
   if (state.view === 'pipeline' && view !== 'pipeline' && !(await window.confirmLeavePipeline?.() ?? true)) return false;
@@ -1326,6 +1329,7 @@ async function navigateTo(view, key = '') {
     showView('pipeline');
     syncHash(); // Opening a pipeline replaces the current entry; keep the screen we came from for Back.
     const opened = await window.openPipelineView?.(key);
+    window.showPipelineSide?.(opened === false ? 'keep' : side);
     window.renderPipelineTree?.();
     if (opened === false) return false;
   } else if (view === 'home') {
@@ -1362,7 +1366,8 @@ async function applyRoute(route) {
     showView('profile');
   } else if (route.view === 'pipeline') {
     showView('pipeline');
-    await window.openPipelineView?.(route.key);
+    const opened = await window.openPipelineView?.(route.key);
+    window.showPipelineSide?.(opened === false ? 'keep' : route.side);
     window.renderPipelineTree?.();
   } else if (route.view === 'home') {
     showView('home');
@@ -5359,6 +5364,11 @@ function openMcpModal() {
 function closeModal(id) {
   if (id === 'pipeCodeEditorModal') return window.closeCodeEditorModal();
   document.getElementById(id).classList.add('hidden');
+  if (id === 'confirmModal' && state.confirmOnCancel) { // ✕, Esc or a click outside is also a "no": whoever asked is waiting.
+    const onCancel = state.confirmOnCancel;
+    state.confirmOnCancel = null;
+    onCancel();
+  }
   if (id === 'pipelineScheduleModal' || id === 'pipelineEnvModal') window.renderChatContext?.();
 }
 
@@ -6154,7 +6164,9 @@ function formatHistoryDuration(ms) {
 }
 
 async function openPipelineRunFromHistory(pipelineKey, runId) {
-  if ((await navigateTo('pipeline', pipelineKey)) === false) return;
+  // The Use side shows only results the AI gave, so a Mock run opens on the Edit side.
+  const mock = isOtherMode((state.historyRuns || []).find(r => r.runId === runId)?.mode, 'live');
+  if ((await navigateTo('pipeline', pipelineKey, mock ? 'edit' : '')) === false) return;
   await window.loadSavedPipelineRun?.(runId);
   const sel = document.getElementById('pipelineRunHistorySelect');
   if (sel && [...sel.options].some(o => o.value === runId)) sel.value = runId;

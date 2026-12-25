@@ -358,6 +358,7 @@ output_records = rows`
     if (!(await confirmLeavePipeline())) return;
     pState.newDraftFolder = typeof folder === 'string' ? folder : '';
     createNewPipelineDraft();
+    window.showPipelineSide?.('edit');
   }
 
   function openPipelineProfile(explicitKey = '') {
@@ -884,6 +885,7 @@ output_records = rows`
     const desc = document.getElementById('pipelineHeadDesc');
     if (desc) desc.textContent = pState.pipeline?.description || '';
     if (state?.view === 'pipeline') document.title = `${headName} — Decision Studio`;
+    window.renderUse?.();
     window.onPipelineSelectionChanged?.();
     const sel = document.getElementById('pipelineSelect');
     if (!sel) return;
@@ -1257,6 +1259,7 @@ output_records = rows`
   function updatePipelineDirtyUi() {
     const dirty = (pState.savedSnapshot != null && buildRawSnapshot() !== pState.savedSnapshot) || hasPendingSecretChanges();
     document.getElementById('pipelineDirtyBadge')?.classList.toggle('hidden', !dirty);
+    window.renderUse?.();
     const saveBtn = document.getElementById('pipelineSaveBtn');
     if (saveBtn) {
       saveBtn.classList.toggle('is-dirty', dirty);
@@ -2080,28 +2083,30 @@ output_records = rows`
     }
   }
 
-  /* The single Run button: the header's run-scope switch decides how far the run goes. */
-  async function runFullPipeline() {
+  /* The single Run button: the header's run-scope switch decides how far the run goes.
+     The Use side (use.js) runs through here too, with records it has already read:
+     use = { records, trial, abort, onError }. It checks problems and asks about the quota itself. */
+  async function runFullPipeline(use = null) {
     if (pState.emptyState) return;
-    if (pState.runScope === 'input') {
+    if (!use && pState.runScope === 'input') {
       await runPipelinePreprocessOnly();
       return;
     }
     syncPipelineFromForm();
-    if (!guardPipelineRun(pState.runScope === 'decision' ? 'decision' : 'all')) return;
+    if (!use && !guardPipelineRun(pState.runScope === 'decision' ? 'decision' : 'all')) return;
     const btn = document.getElementById('pipelineRunBtn');
     const cancelBtn = document.getElementById('pipelineCancelBtn');
     setBusy(btn, true);
     cancelBtn?.classList.remove('hidden');
-    pState.abortController = new AbortController();
+    pState.abortController = use?.abort || new AbortController();
 
     const branched = isBranchedPipeline();
     const useProfileDraft = !branched && state?.doc && state.doc.profileKey === pState.pipeline.profileKey ? state.doc.profile : null;
-    const autoPost = pState.runScope !== 'decision';
+    const autoPost = use ? !use.trial : pState.runScope !== 'decision';
 
     try {
       /* Live runs show the estimate first (kit.js); Cancel stops here. */
-      if (typeof window.kitGateLiveRun === 'function' && !(await window.kitGateLiveRun(pState.abortController.signal))) return;
+      if (!use && typeof window.kitGateLiveRun === 'function' && !(await window.kitGateLiveRun(pState.abortController.signal))) return;
       const canUsePreloaded = pState.previewResult?.success
         && pState.previewFingerprint === previewFingerprint()
         && !(branched && pState.previewBranchesStale)
@@ -2115,7 +2120,8 @@ output_records = rows`
           dryRun: false,
           autoRunPostActions: autoPost,
           allowAutoScripts: false,
-          preloadedRecords: canUsePreloaded ? pState.previewResult.records : null,
+          ...(use?.trial ? { trial: true } : {}),
+          preloadedRecords: use ? use.records : canUsePreloaded ? pState.previewResult.records : null,
           inlineFiles: pState.inlineFiles.length ? pState.inlineFiles : null
       };
       /* Stream records as they are judged when kit.js is loaded; fall back to the one-shot call. */
@@ -2130,7 +2136,9 @@ output_records = rows`
       if (res.runId) pState.sessionRunIds.add(res.runId);
       pState.selectedRecordIds.clear();
 
-      if (res.errorMessage) {
+      if (use) {
+        if (res.errorMessage) use.onError(new Error(res.errorMessage));
+      } else if (res.errorMessage) {
         showToast(t('pipe.toastRunErr', { msg: res.errorMessage }), true);
       } else {
         showToast(t('pipe.toastRunOk', { n: res.processedCount, e: res.errorCount, ms: res.durationMs }));
@@ -2149,10 +2157,12 @@ output_records = rows`
 
       const firstOk = (res.records || []).findIndex(r => r.execution || r.skippedAi);
       if (firstOk >= 0) selectPipelineRecord(firstOk);
+      return res;
     } catch (e) {
       if (e.name !== 'AbortError') {
         showRunError(e.message);
-        showToast(t('pipe.toastRunErr', { msg: e.message }), true);
+        if (use) use.onError(e);
+        else showToast(t('pipe.toastRunErr', { msg: e.message }), true);
       }
     } finally {
       pState.abortController = null;
@@ -2165,7 +2175,7 @@ output_records = rows`
     pState.abortController?.abort();
   }
 
-  async function loadSavedPipelineRun(runId) {
+  async function loadSavedPipelineRun(runId, quiet = false) {
     const openedKey = pState.currentKey;
     try {
       // "Current session" goes back to the last run made here, or to no result.
@@ -2195,7 +2205,7 @@ output_records = rows`
       renderPipelineRunsSelects();
       renderRecordTrail();
       switchPipelineSubTab('results');
-      if (runId) showToast(t('pipe.toastLoadedRun', { id: run.runId }));
+      if (runId && !quiet) showToast(t('pipe.toastLoadedRun', { id: run.runId }));
     } catch (e) {
       showToast(e.message, true);
     }
@@ -2283,6 +2293,7 @@ output_records = rows`
   /* kit.js adds the progress strip, the board view and the histogram after the table renders. */
   function renderPipelineResultsTable() {
     renderPipelineResultsTableCore();
+    window.renderUse?.();
     try { window.kitAfterPipelineResults?.(); } catch (e) { console.warn('[kit] results', e); }
   }
 
@@ -3441,7 +3452,7 @@ output_records = rows`
         }
         mergeUpdatedRecords(merged);
         showToast(t('pipe.toastRerunOk', { n: merged.length }));
-        return;
+        return true;
       }
 
       const profileKey = pState.pipeline.profileKey;
@@ -3460,6 +3471,7 @@ output_records = rows`
       });
       mergeUpdatedRecords(res.records || []);
       showToast(t('pipe.toastRerunOk', { n: (res.records || []).length }));
+      return true;
     } catch (e) {
       showToast(e.message, true);
     }
@@ -4345,7 +4357,7 @@ output_records = rows`
   /** Opens a pipeline (or a new draft) with the connector added. Nothing is saved until the user saves it. */
   async function addConnectorToPipeline(side, id, key = '') {
     if (key) {
-      if (!(await navigateTo('pipeline', key)) || pState.currentKey !== key) return false;
+      if (!(await navigateTo('pipeline', key, 'edit')) || pState.currentKey !== key) return false;
     } else {
       await newPipelineFromSidebar();
       if (state.view !== 'pipeline' || pState.currentKey) return false;
@@ -5316,6 +5328,7 @@ output_records = rows`
   }
 
   function renderPostResults() {
+    window.renderUse?.();
     const list = document.getElementById('pipePostResultsList');
     const countEl = document.getElementById('pipePostCount');
     const results = pState.runResult?.postActionResults || [];
@@ -7815,7 +7828,7 @@ output_records = rows`
   /* ---------- view / drawer ---------- */
 
   function openPipelineDetails(event) {
-    if (pState.emptyState) return;
+    if (pState.emptyState || window.isUseSide?.()) return;
     event.preventDefault();
     event.stopPropagation();
     const menu = document.getElementById('pipelineMetaMenu');
@@ -11513,7 +11526,20 @@ output_records = rows`
     renderPipelineResultsTable,
     selectPipelineRecord,
     openPipelineRecordDetail,
-    switchPipelineSubTab
+    switchPipelineSubTab,
+    // For use.js, the other side of the same pipeline.
+    isDirty: isPipelineDirty,
+    isForeignRun,
+    issues: collectPipelineIssues,
+    pendingSteps: listPendingEntries,
+    outputPathsHtml: renderOutputPathsHtml,
+    forgetProfile: key => pState.profileCache.delete(key),
+    loadProfiles: ensurePipelineProfilesLoaded,
+    /** Back to the saved definition. */
+    discard() {
+      const saved = pState.pipelines.find(d => d.pipelineKey === pState.currentKey);
+      if (saved) loadPipelineIntoForm(saved);
+    }
   };
 
   // Bridge for chat.js: reads current pipeline draft and applies AI proposals as unsaved edits.

@@ -1,7 +1,7 @@
 {
   "id": "invoice-risk-batch",
   "name": "請求書リスク一括チェック",
-  "description": "受信フォルダの請求書 (.txt) から明細・金額・日付を抽出し、金額検算・日付比較・必須項目・重複検出・取引先マスタ照合を前処理スクリプトで計算 (checks) したうえで、AI には意味の判断だけを任せる請求書リスクチェックにかけ、判定ごとにフォルダへ仕分けて正解表と突き合わせるパイプライン",
+  "description": "受信フォルダの請求書を 1 件ずつ読み、支払ってよいかを分けます。金額・日付・重複・振込先は計算で確かめ、文面の不審な点は AI が見ます。",
   "profileKey": "Sample/finance/invoice-risk-check-ja",
   "input": {
     "sourceType": "folder",
@@ -81,6 +81,7 @@
       "checks",
       "checksJson"
     ],
+    "pinnedColumns": ["in:vendor", "in:total"],
     "columnOrder": []
   },
   "schedule": {

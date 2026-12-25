@@ -1,0 +1,910 @@
+/* Decision Studio — the "Use" side of a pipeline: run it, read the results in plain words, say when one is wrong.
+   The same open pipeline, run and results as the editor (pipeline.js keeps them); only the face differs.
+   Checks started here are always Live, and Mock results are never shown as results. Loaded after chat.js. */
+(() => {
+  const TRIAL = 3, PAGE = 50, ASK_ABOVE = 20;
+  const COLORS = ['danger', 'warn', 'success', 'info', 'purple'];
+  const box = document.getElementById('pipeUse');
+  const K = () => window.kitPipeline;
+  const ps = () => K().state;
+  let side = 'use';
+  let html = '';
+  let use = blank('');
+
+  function blank(key) {
+    return {
+      key,
+      phase: '',            // '' | 'read' | 'judge' | 'recheck'
+      total: 0,
+      abort: null,
+      error: '',
+      stopped: null,        // { done, n } after Stop
+      count: null,          // { sig, exists, n } of a folder input
+      filter: '',
+      open: '',
+      limit: PAGE,
+      picking: '',
+      why: '',
+      editing: null,        // text of the folder field while it is being changed
+      verdicts: new Map(),  // recordId -> { ok } | { to, label }
+      trialRun: '',
+      sig: null,            // the definition the results on screen were made with
+      partial: false        // some records were judged again after a change
+    };
+  }
+
+  /* ---------- Which side is open ---------- */
+  const MEMORY = 'ds.pipeFace';
+  function remembered() {
+    try { return JSON.parse(localStorage.getItem(MEMORY)) || {}; } catch { return {}; }
+  }
+  const saved = () => !ps().emptyState && !!ps().currentKey && ps().pipelines.some(d => d.pipelineKey === ps().currentKey);
+  const isUse = () => side === 'use' && state.view === 'pipeline' && saved();
+
+  /** 'use' / 'edit' opens that side, 'keep' changes nothing, '' goes by how this pipeline was last looked at. */
+  function show(next = '') {
+    if (next !== 'keep') {
+      const memory = remembered();
+      side = next || memory[ps().currentKey] || memory['*'] || 'use';
+    }
+    render();
+    if (state.view === 'pipeline') syncHash(true);
+    if (isUse()) refresh();
+    window.renderChatContext?.();
+  }
+
+  function choose(next) {
+    if (next === side && isUse() === (next === 'use')) return;
+    side = next;
+    try { localStorage.setItem(MEMORY, JSON.stringify({ ...remembered(), [ps().currentKey]: next })); } catch { /* private window */ }
+    html = '';
+    render();
+    syncHash();
+    if (next === 'use') refresh();
+    else window.renderPipelineUi?.(); // Its diagram could not measure anything while it was hidden.
+    document.querySelector('.workspace').scrollTop = 0;
+    window.renderChatContext?.();
+    renderChatMessages(); // Proposal cards read differently on the two sides.
+  }
+
+  /* What may have changed elsewhere: the profiles, and the files in the folder. */
+  async function refresh() {
+    const key = ps().currentKey;
+    for (const k of profileKeys()) K().forgetProfile(k);
+    await Promise.all([K().loadProfiles(), countFiles(true)]);
+    if (key === ps().currentKey) render();
+  }
+
+  /* ---------- The definition in plain words ---------- */
+  const branches = () => (ps().pipeline.branches || []).filter(b => b.enabled !== false);
+  const profileKeys = () => [...new Set(branches().length ? branches().map(b => b.profileKey).filter(Boolean) : [ps().pipeline.profileKey].filter(Boolean))];
+  const baseName = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
+
+  function definedGroups() {
+    const out = [];
+    const add = (key, profile, via) => (profile?.routes || []).forEach(r => {
+      const id = `${key}|${r.id}`;
+      if (!out.some(g => g.id === id)) out.push({ id, route: r.id, label: r.label || r.id, color: r.color, desc: r.description || '', via });
+    });
+    if (branches().length) {
+      for (const b of branches()) {
+        if (b.profileKey) add(b.profileKey, K().getProfileByKey(b.profileKey), b.label || b.id);
+        else out.push({ id: 'b:' + b.id, label: b.label || b.id, color: b.color, desc: b.description || t('use.noAi') });
+      }
+    } else add(ps().pipeline.profileKey, K().getProfileByKey(ps().pipeline.profileKey));
+    for (const g of out) if (g.via && out.some(o => o !== g && o.label === g.label)) g.label = `${g.via}: ${g.label}`;
+    return out;
+  }
+
+  /* Every step after the judgement, nested ones and those of branches included. */
+  function steps(pipeline = ps().pipeline) {
+    const out = [];
+    const walk = (list, profileKey) => (list || []).forEach(a => {
+      if (!a || a.enabled === false) return;
+      const route = a.trigger === 'route' ? (K().getProfileByKey(profileKey)?.routes || []).find(r => r.id === a.routeId) : null;
+      const writes = ['script', 'connector', 'agent'].includes(a.actionType || 'script');
+      out.push({ id: a.id, name: a.description || a.name || a.id, route, writes, asks: writes && a.requireConfirmation !== false });
+      walk(a.postActions, a.actionType === 'profile' ? a.targetProfileKey : profileKey);
+    });
+    for (const b of pipeline.branches || []) if (b.enabled !== false) walk(b.postActions, b.profileKey);
+    walk(pipeline.postActions, pipeline.profileKey);
+    return out;
+  }
+  const looseSteps = pipeline => steps(pipeline).filter(s => s.writes && !s.asks);
+
+  function source() {
+    const input = ps().pipeline.input || {};
+    const files = ps().inlineFiles || [];
+    if (files.length) return { text: t('use.sourceInline', { n: files.length }), n: files.length };
+    if (input.sourceType === 'connector') {
+      const c = input.connector || {}, s = c.settings || {};
+      const name = ps().connectors?.connectors?.find(x => x.id === c.id)?.name || c.id || '';
+      if (s.path) return { text: s.path, path: s.path, label: name };
+      const where = [s.repository, s.baseUrl, s.server, s.database, s.mailbox, s.folder].filter(Boolean).join(' / ');
+      return { text: [name, where].filter(Boolean).join(': ') || t('use.sourceNone') };
+    }
+    if (input.sourceType === 'files') return { text: t('use.sourceInline', { n: input.filePaths?.length || 0 }), n: input.filePaths?.length || 0 };
+    if (input.sourceType === 'previous-run') return { text: t('use.sourcePrevious') };
+    if (input.sourceType === 'script') return { text: t('use.sourceScript') };
+    return { text: input.folderPath || t('use.sourceNone'), path: input.folderPath, folder: true };
+  }
+
+  async function countFiles(force = false) {
+    const input = ps().pipeline.input || {};
+    if ((input.sourceType || 'folder') !== 'folder' || !input.folderPath || ps().inlineFiles?.length) { use.count = null; return; }
+    const sig = JSON.stringify(input), mine = use;
+    if (!force && mine.count?.sig === sig) return;
+    try {
+      const res = await api('/api/pipelines/count-input', { method: 'POST', body: JSON.stringify(input) });
+      if (mine === use) mine.count = { sig, exists: res.exists, n: res.count };
+    } catch { if (mine === use) mine.count = null; }
+  }
+
+  /* ---------- The results ---------- */
+  /** The results to show: this pipeline's own, judged by the AI. */
+  function currentRun() {
+    const run = ps().runResult;
+    return run && !K().isForeignRun() && String(run.mode).toLowerCase() === 'live' ? run : null;
+  }
+  const running = () => !!use.phase || !!ps().abortController;
+  const isTrial = run => !!run?.runId && run.runId === use.trialRun;
+
+  /* A chained profile has the last word. */
+  function verdictOf(r) {
+    const last = (r.chainedResults || []).filter(c => c.execution && !c.execution.errorKind).pop();
+    return last?.execution || r.execution;
+  }
+  const failed = r => r.status === 'error' || !!r.execution?.errorKind || (!r.execution && !r.skippedAi && r.status !== 'unmatched');
+
+  function groupOf(r) {
+    if (failed(r)) return { id: 'error', label: t('use.failedGroup'), color: 'danger' };
+    if (r.skippedAi) return { id: 'b:' + r.branchId, label: r.branchLabel || r.branchId, color: r.branchColor };
+    const ex = verdictOf(r);
+    if (!ex) return { id: 'none', label: t('use.unmatchedGroup'), color: 'warn' };
+    const key = ex.profileKey || r.profileKey || ps().pipeline.profileKey;
+    const route = r.review?.route || ex.route;
+    return { id: `${key}|${route}`, route, label: r.review?.routeLabel || ex.routeLabel || route, color: r.review ? '' : ex.routeColor };
+  }
+
+  function resultGroups(run) {
+    const groups = definedGroups().map(g => ({ ...g, n: 0 }));
+    for (const r of run.records) {
+      const g = groupOf(r);
+      let at = groups.find(x => x.id === g.id);
+      if (!at) groups.push(at = { ...g, n: 0 });
+      at.n++;
+    }
+    return groups;
+  }
+
+  function records(run, groups) {
+    const rank = new Map(groups.map((g, i) => [g.id, i]));
+    return run.records.map(r => ({ r, g: groups.find(x => x.id === groupOf(r).id) }))
+      .filter(x => !use.filter || x.g.id === use.filter)
+      .sort((a, b) => rank.get(a.g.id) - rank.get(b.g.id) || (a.r.index ?? 0) - (b.r.index ?? 0));
+  }
+
+  /* The wording of a reason has to come from the profile as it was when the record was judged. */
+  const judged = new Map();
+  function judgedProfile(ex, key) {
+    if (!ex?.profileHash) return K().getProfileByKey(key);
+    const id = `${key}|${ex.profileHash}`;
+    if (!judged.has(id)) {
+      judged.set(id, null);
+      api(`/api/versions/profile/${encodeKeyPath(key)}?hash=${encodeURIComponent(ex.profileHash)}`)
+        .then(res => { judged.set(id, res.definition || null); schedule(); })
+        .catch(() => { /* that version is gone: the current wording is the best there is */ });
+    }
+    return judged.get(id) || K().getProfileByKey(key);
+  }
+
+  const same = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
+  function compare(actual, operator, target) {
+    if (actual == null || Number.isNaN(actual)) return false;
+    switch ((operator || 'gte').toLowerCase()) {
+      case 'gt': return actual > target;
+      case 'lte': return actual <= target;
+      case 'lt': return actual < target;
+      case 'eq': return Math.abs(actual - target) < 1e-9;
+      case 'neq': return Math.abs(actual - target) >= 1e-9;
+      default: return actual >= target;
+    }
+  }
+
+  function leafMatches(c, ex) {
+    if (c.input) {
+      const v = ex.inputValues?.[c.input];
+      if (v == null) return false;
+      if (c.stringValue != null) return same(typeof v === 'object' ? JSON.stringify(v) : v, c.stringValue) !== same(c.operator, 'neq');
+      return compare(Array.isArray(v) ? v.length : Number(v), c.operator, c.value ?? 0);
+    }
+    const a = ex.answers?.find(x => same(x.name, c.question));
+    if (!a || a.kind === 'refused') return false;
+    if (c.stringValue && !conditionMetric(c)) return same(a.value ?? a.level, c.stringValue) !== same(c.operator, 'neq');
+    return compare(answerMetric(a, conditionMetric(c)), c.operator, conditionTarget(c, ex.threshold, ex.warnThreshold));
+  }
+
+  /** The single conditions that made this condition true, or null when it is not true. */
+  function matched(c, ex, depth = 0) {
+    if (!c || c.isDefault || depth > 16) return null;
+    const out = [];
+    if (c.question || c.input) {
+      if (!leafMatches(c, ex)) return null;
+      out.push(c);
+    }
+    for (const child of c.all || []) {
+      const m = matched(child, ex, depth + 1);
+      if (!m) return null;
+      out.push(...m);
+    }
+    if (c.any?.length) {
+      const hits = c.any.map(child => matched(child, ex, depth + 1)).filter(Boolean);
+      if (!hits.length) return null;
+      hits.forEach(m => out.push(...m));
+    }
+    return out;
+  }
+
+  function schemaAt(schema, path) {
+    return String(path).split('.').reduce((s, k) => s?.properties?.[k], schema);
+  }
+  const plainValue = v => v === true || v === 'true' ? t('use.yes') : v === false || v === 'false' ? t('use.no')
+    : Array.isArray(v) ? v.map(x => typeof x === 'object' ? JSON.stringify(x) : x).join(', ')
+    : typeof v === 'number' ? v.toLocaleString() : v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
+
+  function answerText(q, a) {
+    if (a.kind === 'boolean') return (a.probability >= 0.5 ? q?.whenTrue : q?.whenFalse) || `${q?.instructions || a.name}: ${t(a.probability >= 0.5 ? 'use.yes' : 'use.no')}`;
+    if (a.kind === 'choice') return q?.options?.find(o => o.value === a.value)?.description || a.value || '-';
+    if (a.kind === 'score') {
+      const level = q?.levels?.find(l => l.label === a.level);
+      return level?.description ? `${a.level}: ${level.description}` : a.level || '-';
+    }
+    return a.reason || a.kind;
+  }
+
+  /** Why a record got its result: [{ by: 'calc' | 'ai' | '', text }], the most telling one first. */
+  function reasons(r) {
+    const ex = verdictOf(r);
+    if (failed(r)) return [{ by: '', text: r.note || r.execution?.errorMessage || r.status }];
+    if (r.review) return [{ by: '', text: t('use.personChose', { ai: ex?.routeLabel || ex?.route || '' }) }];
+    if (!ex) return [{ by: '', text: r.skippedAi ? t('use.noAi') : r.note || '' }];
+    const profile = judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey);
+    const route = profile?.routes?.find(x => x.id === ex.route);
+    const hits = matched(route?.condition, ex) || [];
+    const out = hits.map(c => {
+      if (c.input) {
+        const v = ex.inputValues?.[c.input];
+        return { rank: 0, by: 'calc', text: `${schemaAt(profile.inputSchema, c.input)?.description || c.input}: ${plainValue(v)}` };
+      }
+      if (conditionMetric(c)) return { rank: 3, by: 'ai', text: t('use.unsure') };
+      const q = profile.questions?.find(x => same(x.name, c.question));
+      const a = ex.answers.find(x => same(x.name, c.question));
+      if (a.kind !== 'boolean') return { rank: 1, by: 'ai', text: answerText(q, a) };
+      if (['lt', 'lte'].includes(String(c.operator).toLowerCase())) return { rank: 2, by: 'ai', text: q?.whenFalse || answerText(q, a) };
+      const text = q?.whenTrue || answerText(q, a);
+      return { rank: 2, by: 'ai', text: a.probability < (ex.threshold ?? 0.5) ? t('use.maybe', { text }) : text };
+    }).sort((a, b) => a.rank - b.rank);
+    const unique = out.filter((x, i) => out.findIndex(y => y.text === x.text) === i);
+    if (unique.length) return unique;
+    return [{ by: '', text: ex.routeDescription || route?.description || t('use.otherwise') }];
+  }
+
+  /* How a person tells the records apart: the pinned columns, else the file and the start of its text. */
+  function cells(r) {
+    const pinned = (ps().pipeline.tableConfig?.pinnedColumns || []).map(id => {
+      if (id.startsWith('in:')) return plainValue(r.fields?.[id.slice(3)]);
+      const a = verdictOf(r)?.answers?.find(x => x.name === id.slice(2));
+      return a ? String(a.value ?? a.level ?? formatPercent(a.probability)) : '';
+    }).filter(Boolean);
+    if (pinned.length) return pinned;
+    return [baseName(r.source) || r.recordId, excerpt(r)].filter(Boolean);
+  }
+
+  function excerpt(r) {
+    let text = String(r.contextText || r.contextPreview || '');
+    if (r.contextKind === 'json') {
+      try {
+        const texts = Object.values(JSON.parse(text)).filter(v => typeof v === 'string');
+        text = texts.sort((a, b) => b.length - a.length)[0] || text;
+      } catch { /* cut off: show it as it is */ }
+    }
+    return text.replace(/\s*\n\s*/g, ' / ').slice(0, 90);
+  }
+
+  /* ---------- What was judged against what is defined now ---------- */
+  function signature() {
+    const { tableConfig, schedule: _, name, description, ...pipe } = ps().pipeline;
+    return { pipe: JSON.stringify(pipe), profiles: JSON.stringify(profileKeys().map(k => K().getProfileByKey(k))) };
+  }
+  function changedSince(run) {
+    if (!run?.runId || profileKeys().some(k => !K().getProfileByKey(k))) return ''; // Still loading.
+    const now = signature();
+    // An earlier run was opened: changes count from here.
+    if (use.sig?.runId !== run.runId) use.sig = { runId: run.runId, ...now };
+    return now.pipe !== use.sig.pipe ? 'pipeline' : now.profiles !== use.sig.profiles ? 'profile' : '';
+  }
+
+  /* ---------- Drawing ---------- */
+  const btn = (act, label, cls = 'btn btn-default', attrs = '') => `<button type="button" class="${cls}" data-use="${act}" ${attrs}>${esc(label)}</button>`;
+  const tag = (label, color) => `<span class="home-tag is-${COLORS.includes(color) ? color : 'info'}">${esc(label)}</span>`;
+  const by = x => x.by ? `<span class="use-by">${esc(t(x.by === 'calc' ? 'use.byCalc' : 'use.byAi'))}</span>` : '';
+  const shortTime = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+
+  function sourceHtml(src) {
+    if (use.editing !== null) {
+      return `<div class="use-source is-editing"><label class="use-label" for="useFolder">${esc(t('use.source'))}</label>
+        <div class="use-row"><input id="useFolder" class="input mono" value="${esc(use.editing)}">
+        ${isDesktop ? btn('pick-folder', t('use.pickFolder')) : ''}
+        ${btn('folder-save', t('use.save'), 'btn btn-primary')}${btn('folder-cancel', t('use.cancel'), 'home-link')}</div></div>`;
+    }
+    const n = use.count;
+    const count = src.folder && src.path ? (!n ? t('use.counting') : n.exists ? t('use.count', { n: n.n }) : '') : '';
+    return `<div class="use-source"><div class="use-label">${esc(t('use.source'))}</div>
+      <div class="use-row"><b class="use-path" title="${esc(src.text)}">${esc(src.text)}</b>${count ? `<span class="muted">${esc(count)}</span>` : ''}
+      ${src.path && n?.exists !== false ? btn('open-source', t(src.folder ? 'use.openFolder' : 'use.openFile'), 'home-link') : ''}
+      ${btn('change-source', t('use.changeSource'), 'home-link')}</div></div>`;
+  }
+
+  function startHtml(run) {
+    const src = source();
+    const n = src.n ?? (src.folder && use.count?.exists ? use.count.n : null);
+    const nothing = src.folder && !!src.path && !!use.count && (!use.count.exists || !use.count.n);
+    const usesAi = profileKeys().length > 0 || steps().some(s => !s.writes) || !!ps().pipeline.preprocess?.llm?.enabled;
+    const loose = looseSteps();
+    const trial = isTrial(run);
+    const all = n ? t('use.runFiles', { n }) : t('use.run');
+    let actions;
+    if (running()) {
+      const total = use.phase === 'judge' ? use.total : 0;
+      const done = total ? Math.min(ps().runResult?.records?.length || 0, total) : 0;
+      const text = !total ? t('use.reading') : done < total ? t('use.judging', { done, n: total }) : t('use.finishing');
+      const stopping = (use.abort || ps().abortController)?.signal.aborted;
+      actions = `<div class="use-progress" role="status"><span>${esc(stopping ? t('use.stopping') : text)}</span>
+        <progress ${total ? `value="${done}" max="${total}"` : ''} aria-label="${esc(text)}"></progress>
+        ${btn('stop', t('use.stop'), 'btn btn-default', stopping ? 'disabled' : '')}</div>`;
+    } else {
+      const off = nothing ? 'disabled' : '';
+      const first = !run || trial;
+      const canTry = !run && (n == null || n > TRIAL);
+      // Never checked before: start small.
+      const fresh = canTry && !ps().ownRuns.some(r => String(r.mode).toLowerCase() === 'live');
+      const tryBtn = canTry ? btn('try', t('use.tryFew', { n: TRIAL }), `btn ${fresh ? 'btn-primary' : 'btn-default'}`, off) : '';
+      const runBtn = changedSince(run) ? '' : btn('run', first ? all : t('use.runAgain'), `btn ${first && !fresh ? 'btn-primary' : 'btn-default'}`, off);
+      actions = (trial && !changedSince(run) ? `<div class="use-note"><b>${esc(t('use.trialDone'))}</b><p>${esc(t('use.trialDoneBody'))}</p></div>` : '')
+        + `<div class="home-actions">${fresh ? tryBtn + runBtn : runBtn + tryBtn}</div>`;
+      const notes = [];
+      if (first) {
+        notes.push(t(usesAi ? 'use.quota' : 'use.quotaNone'));
+        if (steps().some(s => s.asks)) notes.push(t('use.asksFirst'));
+      }
+      if (loose.length) notes.push(t('use.runsItself', { steps: loose.map(s => s.name).join(', ') }));
+      if (ps().pipeline.schedule?.enabled) notes.push(t('use.scheduled', { n: ps().pipeline.schedule.intervalMinutes }));
+      actions += notes.length ? `<p class="use-hint">${notes.map(esc).join(getLang() === 'ja' ? '' : ' ')}</p>` : '';
+    }
+    const missing = !nothing ? '' : `<p class="use-warn">${esc(!use.count.exists ? t('use.noFolder')
+      : ps().pipeline.input.searchPattern && ps().pipeline.input.searchPattern !== '*' ? t('use.noFilesPattern', { pattern: ps().pipeline.input.searchPattern }) : t('use.noFiles'))}</p>`;
+    const last = !run && !running() ? ps().ownRuns.find(r => String(r.mode).toLowerCase() === 'live') : null;
+    return `<section class="use-card">${sourceHtml(src)}${missing}${actions}
+      ${last ? `<p class="use-hint">${esc(t('use.last', { at: shortTime(last.timestamp), n: last.totalRecords }))} ${btn('last', t('use.lastOpen'), 'home-link', `data-run="${esc(last.runId)}"`)}</p>` : ''}</section>`;
+  }
+
+  function problemHtml() {
+    if (running()) return '';
+    const issues = use.issues || [];
+    if (issues.length) {
+      return `<section class="home-card is-error" role="alert"><h2>${esc(t('use.issues'))}</h2><ul>${issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+        <div class="home-actions">${btn('fix', t('use.fix'))}</div></section>`;
+    }
+    if (use.error) {
+      return `<section class="home-card is-error" role="alert"><h2>${esc(t('use.failed'))}</h2><p>${esc(use.error)}</p>
+        <div class="home-actions">${btn('fix', t('use.fix'))}</div></section>`;
+    }
+    return use.stopped ? `<p class="use-warn">${esc(t('use.stopped', use.stopped))}</p>` : '';
+  }
+
+  function changedHtml(run) {
+    const change = changedSince(run);
+    if (!change || running()) return '';
+    const wrong = [...use.verdicts].filter(([id, v]) => v.to && run.records.some(r => r.recordId === id));
+    const now = wrong.filter(([id, v]) => groupOf(run.records.find(r => r.recordId === id)).id === v.to).length;
+    const text = use.partial ? t('use.checkedFixed', { ok: now, n: wrong.length }) : t('use.changed');
+    return `<section class="home-card" role="status"><p>${esc(text)}</p>${K().pendingSteps().length ? `<p>${esc(t('use.nextStale'))}</p>` : ''}<div class="home-actions">
+      ${change === 'profile' && wrong.length && !use.partial ? btn('recheck', t('use.checkFixed', { n: wrong.length }), 'btn btn-primary') : ''}
+      ${btn('run', t('use.runAgain'), change === 'profile' && wrong.length && !use.partial ? 'btn btn-default' : 'btn btn-primary')}</div></section>`;
+  }
+
+  function verdictHtml(r, g, groups) {
+    if (failed(r) || !verdictOf(r) || r.review) return '';
+    const id = esc(r.recordId), v = use.verdicts.get(r.recordId);
+    if (use.picking === r.recordId) {
+      const others = groups.filter(x => x.route && x.id !== g.id && x.id.split('|')[0] === g.id.split('|')[0]);
+      return `<div class="use-verdict"><b>${esc(t('use.pick'))}</b>
+        <input id="useWhy" class="input" value="${esc(use.why)}" placeholder="${esc(t('use.reason'))}" aria-label="${esc(t('use.reason'))}">
+        <div class="home-actions">${others.map(x => btn('to', x.label, 'btn btn-default', `data-id="${id}" data-to="${esc(x.id)}"`)).join('')}${btn('pick-cancel', t('use.cancel'), 'home-link')}</div></div>`;
+    }
+    if (v) return `<div class="use-verdict"><span class="${v.ok ? 'home-ok' : ''}">${esc(verdictText(r, v))}</span>${btn('undo', t('use.undo'), 'home-link', `data-id="${id}"`)}</div>`;
+    return `<div class="use-verdict"><span>${esc(t('use.isIt'))}</span>${btn('right', t('use.right'), 'btn btn-default btn-sm', `data-id="${id}"`)}${btn('wrong', t('use.wrong'), 'btn btn-default btn-sm', `data-id="${id}"`)}</div>`;
+  }
+
+  function verdictText(r, v) {
+    if (v.ok) return t('use.rightDone');
+    if (groupOf(r).id === v.to) return t('use.fixedDone');
+    return t(use.partial ? 'use.stillWrong' : 'use.wrongDone', { to: v.label });
+  }
+
+  /* What was read: described values as a list, long texts below them. */
+  function inputHtml(r, profile) {
+    const text = String(r.contextText || r.contextPreview || '');
+    let data = null;
+    if (r.contextKind === 'json') { try { data = JSON.parse(text); } catch { /* shown as text */ } }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return `<pre>${esc(text.slice(0, 6000))}</pre>`;
+    const list = [], long = [];
+    const walk = (obj, path) => Object.entries(obj).forEach(([k, v]) => {
+      const at = path ? `${path}.${k}` : k;
+      if (v == null || v === '' || (Array.isArray(v) && !v.length)) return;
+      if (typeof v === 'object' && !Array.isArray(v)) return void walk(v, at);
+      const label = schemaAt(profile?.inputSchema, at)?.description || k;
+      const shown = plainValue(v);
+      if (shown.length > 120 || shown.includes('\n')) long.push([label, shown]); else list.push([label, shown]);
+    });
+    walk(data, '');
+    return (list.length ? `<dl>${list.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : '')
+      + long.map(([k, v]) => `<h4>${esc(k)}</h4><pre>${esc(v.slice(0, 6000))}</pre>`).join('');
+  }
+
+  function filePath(r) {
+    const abs = s => /^([A-Za-z]:[\\/]|\\\\|\/)/.test(s || '');
+    if (abs(r.fields?.path)) return r.fields.path;
+    if (abs(r.source)) return r.source;
+    const input = ps().pipeline.input || {};
+    return (input.sourceType || 'folder') === 'folder' && abs(input.folderPath) && r.source && !ps().inlineFiles?.length
+      ? input.folderPath.replace(/[\\/]+$/, '') + '\\' + r.source.replace(/\//g, '\\') : '';
+  }
+
+  function detailHtml(r, g, groups) {
+    const ex = verdictOf(r);
+    const profile = ex ? judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey) : null;
+    const answers = ex?.errorKind ? [] : ex?.answers || [];
+    const path = filePath(r);
+    return `<div class="use-detail">
+      <h3>${esc(t('use.why'))}</h3><ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${esc(x.text)}</span></li>`).join('')}</ul>
+      ${verdictHtml(r, g, groups)}
+      ${answers.length ? `<details><summary>${esc(t('use.answers'))}</summary><ul class="use-reasons">${answers.map(a => {
+        const q = profile?.questions?.find(x => same(x.name, a.name));
+        const sure = answerMetric(a, 'confidence');
+        return `<li><span>${esc(answerText(q, a))}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span></li>`;
+      }).join('')}</ul></details>` : ''}
+      <details><summary>${esc(t('use.input'))}</summary>${inputHtml(r, profile)}</details>
+      ${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}</div>`;
+  }
+
+  function rowHtml({ r, g }, groups) {
+    const open = use.open === r.recordId, why = reasons(r), v = use.verdicts.get(r.recordId);
+    const [title, ...rest] = cells(r);
+    const reason = why.length > 1 ? t('use.andMore', { text: why[0].text, n: why.length - 1 }) : why[0]?.text || '';
+    return `<li class="use-item${open ? ' is-open' : ''}"><button type="button" class="use-line" data-use="open" data-id="${esc(r.recordId)}" aria-expanded="${open}">
+      ${tag(g.label, g.color)}<span class="use-who"><b>${esc(title)}</b>${rest.map(x => `<span>${esc(x)}</span>`).join('')}</span>
+      <span class="use-why">${esc(reason)}</span>${v ? `<span class="use-mark ${v.ok ? 'home-ok' : ''}">${esc(verdictText(r, v))}</span>` : ''}</button>
+      ${open ? detailHtml(r, g, groups) : ''}</li>`;
+  }
+
+  function resultsHtml(run) {
+    if (!run?.records?.length || running()) return '';
+    const groups = resultGroups(run);
+    if (use.filter && !groups.some(g => g.id === use.filter && g.n)) use.filter = '';
+    const list = records(run, groups);
+    const tile = (id, label, n, color) => `<button type="button" class="use-tile${color ? ` is-${COLORS.includes(color) ? color : 'info'}` : ''}" data-use="filter" data-id="${esc(id)}" aria-pressed="${use.filter === id}" ${n || !id ? '' : 'disabled'}><b>${n}</b><span>${esc(label)}</span></button>`;
+    const at = run.timestamp || run.startedAt || ps().ownRuns.find(r => r.runId === run.runId)?.timestamp;
+    return `<section class="use-results"><div class="use-head"><h2>${esc(t('use.results'))}</h2>
+      <span class="muted">${esc(at ? t('use.resultsLead', { n: run.records.length, at: shortTime(at) }) : '')}</span>${btn('excel', t('use.excel'))}</div>
+      <div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>
+      <ul class="use-list">${list.slice(0, use.limit).map(x => rowHtml(x, groups)).join('') || `<li class="muted">${esc(t('use.none'))}</li>`}</ul>
+      ${list.length > use.limit ? btn('more', t('use.more', { n: list.length - use.limit })) : ''}</section>`;
+  }
+
+  function waitsForPerson(r) {
+    const ex = verdictOf(r);
+    if (!ex || ex.errorKind || r.review) return false;
+    const profile = K().getProfileByKey(ex.profileKey || r.profileKey || ps().pipeline.profileKey);
+    if (profile?.routes?.some(x => x.agentAction)) return ex.agentAction === 'ask_human';
+    let warn = false;
+    forEachLeafCondition(profile?.routes?.find(x => x.id === ex.route)?.condition, c => { if (c.useProfileWarnThreshold) warn = true; });
+    return warn;
+  }
+
+  function afterHtml(run) {
+    if (!run || running() || isTrial(run) || use.stopped) return '';
+    let out = '';
+    const pending = K().pendingSteps();
+    const name = id => steps().find(s => s.id === id)?.name || id;
+    if (pending.length && !changedSince(run)) {
+      out += `<section class="home-card"><h2>${esc(t('use.next'))}</h2>
+        <ul>${pending.map(e => `<li>${esc(name(e.pr.actionId))}</li>`).join('')}</ul>
+        <div class="home-actions">${btn('approve', t('use.nextOpen'), 'btn btn-primary')}</div></section>`;
+    }
+    const done = (run.postActionResults || []).filter(p => ['ok', 'error', 'failed'].includes(p.status));
+    if (done.length) {
+      out += `<section><h2>${esc(t('use.done'))}</h2><ul class="use-done">${done.map(p => `<li><span class="${p.status === 'ok' ? 'home-ok' : 'use-bad'}">${esc(t(p.status === 'ok' ? 'use.stepOk' : 'use.stepError'))}</span>
+        <div><b>${esc(name(p.actionId))}</b>${p.errorMessage ? `<p>${esc(p.errorMessage)}</p>` : ''}${K().outputPathsHtml([p.outputText, p.outputPreview, ...(p.logs || []).map(l => l.message)].filter(Boolean).join('\n'))}</div></li>`).join('')}</ul></section>`;
+    }
+    const waiting = run.records.filter(waitsForPerson).length;
+    if (waiting) out += `<p class="use-hint">${esc(t('use.reviews', { n: waiting }))} ${btn('reviews', t('use.reviewsOpen'), 'home-link')}</p>`;
+    return out;
+  }
+
+  function meaningsHtml(run) {
+    const groups = definedGroups(), after = steps();
+    if (!groups.length && !after.length) return '';
+    const body = (groups.length ? `<h2>${esc(t('use.meanings'))}</h2><ul class="use-meanings">${groups.map(g => `<li>${tag(g.label, g.color)}<span>${esc(g.desc)}</span></li>`).join('')}</ul>` : '')
+      + (after.length ? `<h2>${esc(t('use.after'))}</h2><ul class="use-after">${after.map(s => `<li>${s.route ? tag(s.route.label || s.route.id, s.route.color) : ''}<span>${esc(s.name)}</span><small>${esc(t(s.asks ? 'use.afterAsk' : 'use.afterAuto'))}</small></li>`).join('')}</ul>` : '');
+    return run ? `<details class="use-about"><summary>${esc(t('use.meanings'))}</summary>${body}</details>` : `<section>${body}</section>`;
+  }
+
+  function draw() {
+    const run = currentRun();
+    return (ps().pipeline.description ? `<p class="use-lead">${esc(ps().pipeline.description)}</p>` : '')
+      + (K().isDirty() ? `<div class="use-dirty"><span>${esc(t('use.dirty'))}</span>${btn('save', t('use.save'), 'btn btn-default btn-sm')}${btn('discard', t('use.discard'), 'home-link')}</div>` : '')
+      + startHtml(run) + problemHtml() + changedHtml(run) + afterHtml(run) + resultsHtml(run) + meaningsHtml(run)
+      + `<section><h2>${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section>`;
+  }
+
+  function render() {
+    const on = isUse(), root = document.getElementById('pipelineWorkspace');
+    root.classList.toggle('is-use', on);
+    document.documentElement.classList.toggle('is-using', on);
+    box.classList.toggle('hidden', !on);
+    document.getElementById('pipeSides').classList.toggle('hidden', !saved());
+    document.querySelectorAll('[data-pipe-side]').forEach(b => {
+      const active = (b.dataset.pipeSide === 'use') === on;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', String(active));
+    });
+    const title = document.getElementById('pipelineTitle');
+    if (on) { title.removeAttribute('role'); title.removeAttribute('tabindex'); }
+    else { title.setAttribute('role', 'button'); title.tabIndex = 0; }
+    if (!on) { html = ''; return; }
+    if (use.key !== ps().currentKey) {
+      use.abort?.abort();
+      use = blank(ps().currentKey);
+      countFiles().then(schedule);
+    }
+    const next = draw();
+    if (next === html) return;
+    html = next;
+    // Keep the place: the field being typed in, or the button just pressed.
+    const active = box.contains(document.activeElement) ? document.activeElement : null;
+    const back = active?.id ? '#' + active.id
+      : active?.dataset.use ? `[data-use="${active.dataset.use}"]` + (active.dataset.id != null ? `[data-id="${CSS.escape(active.dataset.id)}"]` : '') : '';
+    const caret = active?.selectionStart;
+    const opened = [...box.querySelectorAll('details[open] > summary')].map(s => s.textContent);
+    box.innerHTML = next;
+    box.querySelectorAll('details > summary').forEach(s => { if (opened.includes(s.textContent)) s.parentElement.open = true; });
+    const el = back && box.querySelector(back);
+    if (el) { el.focus({ preventScroll: true }); if (caret != null) el.setSelectionRange?.(caret, caret); }
+    window.renderChatContext?.();
+  }
+
+  let timer = 0;
+  function schedule() {
+    if (timer) return;
+    timer = setTimeout(() => { timer = 0; render(); }, 0);
+  }
+
+  /* ---------- Checking ---------- */
+  function confirmMany(n) {
+    return new Promise(resolve => openConfirmModal(t('use.confirmMany', { n }), t('use.confirmManyBody', { n }), () => resolve(true),
+      { okLabel: t('use.confirmManyOk', { n }), okVariant: 'primary', onCancel: () => resolve(false) }));
+  }
+
+  /* The first files of a folder are often alike: take the first, the middle and the last. */
+  function spread(all) {
+    if (all.length <= TRIAL) return all;
+    return Array.from({ length: TRIAL }, (_, i) => all[Math.round(i * (all.length - 1) / (TRIAL - 1))]);
+  }
+
+  async function run(trial) {
+    if (running()) return;
+    const mine = use, ac = new AbortController();
+    use.issues = K().issues().filter(i => i.level === 'error' && !(trial && i.node?.kind === 'action')).map(i => i.text);
+    Object.assign(use, { error: '', stopped: null });
+    if (use.issues.length) return render();
+    Object.assign(use, { phase: 'read', abort: ac, total: 0, picking: '' });
+    setMode('live', true);
+    render();
+    try {
+      await K().loadProfiles();
+      // Reading everything lets the trial pick records from all over the input. With an LLM in the reading step that would cost quota.
+      const few = trial && ps().pipeline.preprocess?.llm?.enabled;
+      const pipeline = few ? { ...ps().pipeline, input: { ...ps().pipeline.input, maxRecords: TRIAL } } : ps().pipeline;
+      const sig = signature();
+      const pre = await api('/api/pipelines/preprocess', {
+        method: 'POST', signal: ac.signal,
+        body: JSON.stringify({ pipeline, pipelineKey: ps().currentKey, mode: 'live', inlineFiles: ps().inlineFiles?.length ? ps().inlineFiles : null })
+      });
+      if (!pre.success) throw new Error(pre.errorMessage || pre.logs?.filter(l => l.level === 'error').map(l => l.message).join(' ') || t('use.failed'));
+      if (!pre.records?.length) throw new Error(t('use.noRecords'));
+      const list = trial ? spread(pre.records) : pre.records;
+      const toAi = list.filter(r => !r.branchSkippedAi).length;
+      // The button already named the number of files. Ask only when far more came out of them.
+      if (!trial && profileKeys().length && toAi > Math.max(ASK_ABOVE, use.count?.n || 0) && !(await confirmMany(toAi))) return;
+      if (ac.signal.aborted || mine !== use) return;
+      Object.assign(use, { phase: 'judge', total: list.length, open: '', filter: '', limit: PAGE, partial: false });
+      use.verdicts.clear();
+      ps().runResult = null;
+      render();
+      const res = await window.runFullPipeline({ records: list, trial, abort: ac, onError: e => { mine.error = e.message; } });
+      if (mine !== use) return;
+      const shown = ps().runResult;
+      if (res?.runId) {
+        use.sig = { runId: res.runId, ...sig };
+        use.trialRun = trial ? res.runId : '';
+        const bad = res.records.filter(failed);
+        if (bad.length && bad.length === res.records.length && !use.error) use.error = bad[0].note || bad[0].execution?.errorMessage || bad[0].status;
+      } else if (ac.signal.aborted && shown) use.stopped = { done: shown.records.length, n: list.length };
+    } catch (e) {
+      if (!ac.signal.aborted) mine.error = e.message;
+    } finally {
+      Object.assign(mine, { phase: '', abort: null });
+      render();
+      window.homeReviewsChanged?.();
+    }
+  }
+
+  async function recheck() {
+    const mine = use;
+    ps().selectedRecordIds = new Set([...use.verdicts].filter(([, v]) => v.to).map(([id]) => id));
+    use.phase = 'recheck';
+    setMode('live', true);
+    render();
+    try {
+      // On failure it has shown the reason, and the old results still stand.
+      if (await window.rerunSelectedPipelineRecords()) mine.partial = true;
+    } finally {
+      ps().selectedRecordIds.clear();
+      mine.phase = '';
+      render();
+    }
+  }
+
+  /* ---------- Talking to the AI ---------- */
+  async function tell(text) {
+    if (chat.running) { showToast(t('chat.busy'), true); return false; }
+    toggleChat(true);
+    if (!chat.backends.length) await loadChatBackends(); // Not loaded until the chat is opened for the first time.
+    if (!currentBackend()) { showToast(t('home.noAi'), true); return false; }
+    sendChatMessage(text);
+    return true;
+  }
+
+  async function correct(id, to) {
+    const run = currentRun(), r = run?.records.find(x => x.recordId === id);
+    const label = resultGroups(run).find(g => g.id === to)?.label || to;
+    const why = use.why.trim();
+    if (!(await tell(t('use.wrongText', { source: cells(r)[0], from: groupOf(r).label, to: label, why: why ? t('home.wrongWhy', { why }) : '' })))) return;
+    use.verdicts.set(id, { to, label });
+    Object.assign(use, { picking: '', why: '' });
+    render();
+  }
+
+  /** What the AI is told about this screen, in [Screen]. */
+  function context() {
+    if (!isUse()) return '';
+    const out = [`Reads from: ${source().text}` + (use.count ? ` (${use.count.exists ? use.count.n + ' files' : 'folder not found'})` : '')];
+    out.push('Profiles that judge: ' + (profileKeys().join(', ') || 'none (no AI)'));
+    if (use.issues?.length) out.push('Cannot run: ' + use.issues.join(' / '));
+    if (use.error) out.push('Shown error: ' + use.error);
+    const run = currentRun();
+    if (!run?.records?.length) { out.push('No results on screen yet.'); return out.join('\n'); }
+    out.push(`Results on screen${isTrial(run) ? ' (a trial of a few records)' : ''}: ` + resultGroups(run).filter(g => g.n).map(g => `${g.label} ${g.n}`).join(', '));
+    const change = changedSince(run);
+    if (change) out.push('The definition was changed after these results.');
+    const describe = r => JSON.stringify({
+      source: r.source, contextKind: r.contextKind, input: String(r.contextText || '').slice(0, 1500), profileKey: verdictOf(r)?.profileKey || r.profileKey || undefined,
+      result: groupOf(r).route || groupOf(r).label, reasons: reasons(r).map(x => x.text), answers: (verdictOf(r)?.answers || []).map(summarizeAnswer)
+    });
+    const opened = run.records.find(r => r.recordId === use.open);
+    if (opened) out.push('Opened result: ' + describe(opened));
+    const wrong = run.records.filter(r => use.verdicts.get(r.recordId)?.to).slice(-3);
+    for (const r of wrong) out.push(`The user says this one is wrong and should be route "${use.verdicts.get(r.recordId).to.split('|')[1]}": ` + (r === opened ? r.source : describe(r)));
+    return out.join('\n');
+  }
+
+  /* ---------- Accepting a change the AI proposes: one plain list, then saved ---------- */
+  /* One condition as a sentence, taken from the descriptions the profile gives. */
+  function conditionText(c, profile) {
+    if (c.input) {
+      const label = schemaAt(profile?.inputSchema, c.input)?.description || c.input;
+      return c.stringValue != null && !same(c.operator, 'neq') ? `${label}: ${plainValue(c.stringValue)}` : `${label} ${formatOperatorSymbol(c.operator || 'gte')} ${c.stringValue ?? c.value ?? 0}`;
+    }
+    const q = profile?.questions?.find(x => same(x.name, c.question));
+    if (conditionMetric(c)) return t('use.unsure');
+    if (q?.kind === 'boolean' && !['lt', 'lte'].includes(String(c.operator).toLowerCase()) && (c.useProfileThreshold || c.useProfileWarnThreshold))
+      return c.useProfileThreshold ? q.whenTrue || q.instructions : t('use.maybe', { text: q.whenTrue || q.instructions });
+    if (c.stringValue && same(c.operator || 'eq', 'eq')) return answerText(q, { kind: q?.kind || '', value: c.stringValue, level: c.stringValue, reason: c.stringValue });
+    return describeCondition(c, profile?.threshold ?? 0.75, (profile?.threshold ?? 0.75) - (profile?.warnBand ?? 0));
+  }
+
+  function changeRows(kind, before, after) {
+    const rows = new Map();
+    let tests = 0;
+    const empty = v => v == null || v === '' || v === false || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Object.keys(v).length);
+    for (const c of chatChanges(before, after)) {
+      if (c.path[0] === 'testSuite') { tests++; continue; }
+      if ((c.a === undefined && empty(c.b)) || (c.b === undefined && empty(c.a))) continue; // Defaults the editor fills in.
+      const at = c.path.indexOf('condition');
+      const owner = c.path.slice(0, at < 0 ? 3 : at).reduce((v, k) => v?.[k], before);
+      let title = kind === 'profile' ? c.title.split(' › ').slice(1).join(' › ') : c.title;
+      if (c.path[1] === 'routes' && owner?.label) title = [owner.label, ...title.split(' › ').slice(2)].join(' › ');
+      if (c.path.length > 2 && c.path.at(-1) === 'description') title = title.split(' › ').slice(0, -1).concat(t('use.reviewDesc')).join(' › ');
+      if (at < 0) { rows.set(title, { ...c, title }); continue; }
+      const read = root => c.path.slice(0, at + 1).reduce((v, k) => v?.[k], root);
+      const texts = root => { const out = []; forEachLeafCondition(read(root), leaf => out.push(conditionText(leaf, root.profile))); return [...new Set(out)]; };
+      const [was, is] = [texts(before), texts(after)];
+      const gone = was.filter(x => !is.includes(x)), added = is.filter(x => !was.includes(x));
+      title = t('use.reviewCondition', { name: owner?.label || owner?.id || c.title.split(' › ')[1] || '' });
+      const whole = root => { const p = root.profile || {}, v = read(root); return v ? describeCondition(v, p.threshold ?? 0.75, (p.threshold ?? 0.75) - (p.warnBand ?? 0)) : undefined; };
+      rows.set(title, gone.length || added.length ? { title, gone, added } : { title, a: whole(before), b: whole(after) }); // Only AND / OR changed.
+    }
+    return { rows: [...rows.values()], tests };
+  }
+
+  function reviewHtml(p, kind, before, after) {
+    const { rows, tests } = changeRows(kind, before, after);
+    const value = v => typeof v === 'string' ? v : typeof v === 'boolean' ? plainValue(v) : v?.label || v?.description || JSON.stringify(v, null, 2);
+    const cell = (label, v, cls) => `<div class="${cls}"><small>${esc(label)}</small><p>${esc(value(v))}</p></div>`;
+    const old = kind === 'pipeline' ? looseSteps(before).map(s => s.id) : [];
+    const loose = kind === 'pipeline' ? looseSteps(after).filter(s => !old.includes(s.id)) : [];
+    return (p.text ? `<p>${esc(p.text)}</p>` : '')
+      + (loose.length ? `<p class="use-warn">${esc(t('use.reviewLoose', { steps: loose.map(s => s.name).join(', ') }))}</p>` : '')
+      + `<ul class="use-changes">${rows.map(c => {
+        const long = typeof c.a === 'string' && typeof c.b === 'string' && (c.a.includes('\n') || c.b.includes('\n'));
+        return `<li><b>${esc(c.title)}</b>${c.gone ? c.gone.map(x => cell(t('use.reviewRemoved'), x, 'is-old')).join('') + c.added.map(x => cell(t('use.reviewAdded'), x, 'is-new')).join('')
+          : long ? `<div class="json-diff">${buildLineDiff(c.a, c.b)}</div>`
+          : c.a === undefined ? cell(t('use.reviewAdded'), c.b, 'is-new') : c.b === undefined ? cell(t('use.reviewRemoved'), c.a, 'is-old')
+          : cell(t('use.reviewNow'), c.a, 'is-old') + cell(t('use.reviewNew'), c.b, 'is-new')}</li>`;
+      }).join('')}</ul>`
+      + (tests ? `<p class="muted">${esc(t('use.reviewTests', { n: tests }))}</p>` : '')
+      + `<details><summary>${esc(t('chat.fullDiff'))}</summary><div class="json-diff">${buildLineDiff(JSON.stringify(before, null, 2), JSON.stringify(after, null, 2))}</div></details>
+      <p class="muted">${esc(t('use.reviewFoot'))}</p>`;
+  }
+
+  async function reviewHere(p, kind) {
+    const pipeline = kind === 'pipeline';
+    const read = async () => {
+      if (pipeline) return window.chatPipelineBridge.getContext().pipeline;
+      const doc = await api(`/api/profiles/${encodeKeyPath(p.profileKey)}`);
+      return { profile: doc.profile, testSuite: doc.testSuite ?? null };
+    };
+    const before = await read();
+    const after = pipeline ? p.pipeline : { profile: p.profile, testSuite: p.testSuite ?? before.testSuite };
+    if (JSON.stringify(before) === JSON.stringify(after)) return showToast(t('chat.proposalNoChange'));
+    const key = ps().currentKey;
+    openConfirmModal(t('use.reviewTitle'), '', async () => {
+      if (!isUse() || ps().currentKey !== key || JSON.stringify(await read()) !== JSON.stringify(before)) return showToast(t('use.reviewStale'), true);
+      if (pipeline) {
+        window.chatPipelineBridge.applyProposal(key, cloneJson(after), false);
+        if (!(await window.saveCurrentPipeline())) return;
+        use.issues = [];
+      } else {
+        const res = await api(`/api/profiles/${encodeKeyPath(p.profileKey)}`, { method: 'PUT', body: JSON.stringify(after) });
+        state.tree = res.tree;
+        if (state.selectedKey === p.profileKey) await selectProfile(p.profileKey, { force: true, keepView: true });
+        K().forgetProfile(p.profileKey);
+        await K().loadProfiles();
+        showToast(t('use.reviewSaved'));
+      }
+      chat.appliedProposals.add(p.toolId);
+      use.error = '';
+      renderChatMessages();
+      await countFiles();
+      render();
+      window.renderChatContext?.();
+    }, { html: reviewHtml(p, kind, before, after), wide: true, okLabel: t('use.reviewSave'), okVariant: 'primary' });
+    // Focusing the button scrolls a long list to its end.
+    setTimeout(() => { document.querySelector('#confirmModal .modal-body').scrollTop = 0; }, 40);
+  }
+
+  /** True when the proposal is about the pipeline in use: it is then reviewed and saved here instead of in the editor. */
+  function takeProposal(p) {
+    if (!isMine(p)) return false;
+    reviewHere(p, proposalKindOf(p)).catch(e => showToast(e.message, true));
+    return true;
+  }
+
+  function isMine(p) {
+    if (!isUse()) return false;
+    const kind = proposalKindOf(p);
+    return kind === 'pipeline' ? p.pipelineKey === ps().currentKey
+      : kind === 'profile' && profileKeys().includes(p.profileKey) && !(state.dirty && state.selectedKey === p.profileKey);
+  }
+
+  /** The chat card of such a proposal: what changes, without keys and counts. */
+  function proposalCard(p) {
+    if (!isMine(p)) return '';
+    const done = chat.appliedProposals.has(p.toolId);
+    return `<div class="chat-proposal${done ? ' is-applied' : ''}"><div class="chat-proposal-body"><div class="chat-proposal-summary">${esc(p.text || p.pipelineKey || p.profileKey)}</div></div>
+      <div class="chat-proposal-actions">${done ? `<div class="chat-proposal-done">${esc(t('use.reviewSaved'))}</div>`
+        : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${jsAttr(esc(p.toolId))}')">${esc(t('use.reviewOpen'))}</button>`}</div></div>`;
+  }
+
+  /* ---------- Events ---------- */
+  async function openPath(path) {
+    try { await api('/api/local/open-path', { method: 'POST', body: JSON.stringify({ path }) }); }
+    catch (e) { showToast(e.message, true); }
+  }
+
+  async function saveFolder(path) {
+    path = path.trim().replace(/^"|"$/g, '');
+    use.editing = null;
+    if (path && path !== ps().pipeline.input.folderPath) {
+      const wasDirty = K().isDirty();
+      const next = window.chatPipelineBridge.getContext().pipeline;
+      next.input.folderPath = path;
+      window.chatPipelineBridge.applyProposal(ps().currentKey, next, false);
+      if (!wasDirty) await window.saveCurrentPipeline();
+      use.count = null;
+      await countFiles();
+    }
+    render();
+  }
+
+  box.addEventListener('click', async e => {
+    const b = e.target.closest('[data-use]');
+    if (!b || b.disabled) return;
+    const id = b.dataset.id;
+    switch (b.dataset.use) {
+      case 'run': return void run(false);
+      case 'try': return void run(true);
+      case 'stop': (use.abort || ps().abortController)?.abort(); return render();
+      case 'recheck': return void recheck();
+      case 'last': return void window.loadSavedPipelineRun(b.dataset.run, true);
+      case 'open-source': return void openPath(source().path);
+      case 'open-file': return void openPath(b.dataset.path);
+      case 'change-source':
+        if (!source().folder) return askChat(t('use.changeSourceText'));
+        use.editing = ps().pipeline.input.folderPath || '';
+        render();
+        return document.getElementById('useFolder').focus();
+      case 'pick-folder': {
+        const path = await desktopRequest('pickFolder', { initial: use.editing });
+        if (path) await saveFolder(path);
+        return;
+      }
+      case 'folder-save': return void saveFolder(use.editing);
+      case 'folder-cancel': use.editing = null; return render();
+      case 'fix': return void tell(t('use.fixText', { msg: use.issues?.length ? use.issues.join(' / ') : use.error }));
+      case 'save': await window.saveCurrentPipeline(); return render();
+      case 'discard': K().discard(); return render();
+      case 'filter': use.filter = id; use.limit = PAGE; return render();
+      case 'more': use.limit += PAGE; return render();
+      case 'open': use.open = use.open === id ? '' : id; use.picking = ''; return render();
+      case 'right': use.verdicts.set(id, { ok: true }); return render();
+      case 'undo': use.verdicts.delete(id); return render();
+      case 'wrong': Object.assign(use, { picking: id, why: '' }); render(); return document.getElementById('useWhy')?.focus();
+      case 'pick-cancel': use.picking = ''; return render();
+      case 'to': return void correct(id, b.dataset.to);
+      case 'excel': return void window.exportPipelineXlsx();
+      case 'approve': setMode('live', true); return window.openBulkApproveModal();
+      case 'reviews': return void navigateTo('reviews');
+      case 'ask': return askChat(t(`use.ask${b.dataset.n}Text`));
+    }
+  });
+  box.addEventListener('input', e => {
+    if (e.target.id === 'useWhy') use.why = e.target.value;
+    if (e.target.id === 'useFolder') use.editing = e.target.value;
+  });
+  box.addEventListener('keydown', e => {
+    if (e.target.id !== 'useFolder' || e.isComposing) return;
+    if (e.key === 'Enter') saveFolder(use.editing);
+    if (e.key === 'Escape') { use.editing = null; render(); }
+  });
+  document.getElementById('pipeSides').addEventListener('click', e => {
+    const b = e.target.closest('[data-pipe-side]');
+    if (b) choose(b.dataset.pipeSide);
+  });
+  // Files are usually added in Explorer: count again when the user comes back.
+  window.addEventListener('focus', () => { if (isUse() && !running()) countFiles(true).then(schedule); });
+
+  Object.assign(window, { isUseSide: isUse, showPipelineSide: show, renderUse: schedule, useChatContext: context, takeProposalInUse: takeProposal, useProposalCard: proposalCard });
+  if (state.view === 'pipeline') show();
+})();

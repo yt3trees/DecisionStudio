@@ -897,6 +897,20 @@ namespace Decision.Web
                 }
             });
 
+            // The Use side shows how much a check would read before anything runs.
+            api.MapPost("/pipelines/count-input", (PipelineInputConfig input, CancellationToken ct) =>
+            {
+                try
+                {
+                    var (exists, count) = PipelineExecutionService.CountInputFiles(input, ct);
+                    return Results.Ok(new { exists, count });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    return Results.Ok(new { exists = false, count = 0 });
+                }
+            });
+
             api.MapPost("/pipelines/preprocess",async (PipelinePreprocessRequest req, PipelineExecutionService pipelineService, CancellationToken ct) =>
             {
                 try

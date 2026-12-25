@@ -27,6 +27,19 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 
 GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ - . / :` 以外があると全体を拒否します (64 文字まで)。`CopilotDecisionBackend.SendableOptions` が送信時だけ置き換えて回答で元に戻すので、定義には日本語の値を書けます。
 
+## パイプラインの「使う」と「編集」
+
+保存済みのパイプラインには 2 つの面があり、画面上部で切り替えます。「使う」 (`#/use/<key>`、`use.js` / `use.css` / `use-i18n.js`) は実行と結果の確認だけの面、「編集」 (`#/pipeline/<key>`) は従来のエディターです。選んだ側はパイプラインごとに `localStorage` の `ds.pipeFace` に残り、初回は「使う」、新しい下書きは「編集」で開きます。
+
+- 「使う」の実行は画面の Mock / Live に関係なく常に Live。3 件の試行は `trial: true`。どちらも `runFullPipeline` を通す
+- 設定や内部名を出さない。結果の理由は、一致したルート条件から `inputSchema` の `description`、`whenTrue` / `whenFalse`、選択肢・段階の説明を使って文にする
+- パイプラインの `description`、ルートの `label` と `description`、後続処理の `description` はそのまま表示されるので、短い普段の言葉で書く。1 件を見分ける項目を `tableConfig.pinnedColumns` に 1〜3 個入れる
+- 「違う」は AI チャットへの依頼になる。開いているパイプラインとその判定プロファイルへの提案は、この面で変更点を平易に示して確認し、利用者が押したときに保存する (`takeProposalInUse`)。未保存の編集があるときなどは通常の差分確認に回す
+- AI には `editorContext().useContext` で、見えている結果・開いている 1 件・「違う」とされた件が渡る
+- 件数は `POST /api/pipelines/count-input` で数える (ファイルの中身は読まない)
+- 確認が必要な後続処理は既存の一括承認の画面で人が承認する。「使う」に承認を省く道を作らない
+- UI テストは `AppSession` が「編集」を既定にする。「使う」を試すときは `openOnUseSide: true`
+
 ## 利用可能な MCP ツール (`decision-studio`)
 
 - `get_authoring_guide`: プロファイル・パイプライン JSON のスキーマ・規約・テンプレート取得 (`section` で profile / pipeline の片方だけにできる)

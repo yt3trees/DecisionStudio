@@ -1,0 +1,160 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+using Xunit;
+using static Microsoft.Playwright.Assertions;
+
+namespace Decision.UiTests.Scenarios;
+
+/// <summary>The Use side of a pipeline: run it, read results, say what is wrong. Live runs are answered by Mock here.</summary>
+[Collection(UiCollection.Name)]
+public sealed class UseTests(BrowserFixture fixture)
+{
+    private const string Key = "Sample/invoice-risk-batch";
+    private const string ProfileKey = "Sample/finance/invoice-risk-check-ja";
+
+    /// <summary>Judges with Mock on the server while the page sees a live run. Returns the bodies the page sent.</summary>
+    private static async Task<List<string>> MockBehindLiveAsync(AppSession s)
+    {
+        var sent = new List<string>();
+        await s.Page.RouteAsync(new Regex("/api/pipelines/(preprocess|run-stream|run|rerun-records)$"), async route =>
+        {
+            var body = route.Request.PostData ?? "";
+            sent.Add(body);
+            var response = await route.FetchAsync(new() { PostData = System.Text.Encoding.UTF8.GetBytes(Regex.Replace(body, "\"mode\"\\s*:\\s*\"live\"", "\"mode\":\"mock\"")) });
+            await route.FulfillAsync(new()
+            {
+                Response = response, Body = Regex.Replace(await response.TextAsync(), "\"mode\"\\s*:\\s*\"mock\"", "\"mode\":\"live\"")
+            });
+        });
+        return sent;
+    }
+
+    [UiFact]
+    public async Task ASavedPipelineOpensOnUse_AndTheChosenSideIsRemembered()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await s.OpenAsync("#/use/" + Key);
+        await Expect(s.Page.Locator("#pipeUse")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#pipeCanvas")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("[data-use=try]")).ToBeEnabledAsync();
+        Assert.Contains("\"Use\"", await s.EvalAsync<string>("'\"Use\" ' + (editorContext().useContext || '')"));
+        Assert.True(await s.EvalAsync<bool>("!!editorContext().useContext"));
+
+        await s.Page.Locator("[data-pipe-side=edit]").ClickAsync();
+        await Expect(s.Page.Locator("#pipeUse")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("#pipeCanvas")).ToBeVisibleAsync();
+        Assert.Equal("#/pipeline/" + Key, await s.EvalAsync<string>("location.hash"));
+        Assert.True(await s.EvalAsync<bool>("!editorContext().useContext"));
+
+        await s.Page.GoBackAsync();
+        await Expect(s.Page.Locator("#pipeUse")).ToBeVisibleAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task TryThree_ThenCheckAll_ShowsResultsWithReasons()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        var sent = await MockBehindLiveAsync(s);
+        await s.OpenAsync("#/use/" + Key);
+        await s.Page.Locator("[data-use=try]").ClickAsync();
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(3, new() { Timeout = 60_000 });
+        Assert.Contains(sent, b => b.Contains("\"trial\":true"));
+        Assert.All(sent, b => Assert.Contains("\"mode\":\"live\"", b));
+
+        await s.Page.Locator("[data-use=run]").First.ClickAsync();
+        await Expect(s.Page.Locator(".use-tile").First).ToContainTextAsync("24", new() { Timeout = 60_000 });
+        Assert.DoesNotContain("\"trial\":true", sent[^1]);
+        // Scripts wait for the person, listed one by one.
+        await Expect(s.Page.Locator("[data-use=approve]")).ToBeVisibleAsync();
+
+        await s.Page.Locator(".use-line").First.ClickAsync();
+        await Expect(s.Page.Locator(".use-item.is-open [data-use=wrong]")).ToBeVisibleAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task SayingAResultIsWrong_AsksTheAi_AndSavesOnlyAfterTheReview()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await MockBehindLiveAsync(s);
+        var file = Path.Combine(s.Root, "profiles", ProfileKey + ".decision.json");
+        var before = await File.ReadAllTextAsync(file);
+        var profile = JsonNode.Parse(before)!;
+        profile["routes"]![0]!["description"] = "振込先が違うときだけ止める";
+        var proposal = new
+        {
+            type = "proposal", proposalKind = "profile", toolId = "p1", profileKey = ProfileKey, text = "止める条件を減らす", profile,
+            testSuite = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, "profiles", ProfileKey + ".tests.json")))
+        };
+        var sent = new List<string>();
+        await s.Page.RouteAsync("**/api/chat/backends", r => r.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """[{"id":"mock","name":"Mock","available":true,"allowCustomModel":true}]"""
+        }));
+        await s.Page.RouteAsync("**/api/chat/send", async r =>
+        {
+            sent.Add(r.Request.PostData ?? "");
+            var json = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+            object[] events = [new { type = "chat", chatId = "c1" }, proposal, new { type = "done", ok = true }];
+            await r.FulfillAsync(new() { ContentType = "text/event-stream", Body = string.Concat(events.Select(e => $"data: {JsonSerializer.Serialize(e, json)}\n\n")) });
+        });
+
+        await s.OpenAsync("#/use/" + Key);
+        await s.Page.Locator("[data-use=try]").ClickAsync();
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(3, new() { Timeout = 60_000 });
+        await s.Page.Locator(".use-line").First.ClickAsync();
+        await s.Page.Locator("[data-use=wrong]").ClickAsync();
+        await s.Page.Locator("#useWhy").FillAsync("急がない");
+        // The chat was never opened before: its AI list has to load first, and the message must still go out.
+        await s.Page.Locator("[data-use=to]").First.ClickAsync();
+
+        await Expect(s.Page.Locator(".chat-proposal-accept")).ToBeVisibleAsync();
+        Assert.Contains("急がない", Assert.Single(sent));
+        await s.Page.Locator(".chat-proposal-accept").ClickAsync();
+        await Expect(s.Page.Locator("#confirmModal .use-changes")).ToContainTextAsync("振込先が違うときだけ止める");
+        Assert.Equal(before, await File.ReadAllTextAsync(file));
+
+        // Closing with ✕ is a "no", and the change can still be opened again.
+        await s.Page.Locator("#confirmModal .modal-head .icon-btn").ClickAsync();
+        Assert.Equal(before, await File.ReadAllTextAsync(file));
+        await s.Page.Locator(".chat-proposal-accept").ClickAsync();
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await Expect(s.Page.Locator(".chat-proposal-done")).ToBeVisibleAsync();
+        Assert.Contains("振込先が違うときだけ止める", await File.ReadAllTextAsync(file));
+
+        // Only the corrected item is judged again; the others keep their results.
+        await s.Page.Locator("[data-use=recheck]").ClickAsync();
+        await Expect(s.Page.Locator("[data-use=recheck]")).ToHaveCountAsync(0, new() { Timeout = 60_000 });
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(3);
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task Stop_EndsTheCheck_WithoutAnError()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await MockBehindLiveAsync(s);
+        await s.Page.RouteAsync("**/api/pipelines/run-stream", _ => Task.CompletedTask); // Never answers.
+        await s.OpenAsync("#/use/" + Key);
+        await s.Page.RunAndWaitForRequestAsync(() => s.Page.Locator("[data-use=try]").ClickAsync(),
+            "**/api/pipelines/run-stream", new() { Timeout = 60_000 });
+        await s.Page.Locator("[data-use=stop]").ClickAsync();
+        await Expect(s.Page.Locator("[data-use=try]")).ToBeEnabledAsync();
+        await Expect(s.Page.Locator("[data-use=fix], [data-use=stop]")).ToHaveCountAsync(0);
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task UseFitsANarrowWindow()
+    {
+        await using var s = await AppSession.StartAsync(fixture, viewportWidth: 375, viewportHeight: 812, openOnUseSide: true);
+        await s.OpenAsync("#/use/" + Key);
+        await Expect(s.Page.Locator("[data-use=try]")).ToBeVisibleAsync();
+        Assert.True(await s.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.workspace').scrollWidth <= document.querySelector('.workspace').clientWidth"));
+        await s.AssertNoProblemsAsync();
+    }
+}

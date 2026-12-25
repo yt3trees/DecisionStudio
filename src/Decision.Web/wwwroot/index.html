@@ -17,13 +17,14 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=easier2" />
+  <link rel="stylesheet" href="/styles.css?v=use1" />
   <link rel="stylesheet" href="/pipeline-flow-lr.css?v=2" />
   <link rel="stylesheet" href="/chat.css?v=grips1" />
   <link rel="stylesheet" href="/kit.css?v=uistacks7" />
   <link rel="stylesheet" href="/reviews.css?v=1" />
   <link rel="stylesheet" href="/connectors.css?v=1" />
   <link rel="stylesheet" href="/home.css?v=1" />
+  <link rel="stylesheet" href="/use.css?v=1" />
 </head>
 <body>
   <div id="appShell" class="app-shell">
@@ -618,6 +619,10 @@
               </div>
             </div>
           </div>
+          <div id="pipeSides" class="mode-switch pipe-sides hidden" role="group" aria-label="Use or edit" data-i18n-aria-label="use.switchAria">
+            <button class="mode-btn" type="button" data-pipe-side="use" aria-pressed="false" data-i18n-title="use.useTitle" data-i18n="use.use">Use</button>
+            <button class="mode-btn" type="button" data-pipe-side="edit" aria-pressed="true" data-i18n-title="use.editTitle" data-i18n="use.edit">Edit</button>
+          </div>
           <div class="page-actions">
             <div class="mode-switch head-mode-switch" role="group" aria-label="Run mode" data-i18n-aria-label="inspector.modeAria">
               <button class="mode-btn active" type="button" data-mode-btn="mock" aria-pressed="true" title="" data-i18n-title="mode.mockTitle" onclick="requestMode('mock')">Mock</button>
@@ -682,6 +687,8 @@
             </button>
           </div>
         </header>
+
+        <div id="pipeUse" class="pipe-use hidden"></div>
 
         <div id="pipelineEmptyState" class="pipeline-empty hidden">
           <p class="pipeline-empty-msg" data-i18n="pipe.emptyMessage">パイプラインを選ぶか、新しく作成してください</p>
@@ -2147,17 +2154,19 @@
   <script src="/i18n.js?v=easier3"></script>
   <script src="/chat-i18n.js?v=home1"></script>
   <script src="/home-i18n.js?v=2"></script>
+  <script src="/use-i18n.js?v=1"></script>
   <script>applyI18n();</script>
-  <script src="/app.js?v=home1"></script>
+  <script src="/app.js?v=use1"></script>
   <script src="/code-format.js?v=fmt2"></script>
   <script src="/connector-form.js?v=1"></script>
-  <script src="/pipeline.js?v=home1"></script>
+  <script src="/pipeline.js?v=use1"></script>
   <script src="/kit.js?v=reviews1"></script>
   <script src="/chat-review.js?v=panels2"></script>
-  <script src="/chat.js?v=home1"></script>
-  <script src="/home.js?v=4"></script>
-  <script src="/reviews.js?v=2"></script>
-  <script src="/connectors.js?v=2"></script>
-  <script src="/tour.js?v=tour5"></script>
+  <script src="/chat.js?v=use1"></script>
+  <script src="/home.js?v=5"></script>
+  <script src="/use.js?v=1"></script>
+  <script src="/reviews.js?v=3"></script>
+  <script src="/connectors.js?v=3"></script>
+  <script src="/tour.js?v=tour6"></script>
 </body>
 </html>

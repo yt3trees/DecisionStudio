@@ -48,7 +48,8 @@ public sealed class AppSession : IAsyncDisposable
         bool withSamples = true,
         int viewportWidth = 1440,
         int viewportHeight = 900,
-        bool showTour = false)
+        bool showTour = false,
+        bool openOnUseSide = false)
     {
         var root = Path.Combine(Path.GetTempPath(), "decision-ui-tests", Guid.NewGuid().ToString("N"));
         var profilesDir = Path.Combine(root, "profiles");
@@ -93,6 +94,12 @@ public sealed class AppSession : IAsyncDisposable
         if (!showTour)
         {
             await context.AddInitScriptAsync("try { localStorage.setItem('decision.tourSeen', 'done'); } catch {}");
+        }
+
+        if (!openOnUseSide)
+        {
+            // A saved pipeline opens on its Use side; most scenarios are about the editor.
+            await context.AddInitScriptAsync("try { localStorage.getItem('ds.pipeFace') ?? localStorage.setItem('ds.pipeFace', '{\"*\":\"edit\"}'); } catch {}");
         }
 
         var page = await context.NewPageAsync();

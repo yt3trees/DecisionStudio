@@ -189,7 +189,7 @@ function renderChatExamples() {
   const view = state.view || 'profile';
   const keys = view === 'home' ? ['home.ex1.prompt', 'home.ex2.prompt', 'home.ex3.prompt']
     : view === 'profile' ? ['chat.example1', 'chat.example2', 'chat.example3']
-    : ['1', '2', '3'].map(n => `chat.example.${view}${n}`).filter(k => k in I18N.en);
+    : ['1', '2', '3'].map(n => `chat.example.${window.isUseSide?.() ? 'use' : view}${n}`).filter(k => k in I18N.en);
   const html = keys.map(k => `<button class="chat-example" type="button" onclick="sendChatMessage(t('${k}'))">${esc(t(k))}</button>`).join('');
   const box = chatEl('chatExamples');
   if (box && box._html !== html) { box._html = html; box.innerHTML = html; }
@@ -203,6 +203,11 @@ function renderChatContextBase(el) {
   }
   if (state.view === 'pipeline') {
     const pCtx = window.chatPipelineBridge?.getContext?.();
+    if (window.isUseSide?.()) {
+      el.textContent = t('use.context', { name: pCtx.pipeline?.name || pCtx.pipelineKey });
+      el.classList.toggle('is-dirty', !!pCtx.dirty);
+      return;
+    }
     if (pCtx?.pipelineKey) {
       el.textContent = t(pCtx.dirty ? 'chat.contextPipelineDirty' : 'chat.contextPipelineSaved', { key: pCtx.pipelineKey });
       el.classList.toggle('is-dirty', !!pCtx.dirty);
@@ -597,6 +602,8 @@ function renderProposalCard(p) {
   const kind = proposalKindOf(p);
   if (kind === 'question') return renderQuestionCard(p);
   if (chat.origin === 'home' && ['file', 'pipeline', 'profile'].includes(kind)) return renderHomeProposalLine(p, kind);
+  const inUse = window.useProposalCard?.(p);
+  if (inUse) return inUse;
   const applied = chat.appliedProposals.has(p.toolId);
 
   if (kind === 'file') {
@@ -753,6 +760,7 @@ function editorContext() {
     portableExportOpen: !!portableDialogContext(),
     portableExportOptions: portableDialogContext() || undefined,
     reviewContext: window.reviewChatContext?.() || undefined,
+    useContext: window.useChatContext?.() || undefined,
     homeContext: window.homeChatContext?.() || undefined,
     connectorContext: window.connectorChatContext?.() || undefined,
     versionContext: window.versionChatContext?.() || undefined,
@@ -985,6 +993,7 @@ function cloneJson(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
 async function reviewChatProposal(toolId) {
   const p = chat.proposals.get(toolId);
   if (!p) return;
+  if (window.takeProposalInUse?.(p)) return;
   const kind = proposalKindOf(p);
   const popup = getTopOpenModal();
   if (popup?.hasAttribute('data-chat-modal') && kind !== 'file'
@@ -1050,6 +1059,7 @@ async function reviewChatProposal(toolId) {
 }
 
 async function reviewPipelineProposal(p) {
+  window.showPipelineSide?.('edit'); // The review points at the steps in the editor.
   const key = p.pipelineKey;
   await window.ensurePipelineList?.();
   const exists = !!window.chatPipelineBridge?.exists?.(key);

@@ -42,6 +42,8 @@ public sealed class ChatEditorContext
     [JsonPropertyName("connectorContext")] public string? ConnectorContext { get; set; }
     /// <summary>Home screen: what this conversation saved and what its last trial showed.</summary>
     [JsonPropertyName("homeContext")] public string? HomeContext { get; set; }
+    /// <summary>Pipelines screen, Use side: what the user sees there (input, results, the opened record, what they called wrong).</summary>
+    [JsonPropertyName("useContext")] public string? UseContext { get; set; }
     /// <summary>The version history dialog is open, e.g. "kind=profile; key=...; hash=...".</summary>
     [JsonPropertyName("versionContext")] public string? VersionContext { get; set; }
 }
@@ -599,6 +601,11 @@ public sealed class ChatService
             {
                 sb.AppendLine("Selected pipeline: (new unsaved pipeline draft)");
             }
+            if (!string.IsNullOrWhiteSpace(editor?.UseContext))
+            {
+                sb.AppendLine("The \"Use\" side of this pipeline is open (see \"The Use side\"): the user runs it and reads results, and sees no settings.");
+                sb.AppendLine(Truncate(editor!.UseContext!, 8000));
+            }
             if (!string.IsNullOrWhiteSpace(editor?.PipelineSelection))
             {
                 sb.AppendLine($"Focused pipeline node: {editor!.PipelineSelection}");
@@ -765,6 +772,17 @@ public sealed class ChatService
           injected only into preprocess/post-action scripts; for secret: true omit value because the user enters secrets
           in the Environment Variables modal where they are encrypted locally), postActions, tableConfig (hiddenColumns, pinnedColumns: ids like "in:<field>" / "q:<question>"
           pinned to the left of the results table), and schedule).
+
+        - The Use side (「使う」): a saved pipeline has two sides, switched at the top. Edit (「編集」) is the editor above. Use
+          is for people who only run it: where the input comes from, a button to try 3, a button to check everything, the
+          results with one plain reason each, and "Right" / "Wrong" per result. Runs there are always live.
+          While it is open ([Screen] says so):
+          - Answer in short plain words. Avoid terms such as profile, route, threshold, JSON or preprocessing; say "how it
+            sorts", "result", "what is read". Do not send the user to the Edit side unless they ask.
+          - When a result is called wrong, propose the smallest edit that fixes the cause (usually propose_decision_profile
+            on the profile that judged it) and add that record to the tests with the right expectedRoute.
+          - Accepting a proposal there also saves it. The user then checks the corrected records again with a button.
+          You cannot run the check, approve steps or save.
 
         - Reviews screen (active screen "reviews"; named 「確認待ち」 in the Japanese UI, and Versions is 「版の履歴」 - use the names of the user's language): the inbox of records whose route asks for a person and of post-actions
           waiting for approval, from all pipelines including scheduled runs. Read it with list_pending_reviews (runId and id

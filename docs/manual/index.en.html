@@ -695,6 +695,7 @@
         <li><a href="#overview"><span class="toc-num">01</span>What is Decision Studio?</a></li>
         <li><a href="#quickstart"><span class="toc-num">02</span>Quick start</a></li>
         <li><a href="#home"><span class="toc-num">·</span>Home (build with AI)</a></li>
+        <li><a href="#use"><span class="toc-num">·</span>Using a pipeline</a></li>
         <li><a href="#ui-guide"><span class="toc-num">03</span>Screen layout</a></li>
         <li><a href="#mock-live"><span class="toc-num">04</span>Mock vs. Live</a></li>
         <li><a href="#workflow"><span class="toc-num">05</span>Creating a profile</a></li>
@@ -866,7 +867,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li><strong>Answer the questions.</strong> They appear one at a time in the chat on the right. Choose a button or type your own answer. What is settled is drawn in "The flow being made"; press Change to revise a step.</li>
           <li><strong>Save and try.</strong> After you answer "Build this", Home lists what will be saved, including the script that runs on this PC. Nothing is saved until you press "Save and try 3 with AI".</li>
           <li><strong>Check the results.</strong> Mark each one Right or Wrong. After Wrong, choose the right result and the AI proposes a fix to the rules and a test for that record. Save it and try again.</li>
-          <li><strong>Run everything.</strong> "Open the screen to run everything" takes you to the pipeline.</li>
+          <li><strong>Run everything.</strong> "Open the screen to run everything" takes you to the <a href="#use">Use side</a> of the pipeline.</li>
         </ol>
         <ul>
           <li>A trial judges at most 3 records. Follow-up steps that write or send do not run, and the results do not enter the review inbox.</li>
@@ -874,6 +875,35 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>Home saves directly only what is new or was made there. Changes to profiles and pipelines you already had go through "See the details" and the diff review.</li>
           <li>If the AI reports an error, press "Send it again" in the chat.</li>
           <li>Sample data is saved under <code>samples/&lt;name&gt;/inbox/</code>. To switch to real data, replace the files or tell the chat where to read from.</li>
+        </ul>
+      </section>
+
+      <!-- Use -->
+      <section id="use" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">·</span>
+          <h2>Using a pipeline: run it and read the results</h2>
+        </div>
+        <p>Choosing a saved pipeline opens its Use side, which shows no settings: you run it and check the results. To change the flow or its settings, switch to Edit at the top. The side you chose is remembered for each pipeline.</p>
+        <ol>
+          <li><strong>Check what it reads.</strong> The place and the number of files are shown. Press Change to use another place. Files you add are counted when you come back to the window.</li>
+          <li><strong>Try 3 first.</strong> Three items spread over the input are judged. Nothing is written or sent.</li>
+          <li><strong>Check everything.</strong> Results appear as a count for each outcome and a list. Press a count to see only those. Press an item to see why, what the AI answered and what was read. "Calculated" reasons come from a script, "AI" reasons from the AI.</li>
+          <li><strong>Press Wrong when a result is wrong.</strong> Choose the right one and the AI proposes a fix in the chat. Nothing changes until you review it with "See the change" and save. You can then check only the corrected items again.</li>
+          <li><strong>Go on with what is not done yet.</strong> Steps that need your confirmation, such as copying or writing files, are listed here. Look at what they do, then run them.</li>
+        </ol>
+        <ul>
+          <li>Runs on this side always use the real AI (Live) and its quota. To check the flow with placeholder results (Mock), run it from Edit.</li>
+          <li>If some steps are set to run without asking, their names appear under the start button.</li>
+          <li>After you change how it sorts, "Check again" appears so that later steps do not run on old results.</li>
+          <li>To go back to an earlier version, use the version history in Edit.</li>
+          <li>Results that need a person also enter the review inbox.</li>
+        </ul>
+        <h3>Making this side easy to read</h3>
+        <ul>
+          <li>The descriptions of the pipeline, its routes and its post-actions, and the route labels, appear as written. Use short everyday words.</li>
+          <li>Reasons use the input field descriptions (<code>inputSchema</code>), the "when true / when false" text and the option descriptions.</li>
+          <li>Items are named by the columns pinned with 📌 in the column settings of Edit. Pin 1 to 3 fields that identify an item, such as vendor and total.</li>
         </ul>
       </section>
 

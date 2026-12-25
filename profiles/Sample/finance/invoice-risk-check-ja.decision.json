@@ -176,7 +176,7 @@
       "id": "hold",
       "label": "HOLD (支払保留)",
       "color": "danger",
-      "description": "checks で口座不一致・重複請求・未登録取引先と判明、または本文に口座変更依頼・支払の急かしがある: 支払を止めて経理責任者へエスカレーション",
+      "description": "振込先が登録と違う、同じ請求が過去にある、登録のない取引先、口座変更や支払の急かしがある。支払を止めて経理責任者に確認する",
       "condition": {
         "any": [
           {
@@ -229,7 +229,7 @@
       "id": "review",
       "label": "REVIEW (要確認)",
       "color": "warn",
-      "description": "checks で金額・日付のズレや記載漏れと判明、または本文に不審な点の疑いがある: 担当者が目視で確認",
+      "description": "金額や日付が合わない、記載が漏れている、文面に気になる点がある。担当者が目で確認する",
       "condition": {
         "any": [
           {
@@ -269,7 +269,7 @@
       "id": "approve",
       "label": "APPROVE (自動承認)",
       "color": "success",
-      "description": "checks に不備がなく、本文にも不審な点がない: 自動承認して支払処理へ進む",
+      "description": "計算にも文面にも問題がない。そのまま支払処理へ進める",
       "condition": {
         "isDefault": true
       }

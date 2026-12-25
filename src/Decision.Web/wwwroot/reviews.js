@@ -192,7 +192,7 @@
   async function act(kind) {
     const entry = selected();
     if (!entry || !inbox.batch || inbox.busy) return;
-    if (kind === 'pipeline') return void navigateTo('pipeline', inbox.batch.pipelineKey);
+    if (kind === 'pipeline') return void navigateTo('pipeline', inbox.batch.pipelineKey, 'edit');
     const item = inbox.batch.items.find(i => i.id === entry.id);
     if (kind === 'version') return openVersions('profile', item.profileKey, item.profileHash);
     const approval = inbox.batch.approvals.find(a => a.id === entry.id);

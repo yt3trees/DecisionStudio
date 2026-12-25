@@ -47,6 +47,23 @@ public sealed class PipelineEngineTests : IDisposable
     }
 
     [Fact]
+    public void CountInputFiles_FollowsTheInputSettings_WithoutReadingAnything()
+    {
+        var folder = Path.Combine(_tempDir, "count");
+        Directory.CreateDirectory(Path.Combine(folder, "sub"));
+        foreach (var name in new[] { "a.txt", "b.txt", "c.csv", Path.Combine("sub", "d.txt") })
+            File.WriteAllText(Path.Combine(folder, name), "x");
+
+        PipelineInputConfig Input(bool sub = false, int max = 0) =>
+            new() { FolderPath = folder, SearchPattern = "*.txt", IncludeSubdirectories = sub, MaxRecords = max };
+        Assert.Equal((true, 2), PipelineExecutionService.CountInputFiles(Input()));
+        Assert.Equal((true, 3), PipelineExecutionService.CountInputFiles(Input(sub: true)));
+        Assert.Equal((true, 1), PipelineExecutionService.CountInputFiles(Input(max: 1)));
+        Assert.Equal((false, 0), PipelineExecutionService.CountInputFiles(new() { FolderPath = Path.Combine(folder, "missing") }));
+        Assert.Equal((false, 0), PipelineExecutionService.CountInputFiles(new()));
+    }
+
+    [Fact]
     public void RecordTemplateRenderer_RendersPlaceholdersNestedAndFallbacks()
     {
         var rec = new PipelineRecord

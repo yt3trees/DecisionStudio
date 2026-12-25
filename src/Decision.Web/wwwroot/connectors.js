@@ -127,7 +127,7 @@
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.add) openPicker(b.dataset.add, b.dataset.id);
-    else if (b.dataset.openPipeline) navigateTo('pipeline', b.dataset.openPipeline);
+    else if (b.dataset.openPipeline) navigateTo('pipeline', b.dataset.openPipeline, 'edit');
     else if (b.dataset.act === 'reload') load();
     else if (b.dataset.act === 'make') askChat(t('con.makePrompt'));
     else if (b.dataset.act === 'fix') askChat(t('con.fixPrompt') + '\n' + con.errors.map(x => '- ' + x).join('\n'));

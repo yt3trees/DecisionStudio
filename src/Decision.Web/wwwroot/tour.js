@@ -111,7 +111,7 @@
     { id: 'editor', target: '#tabbtn-editor', view: 'profile', mode: 'editor', placement: 'bottom' },
     { id: 'save', target: '#saveProfileBtn', view: 'profile', placement: 'bottom' },
     { id: 'chat', target: '#profileWorkspace [data-chat-toggle]', view: 'profile', placement: 'bottom' },
-    { id: 'pipeline', target: '#pipeStudio .pipe-canvas-pane', view: 'pipeline', placement: 'left' },
+    { id: 'pipeline', target: '#pipeStudio .pipe-canvas-pane', view: 'pipeline', side: 'edit', placement: 'left' },
     { id: 'nav', target: '.sidebar-nav', placement: 'right' },
     { id: 'end', target: '#tourNavBtn', placement: 'right' }
   ];
@@ -179,7 +179,7 @@
 
   async function prepare(step) {
     if (step.view && typeof state !== 'undefined' && state.view !== step.view) {
-      const ok = await navigateTo(step.view);
+      const ok = await navigateTo(step.view, '', step.side);
       if (ok === false) return false;
     }
     if (step.mode && typeof state !== 'undefined' && state.profileMode !== step.mode) switchMode(step.mode);
