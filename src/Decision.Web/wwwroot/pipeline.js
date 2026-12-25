@@ -161,6 +161,7 @@ output_records = rows`
     scriptFileTarget: null,
     abortController: null,
     initialized: false,
+    starting: false, // the first load: the blank pipeline held until then is not a draft of the user's
     listLoaded: false,
     profileCache: new Map(),
     openSteps: new Set(['input', 'decision', 'post']),
@@ -282,6 +283,7 @@ output_records = rows`
       return;
     }
     pState.initialized = true;
+    pState.starting = true;
     applyRunScopeUi();
     installTemplateAssist();
     installCanvasViewport();
@@ -724,7 +726,7 @@ output_records = rows`
     const filter = (document.getElementById('treeFilterInput')?.value || '').trim().toLowerCase();
     const onView = state?.view === 'pipeline';
     let html = '';
-    if (pState.initialized && !pState.currentKey && !pState.emptyState) {
+    if (pState.initialized && !pState.starting && !pState.currentKey && !pState.emptyState) {
       html += `<div class="tree-item ${onView ? 'selected' : ''}" role="treeitem" style="padding-left:8px;">
           <span class="tree-icon tree-icon-pipeline" aria-hidden="true">${typeof TREE_ICONS !== 'undefined' ? TREE_ICONS.pipeline : ''}</span>
           <span class="tree-label">${esc(pState.pipeline.name || t('pipe.draftOption'))}</span>
@@ -894,6 +896,7 @@ output_records = rows`
 
   function renderPipelineSelect() {
     renderPipelineTree();
+    if (pState.starting && !pState.currentKey) return; // Nothing is open yet, so there is no name to show.
     const headName = pState.emptyState ? t('pipe.emptyHeading') : (pState.pipeline?.name || t('pipe.draftOption'));
     const title = document.getElementById('pipelineTitle');
     if (title) {
@@ -1141,6 +1144,7 @@ output_records = rows`
 
   function setPipelineEmpty(on) {
     pState.emptyState = !!on;
+    pState.starting = false;
     const empty = document.getElementById('pipelineEmptyState');
     const shell = document.querySelector('#pipelineWorkspace .pipeline-shell');
     empty?.classList.toggle('hidden', !on);

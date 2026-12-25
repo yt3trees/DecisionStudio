@@ -183,6 +183,37 @@ public sealed class UseTests(BrowserFixture fixture)
         await s.AssertNoProblemsAsync();
     }
 
+    /// <summary>The first pipeline opened used to put a "New Pipeline" draft into the sidebar and the window title while it was loading.</summary>
+    [UiFact]
+    public async Task OpeningTheFirstPipeline_ShowsNoDraftOfItsOwn()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await s.OpenAsync("#/home");
+        await Expect(s.Page.Locator("#pipelineTree .tree-item").First).ToBeVisibleAsync();
+        await s.Page.RouteAsync(new Regex("/api/pipeline-runs"), async route =>
+        {
+            await Task.Delay(300);
+            await route.ContinueAsync();
+        });
+        await s.EvalAsync<bool>("""
+            (() => {
+                window.seen = [];
+                const note = () => seen.push(document.title, ...[...document.querySelectorAll('#pipelineTree .tree-label')].map(e => e.textContent));
+                new MutationObserver(note).observe(document.documentElement, { childList: true, subtree: true });
+                return true;
+            })()
+            """);
+        await s.EvalAsync<bool>($"(navigateTo('pipeline', '{Key}', 'use'), true)");
+        await Expect(s.Page.Locator("[data-use=try]")).ToBeVisibleAsync();
+        Assert.True(await s.EvalAsync<bool>("seen.length > 0"));
+        Assert.Equal("", await s.EvalAsync<string>("[...new Set(seen)].filter(x => /New Pipeline/.test(x)).join(' / ')"));
+
+        // A draft the user asked for is still listed.
+        await s.EvalAsync<bool>("(newPipelineFromSidebar(), true)");
+        await Expect(s.Page.Locator("#pipelineTree .tree-label").First).ToHaveTextAsync("New Pipeline");
+        await s.AssertNoProblemsAsync();
+    }
+
     [UiFact]
     public async Task LeavingBeforeThePipelineShows_GoesWhereAsked()
     {
