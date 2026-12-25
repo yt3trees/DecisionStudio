@@ -7,7 +7,7 @@ namespace Decision.Core.Engine;
 
 public static class SimpleXlsxExporter
 {
-    public static byte[] ExportPipelineRun(PipelineRunResult run, IReadOnlyList<string>? visibleColumns = null)
+    public static byte[] ExportPipelineRun(PipelineRunResult run, IReadOnlyList<string>? visibleColumns = null, PipelineXlsxScreen? screen = null)
     {
         var inputCols = run.Columns.Count > 0
             ? run.Columns
@@ -24,6 +24,7 @@ public static class SimpleXlsxExporter
         var hasChained = run.Records.Any(r => r.ChainedResults.Count > 0);
 
         var headers = new List<string> { "No", "Source" };
+        headers.AddRange(screen?.Headers ?? []);
         if (hasBranches)
         {
             headers.Add("Branch");
@@ -48,13 +49,18 @@ public static class SimpleXlsxExporter
         headers.Add("Note");
 
         var rows = new List<IReadOnlyList<object?>>(run.Records.Count);
-        foreach (var rec in run.Records)
+        foreach (var (rec, words) in ShownRecords(run, screen))
         {
             var row = new List<object?>(headers.Count)
             {
                 rec.Index,
                 rec.Source
             };
+            // Always as many cells as there are headers, or every later column would shift.
+            for (var i = 0; i < (screen?.Headers.Count ?? 0); i++)
+            {
+                row.Add(words is not null && i < words.Count ? words[i] : null);
+            }
 
             if (hasBranches)
             {
@@ -90,6 +96,17 @@ public static class SimpleXlsxExporter
         }
 
         return ExportTable("DecisionResults", headers, rows);
+    }
+
+    private static IEnumerable<(PipelineRecordResult Record, List<string?>? Words)> ShownRecords(PipelineRunResult run, PipelineXlsxScreen? screen)
+    {
+        if (screen is null)
+        {
+            return run.Records.Select(r => (r, (List<string?>?)null));
+        }
+
+        var byId = run.Records.ToLookup(r => r.RecordId, StringComparer.OrdinalIgnoreCase);
+        return screen.Rows.SelectMany(row => byId[row.RecordId].Take(1).Select(r => (r, (List<string?>?)row.Values)));
     }
 
     public static byte[] ExportTable(

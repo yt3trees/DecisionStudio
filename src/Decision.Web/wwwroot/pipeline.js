@@ -153,6 +153,7 @@ output_records = rows`
     columnFilters: {},
     tableSort: null,
     resultBranchFilter: '',
+    handedRecords: null, // { ids, label }: only these, as the Use side listed them
     previewBranchesStale: false,
     activeSubTab: 'setup',
     selectedRecordIndex: -1,
@@ -1202,6 +1203,7 @@ output_records = rows`
     pState.selectedRecordIds.clear();
     pState.hiddenColumns = new Set();
     pState.pinnedColumns = [];
+    pState.handedRecords = null;
     pState.columnFilters = {};
     pState.tableSort = null;
     pState.openSteps = new Set(['input', 'decision', 'post']);
@@ -1264,6 +1266,7 @@ output_records = rows`
     fetchPipelineSecrets(doc.pipelineKey);
     pState.hiddenColumns = new Set(pState.pipeline.tableConfig.hiddenColumns || []);
     pState.pinnedColumns = [...(pState.pipeline.tableConfig.pinnedColumns || [])];
+    pState.handedRecords = null;
     pState.columnFilters = {};
     pState.tableSort = null;
     pState.previewResult = null;
@@ -2169,6 +2172,7 @@ output_records = rows`
         && pState.previewFingerprint === previewFingerprint()
         && !(branched && pState.previewBranchesStale)
         && !(pState.pipeline?.preprocess?.llm?.enabled && (pState.previewMode || 'mock') !== (state?.mode || 'mock'));
+      pState.handedRecords = null;
       const runBody = {
           pipelineKey: pState.currentKey || pState.pipeline.id,
           pipeline: pState.pipeline,
@@ -2245,6 +2249,7 @@ output_records = rows`
       pState.trail = null;
       pState.selectedRecordIndex = -1;
       pState.resultBranchFilter = '';
+      pState.handedRecords = null;
       pState.selectedRecordIds.clear();
       const extraKeys = new Set();
       if (run?.profileKey) extraKeys.add(run.profileKey);
@@ -2454,12 +2459,15 @@ output_records = rows`
     }
 
     // The bar is rebuilt below: keep where it was scrolled to and which chip had the keyboard.
+    const handedHtml = pState.handedRecords
+      ? `<button type="button" id="pipeHandedFilter" class="pipe-branch-chip-btn is-active" title="${esc(t('pipe.handedClear'))}" onclick="clearHandedRecords()">${esc(t('pipe.handedFilter', { label: pState.handedRecords.label, n: pState.handedRecords.ids.size }))} <span aria-hidden="true">✕</span></button>` : '';
     const oldBar = summaryBar.querySelector('.pipe-branch-filter-bar');
     const barScroll = oldBar?.scrollLeft || 0;
     const focusedBranch = oldBar?.contains(document.activeElement) ? document.activeElement.dataset.branch : undefined;
     const duration = run.durationMs ? ` · ${window.kitFmtDuration ? window.kitFmtDuration(run.durationMs) : `${run.durationMs} ms`}` : '';
     summaryBar.innerHTML = `
       ${branchBarHtml}
+      ${handedHtml}
       <span class="badge">${esc(t('pipe.totalCount', { n: run.totalRecords }))}</span>
       ${run.processedCount !== run.totalRecords ? `<span class="badge">${esc(t('batch.processed'))}: ${run.processedCount}</span>` : ''}
       ${run.errorCount > 0 ? `<span class="badge badge-fail">${esc(t('batch.errors'))}: ${run.errorCount}</span>` : ''}
@@ -2514,7 +2522,7 @@ output_records = rows`
           if ((r.branchId || '').toLowerCase() !== activeBranchId.toLowerCase()) return false;
         }
         if (routeFilter && (r.execution?.route || '').toLowerCase() !== routeFilter.toLowerCase()) return false;
-        if (!passColumnFilters(r)) return false;
+        if (!passColumnFilters(r) || !isHanded(r)) return false;
         if (!keyword) return true;
         const blob = `${r.source} ${r.branchLabel || ''} ${r.branchId || ''} ${r.execution?.route || ''} ${r.execution?.routeLabel || ''} ${JSON.stringify(r.fields || {})}`.toLowerCase();
         return blob.includes(keyword);
@@ -2747,6 +2755,26 @@ output_records = rows`
     requestAnimationFrame(() => {
       document.getElementById('batchResultsWrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
+  }
+
+  /* What the Use side listed, looked at here: the same records, and the same one open. */
+  const isHanded = r => !pState.handedRecords || pState.handedRecords.ids.has(r.recordId);
+
+  function showRecords({ ids, label, open }) {
+    pState.handedRecords = label ? { ids: new Set(ids), label } : null;
+    Object.assign(pState, { resultBranchFilter: '', columnFilters: {}, tableSort: null });
+    for (const id of ['pipeRouteFilterSelect', 'pipeResultSearchInput']) document.getElementById(id).value = '';
+    renderPipelineResultsTable();
+    switchPipelineSubTab('results');
+    const at = new Map((pState.runResult?.records || []).map((r, i) => [r.recordId, i]));
+    if (!at.has(open)) return;
+    selectPipelineRecord(at.get(open));
+    openPipelineRecordDetail(at.get(open), ids.map(id => at.get(id)));
+  }
+
+  function clearHandedRecords() {
+    pState.handedRecords = null;
+    renderPipelineResultsTable();
   }
 
   function toggleColumnPickerPopover() {
@@ -3090,7 +3118,7 @@ output_records = rows`
         if ((r.branchId || '').toLowerCase() !== activeBranchId.toLowerCase()) continue;
       }
       if (routeFilter && (r.execution?.route || '').toLowerCase() !== routeFilter.toLowerCase()) continue;
-      if (!passColumnFilters(r)) continue;
+      if (!passColumnFilters(r) || !isHanded(r)) continue;
       if (keyword) {
         const blob = `${r.source} ${r.branchLabel || ''} ${r.branchId || ''} ${r.execution?.route || ''} ${r.execution?.routeLabel || ''} ${JSON.stringify(r.fields || {})}`.toLowerCase();
         if (!blob.includes(keyword)) continue;
@@ -8482,7 +8510,8 @@ output_records = rows`
     triggerDownload(new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' }), `${run.pipelineKey || 'pipeline'}-results.csv`);
   }
 
-  async function exportPipelineXlsx() {
+  /** `screen` narrows the file to the records a screen shows and adds its own columns: { headers, rows: [{ recordId, values }] }. */
+  async function exportPipelineXlsx(screen = null) {
     const run = pState.runResult;
     if (!run?.records?.length) return;
     const visibleCols = (run.columns || []).filter(c => !pState.hiddenColumns.has(`in:${c}`));
@@ -8490,7 +8519,7 @@ output_records = rows`
       const res = await fetch('/api/pipelines/export-xlsx', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ run, visibleColumns: visibleCols })
+        body: JSON.stringify({ run, visibleColumns: visibleCols, screen })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
@@ -11685,11 +11714,13 @@ output_records = rows`
     selectPipelineRecord,
     openPipelineRecordDetail,
     switchPipelineSubTab,
+    isHanded,
     // For use.js, the other side of the same pipeline.
     isDirty: isPipelineDirty,
     isForeignRun,
     issues: collectPipelineIssues,
     pendingSteps: listPendingEntries,
+    showRecords,
     outputPathsHtml: renderOutputPathsHtml,
     reloadProfiles,
     loadProfiles: ensurePipelineProfilesLoaded,
@@ -12463,6 +12494,7 @@ output_records = rows`
     executeBulkApprove,
     exportPipelineCsv,
     exportPipelineXlsx,
+    clearHandedRecords,
     exportPipelineJson,
     askPipelineAi,
     focusMemoOnOpen,

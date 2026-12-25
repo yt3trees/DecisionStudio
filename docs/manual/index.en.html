@@ -913,6 +913,15 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>To go back to an earlier version, use the version history in Edit.</li>
           <li>Results that need a person also enter the review inbox.</li>
         </ul>
+        <h3>Finding, going through and saving results</h3>
+        <ul>
+          <li><strong>Search.</strong> A search box appears when there are more than 10 results. It looks in the file names, the reasons, what was read and what the AI wrote. Separate words with spaces to find results that contain all of them.</li>
+          <li><strong>Order.</strong> Choose "By result", "As read" or "AI least sure first". The last one starts with the lowest certainty among the answers used for sorting, and shows it. Results handled without AI come last.</li>
+          <li><strong>Go through them.</strong> "Previous" and "Next" in an opened result follow the order of the list.</li>
+          <li><strong>Read what the AI wrote.</strong> Comments that a later AI step wrote for one item appear under "What the AI wrote" when you open it. A summary of all items opens from "Done afterwards".</li>
+          <li><strong>Save as Excel.</strong> Only the results in the list are saved, in the same order, with columns for the result and the reason.</li>
+          <li><strong>See more in Edit.</strong> This opens the results table of the editor with the same results, and the details of the one you had open. Filter by column or run selected items again there. Press "From Use" above the table to show all results. The browser's Back button returns to the list.</li>
+        </ul>
         <h3>Checking your own files or text just once</h3>
         <p>You can hand over files or text on the spot, without preparing a folder. The saved input does not change.</p>
         <ol>
@@ -931,6 +940,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <ul>
           <li>The descriptions of the pipeline, its routes and its post-actions, and the route labels, appear as written. Use short everyday words.</li>
           <li>Reasons use the input field descriptions (<code>inputSchema</code>), the "when true / when false" text and the option descriptions.</li>
+          <li>"What the AI wrote" is labelled with the descriptions in the output schema (<code>outputSchema</code>) of the post-action.</li>
           <li>Items are named by the columns pinned with 📌 in the column settings of Edit. Pin 1 to 3 fields that identify an item, such as vendor and total.</li>
         </ul>
       </section>

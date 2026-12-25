@@ -305,6 +305,133 @@ public sealed class UseTests(BrowserFixture fixture)
         await s.AssertNoProblemsAsync();
     }
 
+    /// <summary>Checks everything and waits for the list.</summary>
+    private static async Task CheckAllAsync(AppSession s, string key, int count)
+    {
+        await s.OpenAsync("#/use/" + key);
+        await s.Page.Locator("[data-use=run]").First.ClickAsync();
+        await Expect(s.Page.Locator(".use-tile").First).ToContainTextAsync(count.ToString(), new() { Timeout = 60_000 });
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(count);
+    }
+
+    [UiFact]
+    public async Task ALongList_CanBeSearched_Ordered_AndSavedAsListed()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await MockBehindLiveAsync(s);
+        await CheckAllAsync(s, Key, 24);
+        var lines = s.Page.Locator(".use-line");
+        var all = await lines.AllInnerTextsAsync();
+
+        // Typed one key at a time: the list is drawn again after each, and the field keeps the focus.
+        var id = await s.EvalAsync<string>("kitPipeline.state.runResult.records[5].source");
+        await s.Page.Locator("#useSearch").PressSequentiallyAsync(id.ToUpperInvariant());
+        await Expect(s.Page.Locator("#useSearch")).ToHaveValueAsync(id.ToUpperInvariant());
+        await Expect(s.Page.Locator("#useSearch")).ToBeFocusedAsync();
+        var found = await lines.CountAsync();
+        Assert.InRange(found, 1, 23);
+
+        // The file holds what is listed, with the reason the page gives.
+        var body = "";
+        await s.Page.RouteAsync("**/api/pipelines/export-xlsx", r => { body = r.Request.PostData!; return r.ContinueAsync(); }); // Judges nothing, so it may name a live run.
+        var download = await s.Page.RunAndWaitForDownloadAsync(() => s.Page.Locator("[data-use=excel]").ClickAsync());
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(await download.PathAsync()))
+        using (var sheet = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open()))
+        {
+            var xml = await sheet.ReadToEndAsync();
+            Assert.Contains("理由", xml);
+            Assert.Equal(found + 1, Regex.Count(xml, "<row "));
+        }
+        var screen = JsonNode.Parse(body)!["screen"]!;
+        Assert.Equal(found, screen["rows"]!.AsArray().Count);
+        Assert.All(screen["rows"]!.AsArray(), r => Assert.All(r!["values"]!.AsArray(), v => Assert.False(string.IsNullOrWhiteSpace((string?)v))));
+
+        // A word still being converted (IME) must not be broken off by drawing the page again.
+        Assert.True(await s.EvalAsync<bool>("""
+            (() => {
+              const el = document.querySelector('#useSearch');
+              el.value = 'zzz';
+              el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+              return el.isConnected && document.querySelectorAll('.use-line').length > 0;
+            })()
+            """));
+        await s.EvalAsync<bool>("document.querySelector('#useSearch').dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))");
+        await Expect(lines).ToHaveCountAsync(0);
+        await Expect(s.Page.Locator("[data-use=excel]")).ToBeDisabledAsync();
+        await s.Page.Locator("#useSearch").FillAsync("");
+        await Expect(lines).ToHaveCountAsync(24);
+
+        await s.Page.Locator("#useSort").SelectOptionAsync("unsure");
+        var sure = await s.EvalAsync<int[]>("[...document.querySelectorAll('.use-why small')].map(x => Number(/(\\d+)%/.exec(x.textContent)[1]))");
+        Assert.NotEmpty(sure);
+        Assert.Equal(sure.Order(), sure);
+        await s.Page.Locator("#useSort").SelectOptionAsync("group");
+        Assert.Equal(all, await lines.AllInnerTextsAsync());
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task NextWalksTheList_AndEditShowsTheSameResults()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await MockBehindLiveAsync(s);
+        await CheckAllAsync(s, Key, 24);
+        await s.Page.Locator(".use-tile:not(:first-child):not([disabled])").First.ClickAsync();
+        var ids = await s.EvalAsync<string[]>("[...document.querySelectorAll('.use-line')].map(x => x.dataset.id)");
+        Assert.InRange(ids.Length, 2, 23);
+
+        await s.Page.Locator(".use-line").First.ClickAsync();
+        await Expect(s.Page.Locator("[data-use=prev]")).ToBeDisabledAsync();
+        for (var i = 1; i < ids.Length; i++)
+        {
+            await s.Page.Locator("[data-use=next]").ClickAsync();
+            await Expect(s.Page.Locator(".use-item.is-open .use-line")).ToHaveAttributeAsync("data-id", ids[i]);
+        }
+        await Expect(s.Page.Locator("[data-use=next]")).ToBeDisabledAsync();
+
+        await s.Page.Locator(".use-detail [data-use=in-edit]").ClickAsync();
+        await Expect(s.Page.Locator("#recordDetailModal")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#recordDetailPos")).ToHaveTextAsync($"{ids.Length} / {ids.Length}");
+        await s.Page.Locator("#recordDetailModal .modal-footer .btn").Last.ClickAsync();
+        await Expect(s.Page.Locator("#batchResultsTbody tr")).ToHaveCountAsync(ids.Length);
+        await s.Page.Locator("#pipeHandedFilter").ClickAsync();
+        await Expect(s.Page.Locator("#batchResultsTbody tr")).ToHaveCountAsync(24);
+
+        // Only a look: going back finds the list as it was, and the pipeline still opens on Use.
+        await s.Page.GoBackAsync();
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(ids.Length);
+        Assert.DoesNotContain("edit", await s.EvalAsync<string>("localStorage.getItem('ds.pipeFace') || ''"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task WhatTheAiWrote_CanBeRead()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await MockBehindLiveAsync(s);
+        await CheckAllAsync(s, "Sample/ai/llm-review-comment-sample", 6);
+        await Expect(s.Page.Locator("#useSearch")).ToHaveCountAsync(0); // Six are read at a glance.
+
+        // About all of them, once, with the step that wrote it.
+        await s.Page.Locator(".use-done summary").ClickAsync();
+        await Expect(s.Page.Locator(".use-done pre")).ToContainTextAsync("[mock] 6");
+
+        // About one: named by the schema, without the names of fields.
+        var blocked = await s.EvalAsync<string>("kitPipeline.state.runResult.records.find(r => r.fields.saferAlternative).recordId");
+        await s.Page.Locator($".use-line[data-id='{blocked}']").ClickAsync();
+        var wrote = s.Page.Locator(".use-wrote");
+        await Expect(wrote).ToContainTextAsync("より安全な代替手順");
+        await Expect(wrote).ToContainTextAsync("まずバックアップを取得し");
+        await Expect(wrote).Not.ToContainTextAsync("saferAlternative");
+        Assert.Contains("まずバックアップを取得し", await s.EvalAsync<string>("useChatContext()"));
+
+        var allowed = await s.EvalAsync<string?>("kitPipeline.state.runResult.records.find(r => !r.fields.saferAlternative && !r.fields.reviewComment)?.recordId ?? null");
+        Assert.NotNull(allowed);
+        await s.Page.Locator($".use-line[data-id='{allowed}']").ClickAsync();
+        await Expect(wrote).ToHaveCountAsync(0);
+        await s.AssertNoProblemsAsync();
+    }
+
     [UiFact]
     public async Task SayingAResultIsWrong_AsksTheAi_AndSavesOnlyAfterTheReview()
     {

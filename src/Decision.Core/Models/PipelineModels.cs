@@ -874,6 +874,11 @@ public sealed class PipelinePostActionRunResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OutputField { get; set; }
 
+    /// <summary>llm and agent steps: the record fields written with an answer of its own for each record.</summary>
+    [JsonPropertyName("recordFields")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? RecordFields { get; set; }
+
     [JsonPropertyName("costUsd")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? CostUsd { get; set; }
@@ -1270,4 +1275,27 @@ public sealed class PipelineXlsxExportRequest
 
     [JsonPropertyName("visibleColumns")]
     public List<string>? VisibleColumns { get; set; }
+
+    /// <summary>The rows as a screen shows them. Without it every record is written, in the order of the run.</summary>
+    [JsonPropertyName("screen")]
+    public PipelineXlsxScreen? Screen { get; set; }
+}
+
+/// <summary>Which records a screen shows, in its order, and the columns only that screen can word (result, reason).</summary>
+public sealed class PipelineXlsxScreen
+{
+    [JsonPropertyName("headers")]
+    public List<string> Headers { get; set; } = [];
+
+    [JsonPropertyName("rows")]
+    public List<PipelineXlsxScreenRow> Rows { get; set; } = [];
+}
+
+public sealed class PipelineXlsxScreenRow
+{
+    [JsonPropertyName("recordId")]
+    public string RecordId { get; set; } = string.Empty;
+
+    [JsonPropertyName("values")]
+    public List<string?> Values { get; set; } = [];
 }

@@ -654,6 +654,35 @@ public sealed class PipelineEngineTests : IDisposable
     }
 
     [Fact]
+    public void Xlsx_AsAScreenShowsIt_HasOnlyThoseRowsInThatOrder_WithItsOwnColumns()
+    {
+        var run = new PipelineRunResult
+        {
+            Columns = ["name"],
+            Records = [.. new[] { "a", "b", "c" }.Select((id, i) => new PipelineRecordResult
+            {
+                RecordId = id, Index = i + 1, Source = id + ".txt", Fields = new Dictionary<string, object?> { ["name"] = "name-" + id }
+            })]
+        };
+        var screen = new PipelineXlsxScreen
+        {
+            Headers = ["結果", "理由"],
+            Rows = [new() { RecordId = "c", Values = ["止める", "期限切れ"] }, new() { RecordId = "a", Values = ["通す"] }, new() { RecordId = "gone" }]
+        };
+
+        using var zip = new ZipArchive(new MemoryStream(SimpleXlsxExporter.ExportPipelineRun(run, null, screen)), ZipArchiveMode.Read);
+        using var reader = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open(), Encoding.UTF8);
+        var xml = reader.ReadToEnd();
+
+        Assert.Contains("期限切れ", xml);
+        Assert.DoesNotContain("b.txt", xml);
+        Assert.True(xml.IndexOf("c.txt", StringComparison.Ordinal) < xml.IndexOf("a.txt", StringComparison.Ordinal));
+        // A missing value leaves an empty cell: the columns after it stay in place.
+        Assert.Matches("r=\"E1\"[^>]*>.*?name<", xml);
+        Assert.Matches("r=\"E3\"[^>]*>.*?name-a<", xml);
+    }
+
+    [Fact]
     public void PipelineConcurrency_Resolve_DefaultsAndClamps()
     {
         Assert.Equal(PipelineConcurrency.Default, PipelineConcurrency.Resolve(null));

@@ -793,6 +793,9 @@ public sealed class ChatService
             input stays as it is. Suggest this instead of changing the input when they only want to look at a few files.
             It works for pipelines that read a folder or files, with the file types they are set to read. Dropping files on
             a recently used pipeline on Home opens its Use side with them. Pipelines can be pinned there.
+          - The user can search the results, order them (by result, as read, AI least sure first), go to the next one, read
+            what later AI steps wrote, and save exactly the listed ones as Excel with their reasons. "See more in Edit"
+            (「編集で詳しく見る」) opens the same results in the editor. Mention these when they ask how to find or save results.
           You cannot run the check, approve steps, hand over files or save.
 
         - Reviews screen (active screen "reviews"; named 「確認待ち」 in the Japanese UI, and Versions is 「版の履歴」 - use the names of the user's language): the inbox of records whose route asks for a person and of post-actions

@@ -1151,7 +1151,7 @@ namespace Decision.Web
 
             api.MapPost("/pipelines/export-xlsx", (PipelineXlsxExportRequest req) =>
             {
-                var bytes = SimpleXlsxExporter.ExportPipelineRun(req.Run, req.VisibleColumns);
+                var bytes = SimpleXlsxExporter.ExportPipelineRun(req.Run, req.VisibleColumns, req.Screen);
                 var safeId = string.IsNullOrWhiteSpace(req.Run.PipelineKey) ? "pipeline-results" : req.Run.PipelineKey.Replace('/', '-');
                 return Results.File(
                     bytes,

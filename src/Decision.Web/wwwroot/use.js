@@ -2,7 +2,7 @@
    The same open pipeline, run and results as the editor (pipeline.js keeps them); only the face differs.
    Checks started here are always Live, and Mock results are never shown as results. Loaded after chat.js. */
 (() => {
-  const TRIAL = 3, PAGE = 50, ASK_ABOVE = 20, DROP_BYTES = 20 * 1024 * 1024, PATIENCE = 300;
+  const TRIAL = 3, PAGE = 50, SEARCH_ABOVE = 10, ASK_ABOVE = 20, DROP_BYTES = 20 * 1024 * 1024, PATIENCE = 300;
   const COLORS = ['danger', 'warn', 'success', 'info', 'purple'];
   const box = document.getElementById('pipeUse');
   const K = () => window.kitPipeline;
@@ -24,6 +24,8 @@
       overdue: false,       // they take too long, so draw what is there
       counted: false,       // the count is in, failed, or took too long to wait for
       filter: '',
+      query: '',            // words looked for in the results
+      sort: 'group',        // 'group' | 'order' | 'unsure'
       open: '',
       limit: PAGE,
       picking: '',
@@ -62,10 +64,10 @@
     window.renderChatContext?.();
   }
 
-  function choose(next) {
+  function choose(next, remember = true) {
     if (next === side && isUse() === (next === 'use')) return;
     side = next;
-    try { localStorage.setItem(MEMORY, JSON.stringify({ ...remembered(), [ps().currentKey]: next })); } catch { /* private window */ }
+    if (remember) try { localStorage.setItem(MEMORY, JSON.stringify({ ...remembered(), [ps().currentKey]: next })); } catch { /* private window */ }
     html = '';
     render();
     syncHash();
@@ -124,7 +126,7 @@
       if (!a || a.enabled === false) return;
       const route = a.trigger === 'route' ? (K().getProfileByKey(profileKey)?.routes || []).find(r => r.id === a.routeId) : null;
       const writes = ['script', 'connector', 'agent'].includes(a.actionType || 'script');
-      out.push({ id: a.id, name: a.description || a.name || a.id, route, group: route ? `${profileKey}|${route.id}` : branch, writes, asks: writes && a.requireConfirmation !== false });
+      out.push({ id: a.id, name: a.description || a.name || a.id, route, group: route ? `${profileKey}|${route.id}` : branch, schema: (a.llm || a.agent)?.outputSchema, writes, asks: writes && a.requireConfirmation !== false });
       walk(a.postActions, a.actionType === 'profile' ? a.targetProfileKey : profileKey, branch);
     });
     for (const b of pipeline.branches || []) if (b.enabled !== false) walk(b.postActions, b.profileKey, b.profileKey ? '' : 'b:' + b.id);
@@ -307,11 +309,53 @@
     return groups;
   }
 
-  function records(run, groups) {
+  /** The results as they are listed: picked by kind and by words, in the chosen order. */
+  function records(run, groups = resultGroups(run)) {
     const rank = new Map(groups.map((g, i) => [g.id, i]));
-    return run.records.map(r => ({ r, g: groups.find(x => x.id === groupOf(r).id) }))
+    const words = folded(use.query).split(/\s+/).filter(Boolean);
+    const list = run.records.map(r => ({ r, g: groups.find(x => x.id === groupOf(r).id) }))
       .filter(x => !use.filter || x.g.id === use.filter)
-      .sort((a, b) => rank.get(a.g.id) - rank.get(b.g.id) || (a.r.index ?? 0) - (b.r.index ?? 0));
+      .filter(x => { if (!words.length) return true; const text = searchText(x); return words.every(w => text.includes(w)); });
+    const inOrder = (a, b) => (a.r.index ?? 0) - (b.r.index ?? 0);
+    if (use.sort === 'order') return list.sort(inOrder);
+    if (use.sort === 'unsure') {
+      for (const x of list) x.sure = sureness(x.r);
+      return list.sort((a, b) => (a.sure ?? 2) - (b.sure ?? 2) || inOrder(a, b));
+    }
+    return list.sort((a, b) => rank.get(a.g.id) - rank.get(b.g.id) || inOrder(a, b));
+  }
+
+  /* Full-width and half-width letters find each other. */
+  const folded = s => String(s ?? '').normalize('NFKC').toLowerCase();
+  const searchText = ({ r, g }) => folded([g.label, r.source, ...cells(r), ...reasons(r).map(x => x.text), r.contextText || r.contextPreview, ...Object.values(r.fields || {}).map(plainValue)].join('\n'));
+
+  /** How sure the AI was where it mattered: its least certain answer among those the routes look at. Null without an answer of the AI. */
+  function sureness(r) {
+    const ex = verdictOf(r);
+    if (!ex || failed(r) || r.review) return null;
+    const names = new Set();
+    judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey)?.routes?.forEach(x => forEachLeafCondition(x.condition, c => { if (c.question) names.add(folded(c.question)); }));
+    const asked = ex.answers.filter(a => names.has(folded(a.name)));
+    const sure = (asked.length ? asked : ex.answers).map(a => answerMetric(a, 'confidence')).filter(v => v != null);
+    return sure.length ? Math.min(...sure) : null;
+  }
+
+  const AI_STEPS = ['llm', 'agent'];
+  /** What later AI steps wrote for this record alone, as [label, value]. What they say about all of them is told once, with the step. */
+  function written(r) {
+    const out = new Map();
+    for (const p of currentRun()?.postActionResults || []) {
+      if (!AI_STEPS.includes(p.actionType)) continue;
+      let names = p.recordFields || (p.actionType === 'llm' && p.outputField ? p.outputField.split(', ') : []); // Runs from before recordFields.
+      if (names.length > 1) names = names.filter(n => !same(n, p.outputField)); // The same answer once more, as JSON.
+      const step = steps().find(s => s.id === p.actionId);
+      for (const n of names) {
+        const key = Object.keys(r.fields || {}).find(k => same(k, n));
+        const value = key && r.fields[key];
+        if (value != null && value !== '') out.set(key, [schemaAt(step?.schema, n)?.description || (names.length === 1 && step?.name) || key, value]);
+      }
+    }
+    return [...out.values()];
   }
 
   /* The wording of a reason has to come from the profile as it was when the record was judged. */
@@ -593,18 +637,39 @@
     let data = null;
     if (r.contextKind === 'json') { try { data = JSON.parse(text); } catch { /* shown as text */ } }
     if (!data || typeof data !== 'object' || Array.isArray(data)) return `<pre>${esc(text.slice(0, 6000))}</pre>`;
-    const list = [], long = [];
+    return valuesHtml(labelled(data, profile?.inputSchema));
+  }
+
+  /* Every value of an object, named by its description. */
+  function labelled(data, schema) {
+    const out = [];
     const walk = (obj, path) => Object.entries(obj).forEach(([k, v]) => {
       const at = path ? `${path}.${k}` : k;
       if (v == null || v === '' || (Array.isArray(v) && !v.length)) return;
       if (typeof v === 'object' && !Array.isArray(v)) return void walk(v, at);
-      const label = schemaAt(profile?.inputSchema, at)?.description || k;
-      const shown = plainValue(v);
-      if (shown.length > 120 || shown.includes('\n')) long.push([label, shown]); else list.push([label, shown]);
+      out.push([schemaAt(schema, at)?.description || k, v]);
     });
     walk(data, '');
+    return out;
+  }
+
+  function valuesHtml(values) {
+    const list = [], long = [];
+    for (const [label, v] of values) {
+      const shown = plainValue(v);
+      (shown.length > 120 || shown.includes('\n') ? long : list).push([label, shown]);
+    }
     return (list.length ? `<dl>${list.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : '')
       + long.map(([k, v]) => `<h4>${esc(k)}</h4><pre>${esc(v.slice(0, 6000))}</pre>`).join('');
+  }
+
+  /* What an AI step says about all records together. */
+  function outputHtml(p) {
+    if (!AI_STEPS.includes(p.actionType) || !p.outputText) return '';
+    let data = null;
+    try { data = JSON.parse(p.outputText); } catch { /* a text */ }
+    const schema = steps().find(s => s.id === p.actionId)?.schema;
+    return `<details><summary data-id="${esc(`${p.branchId || ''}/${p.actionId}`)}">${esc(t('use.aiText'))}</summary>${data && typeof data === 'object' && !Array.isArray(data) ? valuesHtml(labelled(data, schema)) : `<pre>${esc(p.outputText)}</pre>`}</details>`;
   }
 
   function filePath(r) {
@@ -617,31 +682,70 @@
       ? folder.replace(/[\\/]+$/, '') + '\\' + r.source.replace(/\//g, '\\') : '';
   }
 
-  function detailHtml(r, g, groups) {
+  function detailHtml(r, g, groups, at, total) {
     const ex = verdictOf(r);
     const profile = ex ? judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey) : null;
     const answers = ex?.errorKind ? [] : ex?.answers || [];
-    const path = filePath(r);
+    const path = filePath(r), wrote = written(r);
     return `<div class="use-detail">
+      ${total > 1 ? `<div class="use-walk">${btn('prev', t('use.prev'), 'home-link', at ? '' : 'disabled')}<span>${at + 1} / ${total}</span>${btn('next', t('use.next1'), 'home-link', at < total - 1 ? '' : 'disabled')}</div>` : ''}
       <h3>${esc(t('use.why'))}</h3><ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${esc(x.text)}</span></li>`).join('')}</ul>
       ${verdictHtml(r, g, groups)}
+      ${wrote.length ? `<div class="use-wrote"><h3>${esc(t('use.wrote'))}</h3>${valuesHtml(wrote)}</div>` : ''}
       ${answers.length ? `<details><summary>${esc(t('use.answers'))}</summary><ul class="use-reasons">${answers.map(a => {
         const q = profile?.questions?.find(x => same(x.name, a.name));
         const sure = answerMetric(a, 'confidence');
         return `<li><span>${esc(answerText(q, a))}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span></li>`;
       }).join('')}</ul></details>` : ''}
       <details><summary>${esc(t('use.input'))}</summary>${inputHtml(r, profile)}</details>
-      ${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}</div>`;
+      <div class="home-actions">${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}${btn('in-edit', t('use.inEdit'), 'home-link', 'data-id="open"')}</div></div>`;
   }
 
-  function rowHtml({ r, g }, groups) {
+  function rowHtml({ r, g, sure }, groups, at, total) {
     const open = use.open === r.recordId, why = reasons(r), v = use.verdicts.get(r.recordId);
     const [title, ...rest] = cells(r);
     const reason = why.length > 1 ? t('use.andMore', { text: why[0].text, n: why.length - 1 }) : why[0]?.text || '';
     return `<li class="use-item${open ? ' is-open' : ''}"><button type="button" class="use-line" data-use="open" data-id="${esc(r.recordId)}" aria-expanded="${open}">
       ${tag(g.label, g.color)}<span class="use-who"><b>${esc(title)}</b>${rest.map(x => `<span>${esc(x)}</span>`).join('')}</span>
-      <span class="use-why">${esc(reason)}</span>${v ? `<span class="use-mark ${v.ok ? 'home-ok' : ''}">${esc(verdictText(r, v))}</span>` : ''}</button>
-      ${open ? detailHtml(r, g, groups) : ''}</li>`;
+      <span class="use-why">${esc(reason)}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span>${v ? `<span class="use-mark ${v.ok ? 'home-ok' : ''}">${esc(verdictText(r, v))}</span>` : ''}</button>
+      ${open ? detailHtml(r, g, groups, at, total) : ''}</li>`;
+  }
+
+  /* A short list is read at a glance and needs none of this. */
+  function toolsHtml(run, list) {
+    if (run.records.length <= SEARCH_ABOVE && !use.query && use.sort === 'group') return '';
+    return `<div class="use-tools"><input id="useSearch" class="input" type="search" value="${esc(use.query)}" placeholder="${esc(t('use.search'))}" aria-label="${esc(t('use.search'))}">
+      ${use.query.trim() ? `<span class="muted">${esc(t('use.found', { n: list.length }))}</span>` : ''}
+      <label>${esc(t('use.sort'))}<select id="useSort" class="input">${['group', 'order', 'unsure'].map(s => `<option value="${s}" ${s === use.sort ? 'selected' : ''}>${esc(t('use.sort.' + s))}</option>`).join('')}</select></label></div>`;
+  }
+
+  /** Opens the result before or after. The button stays under the pointer, so that it can be pressed again and again. */
+  function walk(b, by) {
+    const list = records(currentRun()), at = list.findIndex(x => x.r.recordId === use.open) + by;
+    if (!list[at]) return;
+    const { top } = b.getBoundingClientRect(), other = by > 0 ? 'prev' : 'next';
+    Object.assign(use, { open: list[at].r.recordId, picking: '', why: '', limit: Math.max(use.limit, Math.ceil((at + 1) / PAGE) * PAGE) });
+    render();
+    const now = box.querySelector(`[data-use="${by > 0 ? 'next' : 'prev'}"]`);
+    if (now.disabled) box.querySelector(`[data-use="${other}"]`).focus({ preventScroll: true });
+    document.querySelector('.workspace').scrollTop += now.getBoundingClientRect().top - top;
+  }
+
+  const filterLabel = run => [use.filter && resultGroups(run).find(g => g.id === use.filter)?.label, use.query.trim() && `"${use.query.trim()}"`].filter(Boolean).join(' · ');
+
+  /** The same results in the editor, with the same one open. Only a look: this side stays the one that opens next time. */
+  function showInEdit() {
+    const run = currentRun(), ids = records(run).map(x => x.r.recordId), label = filterLabel(run);
+    choose('edit', false);
+    K().showRecords({ ids, label, open: ids.includes(use.open) ? use.open : '' });
+  }
+
+  /** The results as listed here, with their reasons. */
+  function saveExcel() {
+    window.exportPipelineXlsx({
+      headers: [t('use.excelResult'), t('use.why')],
+      rows: records(currentRun()).map(({ r, g }) => ({ recordId: r.recordId, values: [g.label, reasons(r).map(x => x.text).join(' / ')] }))
+    });
   }
 
   function resultsHtml(run) {
@@ -652,9 +756,11 @@
     const tile = (id, label, n, color) => `<button type="button" class="use-tile${color ? ` is-${COLORS.includes(color) ? color : 'info'}` : ''}" data-use="filter" data-id="${esc(id)}" aria-pressed="${use.filter === id}" ${n || !id ? '' : 'disabled'}><b>${n}</b><span>${esc(label)}</span></button>`;
     const at = run.timestamp || run.startedAt || ps().ownRuns.find(r => r.runId === run.runId)?.timestamp;
     return `<section class="use-results"><div class="use-head"><h2>${esc(t('use.results'))}</h2>${run.oneOff ? `<span class="use-by">${esc(t('history.oneOff'))}</span>` : ''}
-      <span class="muted">${esc(at ? t('use.resultsLead', { n: run.records.length, at: shortTime(at) }) : '')}</span>${btn('excel', t('use.excel'))}</div>
+      <span class="muted">${esc(at ? t('use.resultsLead', { n: run.records.length, at: shortTime(at) }) : '')}</span>
+      <span class="use-out">${btn('in-edit', t('use.inEdit'), 'home-link', 'data-id="list"')}${btn('excel', list.length < run.records.length ? t('use.excelSome', { n: list.length }) : t('use.excel'), 'btn btn-default', list.length ? '' : 'disabled')}</span></div>
       <div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>
-      <ul class="use-list">${list.slice(0, use.limit).map(x => rowHtml(x, groups)).join('') || `<li class="muted">${esc(t('use.none'))}</li>`}</ul>
+      ${toolsHtml(run, list)}
+      <ul class="use-list">${list.slice(0, use.limit).map((x, i) => rowHtml(x, groups, i, list.length)).join('') || `<li class="muted">${esc(t('use.none'))}</li>`}</ul>
       ${list.length > use.limit ? btn('more', t('use.more', { n: list.length - use.limit })) : ''}</section>`;
   }
 
@@ -681,7 +787,7 @@
     const done = (run.postActionResults || []).filter(p => ['ok', 'error', 'failed'].includes(p.status));
     if (done.length) {
       out += `<section><h2>${esc(t('use.done'))}</h2><ul class="use-done">${done.map(p => `<li><span class="${p.status === 'ok' ? 'home-ok' : 'use-bad'}">${esc(t(p.status === 'ok' ? 'use.stepOk' : 'use.stepError'))}</span>
-        <div><b>${esc(name(p.actionId))}</b>${p.errorMessage ? `<p>${esc(p.errorMessage)}</p>` : ''}${K().outputPathsHtml([p.outputText, p.outputPreview, ...(p.logs || []).map(l => l.message)].filter(Boolean).join('\n'))}</div></li>`).join('')}</ul></section>`;
+        <div><b>${esc(name(p.actionId))}</b>${p.errorMessage ? `<p>${esc(p.errorMessage)}</p>` : ''}${K().outputPathsHtml([p.outputText, p.outputPreview, ...(p.logs || []).map(l => l.message)].filter(Boolean).join('\n'))}${outputHtml(p)}</div></li>`).join('')}</ul></section>`;
     }
     const waiting = run.records.filter(waitsForPerson).length;
     if (waiting) out += `<p class="use-hint">${esc(t('use.reviews', { n: waiting }))} ${btn('reviews', t('use.reviewsOpen'), 'home-link')}</p>`;
@@ -770,9 +876,10 @@
     const back = active?.id ? '#' + active.id
       : active?.dataset.use ? `[data-use="${active.dataset.use}"]` + (active.dataset.id != null ? `[data-id="${CSS.escape(active.dataset.id)}"]` : '') : '';
     const caret = active?.selectionStart;
-    const opened = [...box.querySelectorAll('details[open] > summary')].map(s => s.textContent);
+    const named = s => `${s.dataset.id || ''} ${s.textContent}`;
+    const opened = [...box.querySelectorAll('details[open] > summary')].map(named);
     box.innerHTML = next;
-    box.querySelectorAll('details > summary').forEach(s => { if (opened.includes(s.textContent)) s.parentElement.open = true; });
+    box.querySelectorAll('details > summary').forEach(s => { if (opened.includes(named(s))) s.parentElement.open = true; });
     const el = back && box.querySelector(back);
     if (el) { el.focus({ preventScroll: true }); if (caret != null) el.setSelectionRange?.(caret, caret); }
     window.settleArrival?.();
@@ -829,7 +936,7 @@
       // The button already named the number of files. Ask only when far more came out of them.
       if (!trial && profileKeys().length && toAi > Math.max(ASK_ABOVE, (drop ? drop.length : use.count?.n) || 0) && !(await confirmMany(toAi))) return;
       if (ac.signal.aborted || mine !== use) return;
-      Object.assign(use, { phase: 'judge', total: list.length, open: '', filter: '', limit: PAGE, partial: false, ranDrop: drop });
+      Object.assign(use, { phase: 'judge', total: list.length, open: '', filter: '', query: '', limit: PAGE, partial: false, ranDrop: drop });
       use.verdicts.clear();
       ps().runResult = null;
       render();
@@ -907,9 +1014,13 @@
     if (change) out.push('The definition was changed after these results.');
     const describe = r => JSON.stringify({
       source: r.source, contextKind: r.contextKind, input: String(r.contextText || '').slice(0, 1500), profileKey: verdictOf(r)?.profileKey || r.profileKey || undefined,
+      aiWrote: written(r).length ? Object.fromEntries(written(r).map(([k, v]) => [k, plainValue(v).slice(0, 500)])) : undefined,
       result: groupOf(r).route || groupOf(r).label, reasons: reasons(r).map(x => x.text), answers: (verdictOf(r)?.answers || []).map(summarizeAnswer)
     });
-    const opened = run.records.find(r => r.recordId === use.open);
+    const listed = records(run), narrowed = filterLabel(run);
+    if (narrowed) out.push(`Only these are listed: ${narrowed} (${listed.length} of ${run.records.length})`);
+    if (use.sort !== 'group') out.push(use.sort === 'unsure' ? 'Listed with the answers the AI was least sure of first.' : 'Listed in the order they were read.');
+    const opened = listed.find(x => x.r.recordId === use.open)?.r;
     if (opened) out.push('Opened result: ' + describe(opened));
     const wrong = run.records.filter(r => use.verdicts.get(r.recordId)?.to).slice(-3);
     for (const r of wrong) out.push(`The user says this one is wrong and should be route "${use.verdicts.get(r.recordId).to.split('|')[1]}": ` + (r === opened ? r.source : describe(r)));
@@ -1094,13 +1205,25 @@
       case 'wrong': Object.assign(use, { picking: id, why: '' }); render(); return document.getElementById('useWhy')?.focus();
       case 'pick-cancel': use.picking = ''; return render();
       case 'to': return void correct(id, b.dataset.to);
-      case 'excel': return void window.exportPipelineXlsx();
+      case 'prev': return walk(b, -1);
+      case 'next': return walk(b, 1);
+      case 'in-edit': return showInEdit();
+      case 'excel': return saveExcel();
       case 'approve': setMode('live', true); return window.openBulkApproveModal();
       case 'reviews': return void navigateTo('reviews');
       case 'ask': return askChat(t(`use.ask${b.dataset.n}Text`));
     }
   });
+  function search(text) {
+    if (text === use.query) return;
+    Object.assign(use, { query: text, limit: PAGE });
+    render();
+  }
+  // Drawing again would break off a word that is still being converted (IME).
+  box.addEventListener('compositionend', e => { if (e.target.id === 'useSearch') search(e.target.value); });
+  box.addEventListener('change', e => { if (e.target.id === 'useSort') { Object.assign(use, { sort: e.target.value, limit: PAGE }); render(); } });
   box.addEventListener('input', e => {
+    if (e.target.id === 'useSearch' && !e.isComposing) search(e.target.value);
     if (e.target.id === 'useWhy') use.why = e.target.value;
     if (e.target.id === 'useFolder') use.editing = e.target.value;
     if (e.target.id === 'usePaste') use.paste = e.target.value;

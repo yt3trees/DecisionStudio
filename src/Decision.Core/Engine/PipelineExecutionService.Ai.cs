@@ -122,7 +122,9 @@ public sealed partial class PipelineExecutionService
                 result.ErrorMessage = $"{errors.Count} of {records.Count} record(s) failed. " + Clip(errors[0], 600);
             }
 
-            var target = string.Join(", ", new[] { field }.Concat(PipelineJsonOutput.DeclaredFields(cfg.OutputSchema)).Where(f => !string.IsNullOrEmpty(f)));
+            result.RecordFields = PipelineJsonOutput.DeclaredFields(cfg.OutputSchema).Prepend(field)
+                .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var target = string.Join(", ", result.RecordFields);
             logs.Add(Log(errors.Count > 0 ? "warn" : "info", "post-action",
                 $"LLM step '{action.Id}' wrote '{target}' on {written}/{records.Count} record(s){(isMock ? " (mock)" : string.Empty)}."));
             return result;
@@ -172,7 +174,7 @@ public sealed partial class PipelineExecutionService
         if (batchSchema is not null && PipelineJsonOutput.Extract(batchText) is { } batchJson)
         {
             batchText = batchJson.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = AiJson.Encoder });
-            var merged = MergePerRecord(batchJson, records);
+            var merged = MergePerRecord(batchJson, records, result.RecordFields = []);
             if (merged > 0) result.Logs.Add($"per-record results merged into {merged} record(s)");
         }
 
@@ -329,7 +331,7 @@ public sealed partial class PipelineExecutionService
         {
             try
             {
-                var merged = MergePerRecord(JsonNode.Parse(await File.ReadAllTextAsync(resultsPath, cancellationToken)), records);
+                var merged = MergePerRecord(JsonNode.Parse(await File.ReadAllTextAsync(resultsPath, cancellationToken)), records, result.RecordFields = []);
                 result.Logs.Add($"results.json merged into {merged} record(s)");
             }
             catch (Exception ex) when (ex is JsonException or IOException)
@@ -446,7 +448,7 @@ public sealed partial class PipelineExecutionService
     /// Per-record results: a JSON array (or an object whose "records" or "results" property is one) of objects with
     /// _recordId (or _index); their other properties are written to the matching records. Returns the records changed.
     /// </summary>
-    public static int MergePerRecord(JsonNode? node, List<PipelineRecordResult> records)
+    public static int MergePerRecord(JsonNode? node, List<PipelineRecordResult> records, List<string>? writtenFields = null)
     {
         var items = node as JsonArray ?? (node as JsonObject)?["records"] as JsonArray ?? (node as JsonObject)?["results"] as JsonArray;
         if (items is null) return 0;
@@ -458,7 +460,9 @@ public sealed partial class PipelineExecutionService
             if (!string.IsNullOrEmpty(id)) rec = records.FirstOrDefault(r => string.Equals(r.RecordId, id, StringComparison.OrdinalIgnoreCase));
             if (rec is null && item["_index"] is JsonValue iv && iv.TryGetValue<int>(out var idx)) rec = records.FirstOrDefault(r => r.Index == idx);
             if (rec is null) continue;
-            if (PipelineJsonOutput.SpreadInto(item, rec.Fields).Count > 0) changed.Add(rec);
+            var written = PipelineJsonOutput.SpreadInto(item, rec.Fields);
+            if (written.Count > 0) changed.Add(rec);
+            writtenFields?.AddRange(written.Except(writtenFields, StringComparer.OrdinalIgnoreCase).ToList());
         }
         return changed.Count;
     }

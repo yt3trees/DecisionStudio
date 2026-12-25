@@ -119,6 +119,7 @@ public sealed class PipelineAiStepTests : IDisposable
         Assert.Equal("ok", pr.Status);
         Assert.Equal("llm", pr.ActionType);
         Assert.Equal("aiComment", pr.OutputField);
+        Assert.Equal(["aiComment"], pr.RecordFields);
         Assert.Equal(1, pr.TargetRecordCount);
     }
 
@@ -492,6 +493,7 @@ public sealed class PipelineAiStepTests : IDisposable
         Assert.Equal("ok", res.Status);
         Assert.Equal("agentOutput", res.OutputField);
         Assert.Contains(res.Logs, l => l.Contains("results.json merged into 1 record"));
+        Assert.Equal(["policy", "fixed"], res.RecordFields); // Not what every record gets: agentOutput and reportPath.
         var blocked = pending.Records.Single(r => r.Execution?.Route == "block");
         Assert.Equal("""{"reportPath":"out/report.md"}""", blocked.Fields["agentOutput"]);
         Assert.Equal("out/report.md", blocked.Fields["reportPath"]);

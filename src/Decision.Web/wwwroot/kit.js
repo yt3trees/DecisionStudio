@@ -1217,10 +1217,10 @@
   }
 
   function scopedPipelineRecords(rr) {
-    const recs = rr?.records || [];
+    const recs = (rr?.records || []).map((rec, idx) => ({ rec, idx })).filter(({ rec }) => P().isHanded(rec));
     const filter = P()?.state?.resultBranchFilter || '';
-    if (!filter || !rr?.hasBranches) return recs.map((rec, idx) => ({ rec, idx }));
-    return recs.map((rec, idx) => ({ rec, idx })).filter(({ rec }) => {
+    if (!filter || !rr?.hasBranches) return recs;
+    return recs.filter(({ rec }) => {
       if (filter === '__unmatched__') return rec.status === 'unmatched' || !rec.branchId;
       return (rec.branchId || '').toLowerCase() === filter.toLowerCase();
     });
