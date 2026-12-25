@@ -20,6 +20,8 @@
     'tour.keys': '← → to move · Esc to close',
     'tour.welcome.title': 'Welcome to Decision Studio',
     'tour.welcome.body': 'Build <b>profiles</b> that let AI make business decisions, then try them, test them and run them over whole folders of files, all from one screen.<br>This tour shows the main areas in about a minute.',
+    'tour.home.title': 'Start here with the AI',
+    'tour.home.body': 'Write what you want to sort or check. The AI asks a few questions, builds it with you and lets you try a few records. You do not need to know the screens that follow.',
     'tour.view.title': 'Profiles and pipelines',
     'tour.view.body': 'A <b>profile</b> is one decision: questions for the AI and the routes its answers lead to.<br>A <b>pipeline</b> wraps a profile with preprocessing, batch input and follow-up actions.',
     'tour.tree.title': 'Profile list',
@@ -59,6 +61,8 @@
     'tour.keys': '← → で移動 · Esc で閉じる',
     'tour.welcome.title': 'Decision Studio へようこそ',
     'tour.welcome.body': 'AI に業務判定をさせる<b>プロファイル</b>を作り、試し、テストし、フォルダ単位の一括処理に組み込むまでを 1 つの画面で行えます。<br>主な場所を 1 分ほどで案内します。',
+    'tour.home.title': 'まずはここから AI と作る',
+    'tour.home.body': '仕分け・チェックしたいことを書くと、AI が質問しながら一緒に作り、数件で試せます。この先の画面を覚えなくても始められます。',
     'tour.view.title': 'プロファイルとパイプライン',
     'tour.view.body': '<b>プロファイル</b>は 1 つの判定です。AI への設問と、回答に応じた分岐ルートを持ちます。<br><b>パイプライン</b>はプロファイルに前処理・一括入力・後続処理をつないだものです。',
     'tour.tree.title': 'プロファイル一覧',
@@ -96,6 +100,7 @@
   // spotlit together). A step without target is shown in the middle of the screen.
   const STEPS = [
     { id: 'welcome' },
+    { id: 'home', target: '#homeNavBtn', placement: 'right' },
     { id: 'view', target: '.view-switch', placement: 'right' },
     { id: 'tree', target: '#folderTree', view: 'profile', placement: 'right' },
     { id: 'tabs', target: '#profileWorkspace .mode-tabs', view: 'profile', placement: 'bottom' },
@@ -392,7 +397,8 @@
     if (seen() || /[?&]notour\b/.test(location.search)) return;
     const begun = Date.now();
     const tick = () => {
-      if (tour || seen()) return;
+      // Home explains itself; the tour is for someone who lands on the detailed screens.
+      if (tour || seen() || (typeof state !== 'undefined' && state.view === 'home')) return;
       const loaded = typeof state !== 'undefined' && (state.doc || state.profileEmpty);
       const modalOpen = document.querySelector('.modal-backdrop:not(.hidden)');
       if (loaded && !modalOpen) {

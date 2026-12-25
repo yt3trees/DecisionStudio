@@ -1,0 +1,163 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Microsoft.Playwright;
+using Xunit;
+using static Microsoft.Playwright.Assertions;
+
+namespace Decision.UiTests.Scenarios;
+
+/// <summary>Home: from a goal to a saved pipeline and a small trial. The AI's replies are canned here.</summary>
+[Collection(UiCollection.Name)]
+public sealed class HomeTests(BrowserFixture fixture)
+{
+    private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static object Ask(string id, string question, object plan, params object[] options) =>
+        new { type = "proposal", proposalKind = "question", toolId = id, text = question, question = new { question, options, plan } };
+
+    /// <summary>Answers each chat message with the next reply and returns the request bodies.</summary>
+    private static async Task<List<string>> CannedAiAsync(AppSession s, params object[][] replies)
+    {
+        var sent = new List<string>();
+        await s.Page.RouteAsync("**/api/chat/backends", r => r.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """[{"id":"mock","name":"Mock","available":true,"allowCustomModel":true}]"""
+        }));
+        await s.Page.RouteAsync("**/api/chat/send", async r =>
+        {
+            sent.Add(r.Request.PostData ?? "");
+            var events = replies[sent.Count - 1].Prepend(new { type = "chat", chatId = "c1" }).Append(new { type = "done", ok = true });
+            await r.FulfillAsync(new() { ContentType = "text/event-stream", Body = string.Concat(events.Select(e => $"data: {JsonSerializer.Serialize(e, Json)}\n\n")) });
+        });
+        return sent;
+    }
+
+    private static object ProfileProposal(string id) => new
+    {
+        type = "proposal", proposalKind = "profile", toolId = id, profileKey = "demo/mail-check", text = "rules",
+        profile = new
+        {
+            id = "mail-check", name = "Mail check", contextKind = "text", primaryQuestion = "isUrgent", threshold = 0.7,
+            questions = new[] { new { kind = "boolean", name = "isUrgent", instructions = "Urgent?", whenTrue = "urgent", whenFalse = "not urgent" } },
+            routes = new object[]
+            {
+                new { id = "now", label = "急ぎ", color = "danger", condition = new { question = "isUrgent", @operator = "gte", useProfileThreshold = true } },
+                new { id = "later", label = "通常", color = "success", condition = new { isDefault = true } }
+            }
+        },
+        testSuite = new { profileId = "mail-check", cases = Array.Empty<object>() }
+    };
+
+    private static object[] Build() =>
+    [
+        ProfileProposal("p1"),
+        new
+        {
+            type = "proposal", proposalKind = "pipeline", toolId = "p2", pipelineKey = "demo/mail-check", text = "flow",
+            pipeline = new
+            {
+                id = "mail-check", name = "Mail check", profileKey = "demo/mail-check",
+                input = new { sourceType = "folder", folderPath = "samples/mail-check/inbox", searchPattern = "*.txt" },
+                preprocess = new { enabled = false, contextKind = "text", contextTemplate = "{{content}}" },
+                postActions = Array.Empty<object>()
+            }
+        },
+        .. Enumerable.Range(1, 4).Select(i => (object)new
+        {
+            type = "proposal", proposalKind = "file", toolId = $"f{i}", filePath = $"samples/mail-check/inbox/{i}.txt", fileContent = $"mail {i}", text = $"sample {i}"
+        })
+    ];
+
+    [UiFact]
+    public async Task WithoutAnAddress_TheAppStartsOnHome_AndNothingIsOpenForTheAi()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.Page.GotoAsync(s.BaseUrl + "/");
+        await s.WaitForAppReadyAsync();
+        await Expect(s.Page.Locator("#homeStart")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#profileWorkspace")).ToBeHiddenAsync();
+        Assert.Equal("home", await s.EvalAsync<string>("state.view"));
+        Assert.True(await s.EvalAsync<bool>("(() => { const c = editorContext(); return c.view === 'home' && !c.selectedKey && !c.profile && !c.pipeline && !c.pipelineKey; })()"));
+
+        await s.Page.Locator("[data-home=start]").ClickAsync();
+        await Expect(s.Page.Locator("#homeError")).Not.ToBeEmptyAsync();
+
+        await s.Page.Locator("#viewTabPipeline").ClickAsync();
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToBeVisibleAsync();
+        await s.Page.Locator("#homeNavBtn").ClickAsync();
+        await Expect(s.Page.Locator("#homeStart")).ToBeVisibleAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task FromAGoal_AnswersQuestions_SavesAndTriesThreeRecords()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var sent = await CannedAiAsync(s,
+            [Ask("q1", "データはどこですか?", new { name = "メールの確認", source = "見本" }, new { label = "ファイルを渡す", attach = true }, new { label = "見本で進める" })],
+            [Ask("q2", "作りますか?", new { name = "メールの確認", source = "見本", outcomes = new[] { new { label = "急ぎ", color = "danger" } } }, new { label = "作る" })],
+            Build());
+        await s.OpenAsync("#/home");
+        await s.Page.Locator("#homeAsk").FillAsync("メールを確認したい");
+        await s.Page.Locator("[data-home=start]").ClickAsync();
+
+        await Expect(s.Page.Locator(".chat-choice")).ToHaveCountAsync(2);
+        await Expect(s.Page.Locator("#homeBuild h1")).ToHaveTextAsync("メールの確認");
+        await Expect(s.Page.Locator(".home-step.is-empty")).ToHaveCountAsync(3);
+        var chooser = await s.Page.RunAndWaitForFileChooserAsync(() => s.Page.Locator(".chat-choice").First.ClickAsync());
+        await chooser.SetFilesAsync(new FilePayload { Name = "one.txt", MimeType = "text/plain", Buffer = "hello"u8.ToArray() });
+
+        // Only the newest question can be answered.
+        await Expect(s.Page.Locator(".chat-choice")).ToHaveCountAsync(1);
+        await Expect(s.Page.Locator(".chat-choice")).ToHaveTextAsync("作る");
+        Assert.Contains("one.txt", sent[1]);
+        Assert.Contains("ファイルを渡す", sent[1]);
+        await s.Page.Locator(".chat-choice").ClickAsync();
+
+        await Expect(s.Page.Locator("[data-home=save-live]")).ToBeInViewportAsync();
+        Assert.False(File.Exists(Path.Combine(s.Root, "profiles", "demo", "mail-check.decision.json")), "nothing is saved before the user presses the button");
+        await s.Page.Locator("[data-home=save-mock]").ClickAsync();
+        await Expect(s.Page.Locator(".home-record")).ToHaveCountAsync(3);
+        await Expect(s.Page.Locator("[data-home=right]")).ToHaveCountAsync(0); // Mock results are not the AI's.
+        Assert.Contains("profile demo/mail-check", await s.EvalAsync<string>("homeChatContext()"));
+
+        var pipeline = await File.ReadAllTextAsync(Path.Combine(s.Root, "pipelines", "demo", "mail-check.pipeline.json"));
+        Assert.Equal(Path.Combine(s.Root, "samples", "mail-check", "inbox"),
+            JsonDocument.Parse(pipeline).RootElement.GetProperty("input").GetProperty("folderPath").GetString());
+        Assert.Equal(4, Directory.GetFiles(Path.Combine(s.Root, "samples", "mail-check", "inbox")).Length);
+
+        await s.Page.Locator("[data-home=open]").ClickAsync();
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToBeVisibleAsync();
+        await s.Page.WaitForFunctionAsync("() => currentPipelineKey() === 'demo/mail-check'");
+
+        // A reopened chat no longer knows what it saved, but still leads to what is on disk.
+        await s.Page.EvaluateAsync("() => { homeSessionChanged(); navigateTo('home'); }");
+        await Expect(s.Page.Locator("[data-home=again]")).ToHaveCountAsync(1);
+        await Expect(s.Page.Locator("[data-home=open]")).ToHaveCountAsync(1);
+        Assert.Contains("on disk now: pipeline demo/mail-check", await s.EvalAsync<string>("homeChatContext()"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task AProposalForSomethingThatAlreadyExisted_IsNotSavedFromHome()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var proposal = JsonSerializer.Serialize(ProfileProposal("p1"), Json).Replace("demo/mail-check", "Sample/security/agent-safety-gate");
+        await CannedAiAsync(s, [JsonSerializer.Deserialize<JsonElement>(proposal)]);
+        await s.OpenAsync("#/home");
+        await s.Page.Locator("[data-home=example]").First.ClickAsync();
+        await Expect(s.Page.Locator("#homeBuild [data-home=review]")).ToHaveCountAsync(1);
+        await Expect(s.Page.Locator("[data-home^=save]")).ToHaveCountAsync(0);
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task HomeFitsANarrowWindow()
+    {
+        await using var s = await AppSession.StartAsync(fixture, viewportWidth: 375, viewportHeight: 812);
+        await s.OpenAsync("#/home");
+        await Expect(s.Page.Locator("#homeStart")).ToBeVisibleAsync();
+        Assert.True(await s.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.workspace').scrollWidth <= document.querySelector('.workspace').clientWidth"));
+        await s.AssertNoProblemsAsync();
+    }
+}

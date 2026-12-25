@@ -931,6 +931,10 @@ public sealed class PipelineRunRequest
     [JsonPropertyName("allowAutoScripts")]
     public bool AllowAutoScripts { get; set; }
 
+    /// <summary>A few records tried from Home while a pipeline is being made: they do not enter the review inbox.</summary>
+    [JsonPropertyName("trial")]
+    public bool Trial { get; set; }
+
     [JsonPropertyName("approvedActionIds")]
     public List<string>? ApprovedActionIds { get; set; }
 

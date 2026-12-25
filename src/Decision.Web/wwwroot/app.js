@@ -1065,6 +1065,13 @@ async function init() {
     }
   });
 
+  // Without an address to go to, start on Home. The first profile still loads behind it.
+  const route = parseHash() || { view: 'home', key: '' };
+  if (route.view === 'home') {
+    showView('home');
+    syncHash(true);
+  }
+
   try {
     applyMeta(await api('/api/meta'));
     if (state.meta?.defaultMode) {
@@ -1075,14 +1082,13 @@ async function init() {
   }
   loadModelSuggestions();
   loadProviderSettings();
-  const route = parseHash();
   const navSeq = state.navSeq;
-  await loadTree(true, route?.view === 'profile' ? route.key : '');
+  await loadTree(true, route.view === 'profile' ? route.key : '');
   await window.ensurePipelineList?.();
   renderProfilePipelines();
   // The first suite run can take seconds; stay where the user went in the meantime.
   if (navSeq !== state.navSeq) return;
-  if (route && route.view !== 'profile') await applyRoute(route);
+  if (route.view !== 'profile') await applyRoute(route);
   else if (state.view === 'profile') { // Not when another screen was opened while this was loading.
     showView('profile');
     syncHash(true);
@@ -1215,14 +1221,14 @@ function showEmptyState(empty) {
   document.getElementById('profileWorkspace').classList.toggle('hidden', !(onProfile && !empty));
 }
 
-/* ===== Views and hash routing: #/profile/<key>, #/pipeline/<key>, #/history, #/reviews, #/connectors ===== */
+/* ===== Views and hash routing: #/home, #/profile/<key>, #/pipeline/<key>, #/history, #/reviews, #/connectors ===== */
 function buildHash(view, key = '') {
   const tail = key ? '/' + key.split('/').map(encodeURIComponent).join('/') : '';
   return `#/${view}${tail}`;
 }
 
 function parseHash(hash = location.hash) {
-  const m = /^#\/(profile|pipeline|history|reviews|connectors)(?:\/(.+))?$/.exec(hash || '');
+  const m = /^#\/(home|profile|pipeline|history|reviews|connectors)(?:\/(.+))?$/.exec(hash || '');
   if (!m) return null;
   let key = '';
   try { key = m[2] ? m[2].split('/').map(decodeURIComponent).join('/') : ''; } catch { key = m[2] || ''; }
@@ -1231,7 +1237,7 @@ function parseHash(hash = location.hash) {
 
 function currentRouteHash() {
   if (state.view === 'pipeline') return buildHash('pipeline', window.currentPipelineKey?.() || '');
-  if (['history', 'reviews', 'connectors'].includes(state.view)) return buildHash(state.view);
+  if (['home', 'history', 'reviews', 'connectors'].includes(state.view)) return buildHash(state.view);
   return buildHash('profile', state.selectedKey || '');
 }
 
@@ -1253,6 +1259,8 @@ function showView(view) {
   }
   showEmptyState(state.profileEmpty);
   document.getElementById('pipelineWorkspace')?.classList.toggle('hidden', view !== 'pipeline');
+  document.getElementById('homeWorkspace')?.classList.toggle('hidden', view !== 'home');
+  document.getElementById('homeNavBtn')?.classList.toggle('active', view === 'home');
   document.getElementById('historyWorkspace')?.classList.toggle('hidden', view !== 'history');
   document.getElementById('historyNavBtn')?.classList.toggle('active', view === 'history');
   document.getElementById('reviewsWorkspace')?.classList.toggle('hidden', view !== 'reviews');
@@ -1263,6 +1271,8 @@ function showView(view) {
   if (view === 'profile' && state.doc) {
     const p = state.doc.profile;
     document.title = `${p.name || p.id} — Decision Studio`;
+  } else if (view === 'home') {
+    document.title = `${t('home.nav')} — Decision Studio`;
   } else if (view === 'history') {
     document.title = `${t('tools.historyAll')} — Decision Studio`;
   } else if (view === 'reviews') {
@@ -1318,6 +1328,9 @@ async function navigateTo(view, key = '') {
     const opened = await window.openPipelineView?.(key);
     window.renderPipelineTree?.();
     if (opened === false) return false;
+  } else if (view === 'home') {
+    showView('home');
+    window.openHomeView?.();
   } else if (view === 'history') {
     showView('history');
     mountHistory('global');
@@ -1351,6 +1364,9 @@ async function applyRoute(route) {
     showView('pipeline');
     await window.openPipelineView?.(route.key);
     window.renderPipelineTree?.();
+  } else if (route.view === 'home') {
+    showView('home');
+    window.openHomeView?.();
   } else if (route.view === 'reviews') {
     showView('reviews');
     window.openReviewsView?.();

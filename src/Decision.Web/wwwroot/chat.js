@@ -48,6 +48,7 @@ function toggleChat(force) {
       modal.querySelector('[data-chat-toggle]')?.focus();
     }
   }
+  window.renderHome?.();
   if (chat.open) {
     if (!chat.backends.length) loadChatBackends();
     renderChatContext();
@@ -173,13 +174,33 @@ function renderChatContext() {
   const el = chatEl('chatContext');
   if (!el) return;
   renderChatContextBase(el);
+  renderChatExamples();
+  const input = chatEl('chatInput');
+  input.dataset.i18nPlaceholder = state.view === 'home' ? 'home.chatPlaceholder' : 'chat.placeholder';
+  input.placeholder = t(input.dataset.i18nPlaceholder);
   if (window.versionChatContext?.()) el.textContent += ' · ' + t('ver.title');
   if (state.view === 'profile' && state.pipelineOrigin) el.textContent += ' ← ' + state.pipelineOrigin.key;
   const n = chat.attachments.filter(a => a.path).length;
   if (n) el.textContent += ' · ' + t('chat.contextAttachments', { count: n });
 }
 
+/* Suggestions for an empty chat, matching the screen behind it. */
+function renderChatExamples() {
+  const view = state.view || 'profile';
+  const keys = view === 'home' ? ['home.ex1.prompt', 'home.ex2.prompt', 'home.ex3.prompt']
+    : view === 'profile' ? ['chat.example1', 'chat.example2', 'chat.example3']
+    : ['1', '2', '3'].map(n => `chat.example.${view}${n}`).filter(k => k in I18N.en);
+  const html = keys.map(k => `<button class="chat-example" type="button" onclick="sendChatMessage(t('${k}'))">${esc(t(k))}</button>`).join('');
+  const box = chatEl('chatExamples');
+  if (box && box._html !== html) { box._html = html; box.innerHTML = html; }
+}
+
 function renderChatContextBase(el) {
+  if (state.view === 'home') {
+    el.textContent = t('home.context');
+    el.classList.remove('is-dirty');
+    return;
+  }
   if (state.view === 'pipeline') {
     const pCtx = window.chatPipelineBridge?.getContext?.();
     if (pCtx?.pipelineKey) {
@@ -413,7 +434,7 @@ function renderChatMessages() {
   const htmls = chat.messages.map((m, idx) => {
     if (m.role === 'user') return `<div class="chat-msg chat-user">${renderChatMarkdown(m.text)}${m.attachments?.length ? `<div class="chat-attachments">${m.attachments.map(a => attachmentChip(a)).join('')}</div>` : ''}</div>`;
     if (m.role === 'notice') return `<div class="chat-notice">${esc(m.text)}</div>`;
-    if (m.role === 'error') return `<div class="chat-notice is-error">${esc(m.text)}</div>`;
+    if (m.role === 'error') return `<div class="chat-notice is-error">${esc(m.text)}${idx === chat.messages.length - 1 && !chat.running && chat.messages.some(x => x.role === 'user') ? `<div><button class="btn btn-default btn-sm" type="button" onclick="resendChatMessage()">${esc(t('chat.resend'))}</button></div>` : ''}</div>`;
     const parts = [];
     const timeStr = formatChatTime(m.at);
     parts.push(`<div class="chat-asst-head"><span class="chat-asst-avatar" aria-hidden="true">${avatarSvg}</span><span class="chat-asst-name">${esc(m.modelName || asstName)}</span>${timeStr ? `<span class="chat-asst-time">${esc(timeStr)}</span>` : ''}</div>`);
@@ -427,6 +448,7 @@ function renderChatMessages() {
     let hasText = false;
     for (const seg of m.segments) {
       if (seg.type === 'tool') {
+        if (chat.origin === 'home' && seg.ok && HOME_QUIET_TOOLS.has(seg.name)) continue;
         const st = seg.ok === undefined ? 'is-running' : seg.ok ? 'is-ok' : 'is-failed';
         const target = seg.target ? ` <span class="mono">${esc(seg.target)}</span>` : '';
         toolBuf.push(`<div class="chat-tool ${st}" title="${esc(seg.error || '')}"><span class="chat-tool-dot"></span><span>${esc(toolLabel(seg.name))}</span>${target}${seg.ok === false ? ` · ${esc(t('chat.toolFailed'))}` : ''}</div>`);
@@ -466,6 +488,7 @@ function renderChatMessages() {
   box._renderedHtml = htmls;
   if (nearBottom) box.scrollTop = box.scrollHeight;
   updateChatRunStatus();
+  window.renderHome?.();
 }
 
 /* Live status under the typing dots: how long the turn has run, what the last event was and when, and which tools are still running.
@@ -516,8 +539,64 @@ function unconfirmedConnectorSteps(pipeline) {
   return found;
 }
 
+/* A question can be answered until the user has said something after it. */
+function isOpenQuestion(p) {
+  for (let i = chat.messages.length - 1; i >= 0; i--) {
+    const m = chat.messages[i];
+    if (m.role === 'user') return false;
+    const asked = (m.segments || []).filter(s => s.type === 'proposal' && proposalKindOf(s.proposal) === 'question');
+    if (asked.length) return asked[asked.length - 1].proposal === p;
+  }
+  return false;
+}
+
+function renderQuestionCard(p) {
+  const q = p.question || {};
+  const open = isOpenQuestion(p);
+  const options = Array.isArray(q.options) ? q.options : [];
+  return `<div class="chat-question" role="group" aria-label="${esc(q.question || p.text || '')}">
+    <div class="chat-question-text">${esc(q.question || p.text || '')}</div>
+    ${q.why ? `<div class="chat-question-why">${esc(q.why)}</div>` : ''}
+    ${open ? options.map((o, i) => `<button class="chat-choice" type="button"${chat.running ? ' disabled' : ''} onclick="answerChatQuestion('${jsAttr(esc(p.toolId))}', ${i})">${esc(o.label)}${o.hint || o.attach ? `<small>${esc(o.hint || t('chat.answerAttach'))}</small>` : ''}</button>`).join('') : ''}
+  </div>`;
+}
+
+let chatAnswerLabel = '';
+function answerChatQuestion(toolId, index) {
+  const option = chat.proposals.get(toolId)?.question?.options?.[index];
+  if (!option || chat.running) return;
+  if (!option.attach) { sendChatMessage(option.label); return; }
+  chatAnswerLabel = option.label;
+  chatEl('chatAnswerFile').click();
+}
+window.answerChatQuestion = answerChatQuestion;
+
+async function onChatAnswerFiles(input) {
+  const files = [...input.files];
+  input.value = '';
+  const before = chat.attachments.length;
+  await addChatFiles(files);
+  if (chat.attachments.length === before) return; // The upload failed and said so.
+  const box = chatEl('chatInput');
+  box.value = [chatAnswerLabel, box.value.trim()].filter(Boolean).join('\n');
+  await sendChatMessage();
+}
+window.onChatAnswerFiles = onChatAnswerFiles;
+
+/* A chat started on Home: the Home screen has the one button that saves and tries, so the chat only names what is ready. */
+const HOME_QUIET_TOOLS = new Set(['ask_user_choice', 'propose_decision_profile', 'propose_decision_pipeline', 'propose_file_edit']);
+function renderHomeProposalLine(p, kind) {
+  const done = chat.appliedProposals.has(p.toolId);
+  const name = kind === 'file' ? t('home.item.file', { name: fileBaseName(p.filePath) })
+    : kind === 'pipeline' ? t('home.item.pipeline', { name: p.pipeline?.name || p.pipelineKey })
+    : t('home.item.profile', { name: p.profile?.name || p.profileKey });
+  return `<div class="chat-home-item"><span>${esc(name)}</span>${done ? `<span class="home-ok">${esc(t('home.saved'))}</span>` : `<button type="button" class="home-link" onclick="reviewChatProposal('${jsAttr(esc(p.toolId))}')">${esc(t('home.review'))}</button>`}</div>`;
+}
+
 function renderProposalCard(p) {
   const kind = proposalKindOf(p);
+  if (kind === 'question') return renderQuestionCard(p);
+  if (chat.origin === 'home' && ['file', 'pipeline', 'profile'].includes(kind)) return renderHomeProposalLine(p, kind);
   const applied = chat.appliedProposals.has(p.toolId);
 
   if (kind === 'file') {
@@ -650,26 +729,31 @@ function editorContext() {
   const pCtx = window.chatPipelineBridge?.getContext?.() || null;
   const tryKindEl = document.getElementById('playContextKind');
   const tryTextEl = document.getElementById('playContextText');
+  // On Home nothing is open: what was selected on the other screens counts only while it has unsaved edits.
+  const onHome = state.view === 'home';
+  const noProfile = !state.doc || (onHome && !state.dirty);
+  const noPipeline = onHome && !pCtx?.dirty;
   return {
     view: state.view || 'profile',
     profileTab: state.profileMode || 'try',
-    selectedKey: state.doc ? state.selectedKey : null,
+    selectedKey: noProfile ? null : state.selectedKey,
     originPipelineKey: state.view === 'profile' ? state.pipelineOrigin?.key : undefined,
     referencingPipelines: state.view === 'profile' && state.doc && window.pipelineUsageKnown?.()
       ? pipelinesUsingProfile(state.selectedKey).map(d => d.pipelineKey) : undefined,
     dirty: !!(state.doc && state.dirty),
-    profile: state.doc && (state.dirty || (direct && state.view !== 'pipeline')) ? state.doc.profile : undefined,
-    testSuite: state.doc && (state.dirty || (direct && state.view !== 'pipeline')) ? state.doc.testSuite : undefined,
+    profile: !noProfile && (state.dirty || (direct && state.view !== 'pipeline')) ? state.doc.profile : undefined,
+    testSuite: !noProfile && (state.dirty || (direct && state.view !== 'pipeline')) ? state.doc.testSuite : undefined,
     tryContextKind: tryKindEl?.value || 'text',
-    tryContextText: tryTextEl?.value ?? '',
-    pipelineKey: pCtx?.pipelineKey || null,
+    tryContextText: onHome ? '' : tryTextEl?.value ?? '',
+    pipelineKey: noPipeline ? null : pCtx?.pipelineKey || null,
     pipelineDirty: !!pCtx?.dirty,
-    pipeline: pCtx?.pipeline && (pCtx.dirty || !pCtx.pipelineKey || (direct && state.view === 'pipeline')) ? pCtx.pipeline : undefined,
-    pipelineSelection: pCtx?.selection || null,
+    pipeline: !noPipeline && pCtx?.pipeline && (pCtx.dirty || !pCtx.pipelineKey || (direct && state.view === 'pipeline')) ? pCtx.pipeline : undefined,
+    pipelineSelection: noPipeline ? null : pCtx?.selection || null,
     pipelineScriptDependencies: pCtx?.scriptDependencies || null,
     portableExportOpen: !!portableDialogContext(),
     portableExportOptions: portableDialogContext() || undefined,
     reviewContext: window.reviewChatContext?.() || undefined,
+    homeContext: window.homeChatContext?.() || undefined,
     connectorContext: window.connectorChatContext?.() || undefined,
     versionContext: window.versionChatContext?.() || undefined,
     decisionProvider: state.providerSettings?.provider || null,
@@ -679,6 +763,16 @@ function editorContext() {
     testsSummary: (state.profileMode === 'tests' && typeof window.testsSummaryForChat === 'function') ? window.testsSummaryForChat() : null
   };
 }
+
+/* The AI service can fail for reasons the user cannot see; the same request usually goes through the second time. */
+function resendChatMessage() {
+  const last = chat.messages.filter(m => m.role === 'user').pop();
+  if (!last || chat.running) return;
+  chat.attachments = [...(last.attachments || []), ...chat.attachments];
+  chatEl('chatInput').value = last.text;
+  sendChatMessage();
+}
+window.resendChatMessage = resendChatMessage;
 
 async function sendChatMessage(textOverride) {
   if (chat.running) { showToast(t('chat.busy'), true); return; }
@@ -695,6 +789,7 @@ async function sendChatMessage(textOverride) {
   autoSizeChatInput();
   chat.view = 'chat';
   renderChatView();
+  if (!chat.messages.length) chat.origin = state.view;
   chat.messages.push({ role: 'user', text, attachments: attachments.map(a => ({ name: a.name, size: a.size, path: a.path })) });
   const assistant = { role: 'assistant', segments: [], pending: true };
   chat.messages.push(assistant);
@@ -852,6 +947,8 @@ function setChatRunning(running) {
 function newChat() {
   if (chat.running) { showToast(t('chat.busy'), true); return; }
   chat.chatId = null;
+  chat.origin = '';
+  window.homeSessionChanged?.();
   chatEl('chatAllowLive').checked = false;
   chat.messages = [];
   chat.proposals.clear();
@@ -1177,6 +1274,7 @@ function renderChatAttachments() {
   box.classList.toggle('hidden', !chat.attachments.length);
   box.innerHTML = chat.attachments.map((a, i) => attachmentChip(a, i)).join('');
   renderChatContext();
+  window.renderHome?.();
 }
 
 function removeChatAttachment(idx) {
@@ -1247,6 +1345,8 @@ async function openChatSession(chatId) {
   try {
     const res = await api(`/api/chat/sessions/${encodeURIComponent(chatId)}`);
     chat.chatId = chatId;
+    chat.origin = '';
+    window.homeSessionChanged?.();
     chat.messages = [];
     chat.proposals.clear();
     chat.lastModel = null;
@@ -1292,7 +1392,8 @@ async function openChatSession(chatId) {
             filePath: e.filePath,
             fileContent: e.fileContent,
             fileEdits: e.fileEdits,
-            copyFrom: e.copyFrom
+            copyFrom: e.copyFrom,
+            question: e.question
           };
           chat.proposals.set(e.toolId, p);
           assistant?.segments.push({ type: 'proposal', proposal: p });

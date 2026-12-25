@@ -399,7 +399,8 @@ public sealed class ChatTests : IDisposable
             Block("propose_decision_profile", new { profileKey = "demo/chat-draft", profile = DraftProfile(), testSuite = DraftSuite() }) +
             Block("propose_decision_pipeline", new { pipelineKey = "demo/flow", pipeline = new { id = "flow", profileKey = "demo/chat-draft" } }) +
             Block("propose_try_input", new { contextText = "hello" }) +
-            Block("propose_file_edit", new { path = "samples/draft.txt", content = "sample", summary = "new" });
+            Block("propose_file_edit", new { path = "samples/draft.txt", content = "sample", summary = "new" }) +
+            Block("ask_user_choice", new { question = "Next?", options = new[] { new { label = "Go" } } });
         var events = await SendChatAsync(client, new
         {
             backend = "mock", direct = true, message,
@@ -407,13 +408,13 @@ public sealed class ChatTests : IDisposable
         });
         var chatId = events[0].GetProperty("chatId").GetString()!;
         var proposals = events.Where(x => x.GetProperty("type").GetString() == "proposal").ToList();
-        Assert.Equal(new[] { "profile", "pipeline", "tryInput", "file" }, proposals.Select(x => x.GetProperty("proposalKind").GetString()));
+        Assert.Equal(new[] { "profile", "pipeline", "tryInput", "file", "question" }, proposals.Select(x => x.GetProperty("proposalKind").GetString()));
         Assert.DoesNotContain(events, x => x.GetProperty("type").GetString() == "text" && x.GetProperty("text").GetString()!.Contains("decision-proposal"));
         Assert.False(File.Exists(Path.Combine(_tempDirectory, "samples", "draft.txt")));
         Assert.False(Directory.Exists(Path.Combine(ProfilesDir, "demo")));
         var session = await client.GetFromJsonAsync<JsonElement>($"/api/chat/sessions/{chatId}");
         Assert.True(session.GetProperty("summary").GetProperty("direct").GetBoolean());
-        Assert.Equal(4, session.GetProperty("entries").EnumerateArray().Count(x => x.GetProperty("kind").GetString() == "proposal"));
+        Assert.Equal(5, session.GetProperty("entries").EnumerateArray().Count(x => x.GetProperty("kind").GetString() == "proposal"));
         var bad = await SendChatAsync(client, new
         {
             backend = "mock", direct = true, chatId,
@@ -498,6 +499,66 @@ public sealed class ChatTests : IDisposable
         Assert.Equal("tryInput", tryProp.GetProperty("proposalKind").GetString());
         Assert.Equal("text", tryProp.GetProperty("contextKind").GetString());
         Assert.Equal("サンプル入力テキスト", tryProp.GetProperty("contextText").GetString());
+
+        var askEvents = await SendChatAsync(client, new { backend = "mock", message = "please ask-choice", lang = "ja" });
+        var ask = Assert.Single(askEvents, e => e.GetProperty("type").GetString() == "proposal");
+        Assert.Equal("question", ask.GetProperty("proposalKind").GetString());
+        Assert.True(ask.GetProperty("question").GetProperty("options")[1].GetProperty("attach").GetBoolean());
+        Assert.Equal("Mock source", ask.GetProperty("question").GetProperty("plan").GetProperty("source").GetString());
+
+        // A reopened chat gets the question back.
+        var chatId = askEvents.First(e => e.GetProperty("type").GetString() == "chat").GetProperty("chatId").GetString();
+        var session = await client.GetFromJsonAsync<JsonElement>($"/api/chat/sessions/{chatId}");
+        var logged = Assert.Single(session.GetProperty("entries").EnumerateArray(), e => e.GetProperty("kind").GetString() == "proposal");
+        Assert.Equal("Mock question?", logged.GetProperty("question").GetProperty("question").GetString());
+    }
+
+    [Fact]
+    public async Task AskUserChoice_ChecksTheQuestion_AndWritesNothing()
+    {
+        var host = CreateHost(chatMode: true);
+        var ok = await ToolAsync(host, "ask_user_choice", new { question = "Where is the data?", options = new object[] { new { label = "A file", attach = true }, new { label = "Samples" } }, plan = new { name = "x" } });
+        Assert.False(ok.IsError);
+        Assert.Contains("wait for the user's answer", ok.Payload.GetProperty("note").GetString());
+
+        Assert.True((await ToolAsync(host, "ask_user_choice", new { options = new[] { new { label = "A" } } })).IsError);
+        Assert.True((await ToolAsync(host, "ask_user_choice", new { question = "Q", options = Array.Empty<object>() })).IsError);
+        Assert.True((await ToolAsync(host, "ask_user_choice", new { question = "Q", options = new object[] { new { hint = "no label" } } })).IsError);
+        Assert.True((await ToolAsync(host, "ask_user_choice", new { question = "Q", options = new object[] { "text" } })).IsError);
+        Assert.False(Directory.Exists(ProfilesDir) && Directory.EnumerateFiles(ProfilesDir, "*", SearchOption.AllDirectories).Any());
+    }
+
+    [Fact]
+    public void Home_IsDescribedToTheAi_InBothModes()
+    {
+        var prompt = ChatService.BuildPrompt(new ChatSendRequest
+        {
+            Message = "check invoices",
+            Editor = new ChatEditorContext { View = "home", HomeContext = "Saved in this conversation: profile finance/a" }
+        });
+        Assert.Contains("Active screen: home", prompt);
+        Assert.Contains("Saved in this conversation: profile finance/a", prompt);
+        Assert.DoesNotContain("No profile is selected", prompt);
+
+        Assert.Contains("# Starting from a goal", ChatService.BuildSystemPrompt());
+    }
+
+    [Fact]
+    public void CopilotDecisions_SendChoiceValuesTheApiAccepts_AndRestoreThem()
+    {
+        List<DecisionOptionDef> plain = [new() { Value = "urgent" }, new() { Value = "a_b-c.d/e:1" }];
+        Assert.Same(plain, CopilotDecisionBackend.SendableOptions(plain));
+
+        List<DecisionOptionDef> ja = [new() { Value = "急ぎ", Description = "今日中" }, new() { Value = "normal" }];
+        var sent = CopilotDecisionBackend.SendableOptions(ja);
+        Assert.Equal(["option-1", "option-2"], sent.Select(o => o.Value));
+        Assert.Equal(["急ぎ: 今日中", "normal"], sent.Select(o => o.Description));
+
+        var answer = CopilotDecisionBackend.RestoreChoiceValues(
+            new DecisionAnswerDto { Kind = "choice", Name = "q", Value = "option-1", Probabilities = new() { ["option-1"] = 0.9, ["option-2"] = 0.1 } },
+            [new DecisionQuestionDef { Kind = "choice", Name = "q", Options = ja }]);
+        Assert.Equal("急ぎ", answer.Value);
+        Assert.Equal(0.1, answer.Probabilities!["normal"]);
     }
 
     [Fact]
@@ -1029,6 +1090,8 @@ public sealed class ChatTests : IDisposable
         Assert.True(backend.Last!.Direct);
         Assert.Contains("active-snapshot", backend.Last.Prompt);
         Assert.Contains("pipelineSchema", backend.Last.SystemPrompt);
+        Assert.Contains("# Starting from a goal", backend.Last.SystemPrompt);
+        Assert.Contains("- ask_user_choice:", backend.Last.SystemPrompt);
         Assert.DoesNotContain("recommendedWorkflow", backend.Last.SystemPrompt);
         Assert.Equal("Review\r\n", string.Concat(events.Where(e => e.Type == "text").Select(e => e.Text)));
         Assert.Equal(ok ? 1 : 0, events.Count(e => e.Type == "proposal"));

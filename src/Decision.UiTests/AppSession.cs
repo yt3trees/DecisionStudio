@@ -102,10 +102,15 @@ public sealed class AppSession : IAsyncDisposable
         return session;
     }
 
-    /// <summary>Opens the app and waits until it has loaded the tree and a profile (or found none).</summary>
+    /// <summary>
+    /// Opens the app and waits until it has loaded the tree and a profile (or found none). Lands on the profile screen;
+    /// pass "#/home" for the screen a user sees first.
+    /// </summary>
     public async Task OpenAsync(string query = "")
     {
-        await Page.GotoAsync(BaseUrl + "/" + query);
+        var response = await Page.GotoAsync(BaseUrl + "/" + (query.Contains('#') ? query : query + "#/profile"));
+        // Only the part after # changed: the browser stays on the loaded page, but callers expect a fresh one.
+        if (response is null) await Page.ReloadAsync();
         await WaitForAppReadyAsync();
     }
 

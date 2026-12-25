@@ -101,7 +101,7 @@ public sealed class CopilotDecisionBackend : IDecisionBackend
                     cancellationToken: cancellationToken);
                 sw.Stop();
 
-                var answers = result.Answers.Select(MapAnswer).ToList();
+                var answers = result.Answers.Select(a => RestoreChoiceValues(MapAnswer(a), questions)).ToList();
                 return new DecisionBackendAskResult(
                     Answers: answers,
                     Model: string.IsNullOrWhiteSpace(model) ? "default" : model,
@@ -158,7 +158,7 @@ public sealed class CopilotDecisionBackend : IDecisionBackend
             {
                 Name = def.Name,
                 Instructions = def.Instructions,
-                Options = (def.Options ?? []).Select(o => new DecisionOption
+                Options = SendableOptions(def.Options ?? []).Select(o => new DecisionOption
                 {
                     Value = o.Value,
                     Description = string.IsNullOrWhiteSpace(o.Description) ? null : o.Description
@@ -177,6 +177,46 @@ public sealed class CopilotDecisionBackend : IDecisionBackend
             _ => throw new DecisionBackendException("invalidRequest", $"Unsupported question kind: {def.Kind}")
         };
     }
+
+    /// <summary>
+    /// The API rejects a whole request when an option value has anything but ASCII letters, digits and _ - . / : (at most 64).
+    /// Values such as 「急ぎ」 are sent under a stand-in, with the real value in the description, and put back in the answer.
+    /// </summary>
+    public static IReadOnlyList<DecisionOptionDef> SendableOptions(IReadOnlyList<DecisionOptionDef> options) =>
+        options.All(o => IsSendable(o.Value))
+            ? options
+            : options.Select((o, i) => new DecisionOptionDef
+            {
+                Value = $"option-{i + 1}",
+                Description = string.IsNullOrWhiteSpace(o.Description) ? o.Value : $"{o.Value}: {o.Description}"
+            }).ToList();
+
+    public static DecisionAnswerDto RestoreChoiceValues(DecisionAnswerDto answer, IReadOnlyList<DecisionQuestionDef> questions)
+    {
+        if (answer.Kind != "choice"
+            || questions.FirstOrDefault(q => q.Name == answer.Name)?.Options is not { } options
+            || options.All(o => IsSendable(o.Value)))
+        {
+            return answer;
+        }
+
+        var sent = SendableOptions(options);
+        string? Restore(string? value)
+        {
+            for (var i = 0; i < sent.Count; i++)
+            {
+                if (sent[i].Value == value) return options[i].Value;
+            }
+            return value;
+        }
+
+        answer.Value = Restore(answer.Value);
+        answer.Probabilities = answer.Probabilities?.ToDictionary(p => Restore(p.Key)!, p => p.Value);
+        return answer;
+    }
+
+    private static bool IsSendable(string? value) =>
+        value is { Length: > 0 and <= 64 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or '/' or ':');
 
     private static DecisionAnswerDto MapAnswer(DecisionAnswer answer)
     {

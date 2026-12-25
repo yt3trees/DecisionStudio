@@ -103,6 +103,15 @@ public sealed class ReviewInboxTests : IDisposable
             PreloadedRecords = [new PipelineRecord { RecordId = "D", ContextKind = "json", ContextText = "{\"lane\":\"review\"}" }]
         });
         Assert.Single(_service.Reviews.ListEntries());
+
+        // The few records tried from Home are not work for anyone either.
+        var trial = await _service.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            Pipeline = Pipeline(), Mode = "mock", Trial = true,
+            PreloadedRecords = [new PipelineRecord { RecordId = "T", ContextKind = "json", ContextText = "{\"lane\":\"review\"}" }]
+        });
+        Assert.Equal("review", trial.Records[0].Execution!.Route);
+        Assert.Single(_service.Reviews.ListEntries());
     }
 
     [Fact]

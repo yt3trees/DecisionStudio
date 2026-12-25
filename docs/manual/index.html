@@ -694,6 +694,7 @@
       <ul>
         <li><a href="#overview"><span class="toc-num">01</span>Decision Studio とは</a></li>
         <li><a href="#quickstart"><span class="toc-num">02</span>クイックスタート</a></li>
+        <li><a href="#home"><span class="toc-num">·</span>ホーム (AI と作る)</a></li>
         <li><a href="#ui-guide"><span class="toc-num">03</span>画面の読み方</a></li>
         <li><a href="#mock-live"><span class="toc-num">04</span>Mock と Live の使い分け</a></li>
         <li><a href="#workflow"><span class="toc-num">05</span>業務プロファイル作成手順</a></li>
@@ -795,6 +796,11 @@
           <h2>クイックスタート (3ステップで開始)</h2>
         </div>
 
+        <div class="card">
+          <h4>初めて使う方は、ホームから AI と作るのが近道です</h4>
+          <p>起動すると「ホーム」が開きます。仕分け・チェックしたいことを書くだけで始められ、下の手順 3 や設定画面を先に覚える必要はありません。<a href="#home">ホームの使い方</a></p>
+        </div>
+
         <div class="steps">
           <div class="step">
             <div class="step-badge">1</div>
@@ -846,6 +852,29 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- Home -->
+      <section id="home" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">·</span>
+          <h2>ホーム: やりたいことを書いて AI と作る</h2>
+        </div>
+        <p>「ホーム」は、アドレスを指定せずにアプリを開いたときの最初の画面です。ほかの画面からは、サイドバーの「ワークスペース」にある「ホーム」で戻れます。使うには Claude Code か GitHub Copilot が必要です。</p>
+        <ol>
+          <li><strong>やりたいことを書く</strong>　例:「届いた請求書に、金額の間違いや怪しい点がないかチェックしたい」。例のボタンも使えます。実物のファイルがあれば「ファイルを添付」で渡すと、項目を AI が読み取ります。</li>
+          <li><strong>質問に答える</strong>　右側のチャットに質問が 1 つずつ出ます。ボタンを選ぶか、自分の言葉で書いて送ってください。決まったことは中央の「できあがる流れ」に入ります。後から直すときは「変える」を押します。</li>
+          <li><strong>保存して試す</strong>　「この流れで作る」と答えると、保存するものの一覧が出ます。この PC で動くスクリプトもここで確認できます。「保存して、AI で 3 件試す」を押すまで、何も保存されません。</li>
+          <li><strong>結果を確かめる</strong>　1 件ずつ「合っている」「違う」を選びます。「違う」を選んで正しい結果を教えると、AI がルールの修正とテストの追加を提案します。保存すると、もう一度試せます。</li>
+          <li><strong>全件を実行する</strong>　「全件を実行する画面を開く」でパイプライン画面に移ります。</li>
+        </ol>
+        <ul>
+          <li>試すときは最大 3 件だけを判定します。書き出しや送信などの後続処理は動かず、結果は「確認待ち」にも入りません。</li>
+          <li>「AI で試す」は実際の判定モデルを使うので、利用枠を消費します。「動くかだけ確かめる (AI なし)」の結果は仮のもので、AI の判定ではありません。</li>
+          <li>ホームから直接保存できるのは、新しく作るものと、その画面で作ったものだけです。前からあるプロファイルやパイプラインの変更は、「詳しい内容を見る」で差分を確かめてから反映します。</li>
+          <li>途中で AI のエラーが出たときは、チャットの「もう一度送る」を押してください。</li>
+          <li>見本のデータは <code>samples/&lt;名前&gt;/inbox/</code> に保存されます。本物に切り替えるときは、ファイルを入れ替えるか、読み込む場所をチャットで伝えてください。</li>
+        </ul>
       </section>
 
       <!-- 03 UI Guide -->

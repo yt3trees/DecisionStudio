@@ -65,7 +65,12 @@ internal static class DirectChat
           Edits apply to the current definition in [Screen] (or the saved file), not to earlier proposals the user did not apply.
         - propose_try_input: optional profileKey, contextKind (text/json), contextText (string).
         - propose_file_edit: path and exactly one of content, edits [{oldText,newText}], copyFrom.
-        Never use file edits for definitions. Preserve unrelated fields. For questions without edits use plain text.
+        - ask_user_choice: question, optional why, options [{label, hint, attach}] (1 to 6), optional plan. The only proposal
+          without a summary. Shows one question with buttons; send it alone as the last block of the reply.
+        Never use file edits for definitions. Preserve unrelated fields. For questions without edits use plain text, except on Home.
+
+        """ + ChatService.GoalInterviewGuide + """
+
         Schema reference:
         """ + "\n" + guide.ToJsonString(ChatJson.Prompt);
     }

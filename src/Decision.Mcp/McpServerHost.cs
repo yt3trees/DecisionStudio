@@ -318,6 +318,67 @@ public sealed class McpServerHost
             }
         });
 
+        tools.Add(new JsonObject
+        {
+            ["name"] = "ask_user_choice",
+            ["description"] = "Shows the user one question with answer buttons in the chat (they can also type an answer). Use it for the interview on Home, one question per reply, and end the reply right after it.",
+            ["inputSchema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["required"] = new JsonArray("question", "options"),
+                ["properties"] = new JsonObject
+                {
+                    ["question"] = new JsonObject { ["type"] = "string", ["description"] = "One short question in the user's language" },
+                    ["why"] = new JsonObject { ["type"] = "string", ["description"] = "One short sentence: why it matters, or an example of a typed answer" },
+                    ["options"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["minItems"] = 1,
+                        ["maxItems"] = 6,
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["required"] = new JsonArray("label"),
+                            ["properties"] = new JsonObject
+                            {
+                                ["label"] = new JsonObject { ["type"] = "string", ["description"] = "The button text; it is sent back as the user's answer" },
+                                ["hint"] = new JsonObject { ["type"] = "string", ["description"] = "What choosing it means" },
+                                ["attach"] = new JsonObject { ["type"] = "boolean", ["description"] = "true: the button opens the file picker and sends the chosen files" }
+                            }
+                        }
+                    },
+                    ["plan"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["description"] = "What is settled so far, in the user's language. Home draws it as the flow being made.",
+                        ["properties"] = new JsonObject
+                        {
+                            ["name"] = new JsonObject { ["type"] = "string" },
+                            ["source"] = new JsonObject { ["type"] = "string" },
+                            ["checks"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } },
+                            ["judge"] = new JsonObject { ["type"] = "string" },
+                            ["outcomes"] = new JsonObject
+                            {
+                                ["type"] = "array",
+                                ["items"] = new JsonObject
+                                {
+                                    ["type"] = "object",
+                                    ["required"] = new JsonArray("label"),
+                                    ["properties"] = new JsonObject
+                                    {
+                                        ["label"] = new JsonObject { ["type"] = "string" },
+                                        ["color"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("danger", "warn", "success", "info", "purple") }
+                                    }
+                                }
+                            },
+                            ["unsure"] = new JsonObject { ["type"] = "string" },
+                            ["after"] = new JsonObject { ["type"] = "string" }
+                        }
+                    }
+                }
+            }
+        });
+
         return new JsonObject { ["tools"] = tools };
     }
 

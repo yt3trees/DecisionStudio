@@ -34,6 +34,8 @@ public sealed class ChatEvent
     [JsonPropertyName("fileContent")] public string? FileContent { get; init; }
     [JsonPropertyName("fileEdits")] public JsonElement? FileEdits { get; init; }
     [JsonPropertyName("copyFrom")] public string? CopyFrom { get; init; }
+    /// <summary>ask_user_choice: question, why, options and the plan so far (what Home draws).</summary>
+    [JsonPropertyName("question")] public JsonElement? Question { get; init; }
 
     public static ChatEvent TextDelta(string text) => new() { Type = "text", Text = text };
     public static ChatEvent Error(string message) => new() { Type = "error", Text = message };
@@ -113,7 +115,8 @@ public static class ChatToolNames
         new("propose_decision_pipeline", "pipeline", "propose"),
         new("read_local_file", "file", "read"),
         new("propose_file_edit", "file", "propose"),
-        new("get_authoring_guide", "guide", "read")
+        new("get_authoring_guide", "guide", "read"),
+        new("ask_user_choice", "guide", "propose")
     ];
 
     /// <summary>Tools allowed in the in-app chat across all backends and the MCP server.</summary>
@@ -125,7 +128,8 @@ public static class ChatToolNames
         "propose_decision_profile",
         "propose_decision_pipeline",
         "propose_try_input",
-        "propose_file_edit"
+        "propose_file_edit",
+        "ask_user_choice"
     ];
 
     /// <summary>Strips the backend prefix: Claude uses mcp__decision-studio__name, Copilot decision-studio-name.</summary>

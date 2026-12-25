@@ -40,6 +40,8 @@ public sealed class ChatEditorContext
     [JsonPropertyName("reviewContext")] public string? ReviewContext { get; set; }
     /// <summary>Connectors screen: the listed connectors, how often each is used, and folders that cannot be loaded.</summary>
     [JsonPropertyName("connectorContext")] public string? ConnectorContext { get; set; }
+    /// <summary>Home screen: what this conversation saved and what its last trial showed.</summary>
+    [JsonPropertyName("homeContext")] public string? HomeContext { get; set; }
     /// <summary>The version history dialog is open, e.g. "kind=profile; key=...; hash=...".</summary>
     [JsonPropertyName("versionContext")] public string? VersionContext { get; set; }
 }
@@ -320,7 +322,8 @@ public sealed class ChatService
                             filePath = proposal.FilePath,
                             fileContent = proposal.FileContent,
                             fileEdits = proposal.FileEdits,
-                            copyFrom = proposal.CopyFrom
+                            copyFrom = proposal.CopyFrom,
+                            question = proposal.Question
                         });
                         yield return proposal;
                     }
@@ -433,6 +436,18 @@ public sealed class ChatService
                 FileEdits = edits is { Count: > 0 } ? JsonDocument.Parse(edits.ToJsonString()).RootElement.Clone() : null,
                 CopyFrom = input["copyFrom"]?.GetValue<string>()?.Trim(),
                 Text = input["summary"]?.GetValue<string>()
+            };
+        }
+
+        if (toolName == "ask_user_choice")
+        {
+            return new ChatEvent
+            {
+                Type = "proposal",
+                ProposalKind = "question",
+                ToolId = toolId,
+                Text = input["question"]?.GetValue<string>(),
+                Question = JsonDocument.Parse(input.ToJsonString()).RootElement.Clone()
             };
         }
 
@@ -556,6 +571,11 @@ public sealed class ChatService
         sb.AppendLine("[Screen]");
         sb.AppendLine($"Active screen: {view}" + (view == "profile" && !string.IsNullOrWhiteSpace(editor?.ProfileTab) ? $" (tab: {editor!.ProfileTab})" : string.Empty));
 
+        if (view == "home")
+        {
+            sb.AppendLine("The user is on Home and works from a goal in plain words (see \"Starting from a goal\"). No definition is open there.");
+            if (!string.IsNullOrWhiteSpace(editor?.HomeContext)) sb.AppendLine(Truncate(editor!.HomeContext!, 8000));
+        }
         if (view == "reviews")
         {
             sb.AppendLine($"Review inbox: {Truncate(string.IsNullOrWhiteSpace(editor?.ReviewContext) ? "nothing selected" : editor!.ReviewContext!, 1000)}");
@@ -630,7 +650,7 @@ public sealed class ChatService
             {
                 if (direct && editor?.Profile is not null)
                     AppendSnapshot("Current unsaved profile draft:", new { profile = editor.Profile, testSuite = editor.TestSuite }, fenced: false);
-                else sb.AppendLine("No profile is selected.");
+                else if (view != "home") sb.AppendLine("No profile is selected.");
             }
 
             if (view == "profile" && editor?.ProfileTab == "tests" && !string.IsNullOrWhiteSpace(editor.TestsSummary))
@@ -694,6 +714,41 @@ public sealed class ChatService
 
     private static string FormatSize(long bytes) =>
         bytes >= 1024 * 1024 ? $"{bytes / 1024d / 1024d:0.#} MB" : bytes >= 1024 ? $"{bytes / 1024d:0.#} KB" : $"{bytes} B";
+
+    /// <summary>How to build from a goal in plain words. Shared by the MCP and the direct system prompt; no changing values.</summary>
+    internal const string GoalInterviewGuide = """
+        # Starting from a goal (active screen "home"; 「ホーム」 in the Japanese UI)
+        The user describes work to sort or check and may never have used this app. Interview them, then build it for them.
+        - Ask ONE question at a time with ask_user_choice and end your reply right after it. The app shows the question and
+          its options as buttons (the user can also type), so do not repeat them in text; one short sentence before it is enough.
+        - Skip what the user already told you or what a file shows. Otherwise settle, in this order:
+          1. The data: offer an option with "attach": true for a real sample file, an option to give the folder or file
+             path where the data lives, and an option to go on with made-up samples. Read an attached file or a given
+             path before the next question, and work out the fields yourself.
+          2. The results to sort into (offer 2 or 3 sensible sets for this work).
+          3. What happens when the AI is unsure: a person checks it (recommended), or the AI decides.
+          4. What to do afterwards: only look at the results, write an Excel file, sort files into folders, notify, ...
+          Then one last question that asks whether to build it, with an option such as 「この流れで作る」 / "Build this".
+          At most 6 questions in all. Do not build before the user agrees to the last one.
+        - Pass "plan" with every question: { name, source, checks[], judge, outcomes[{ label, color }], unsure, after }, in the
+          user's language and only with what is settled so far. The Home screen draws it as the flow being made. checks are
+          what a script can compute exactly (totals, dates, missing fields, duplicates); judge is what needs the AI.
+          Colors: danger, warn, success, info, purple.
+        - Call this screen 「ホーム」 in Japanese. Say what things do. Do not use the words profile, pipeline, route, threshold, schema or JSON with this user.
+        - When the user agrees, hand over everything in the same reply: a new decision profile with 2-4 tests, a new pipeline
+          that uses exactly that profileKey, and any sample file. Do not ask which of them is needed. Leave out the pipeline
+          only when the user wants to judge single texts by hand. Use new keys in one fitting folder.
+          Sample data: put copies of attachments (copyFrom) or 3 or more made-up files (content) under
+          samples/<pipeline id>/inbox/ with propose_file_edit and set input.folderPath (or the excel connector's path) to that
+          path; Home turns it into an absolute path when saving. If the user gave a path, use it as is and copy nothing.
+          Unsure cases for a person: a route with a confidence condition before the others and agentAction "ask_human", and an
+          agentAction on every other route. Write every route's label and description as plain sentences for the user.
+          Keep every writing or sending step on requireConfirmation true and schedule.enabled false unless asked otherwise.
+        - The user then presses a button on Home to save and try a few records. Tell them so in one sentence. You cannot press it.
+        - [Screen] lists what this conversation saved and what the last trial showed. When the user says a result is wrong, or a
+          trial failed, propose the smallest edits that fix the cause to those same keys, and add that record to the tests with
+          the right expectedRoute. Do not interview again.
+        """;
 
     public static string BuildSystemPrompt() =>
         """
@@ -859,6 +914,7 @@ public sealed class ChatService
         # Style
         - Answer in the UI language given in [Screen], briefly. Ask a short clarifying question when the business
           rule is unclear instead of guessing.
-        - Refer to questions, routes, and pipeline steps by their name / id.
-        """;
+        - Refer to questions, routes, and pipeline steps by their name / id, except with a user on Home.
+
+        """ + GoalInterviewGuide;
 }

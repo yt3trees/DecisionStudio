@@ -24,6 +24,7 @@ Test cases that pass only barely are reported as `WARN`, so you notice decisions
 
 ## Features
 
+- Start from a goal: Home asks what you want to sort or check, the AI interviews you one question at a time and builds the profile and pipeline, and you try up to 3 records before running everything
 - One profile, every surface: the GUI, MCP tools, CLI and unit tests all read the same `*.decision.json`, which diffs cleanly in Git
 - Mock and Live modes: Mock runs offline, for free, in milliseconds, so you can design questions and routes and run tests in CI. Switch to Live to check real model accuracy
 - Visible flow & analytics: input, questions, gate and route are drawn as a graph; drag the threshold slider to preview route switches, and inspect pass-rate scorecards, confusion matrices, and saved-vs-draft diffs in Tests

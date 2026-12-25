@@ -28,7 +28,19 @@ public sealed class MockChatBackend : IChatAgentBackend
             yield return ChatEvent.TextDelta(word + " ");
         }
 
-        if (message.Contains("propose-pipeline", StringComparison.OrdinalIgnoreCase))
+        if (message.Contains("ask-choice", StringComparison.OrdinalIgnoreCase))
+        {
+            var input = JsonSerializer.SerializeToElement(new
+            {
+                question = "Mock question?",
+                why = "Mock reason",
+                options = new object[] { new { label = "First", hint = "Mock hint" }, new { label = "My file", attach = true } },
+                plan = new { name = "Mock plan", source = "Mock source", outcomes = new[] { new { label = "Good", color = "success" } } }
+            });
+            yield return new ChatEvent { Type = "tool", ToolId = "mock-tool-ask", Tool = "ask_user_choice", Input = input };
+            yield return new ChatEvent { Type = "toolResult", ToolId = "mock-tool-ask", Ok = true, Text = "{\"shown\":true}" };
+        }
+        else if (message.Contains("propose-pipeline", StringComparison.OrdinalIgnoreCase))
         {
             var input = JsonSerializer.SerializeToElement(new
             {

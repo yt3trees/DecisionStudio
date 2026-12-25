@@ -21,6 +21,7 @@
     if (!badge) return;
     badge.textContent = String(inbox.openLive);
     badge.classList.toggle('hidden', !inbox.openLive);
+    window.homeReviewsChanged?.();
   }
 
   async function load() {

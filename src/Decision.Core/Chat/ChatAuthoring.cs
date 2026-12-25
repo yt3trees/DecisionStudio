@@ -332,6 +332,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             "propose_decision_pipeline" => HandleProposePipeline(args),
             "propose_try_input" => HandleProposeTryInput(args),
             "propose_file_edit" => HandleProposeFileEdit(args, files),
+            "ask_user_choice" => HandleAskUserChoice(args),
             _ => throw new ArgumentException("Unknown proposal type")
         };
 
@@ -1131,6 +1132,19 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         {
             return new ProposalCheck(JsonSerializer.Serialize(new { error = ex.Message }, JsonOptions), IsError: true);
         }
+    }
+
+    private static ProposalCheck HandleAskUserChoice(JsonObject args)
+    {
+        static string? Str(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;
+        var error = Str(args["question"]) is null ? "question is required"
+            : args["options"] is not JsonArray { Count: >= 1 and <= 6 } options ? "options must have 1 to 6 items"
+            : options.Any(o => Str((o as JsonObject)?["label"]) is null) ? "every option needs a label"
+            : args["plan"] is not (null or JsonObject) ? "plan must be an object"
+            : null;
+        return error is not null
+            ? new ProposalCheck(JsonSerializer.Serialize(new { error }, JsonOptions), IsError: true)
+            : new ProposalCheck("{\"shown\":true,\"note\":\"The question is on screen. End your reply now and wait for the user's answer.\"}", IsError: false);
     }
 
     private ProposalCheck HandleProposeTryInput(JsonObject args)

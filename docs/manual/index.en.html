@@ -694,6 +694,7 @@
       <ul>
         <li><a href="#overview"><span class="toc-num">01</span>What is Decision Studio?</a></li>
         <li><a href="#quickstart"><span class="toc-num">02</span>Quick start</a></li>
+        <li><a href="#home"><span class="toc-num">·</span>Home (build with AI)</a></li>
         <li><a href="#ui-guide"><span class="toc-num">03</span>Screen layout</a></li>
         <li><a href="#mock-live"><span class="toc-num">04</span>Mock vs. Live</a></li>
         <li><a href="#workflow"><span class="toc-num">05</span>Creating a profile</a></li>
@@ -795,6 +796,11 @@
           <h2>Quick start (three steps)</h2>
         </div>
 
+        <div class="card">
+          <h4>New here? Build it with the AI from Home</h4>
+          <p>The app opens on Home. Write what you want to sort or check and start; you do not need step 3 below or the detailed screens first. <a href="#home">How Home works</a></p>
+        </div>
+
         <div class="steps">
           <div class="step">
             <div class="step-badge">1</div>
@@ -849,6 +855,28 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
       </section>
 
       <!-- 03 UI Guide -->
+      <section id="home" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">·</span>
+          <h2>Home: write a goal and build it with the AI</h2>
+        </div>
+        <p>Home is the first screen when you open the app without an address. From other screens, choose Home under Workspace in the Sidebar. It needs Claude Code or GitHub Copilot.</p>
+        <ol>
+          <li><strong>Write what you want to do</strong>, for example "Check incoming invoices for wrong totals and anything suspicious", or pick an example. If you have a real file, attach it and the AI reads the fields from it.</li>
+          <li><strong>Answer the questions.</strong> They appear one at a time in the chat on the right. Choose a button or type your own answer. What is settled is drawn in "The flow being made"; press Change to revise a step.</li>
+          <li><strong>Save and try.</strong> After you answer "Build this", Home lists what will be saved, including the script that runs on this PC. Nothing is saved until you press "Save and try 3 with AI".</li>
+          <li><strong>Check the results.</strong> Mark each one Right or Wrong. After Wrong, choose the right result and the AI proposes a fix to the rules and a test for that record. Save it and try again.</li>
+          <li><strong>Run everything.</strong> "Open the screen to run everything" takes you to the pipeline.</li>
+        </ol>
+        <ul>
+          <li>A trial judges at most 3 records. Follow-up steps that write or send do not run, and the results do not enter the review inbox.</li>
+          <li>Trying with AI uses the real decision model and its quota. "Only check that it runs (no AI)" shows placeholder results, not the AI's judgement.</li>
+          <li>Home saves directly only what is new or was made there. Changes to profiles and pipelines you already had go through "See the details" and the diff review.</li>
+          <li>If the AI reports an error, press "Send it again" in the chat.</li>
+          <li>Sample data is saved under <code>samples/&lt;name&gt;/inbox/</code>. To switch to real data, replace the files or tell the chat where to read from.</li>
+        </ul>
+      </section>
+
       <section id="ui-guide" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">03</span>

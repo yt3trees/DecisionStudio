@@ -50,7 +50,7 @@ public sealed partial class PipelineExecutionService
                         ? DefinitionVersionStore.SourceExternal : DefinitionVersionStore.SourceDraft);
             }
 
-            if (ReviewsEnabled && !result.DryRun)
+            if (ReviewsEnabled && !result.DryRun && !request.Trial)
             {
                 Reviews.Add(BuildReviewBatch(result, pipeline, request.ThresholdOverride, used, branchIds));
             }

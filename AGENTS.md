@@ -14,6 +14,19 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 5. 実データ検証: 必要に応じて MCP ツール `run_decision_folder` (`dryRun: true` で対象確認 → `dryRun: false` で一括判定)
 6. GUI 確認: ユーザーは Web GUI (`http://localhost:5000`) のツリー更新 (`↻`) でフロー図と結果を即確認できる
 
+## ホーム画面 (やりたいことから AI と作る)
+
+アドレスを指定せずに開くと「ホーム」 (`#/home`、`home.js` / `home.css` / `home-i18n.js`) が出ます。利用者が目的を書くと、アプリ内チャットの AI が 1 問ずつ聞き取り、プロファイル・パイプライン・見本ファイルを提案し、利用者がボタンで保存して最大 3 件試します。
+
+- 聞き取りの手順は `ChatService.GoalInterviewGuide` (MCP あり・なしで共通) に書く。変わる値は入れない
+- 質問はチャット専用の提案ツール `ask_user_choice` (`question` / `why` / `options[{label, hint, attach}]` 1〜6 個 / `plan`)。`plan` は「できあがる流れ」の表示に使うだけで、保存も実行もしない
+- ホームは開いているチャットの質問と提案から描く。`editorContext()` は、ホームでは未保存の変更がない限り、裏で選択中のプロファイルとパイプラインを送らない。このチャットで保存したキーと直近の試行結果は `homeContext` で渡る
+- 保存は利用者がボタンを押したときだけ。直接保存できるのは新規のキーと、ホームで作ってから他で変わっていないキー。それ以外は通常の差分確認に回す
+- 試行は `PipelineRunRequest.trial: true` で、後続処理を動かさず「確認待ち」にも入れない
+- `input.folderPath` などの `samples/...` は、保存時にプロファイルフォルダの隣を基準に絶対パスにする
+
+GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ - . / :` 以外があると全体を拒否します (64 文字まで)。`CopilotDecisionBackend.SendableOptions` が送信時だけ置き換えて回答で元に戻すので、定義には日本語の値を書けます。
+
 ## 利用可能な MCP ツール (`decision-studio`)
 
 - `get_authoring_guide`: プロファイル・パイプライン JSON のスキーマ・規約・テンプレート取得 (`section` で profile / pipeline の片方だけにできる)

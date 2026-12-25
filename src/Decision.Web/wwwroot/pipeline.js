@@ -309,6 +309,14 @@ output_records = rows`
     renderPipelineSelect();
   }
 
+  /* Home saved this pipeline: refresh the list and the open copy, unless it holds unsaved edits. */
+  async function refreshSavedPipeline(key) {
+    await loadPipelinesList();
+    renderPipelineTree();
+    const doc = pState.pipelines.find(d => d.pipelineKey === key);
+    if (doc && pState.currentKey === key && !window.chatPipelineBridge.getContext()?.dirty) loadPipelineIntoForm(doc);
+  }
+
   /* The sidebar list and the profile header need the list before the pipeline view is opened. */
   async function ensurePipelineList() {
     if (!pState.listLoaded) await loadPipelinesList();
@@ -12119,6 +12127,7 @@ output_records = rows`
     openPipelineView,
     ensurePipelineList,
     reloadPipelineList,
+    refreshSavedPipeline,
     renderPipelineTree,
     newPipelineFromSidebar,
     togglePipelineFolder,
