@@ -1791,8 +1791,8 @@ dotnet test DecisionStudio.slnx</pre>
             <p>Run PowerShell, <code>pwsh</code>, or Python to compute deterministic checks (totals, tax, dates, duplicates, master lookups) and format the AI payload via templates. Set the script time limit with "Timeout (s)" in Step 2 (<code>preprocess.timeoutSec</code>, default 60, 5 to 3600); raise it for slow work such as listing cloud resources. Script post-actions have the same setting. Includes variable chips, <code>/</code> autocomplete, syntax highlighting, and an expanded modal editor.</p>
           </div>
           <div class="card">
-            <h4>STEP 3 · Decision (Single / Conditional branches)</h4>
-            <p>Evaluate every record with a single profile in parallel, or switch to Conditional branches to route records deterministically (without AI) to multiple specialized profiles or AI-skip direct actions. Jump to any profile via "Open profile ↗".</p>
+            <h4>STEP 3 · Decision (Single / Route by conditions)</h4>
+            <p>Evaluate every record with a single profile in parallel, or switch to "Route by conditions" to route records deterministically (without AI) to multiple specialized profiles or AI-skip direct actions. Jump to any profile via "Open profile ↗".</p>
           </div>
           <div class="card">
             <h4>STEP 4 · Post-actions &amp; chaining</h4>
@@ -1812,7 +1812,8 @@ dotnet test DecisionStudio.slnx</pre>
         </ul>
 
         <h3>Deterministic branching &amp; AI-skip after Step 2 (<code>branches</code>)</h3>
-        <p>Switch Step 3's routing mode to "Conditional branches" to evaluate preprocessed records mechanically without calling any AI model, sending each record to the first matching enabled branch. On the flow canvas, AI judgement cards are highlighted with a purple accent (<code>✦ 3 · Decision</code>) while AI-skip nodes appear as neutral dashed cards (<code>3 · No AI</code>).</p>
+        <p>Switch Step 3's routing mode to "Route by conditions" to evaluate preprocessed records mechanically without calling any AI model, sending each record to the first matching enabled branch. On the flow canvas, AI judgement cards are highlighted with a purple accent (<code>✦ 3 · Decision</code>) while AI-skip nodes appear as neutral dashed cards (<code>3 · No AI</code>).</p>
+        <p>The default branch takes the records that no other branch matched. It is always evaluated last, so it stays at the end of the list. A branch added with "+ Add AI branch" starts without a decision profile. You cannot save or run the pipeline until you choose one or switch the branch to "Skip AI".</p>
 
         <div class="diagram-box">
           <svg viewBox="0 0 920 355" role="img" aria-label="Deterministic branching and AI-skip flow after Step 2">
@@ -1882,7 +1883,7 @@ dotnet test DecisionStudio.slnx</pre>
 
         <figure class="shot-figure">
           <img src="../images/pipeline-branches-en.png" alt="Conditional branching and AI-skip on the Pipeline canvas" loading="lazy" />
-          <figcaption>Screen example: Conditional branches mode on <code>Sample/multi-branch-triage-sample</code>. AI-skip branches appear as dashed cards while AI judgement branches use the purple accent (<code>✦ 3 · Decision</code>).</figcaption>
+          <figcaption>Screen example: "Route by conditions" mode on <code>Sample/multi-branch-triage-sample</code>. AI-skip branches appear as dashed cards while AI judgement branches use the purple accent (<code>✦ 3 · Decision</code>).</figcaption>
         </figure>
         <ul>
           <li><strong>No-AI condition builder</strong>: Compare record fields (CSV columns, preprocessed <code>checks.*</code>, <code>_source</code> / <code>_recordId</code> / <code>_index</code>, or JSON context paths) with <code>=</code>, <code>≠</code>, <code>contains</code>, <code>not_contains</code>, numeric operators (<code>&gt;=</code>, <code>&gt;</code>, <code>&lt;=</code>, <code>&lt;</code>), nested <code>AND</code> / <code>OR</code> groups, or <code>Default (otherwise)</code>.</li>
@@ -2047,6 +2048,7 @@ foreach ($item in $data) { $item }</code></pre>
           <li><strong>Table / Board view toggle</strong>: Switch between the dynamic results table (with column picker and route/keyword filters) and a route-grouped board view.</li>
           <li><strong>Summary row</strong>: After a run, one row shows the total, errors, records per route, mode and duration (the progress row appears only while running). Press a route count to filter the table to that route, and press it again to clear the filter.</li>
           <li><strong>Threshold distribution &amp; review labeling</strong>: "Threshold distribution" in the summary row opens the histogram (closed at first; the browser remembers the state). Drag the handles to preview how a threshold change would affect routing. It is available when the primary question is boolean and there are at least 3 results; with branches, pick one AI branch chip. You can also apply review labels to records.</li>
+          <li><strong>Saving and duplicating</strong>: A new pipeline gets a key that is not in use yet. Saving under the key of another pipeline asks before replacing it. Duplicating with unsaved edits asks whether to save or discard them first.</li>
           <li><strong>Switching runs</strong>: "Runs" on the Results tab lists only the runs of the open pipeline. "(Current session)" returns to the last run you made since opening it. If you open a run of a pipeline that was deleted or renamed, you can only view and export it. Approve its steps in "Reviews".</li>
           <li><strong>Record trail</strong>: The branches and post-actions the selected record went through are shown in one line at the bottom of the drawer; scroll it sideways when it is long.</li>
           <li><strong>Why this route</strong>: The record detail (press a row) shows the route condition that matched. It is built from the profile version that judged the record, so later edits do not change it. It is not shown when that version is no longer kept, or for error, AI-skipped and unmatched records.</li>

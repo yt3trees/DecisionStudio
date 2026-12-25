@@ -371,6 +371,34 @@ output_records = rows`
     }
   }
 
+  /** needsProfile marks an AI branch whose profile is not chosen yet. It lives in the editor only: saving is refused
+      until a profile is chosen, because a saved branch without a profile skips AI. */
+  function branchSkipsAi(b) {
+    return !!b && !b.profileKey && !b.needsProfile;
+  }
+
+  function branchDestText(b) {
+    if (branchSkipsAi(b)) return t('pipe.branchSkipBadge');
+    return b.profileKey ? profileDisplayName(b.profileKey) : t('pipe.chkNoProfile');
+  }
+
+  /** The default branch is evaluated last wherever it stands, so it is shown last too. */
+  function defaultBranchesLast(branches) {
+    return [...branches.filter(b => !b.condition?.isDefault), ...branches.filter(b => b.condition?.isDefault)];
+  }
+
+  function canMoveBranch(idx, delta) {
+    const branches = pState.pipeline.branches || [];
+    const [from, to] = [branches[idx], branches[idx + delta]];
+    return !!from && !!to && !from.condition?.isDefault && !to.condition?.isDefault;
+  }
+
+  function branchMoveButtonsHtml(idx, cls) {
+    if (pState.pipeline.branches?.[idx]?.condition?.isDefault) return '';
+    const btn = (delta, label, mark) => `<button type="button" class="${cls}" title="${esc(t(label))}" aria-label="${esc(t(label))}" ${canMoveBranch(idx, delta) ? '' : 'disabled'} onclick="movePipelineBranch(${idx}, ${delta})">${mark}</button>`;
+    return btn(-1, 'pipe.branchMoveUp', '▲') + btn(1, 'pipe.branchMoveDown', '▼');
+  }
+
   function isBranchedPipeline(p = pState.pipeline) {
     return Array.isArray(p?.branches) && p.branches.length > 0;
   }
@@ -743,7 +771,8 @@ output_records = rows`
 
   async function submitPipelineTransfer(mode, sourceKey, targetKey) {
     const endpoint = mode === 'duplicate' ? '/api/pipelines/duplicate' : '/api/pipelines/move';
-    if (mode === 'move' && sourceKey === pState.currentKey && isPipelineDirty() && !(await confirmLeavePipeline())) return null;
+    // A copy opens in the editor, so unsaved edits need the same question as opening another pipeline.
+    if ((mode === 'duplicate' || sourceKey === pState.currentKey) && !(await confirmLeavePipeline())) return null;
     const res = await api(endpoint, { method: 'POST', body: JSON.stringify({ sourceKey, targetKey }) });
     pState.pipelines = res.pipelines || pState.pipelines;
     if (res.folders) pState.folders = res.folders;
@@ -1115,6 +1144,8 @@ output_records = rows`
   function fillNewPipelineDraftState() {
     pState.currentKey = '';
     pState.pipeline = createBlankPipeline();
+    const folder = pState.newDraftFolder ? `${pState.newDraftFolder}/` : '';
+    pState.pipeline.id = freePipelineKey(folder + pState.pipeline.id).slice(folder.length);
     pState.savedSecretNames = new Set();
     pState.pendingSecrets = {};
     pState.previewResult = null;
@@ -1171,6 +1202,7 @@ output_records = rows`
   function fillPipelineState(doc) {
     pState.currentKey = doc.pipelineKey;
     pState.pipeline = cloneJson(doc.pipeline);
+    if (isBranchedPipeline()) pState.pipeline.branches = defaultBranchesLast(pState.pipeline.branches);
     pState.pipeline.input = pState.pipeline.input || createBlankPipeline().input;
     pState.pipeline.preprocess = pState.pipeline.preprocess || createBlankPipeline().preprocess;
     pState.pipeline.postActions = pState.pipeline.postActions || [];
@@ -1736,10 +1768,50 @@ output_records = rows`
     return keyInput || pState.currentKey || pState.pipeline.id || 'my-pipeline';
   }
 
+  const normPipelineKey = key => String(key || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
+
+  /** The key, or the key with -2, -3 ... when a saved pipeline already has it. */
+  function freePipelineKey(key) {
+    const used = new Set((pState.pipelines || []).map(d => normPipelineKey(d.pipelineKey)));
+    let free = key;
+    for (let n = 2; used.has(normPipelineKey(free)); n++) free = `${key}-${n}`;
+    return free;
+  }
+
+  /** Saving under the key of another saved pipeline replaces it, so ask first. */
+  async function confirmPipelineOverwrite(targetKey) {
+    const target = normPipelineKey(targetKey);
+    if (target === normPipelineKey(pState.currentKey)) {
+      // An AI proposal can hold a new key that is not saved yet, but then no other pipeline had it either.
+      return true;
+    }
+    try {
+      // The AI, MCP or another window may have added pipelines since the list was read.
+      pState.pipelines = await api('/api/pipelines') || pState.pipelines;
+    } catch { /* fall back to the list on screen */ }
+    const existing = pState.pipelines.find(d => normPipelineKey(d.pipelineKey) === target);
+    if (!existing) return true;
+    return new Promise(resolve => openConfirmModal(
+      t('pipe.overwriteTitle'),
+      t('pipe.overwriteMessage', { key: existing.pipelineKey, name: existing.pipeline?.name || existing.pipelineKey }),
+      () => resolve(true),
+      { okLabel: t('pipe.overwriteOk'), onCancel: () => resolve(false) }
+    ));
+  }
+
   async function saveCurrentPipeline() {
     if (pState.emptyState) return false;
     syncPipelineFromForm();
+    // Saved without a profile, a branch means "no AI": never turn an unfinished choice into that.
+    const unpicked = (pState.pipeline.branches || []).findIndex(b => b.needsProfile && !b.profileKey);
+    if (unpicked >= 0) {
+      const b = pState.pipeline.branches[unpicked];
+      showToast(t('pipe.chkBranchNoProfile', { name: b.label || b.id || `#${unpicked + 1}` }), true);
+      selectPipelineNode('branch', `b${unpicked}`);
+      return false;
+    }
     const targetKey = pipelineSaveKey();
+    if (!(await confirmPipelineOverwrite(targetKey))) return false;
     pState.pipeline.id = targetKey.split('/').pop();
     if (Array.isArray(pState.pipeline.env)) {
       const cleaned = pState.pipeline.env
@@ -1799,7 +1871,8 @@ output_records = rows`
       await saveCurrentPipeline();
       return;
     }
-    const targetKey = `${pState.currentKey}-copy`;
+    if (!(await confirmLeavePipeline())) return;
+    const targetKey = freePipelineKey(`${pState.currentKey}-copy`);
     try {
       const res = await api('/api/pipelines/duplicate', {
         method: 'POST',
@@ -3714,7 +3787,7 @@ output_records = rows`
     };
     if (pState.canvasRoot && under(pState.canvasRoot)) pState.canvasRoot = parent && getActionByPath(parent) ? parent : '';
     if (pState.sel?.kind === 'action' && under(pState.sel.path)) {
-      if (isBranchNodePath(parent) && !getBranchByPath(parent)?.profileKey) {
+      if (isBranchNodePath(parent) && branchSkipsAi(getBranchByPath(parent))) {
         pState.sel = { kind: 'branch', path: parent };
       } else {
         pState.sel = removed?.trigger === 'complete'
@@ -3749,7 +3822,7 @@ output_records = rows`
     const safePath = esc(actionPath);
     const cardParentPath = parentPathOf(actionPath);
     const cardParentBranch = isBranchNodePath(cardParentPath) ? getBranchByPath(cardParentPath) : null;
-    const forceCompleteOnly = !!(cardParentBranch && !cardParentBranch.profileKey) || (!cardParentPath && isBranchedPipeline());
+    const forceCompleteOnly = branchSkipsAi(cardParentBranch) || (!cardParentPath && isBranchedPipeline());
     const triggerHtml = forceCompleteOnly
       ? `<div class="field"><span>${esc(t('pipe.triggerLabel'))}</span><div class="pipe-static-val muted small">${esc(cardParentBranch ? t('pipe.branchSkipLane') : t('pipe.branchGlobalComplete'))}</div></div>`
       : `<label class="field">
@@ -4110,9 +4183,9 @@ output_records = rows`
         if (b.profileKey) anc.add(b.profileKey);
         const head = `<div class="pipe-insp-sub" style="margin:10px 0 4px;">
           <span class="badge badge-${esc(b.color || 'info')}">${esc(b.label || b.id)}</span>
-          <span class="muted small">${esc(b.profileKey ? profileDisplayName(b.profileKey) : t('pipe.branchSkipBadge'))}</span>
+          <span class="muted small">${esc(branchDestText(b))}</span>
         </div>`;
-        if (!b.profileKey) {
+        if (branchSkipsAi(b)) {
           const bActs = (b.postActions || []).map((act, idx) => ({ act, path: `${bp}.${idx}` }));
           const bColor = b.color || 'info';
           return head + `
@@ -5057,7 +5130,7 @@ output_records = rows`
     if (!act || !allRecords.length) return;
     const branchId = branchIdForPath(path);
     const branch = branchId ? getBranchByPath(path) : null;
-    const isAiSkipBranch = !!(branch && !branch.profileKey && !parent);
+    const isAiSkipBranch = branchSkipsAi(branch) && !parent;
     const records = branchId
       ? allRecords.filter(r => (r.branchId || '').toLowerCase() === branchId.toLowerCase())
       : allRecords;
@@ -5177,7 +5250,7 @@ output_records = rows`
         : pState.pipeline.profileKey;
     const prof = getProfileByKey(profileKey);
     const branchPrefix = branch ? `<span class="badge badge-${esc(branch.color || 'info')}">${esc(branch.label || branch.id)}</span> <span class="pipe-post-ctx-sep">›</span> ` : '';
-    if (branch && !branch.profileKey && !parentAct) {
+    if (branchSkipsAi(branch) && !parentAct) {
       return `<span class="pipe-post-ctx">${branchPrefix}<span class="badge">${esc(t('pipe.branchSkipBadge'))}</span></span>`;
     }
     const profName = prof?.name || profileKey || (isBranchedPipeline() && !branch ? t('pipe.branchGlobalComplete') : '-');
@@ -5827,7 +5900,7 @@ output_records = rows`
       kicker = `${t('pipe.inspBranch')} · ${idxLabel}`;
       title = b ? (b.label || b.id || '-') : '';
       const condSum = b ? formatBranchConditionSummary(b.condition) : '';
-      const dest = b ? (b.profileKey ? profileDisplayName(b.profileKey) : t('pipe.branchSkipBadge')) : '';
+      const dest = b ? branchDestText(b) : '';
       ctx = `<span class="pipe-post-ctx"><code>${esc(condSum)}</code> <span class="pipe-post-ctx-sep">→</span> ${esc(dest)}</span>`;
     } else if (sel.kind === 'action') {
       const act = getActionByPath(sel.path);
@@ -5845,7 +5918,7 @@ output_records = rows`
     } else if (sel.kind === 'complete') {
       kicker = t('pipe.inspRoute');
       const b = isBranchNodePath(sel.parentPath) ? getBranchByPath(sel.parentPath) : null;
-      title = (b && !b.profileKey) ? t('pipe.branchSkipLane') : (!sel.parentPath && isBranchedPipeline() ? t('pipe.branchGlobalComplete') : t('pipe.laneCompleteTitle'));
+      title = branchSkipsAi(b) ? t('pipe.branchSkipLane') : (!sel.parentPath && isBranchedPipeline() ? t('pipe.branchGlobalComplete') : t('pipe.laneCompleteTitle'));
       const bCrumb = b ? `<button type="button" class="btn-link small" onclick="selectPipelineNode('branch', '${jsAttr(esc(sel.parentPath))}')">${esc(b.label || b.id)}</button>` : esc(isBranchedPipeline() ? t('pipe.modeBranched') : (profileDisplayName(profileKeyForParent(sel.parentPath)) || '-'));
       ctx = `<span class="pipe-post-ctx">${bCrumb}</span>`;
     }
@@ -5986,7 +6059,8 @@ output_records = rows`
             color: 'info',
             enabled: true,
             condition: { isDefault: true },
-            profileKey: p.profileKey || '',
+            profileKey: p.profileKey || null,
+            ...(p.profileKey ? {} : { needsProfile: true }),
             postActions: routeActs
           }
         ];
@@ -6025,7 +6099,8 @@ output_records = rows`
       color: skipAi ? 'success' : (['info', 'warn', 'purple', 'danger'][p.branches.length % 4]),
       enabled: true,
       condition: { input: '', operator: 'eq', stringValue: '' },
-      profileKey: skipAi ? null : (p.profileKey || state?.selectedKey || ''),
+      profileKey: null,
+      ...(skipAi ? {} : { needsProfile: true }),
       postActions: []
     };
     let insertAt;
@@ -6041,7 +6116,6 @@ output_records = rows`
     applyPipelineSelection();
     updateStepSummaries();
     updatePipelineDirtyUi();
-    if (!skipAi && newBranch.profileKey) ensurePipelineProfilesLoaded();
   }
 
   function removePipelineBranch(idx) {
@@ -6071,7 +6145,7 @@ output_records = rows`
     const branches = pState.pipeline.branches;
     if (!Array.isArray(branches)) return;
     const next = idx + delta;
-    if (next < 0 || next >= branches.length) return;
+    if (!canMoveBranch(idx, delta)) return;
     const [item] = branches.splice(idx, 1);
     branches.splice(next, 0, item);
     const swapPath = p => {
@@ -6099,6 +6173,8 @@ output_records = rows`
       else delete b[field];
     } else if (field === 'profileKey') {
       b.profileKey = val || null;
+      if (val) delete b.needsProfile;
+      else b.needsProfile = true;
       if (val) ensurePipelineProfilesLoaded();
     } else {
       b[field] = val;
@@ -6129,6 +6205,7 @@ output_records = rows`
     if (!b) return;
     if (mode === 'skip') {
       b.profileKey = null;
+      delete b.needsProfile;
       (b.postActions || []).forEach(a => {
         if ((a.trigger || 'route') === 'route') {
           a.trigger = 'complete';
@@ -6136,10 +6213,7 @@ output_records = rows`
         }
       });
     } else {
-      if (!b.profileKey) {
-        b.profileKey = pState.pipeline.profileKey || state?.selectedKey || getAllProfileItems()[0]?.key || '';
-      }
-      if (b.profileKey) ensurePipelineProfilesLoaded();
+      if (!b.profileKey) b.needsProfile = true;
     }
     pState.previewBranchesStale = true;
     applyPipelineSelection();
@@ -6166,6 +6240,12 @@ output_records = rows`
         : Array.isArray(prev.any) && prev.any.length ? cloneJson(prev.any)
           : [existingLeaf(), { input: '', operator: 'eq', stringValue: '' }];
       b.condition = mode === 'all' ? { all: items } : { any: items };
+    }
+    pState.pipeline.branches = defaultBranchesLast(pState.pipeline.branches);
+    const moved = pState.pipeline.branches.indexOf(b);
+    if (moved !== idx) {
+      pState.sel = { kind: 'branch', path: `b${moved}` };
+      pState.canvasRoot = '';
     }
     pState.previewBranchesStale = true;
     applyPipelineSelection();
@@ -6291,7 +6371,7 @@ output_records = rows`
       const bp = `b${i}`;
       const isSel = selectedBranchPath === bp;
       const condTxt = formatBranchConditionSummary(b.condition);
-      const isSkip = !b.profileKey;
+      const isSkip = branchSkipsAi(b);
       const destBadge = isSkip
         ? `<span class="badge">${esc(t('pipe.branchSkipBadge'))}</span>`
         : `<span class="badge badge-purple">✦ ${esc(profileDisplayName(b.profileKey) || t('pipe.chkNoProfile'))}</span>`;
@@ -6312,8 +6392,7 @@ output_records = rows`
             <span class="pipe-branch-cond-chip" title="${esc(condTxt)}">${esc(condTxt)}</span>
           </div>
           <div class="pipe-branch-item-actions" onclick="event.stopPropagation()">
-            <button type="button" class="icon-btn" title="${esc(t('pipe.branchMoveUp'))}" ${i === 0 ? 'disabled' : ''} onclick="movePipelineBranch(${i}, -1)">▲</button>
-            <button type="button" class="icon-btn" title="${esc(t('pipe.branchMoveDown'))}" ${i === branches.length - 1 ? 'disabled' : ''} onclick="movePipelineBranch(${i}, 1)">▼</button>
+            ${branchMoveButtonsHtml(i, 'icon-btn')}
             <button type="button" class="icon-btn" title="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${i})">✕</button>
           </div>
         </div>${inlineEditor}`;
@@ -6370,7 +6449,7 @@ output_records = rows`
     const branches = pState.pipeline.branches || [];
     const cond = b.condition || { input: '', operator: 'eq', stringValue: '' };
     const condMode = branchCondModeOf(cond);
-    const isSkip = !b.profileKey;
+    const isSkip = branchSkipsAi(b);
     const profiles = getAllProfileItems();
     const profileOpts = profiles.map(it => `<option value="${esc(it.key)}" ${it.key === b.profileKey ? 'selected' : ''}>${esc(it.name || it.key)} (${esc(it.key)})</option>`).join('');
     const colors = ['info', 'success', 'warn', 'danger', 'purple'];
@@ -6450,8 +6529,7 @@ output_records = rows`
               <input type="checkbox" ${b.enabled !== false ? 'checked' : ''} onchange="updatePipelineBranchField(${idx}, 'enabled', this.checked)" />
               <span>${esc(t('pipe.branchEnabled'))}</span>
             </label>
-            <button type="button" class="btn btn-default btn-sm" title="${esc(t('pipe.branchMoveUp'))}" ${idx === 0 ? 'disabled' : ''} onclick="movePipelineBranch(${idx}, -1)">▲</button>
-            <button type="button" class="btn btn-default btn-sm" title="${esc(t('pipe.branchMoveDown'))}" ${idx === branches.length - 1 ? 'disabled' : ''} onclick="movePipelineBranch(${idx}, 1)">▼</button>
+            ${branchMoveButtonsHtml(idx, 'btn btn-default btn-sm')}
             <button type="button" class="btn btn-default btn-sm" title="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${idx})">✕</button>
           </div>
         </div>
@@ -6503,7 +6581,7 @@ output_records = rows`
               <span>${esc(t('pipe.targetProfile'))}</span>
               <span class="input-with-btn">
                 <select class="input input-sm mono" onchange="updatePipelineBranchField(${idx}, 'profileKey', this.value)">
-                  <option value="">(select)</option>
+                  <option value="">${esc(t('pipe.pickProfile'))}</option>
                   ${profileOpts}
                 </select>
                 ${b.profileKey ? `<button class="btn btn-default btn-sm" type="button" onclick="openPipelineProfile('${jsAttr(esc(b.profileKey))}')">${esc(t('pipe.openProfile'))}</button>` : ''}
@@ -6589,7 +6667,7 @@ output_records = rows`
       const parentBranch = isBranchNodePath(parentPath) ? getBranchByPath(parentPath) : null;
       const routes = getProfileByKey(profileKeyForParent(parentPath))?.routes || [];
       const isRoute = (act.trigger || 'route') === 'route';
-      const unmatched = !(parentBranch && !parentBranch.profileKey) && isRoute && routes.length && !routes.some(r => r.id.toLowerCase() === (act.routeId || '').toLowerCase());
+      const unmatched = !branchSkipsAi(parentBranch) && isRoute && routes.length && !routes.some(r => r.id.toLowerCase() === (act.routeId || '').toLowerCase());
       return renderInspectorPostResultHtml(act, sel.path)
         + renderPostActionCardHtml(act, sel.path, routes, profiles, !!unmatched, pathDepth(parentPath), ancestorProfilesOf(parentPath), { inspector: true });
     }
@@ -6599,7 +6677,7 @@ output_records = rows`
       const parentAct = (parentPath && !parentBranch) ? getActionByPath(parentPath) : null;
       const list = parentBranch ? (parentBranch.postActions || []) : parentAct ? (parentAct.postActions || []) : (pState.pipeline.postActions || []);
       const isComplete = sel.kind === 'complete';
-      const isAiSkipBranch = !!(parentBranch && !parentBranch.profileKey);
+      const isAiSkipBranch = branchSkipsAi(parentBranch);
       const prof = getProfileByKey(profileKeyForParent(parentPath));
       const r = isComplete ? null : (prof?.routes || []).find(x => x.id.toLowerCase() === (sel.routeId || '').toLowerCase());
       const counts = routeCountsFor(parentPath);
@@ -6956,7 +7034,7 @@ output_records = rows`
       const key = `branch:${bp}`;
       const selected = selKey(pState.sel) === key;
       const onTrail = pState.trail?.branches?.has(bp);
-      const isSkip = !b.profileKey;
+      const isSkip = branchSkipsAi(b);
       const laneColor = LANE_COLOR[b.color] || 'var(--fg-subtle)';
       const orderLbl = b.condition?.isDefault ? t('pipe.branchDefaultBadge') : `#${bi + 1}`;
       const condSum = formatBranchConditionSummary(b.condition);
@@ -7611,8 +7689,10 @@ output_records = rows`
             push('error', t('pipe.chkBranchMissingProfile', { name, key: b.profileKey }), node);
           }
           anc.add(b.profileKey);
+        } else if (b.needsProfile) {
+          push('error', t('pipe.chkBranchNoProfile', { name }), node);
         }
-        walk(b.postActions, b.profileKey || '', bp, anc, !b.profileKey);
+        walk(b.postActions, b.profileKey || '', bp, anc, branchSkipsAi(b));
       });
       // Walk top-level complete actions preserving original indexes for accurate node paths:
       (p.postActions || []).forEach((a, i) => {
@@ -8429,7 +8509,7 @@ output_records = rows`
       }
     };
     if (isBranchedPipeline(p)) {
-      for (const b of p.branches || []) countTree(b.postActions || [], b.profileKey || '', !b.profileKey);
+      for (const b of p.branches || []) countTree(b.postActions || [], b.profileKey || '', branchSkipsAi(b));
       countTree(p.postActions || [], '', true);
     } else {
       countTree(p.postActions || [], p.profileKey, false);
@@ -11477,13 +11557,15 @@ output_records = rows`
     next.description = next.description ?? '';
     next.profileKey = next.profileKey ?? blank.profileKey;
     if (Array.isArray(next.branches) && next.branches.length) {
-      next.branches = next.branches.map(b => ({
+      const unpicked = new Set((pState.pipeline.branches || []).filter(b => b.needsProfile && !b.profileKey).map(b => b.id));
+      next.branches = defaultBranchesLast(next.branches).map(b => ({
         id: b.id || '',
         label: b.label || '',
         color: b.color || 'info',
         enabled: b.enabled !== false,
         condition: b.condition || { isDefault: true },
         profileKey: b.profileKey || null,
+        ...(!b.profileKey && unpicked.has(b.id) ? { needsProfile: true } : {}),
         ...(b.description ? { description: b.description } : {}),
         ...(b.note ? { note: b.note } : {}),
         ...(b.contextKind ? { contextKind: b.contextKind } : {}),
