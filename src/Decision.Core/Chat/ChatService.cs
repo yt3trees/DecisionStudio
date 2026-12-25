@@ -783,6 +783,9 @@ public sealed class ChatService
              input.sourceType "connector" with input.connector, or actionType "connector" with connector { id, settings }
              (see pipelineSchema.preprocessConventions.connectors; call list_connectors for ids and settings).
              Webhook URLs and tokens go into Environment variables as a secret; settings hold only the variable name.
+             Keep requireConfirmation true on every connector step: asking for a write-back or a notification is not asking to
+             skip approval. Only when the user says it must run without approval, set it to false, pass their words as
+             userAskedNoApproval to propose_decision_pipeline, and say so in your reply. Fix or explain returned warnings.
              For a system without a connector, propose a custom one under connectors/<id>/ with propose_file_edit.
              The Connectors screen (active screen "connectors"; 「コネクタ」 in the Japanese UI) lists them and where each is used.
              When later steps need the answer as data, give llm / agent an outputSchema (JSON Schema object): every

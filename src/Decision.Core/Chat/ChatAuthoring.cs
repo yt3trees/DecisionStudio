@@ -615,7 +615,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                     {
                         rule = "A connector reads records from, or writes them to, something outside without a hand-written script. Call list_connectors for ids and settings before using one; never invent setting names. Prefer a built-in connector over a script for Excel files, SQL Server, GitHub, Jira, Outlook and Teams / Slack messages.",
                         input = "input: { sourceType: 'connector', connector: { id, settings } }. 'excel' gives one record per row: the sheet's column names become fields ({{column name}}), plus source, _row and _rowHash. It reads the real file in mock mode too. An enabled preprocess script receives the rows as $InputRecords / InputRecords; keep _row and _rowHash when a later excel step has no keyColumn.",
-                        output = "actionType 'connector' + connector { id, settings }. 'excel' writes back to the matching rows: settings.columns has one 'Column = {{template}}' per line; match by keyColumn (and keyField), or by _row when it is empty. Use ONE excel step with trigger 'complete' for all routes, because outputPath is rebuilt from the source workbook on every run. 'teams' / 'slack' send one message (executionMode 'batch': message sees {{_count}}, item is one line per record) or one per record ('per-item': message sees the record's fields). Templates also see _route, _routeLabel, _primaryProbability, _answers, and one answer by its question name: {{_answer.category}} (choice value, score level, or probability of a boolean).",
+                        output = "actionType 'connector' + connector { id, settings }. 'excel' writes back to the matching rows: settings.columns has one 'Column = {{template}}' per line; match by keyColumn (and keyField), or by _row when it is empty. Use ONE excel step with trigger 'complete' for all routes, because outputPath is rebuilt from the source workbook on every run. 'teams' / 'slack' send one message (executionMode 'batch': message sees {{_count}}, item is one line per record) or one per record ('per-item': message sees the record's fields). Templates also see _route, _routeLabel, _primaryProbability, _answers, and one answer by its question name: {{_answer.category}} (choice value, score level, or probability of a boolean). There is no _routeDescription or reason field; an unknown {{_name}} renders empty.",
                         secrets = "A setting of type secret (webhookUrl) holds the NAME of a variable declared in pipeline.env as { name, secret: true }, e.g. TEAMS_WEBHOOK_URL. Never put a URL or token in the JSON or ask for it in chat: tell the user to enter it in Environment variables.",
                         systems = "sqlserver / github / jira / outlook: input and output, always 'batch'. Input and output are configured separately: repeat the connection settings (server / database / user / password, repository / token, baseUrl / email / token, mailbox) in the output step. A connector input needs no preprocess script. In mock mode the input returns sample records (sqlserver: settings.mockRecords, a JSON array string with the query's columns; write one so the user can try it) and connects nowhere. sqlserver input: query, columns become fields. sqlserver output: statement runs once per record in one transaction; use @names in it and fill them with 'name = {{template}}' lines in parameters, never {{fields}} in the statement. github input fields: number, title, body, state, author, labels, assignees, comments, isPullRequest, createdAt, updatedAt, url, diff (kind: issues|pulls|both; includeDiff for diff). jira input fields: key, summary, description, status, issueType, priority, assignee, reporter, labels, created, updated, url, plus extraFields. github / jira output: action 'comment' (body and labels on {{number}} / {{key}}; jira also transition) or 'create-issue' (title, body, labels; jira also project, issueType). outlook input fields: subject, from, fromName, to, cc, receivedAt, body, attachments, unread (plus _entryId, _storeId); output: reply (saved as a draft, it cannot send), category, markRead, moveTo, only for records from the outlook input, so a preprocess script must keep _entryId and _storeId. Tokens and passwords are secret variables, like webhookUrl.",
                         safety = "Keep requireConfirmation true unless the user asks for unattended writing or sending; schedule.allowAutoScripts does not cover connectors. Mock mode never writes or sends.",
@@ -1065,6 +1065,15 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         }, JsonOptions), IsError: false);
     }
 
+    /// <summary>Connector steps that would run without approval and did not already do so in the saved pipeline.</summary>
+    private static List<string> NewlyUnconfirmedConnectorSteps(PipelineDefinition pipeline, PipelineDefinition? saved)
+    {
+        static IEnumerable<string> Steps(PipelineDefinition p) => Decision.Core.Portable.PortablePipelineWalker.AllActions(p)
+            .Where(a => !a.RequireConfirmation && string.Equals(a.ActionType, "connector", StringComparison.OrdinalIgnoreCase))
+            .Select(a => a.Id);
+        return Steps(pipeline).Except(saved is null ? [] : Steps(saved)).ToList();
+    }
+
     private ProposalCheck HandleProposePipeline(JsonObject args)
     {
         var key = (args["pipelineKey"] ?? args["id"])?.GetValue<string>()?.Trim().Replace('\\', '/').Trim('/');
@@ -1095,6 +1104,17 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             if (_pipelineService.FindInlineConnectorSecret(pipeline) is { } secretError)
             {
                 return new ProposalCheck(JsonSerializer.Serialize(new { error = secretError }, JsonOptions), IsError: true);
+            }
+
+            var unconfirmed = NewlyUnconfirmedConnectorSteps(pipeline, _pipelineStore.GetPipeline(key)?.Pipeline);
+            if (unconfirmed.Count > 0 && string.IsNullOrWhiteSpace(args["userAskedNoApproval"]?.ToString()))
+            {
+                return new ProposalCheck(JsonSerializer.Serialize(new
+                {
+                    error = $"Connector step(s) {string.Join(", ", unconfirmed)} have requireConfirmation false, so they would write or send without a person's approval. "
+                        + "Asking for a write-back or a notification is not asking to skip approval. Set requireConfirmation to true and propose again. "
+                        + "Only if the user said in this chat that it must run without approval, propose again with userAskedNoApproval set to their words."
+                }, JsonOptions), IsError: true);
             }
 
             var warnings = _pipelineService.ValidatePipeline(pipeline);

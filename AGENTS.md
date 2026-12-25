@@ -243,6 +243,7 @@ AI チャットでは「MCP なし」(direct) と MCP モードのどちらで�
 - 新規プロファイルは `test_draft_profile` に 1 回だけ全文を書き、同じターンの提案は `fromTestedDraft: true` (必要なら `edits` を追加) で済ませる。提案がモックテストで不合格だったときの修正も同じ書き方にする (`edits` だけだと開いているドラフトからやり直しになり、最初の変更が消える)。テスト済み・提案済みの下書きは `ChatDrafts` が持ち、次のターンには引き継がない
 - MCP モードでは、未保存の編集内容をチャットごとの固定パスのファイル (`--chat-draft`、`ChatDraftFile`) で MCP プロセスに渡す。Copilot は MCP プロセスを使い回すため、ターンごとに変わる値を起動引数に入れない。ファイルはターン終了時に消す
 - システムプロンプト (`BuildSystemPrompt` / `DirectChat.SystemPrompt`) には日時・画面・選択中の項目など変わる値を入れない (プロンプトキャッシュが効かなくなる)。変わる値はメッセージ側に入れる。Claude Code には `--system-prompt-file` で渡し、標準のプロンプトは使わない
+- Copilot SDK は 20KB を超えるツール結果を一時ファイルに逃がし、AI には冒頭しか渡さない。チャットからそのファイルは開けないため、`CopilotChatBackend.MaxToolOutputBytes` で上限を上げている。ガイドなどの戻り値はこの上限に収める
 - AI に返す JSON は `UnsafeRelaxedJsonEscaping` で書き、JSON を文字列として二重に包まない
 - チャット用のテスト結果は `ChatAuthoring.CompactTests` で短くし、合格したケースは 1 行にする。MCP モードの一覧ツールもキー・名前・説明だけを返す。外部の MCP クライアント向けの戻り値は変えない
 - `get_authoring_guide` は `section` (`profile` / `pipeline` / `all`) で必要な側だけを返せる。ガイドに項目を足したら、`ChatAuthoring` の `PipelineOnlyGuide` / `ProfileOnlyGuide` のどちらに入るかも決める
@@ -341,10 +342,10 @@ STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定
 - `outlook`: 従来の Outlook (classic) が必要。入力は `mailbox` / `folder` / `unreadOnly` / `days` / `subjectContains`、出力は `reply` (下書き保存だけで送信しない) / `category` / `markRead` / `moveTo`。出力は Outlook 入力のレコードだけが対象で、前処理スクリプトは `_entryId` と `_storeId` を残す
 - `sqlserver` / `github` / `jira` / `outlook` は Mock では接続せず見本のレコードを返す。SQL Server と Outlook の処理は `src/Decision.Core/Connectors/Scripts/*.ps1` (埋め込み、Windows PowerShell で実行)
 - `webhookUrl` / `token` / `password` には値ではなく、「⚙ 環境変数」に秘密として登録した変数の名前を書く
-- `requireConfirmation` は既定で true で、確認待ちで止まる。定期実行の `allowAutoScripts` はコネクタに効かない。通知など 1 ステップだけ false にすると定期実行でも確認なしで動く。Mock は書き込みも送信もせず、内容を表示するだけ
+- `requireConfirmation` は既定で true で、確認待ちで止まる。定期実行の `allowAutoScripts` はコネクタに効かない。通知など 1 ステップだけ false にすると定期実行でも確認なしで動く。Mock は書き込みも送信もせず、内容を表示するだけ。AI チャットの提案で false の処理があれば、提案カードに警告が出る。新しく false にする提案は `propose_decision_pipeline` が差し戻し、利用者が承認なしを求めた言葉を `userAskedNoApproval` に入れたときだけ通す (保存済みの定義で既に false の処理は対象外)
 - 自作コネクタ: `pipelines/` の隣の `connectors/<id>/` に `connector.json` とスクリプトを置く。フォルダ名 = id (英小文字・数字・ハイフン)。`engine` は `powershell` / `pwsh` / `python`、設定の型は `text` / `multiline` / `number` / `boolean` / `select` / `secret`。スクリプトは `CONNECTOR_SETTINGS` (JSON、シークレット解決と既定値の反映済み)、`CONNECTOR_KIND` (`input` / `output`)、`CONNECTOR_DIR` を読む。入力は前処理と同じくオブジェクトを出力し、出力は後続スクリプトと同じく `$Records` / `Records` を受け取る。`mockRecords` は Mock の入力レコード。入力スクリプトは Live で確認なしに実行される
 - AI チャット: `list_connectors` で調べ、コネクタのステップ追加や自作コネクタの作成を依頼できる (`connectors/` 配下のファイルは差分で提案される)
-- 出力のテンプレートでは、設問の回答を `{{_answer.<設問名>}}` で書ける (choice は選んだ値、score は段階名、boolean は確率)
+- 出力のテンプレートでは、設問の回答を `{{_answer.<設問名>}}` で書ける (choice は選んだ値、score は段階名、boolean は確率)。存在しない `{{_項目}}` は空になり、入力が組み込みコネクタで前処理スクリプトがないときは検証で警告する
 - コネクタの設定フォームは `connector-form.js`。Excel はブックを読んでシート・見出しの行・列を選ばせ (`/api/connectors/excel/files`・`/inspect`)、SQL Server は SQL 文の `@名前` を拾って値を選ばせる。保存する JSON の形はフォームに関係なく同じで、出力の接続設定が入力と同じ間は、入力を変えると出力にも反映する。組み込みコネクタに設定を足すときは、フォームでの見え方 (詳細設定に入れるか、値の選択にするか、操作によって隠すか) も `connector-form.js` で決める
 - サイドバーの「コネクタ」画面 (`connectors.js`) は、一覧・使用中のパイプライン・読み込めない自作コネクタを表示し、選んだパイプラインに未保存の変更として追加する。AI チャットには `connectorContext` として渡る
 - 例: `pipelines/Sample/excel/excel-connector-sample.pipeline.json` (Excel の読み書き)、`pipelines/Sample/connectors/github-issue-triage-sample.pipeline.json` (GitHub の Issue にコメント)、`samples/connectors/local-json/` (自作)

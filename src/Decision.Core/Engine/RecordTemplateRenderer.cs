@@ -21,6 +21,10 @@ public static partial class RecordTemplateRenderer
     /// <summary>Fields the Excel connector uses to find a row again. They are not data, so the model and the table do not get them.</summary>
     private static bool IsBookkeeping(string key) => key is "_row" or "_rowHash" or "_entryId" or "_storeId";
 
+    /// <summary>The placeholder paths in a template, e.g. "_routeLabel" or "_answer.category".</summary>
+    public static IEnumerable<string> Placeholders(string? template) =>
+        PlaceholderRegex().Matches(template ?? string.Empty).Select(m => m.Groups[1].Value.Trim());
+
     private static IEnumerable<KeyValuePair<string, object?>> DataFields(PipelineRecord record) =>
         record.Fields.Where(f => !IsBookkeeping(f.Key));
 

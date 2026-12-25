@@ -243,6 +243,7 @@ public sealed class McpServerHost
                     ["pipelineKey"] = new JsonObject { ["type"] = "string", ["description"] = "Pipeline key (e.g. design-review or folder/design-review). Use the current key when editing an existing pipeline." },
                     ["pipeline"] = new JsonObject { ["type"] = "object", ["description"] = "Complete PipelineDefinition JSON (id, name, description, profileKey, optional branches[], input, preprocess, postActions, tableConfig, schedule, concurrency, stepNotes). For a new pipeline; leave it out when you send edits." },
                     ["edits"] = EditsSchema("Changes to the existing pipeline instead of pipeline, applied in order to the open draft (or the saved file). Paths start at the pipeline root, e.g. preprocess.script, branches[id=review].label, postActions[+]."),
+                    ["userAskedNoApproval"] = new JsonObject { ["type"] = "string", ["description"] = "Leave out normally. Only when the user said a connector step must write or send without approval (requireConfirmation false): their words, quoted. Asking for a notification or a write-back is not that." },
                     ["summary"] = new JsonObject { ["type"] = "string", ["description"] = "One or two sentences, in the user's language, on what changed and why" }
                 }
             }

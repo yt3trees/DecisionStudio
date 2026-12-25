@@ -2004,7 +2004,7 @@ dotnet test DecisionStudio.slnx</pre>
         <h4>Safety</h4>
         <ul>
           <li>Connector outputs have <code>requireConfirmation</code> on by default and wait in <a href="#review-inbox">Reviews</a> until approved. The automatic script permission of scheduled runs (<code>allowAutoScripts</code>) does not cover connectors.</li>
-          <li>Turn confirmation off for a single step, such as a notification, to let scheduled runs do it without asking.</li>
+          <li>Turn confirmation off for a single step, such as a notification, to let scheduled runs do it without asking. The AI chat proposes this only when you ask for it, for example "send without approval". When a proposal contains such a step, the proposal card names it in a warning.</li>
           <li>Mock mode never writes a file or sends a message; it shows what would be written or sent.</li>
           <li><code>webhookUrl</code> holds the name of a secret variable, never the URL itself.</li>
         </ul>

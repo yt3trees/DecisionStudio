@@ -176,6 +176,7 @@ html.chat-resizing, html.chat-resizing * { cursor: col-resize !important; user-s
 }
 .chat-proposal-summary { font-size: 12px; color: var(--fg-default); line-height: 1.5; }
 .chat-proposal-meta { font-size: 12px; color: var(--fg-subtle); font-family: var(--font-mono); }
+.chat-proposal-warn { font-size: 12px; line-height: 1.5; color: var(--warn-fg); overflow-wrap: anywhere; }
 .chat-proposal-actions { display: flex; align-items: center; gap: 8px; }
 .chat-proposal-accept {
   flex: 1; height: 32px; border-radius: 999px; border: 0; cursor: pointer;

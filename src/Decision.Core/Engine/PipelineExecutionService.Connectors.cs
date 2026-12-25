@@ -498,6 +498,34 @@ public sealed partial class PipelineExecutionService
         if (ConnectorProblem(manifest, cfg, kind) is { } problem) warnings.Add($"{where}: {problem}");
     }
 
+    /// <summary>The "_" fields a connector output template can read: TemplateRecord, ToScriptRecordPayload and the inputs.</summary>
+    private static readonly HashSet<string> KnownTemplateFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "_source", "_index", "_recordId", "_json", "_status", "_count",
+        "_route", "_routeLabel", "_primaryProbability", "_answers", "_answer",
+        "_branch", "_branchLabel", "_profileKey", "_skippedAi",
+        "_chained", "_chainedRoute", "_chainedRouteLabel", "_aiRoute", "_reviewComment",
+        "_prevRoute", "_prevRouteLabel", "_prevProbability", "_prevProfileKey", "_prevBranch", "_prevBranchLabel", "_prevSkippedAi",
+        "_row", "_rowHash", "_entryId", "_storeId"
+    };
+
+    /// <summary>An unknown {{_name}} renders as empty text. A script, a file or a custom connector may add its own, so those are not checked.</summary>
+    private void WarnUnknownTemplateFields(PipelineDefinition pipeline, PipelinePostActionDef action, List<string> warnings)
+    {
+        var source = (pipeline.Input?.SourceType ?? "folder").Trim();
+        if (!string.Equals(source, "connector", StringComparison.OrdinalIgnoreCase) || pipeline.Preprocess?.Enabled == true) return;
+        if (Connectors.Find(pipeline.Input?.Connector?.Id) is not { IsBuiltIn: true }) return;
+        if (action.Connector is not { } cfg || Connectors.Find(cfg.Id) is not { IsBuiltIn: true } manifest) return;
+        foreach (var s in manifest.SettingsFor(ConnectorKinds.Output))
+        {
+            foreach (var name in RecordTemplateRenderer.Placeholders(cfg.Text(s.Name)).Select(p => p.Split('.')[0])
+                .Where(n => n.StartsWith('_') && !KnownTemplateFields.Contains(n)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                warnings.Add($"Post-action '{action.Id}': setting '{s.Name}' uses {{{{{name}}}}}, which does not exist and renders empty.");
+            }
+        }
+    }
+
     private void ValidateConnectors(PipelineDefinition pipeline, List<string> warnings)
     {
         if (string.Equals(pipeline.Input?.SourceType?.Trim(), "connector", StringComparison.OrdinalIgnoreCase))
@@ -506,6 +534,7 @@ public sealed partial class PipelineExecutionService
             .Where(a => a.Enabled && string.Equals(a.ActionType, "connector", StringComparison.OrdinalIgnoreCase)))
         {
             ValidateConnector(act.Connector, ConnectorKinds.Output, $"Post-action '{act.Id}'", pipeline.Env, warnings);
+            WarnUnknownTemplateFields(pipeline, act, warnings);
             if (!act.RequireConfirmation) warnings.Add($"Post-action '{act.Id}' writes or sends without asking for confirmation, also in scheduled runs.");
         }
     }

@@ -503,6 +503,19 @@ function proposalKindOf(p) {
   return 'profile';
 }
 
+/* Connector steps of a proposed pipeline that would write or send without approval, nested and branch steps included. */
+function unconfirmedConnectorSteps(pipeline) {
+  const found = [];
+  const walk = list => (Array.isArray(list) ? list : []).forEach(a => {
+    if (!a) return;
+    if (a.actionType === 'connector' && a.enabled !== false && a.requireConfirmation === false) found.push(a.id || a.connector?.id || '?');
+    walk(a.postActions);
+  });
+  walk(pipeline?.postActions);
+  (Array.isArray(pipeline?.branches) ? pipeline.branches : []).forEach(b => walk(b?.postActions));
+  return found;
+}
+
 function renderProposalCard(p) {
   const kind = proposalKindOf(p);
   const applied = chat.appliedProposals.has(p.toolId);
@@ -538,6 +551,7 @@ function renderProposalCard(p) {
     const branchActs = (p.pipeline?.branches || []).reduce((n, b) => n + (b?.postActions?.length || 0), 0);
     const acts = (p.pipeline?.postActions?.length ?? 0) + branchActs;
     const branchMeta = branches ? ` · branches ${branches}` : '';
+    const unconfirmed = unconfirmedConnectorSteps(p.pipeline);
     return `<div class="chat-proposal${applied ? ' is-applied' : ''}">
       <div class="chat-proposal-head">
         <div class="chat-proposal-title">
@@ -549,6 +563,7 @@ function renderProposalCard(p) {
       <div class="chat-proposal-body">
         ${p.text ? `<div class="chat-proposal-summary">${esc(p.text)}</div>` : ''}
         <div class="chat-proposal-meta">input:${esc(src)} · ${esc(pre)}${branchMeta} · postActions ${acts}</div>
+        ${unconfirmed.length ? `<div class="chat-proposal-warn">${esc(t('chat.proposalUnconfirmed', { steps: unconfirmed.join(', ') }))}</div>` : ''}
       </div>
       <div class="chat-proposal-actions">
         ${applied

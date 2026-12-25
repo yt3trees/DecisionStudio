@@ -52,6 +52,7 @@ internal static class DirectChat
           After test_draft_profile, propose with "fromTestedDraft": true (plus edits for fixes) instead of writing the profile again.
           test_draft_profile accepts fromTestedDraft with edits too. Both work only within the same turn.
         - propose_decision_pipeline: pipelineKey and EITHER edits OR the complete pipeline (scripts, branches and notes).
+          userAskedNoApproval: the user's words, only when they asked for a connector step to run without approval.
         - edits: to change an existing profile or pipeline, prefer edits: they cost far less than rewriting it all.
           Send a complete definition only for a new one or when most of it changes.
           edits is an ordered array; each item has a path and exactly one of:

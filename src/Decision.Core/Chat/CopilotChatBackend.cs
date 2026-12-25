@@ -18,6 +18,12 @@ public sealed class CopilotChatBackend : IChatAgentBackend, IAsyncDisposable
 
     private static readonly string[] ChatTools = ChatToolNames.AllowedChatTools;
 
+    /// <summary>
+    /// The runtime writes a tool result over 20 KB to a temp file and gives the model only a preview. The chat has no tool
+    /// that can open that file, and the authoring guide alone is larger, so the limit has to hold every chat tool's result.
+    /// </summary>
+    public const int MaxToolOutputBytes = 256 * 1024;
+
     private readonly SemaphoreSlim _initLock = new(1, 1);
     private readonly ConcurrentDictionary<string, LiveSession> _sessions = new();
     private CopilotClient? _client;
@@ -116,7 +122,8 @@ public sealed class CopilotChatBackend : IChatAgentBackend, IAsyncDisposable
         }
         options.Tools = new SessionToolOptions
         {
-            AvailableTools = request.Direct ? [] : ChatTools.Select(t => $"mcp:{ChatToolNames.ServerKey}-{t}").ToList()
+            AvailableTools = request.Direct ? [] : ChatTools.Select(t => $"mcp:{ChatToolNames.ServerKey}-{t}").ToList(),
+            LargeOutput = new LargeToolOutputConfig { MaxSizeBytes = MaxToolOutputBytes }
         };
         options.Permissions = new SessionPermissionOptions
         {

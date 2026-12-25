@@ -339,6 +339,65 @@ public sealed class ConnectorTests : IDisposable
     }
 
     [Fact]
+    public void Validation_WarnsAboutTemplateFieldsThatDoNotExist()
+    {
+        string Check(PipelineInputConfig input, string columns, bool script = false)
+        {
+            var flow = Flow(input, Step("excel", new() { ["path"] = Workbook(), ["columns"] = columns }, confirm: true));
+            if (script) flow.Preprocess = new() { Enabled = true, Script = "$InputRecords" };
+            return string.Join("\n", _service.ValidatePipeline(flow));
+        }
+        var excel = new PipelineInputConfig { SourceType = "connector", Connector = new() { Id = "excel", Settings = new() { ["path"] = Workbook() } } };
+        Assert.Contains("{{_routeDescription}}, which does not exist", Check(excel, "Reason = {{_routeDescription}}"));
+        Assert.DoesNotContain("does not exist", Check(excel, "A = {{_routeLabel}} {{ _answer.area }} {{_row}} {{Title}} {{_chainedRouteLabel}}"));
+        // A script or a JSON file may add "_" fields of its own.
+        Assert.DoesNotContain("does not exist", Check(excel, "A = {{_mine}}", script: true));
+        Assert.DoesNotContain("does not exist", Check(Items("a"), "A = {{_mine}}"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Chat_ProposalWithoutApprovalNeedsTheUsersWords(bool nested)
+    {
+        var authoring = new ChatAuthoring(_profiles, _decision, _pipelines, _service);
+        var files = authoring.Files(Path.Combine(_dir, "attachments"), []);
+        PipelineDefinition Pipeline(bool confirm)
+        {
+            var step = Step("slack", new() { ["webhookUrl"] = "SLACK_URL" }, confirm: confirm);
+            var flow = Flow(Items("a"), nested ? new() { Id = "outer", Trigger = "complete", ActionType = "none", PostActions = [step] } : step);
+            flow.Env = [new() { Name = "SLACK_URL", Secret = true }];
+            return flow;
+        }
+        async Task<(bool IsError, string Text)> Propose(bool confirm, string? words = null)
+        {
+            var args = new JsonObject { ["pipelineKey"] = "ops/notify", ["summary"] = "s", ["pipeline"] = JsonSerializer.SerializeToNode(Pipeline(confirm)) };
+            if (words is not null) args["userAskedNoApproval"] = words;
+            var check = await authoring.CheckAsync("propose_decision_pipeline", args, files, default);
+            return (check.IsError, check.Text);
+        }
+
+        var refused = await Propose(false);
+        Assert.True(refused.IsError);
+        Assert.Contains("slack-step", refused.Text);
+        Assert.True((await Propose(false, " ")).IsError);
+        Assert.False((await Propose(true)).IsError);
+        Assert.False((await Propose(false, "承認なしで送って")).IsError);
+
+        // Already saved that way: another change to the pipeline is not held up.
+        _pipelines.SavePipeline("ops/notify", Pipeline(false));
+        Assert.False((await Propose(false)).IsError);
+    }
+
+    [Fact]
+    public void Chat_IsToldToKeepConfirmation_AndCopilotCanReadTheWholeGuide()
+    {
+        Assert.Contains("Keep requireConfirmation true on every connector step", ChatService.BuildSystemPrompt());
+        var guide = new ChatAuthoring(_profiles, _decision, _pipelines, _service).Guide("all", "all");
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(guide), 20 * 1024, CopilotChatBackend.MaxToolOutputBytes / 2);
+    }
+
+    [Fact]
     public void Chat_SeesTheConnectorsScreen()
     {
         var prompt = ChatService.BuildPrompt(new ChatSendRequest
