@@ -1875,12 +1875,10 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 #pipelineOrigin { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-caret-btn { padding: 0; height: 24px; border: 0; background: transparent; cursor: pointer; }
 .tree-caret-btn:hover { color: var(--fg-default); }
-.tree-caret-spacer { flex: 0 0 12px; }
-.tree-ref-count, .tree-usage, .tree-ref-shared, .tree-ref-role, .tree-ref-missing { flex: none; display: inline-flex; align-items: center; gap: 3px; }
+.tree-usage, .tree-ref-shared, .tree-ref-role, .tree-ref-missing { flex: none; display: inline-flex; align-items: center; gap: 3px; }
 .tree-usage { width: 18px; height: 18px; padding: 0; justify-content: center; border-radius: 4px; background: transparent; color: var(--accent-emphasis); }
 .tree-usage.is-unused { color: var(--fg-subtle); opacity: 0.45; }
 .tree-usage svg { display: block; }
-.tree-ref-count svg { width: 11px; height: 11px; }
 .tree-item.tree-child-profile:hover .tree-meta { display: inline-flex; }
 .tree-child-profile.is-missing { cursor: default; }
 .tree-child-profile .tree-ref-missing { color: var(--danger, #c45842); }
@@ -1890,6 +1888,13 @@ html:not(.is-desktop) .desktop-only { display: none !important; }
 .tree-icon svg { display: block; }
 .tree-icon-profile { color: var(--fg-subtle); }
 .tree-item:hover .tree-icon-profile { color: var(--fg-muted); }
+/* Three kinds of row, told apart by shape: a folder is a heading, a pipeline a filled tile, a profile a line icon. */
+.tree-folder { font-size: 12px; font-weight: 600; color: var(--fg-subtle); }
+.tree-icon-pipeline { width: 20px; height: 20px; justify-content: center; border-radius: 5px; background: var(--fg-muted); color: var(--bg-canvas); }
+.tree-item:hover .tree-icon-pipeline { background: var(--fg-default); }
+.tree-item.selected .tree-icon-pipeline { background: var(--fg-default); color: var(--bg-canvas) !important; }
+.tree-item.tree-child-profile { font-size: 12px; }
+.tree-child-profile::before { content: ""; position: absolute; left: var(--tree-guide); top: -1px; bottom: -1px; width: 1px; background: var(--border-strong); }
 .tree-test-badge {
   display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
   font-size: 12px; line-height: 1; color: var(--fg-subtle);

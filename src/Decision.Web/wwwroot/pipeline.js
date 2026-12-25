@@ -586,8 +586,6 @@ output_records = rows`
     renderPipelineTree();
   }
 
-  const PIPELINE_TREE_ICON = '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="4.5" height="4" rx="1"></rect><rect x="8" y="8" width="4.5" height="4" rx="1"></rect><rect x="13" y="12" width="4.5" height="4" rx="1"></rect><path d="M7 6h2.5v2M12.5 10H15v2"></path></svg>';
-
   /* Sidebar tree: folders (including empty ones) + pipelines, same look as the profile tree. */
   function buildPipelineTreeNodes() {
     const root = { children: [] };
@@ -651,9 +649,8 @@ output_records = rows`
       const safePath = esc(node.path);
       if (node.kind === 'folder') {
         const expanded = filter ? true : isPipelineFolderExpanded(node.path);
-        html += `<div class="tree-item" style="padding-left:${indent}px;" role="treeitem" aria-expanded="${expanded}" onclick="togglePipelineFolder('${jsAttr(safePath)}')">
+        html += `<div class="tree-item tree-folder" style="padding-left:${indent}px;" role="treeitem" aria-expanded="${expanded}" onclick="togglePipelineFolder('${jsAttr(safePath)}')">
             <span class="tree-caret ${expanded ? 'is-open' : ''}" aria-hidden="true">${icons.chevron || ''}</span>
-            <span class="tree-icon" aria-hidden="true">${expanded ? (icons.folderOpen || '') : (icons.folder || '')}</span>
             <span class="tree-label" title="${esc(node.name)}">${esc(node.name)}</span>
             <span class="tree-row-actions" onclick="event.stopPropagation()">
               <button class="tree-mini-btn" title="${esc(t('pipe.newInFolder'))}" aria-label="${esc(t('pipe.newInFolder'))}" onclick="newPipelineFromSidebar('${jsAttr(safePath)}')">${icons.plus || '+'}</button>
@@ -670,26 +667,23 @@ output_records = rows`
         const hasRefs = refs.length > 0;
         const refFilterHit = filter && refs.some(r => profileRefMatches(r, filter));
         const expanded = hasRefs && (refFilterHit || isPipelineExpanded(node.path));
+        const toggleLabel = t('pipe.toggleProfiles', { count: refs.length });
         const caretHtml = hasRefs
-          ? `<button type="button" class="tree-caret tree-caret-btn ${expanded ? 'is-open' : ''}" title="${esc(t('pipe.toggleProfiles'))}" aria-label="${esc(t('pipe.toggleProfiles'))}" aria-expanded="${expanded}" onclick="event.stopPropagation(); togglePipelineProfiles('${jsAttr(safePath)}')">${icons.chevron || ''}</button>`
-          : `<span class="tree-caret-spacer" aria-hidden="true"></span>`;
-        const refBadge = hasRefs
-          ? `<span class="tree-meta tree-ref-count" title="${esc(t('pipe.refProfilesCount', { count: refs.length }))}">${icons.profile || ''}${refs.length}</span>`
+          ? `<button type="button" class="tree-caret tree-caret-btn ${expanded ? 'is-open' : ''}" title="${esc(toggleLabel)}" aria-label="${esc(toggleLabel)}" aria-expanded="${expanded}" onclick="event.stopPropagation(); togglePipelineProfiles('${jsAttr(safePath)}')">${icons.chevron || ''}</button>`
           : '';
         html += `<div class="tree-item ${selected ? 'selected' : ''}" role="treeitem" style="padding-left:${indent}px;" onclick="navigateTo('pipeline', '${jsAttr(safePath)}')">
-            ${caretHtml}
-            <span class="tree-icon" aria-hidden="true">${PIPELINE_TREE_ICON}</span>
+            <span class="tree-icon tree-icon-pipeline" aria-hidden="true">${icons.pipeline || ''}</span>
             <span class="tree-label" title="${esc(node.name)}&#10;${safePath}">${esc(node.name)}</span>
             ${sched ? `<span class="tree-meta" title="${esc(t('pipe.schedOnTitle'))}">⏱</span>` : ''}
-            ${refBadge}
             <span class="tree-row-actions" onclick="event.stopPropagation()">
               <button class="tree-mini-btn" title="${esc(t('common.duplicate'))}" aria-label="${esc(t('common.duplicate'))}" onclick="openTransferProfileModal('duplicate', '${jsAttr(safePath)}', 'pipeline')">${icons.copy || ''}</button>
               <button class="tree-mini-btn" title="${esc(t('tree.move'))}" aria-label="${esc(t('tree.move'))}" onclick="openTransferProfileModal('move', '${jsAttr(safePath)}', 'pipeline')">${icons.move || ''}</button>
               <button class="tree-mini-btn" title="${esc(t('common.delete'))}" aria-label="${esc(t('common.delete'))}" onclick="confirmDeletePipelineKey('${jsAttr(safePath)}')">${icons.trash || ''}</button>
             </span>
+            ${caretHtml}
           </div>`;
         if (expanded) {
-          const childIndent = indent + 24;
+          const childIndent = indent + 27; // Lines up with the pipeline's name; the guide line sits under its icon.
           for (const ref of refs) {
             if (refFilterHit && !profileRefMatches(ref, filter)) continue;
             const profNode = profileNodes.get(ref.key.toLowerCase());
@@ -711,7 +705,7 @@ output_records = rows`
             const titleText = missing
               ? `${ref.key}\n${t('pipe.profileMissing')}`
               : `${profName}\n${ref.key}${ref.detail ? `\n(${ref.detail})` : ''}`;
-            html += `<div class="tree-item tree-child-profile ${profSelected ? 'selected' : ''} ${missing ? 'is-missing' : ''}" role="treeitem" style="padding-left:${childIndent}px;" ${clickAttr}>
+            html += `<div class="tree-item tree-child-profile ${profSelected ? 'selected' : ''} ${missing ? 'is-missing' : ''}" role="treeitem" style="padding-left:${childIndent}px; --tree-guide:${indent + 10}px;" ${clickAttr}>
                 <span class="tree-icon tree-icon-profile" aria-hidden="true">${icons.profile || ''}</span>
                 <span class="tree-label" title="${esc(titleText)}">${esc(profName)}</span>
                 ${roleTag}${sharedTag}
@@ -732,7 +726,7 @@ output_records = rows`
     let html = '';
     if (pState.initialized && !pState.currentKey && !pState.emptyState) {
       html += `<div class="tree-item ${onView ? 'selected' : ''}" role="treeitem" style="padding-left:8px;">
-          <span class="tree-icon" aria-hidden="true">${PIPELINE_TREE_ICON}</span>
+          <span class="tree-icon tree-icon-pipeline" aria-hidden="true">${typeof TREE_ICONS !== 'undefined' ? TREE_ICONS.pipeline : ''}</span>
           <span class="tree-label">${esc(pState.pipeline.name || t('pipe.draftOption'))}</span>
           <span class="tree-meta">${esc(t('pipe.draftBadge'))}</span>
         </div>`;

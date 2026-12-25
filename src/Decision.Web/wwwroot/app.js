@@ -1474,9 +1474,9 @@ function renderProfileUsedBy(docs) {
 
 const svgIcon = (body, size = 15) => `<svg viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const TREE_ICONS = {
-  folder: svgIcon('<path d="M2.5 6.5a2 2 0 012-2h3.2l1.8 2h6a2 2 0 012 2v6a2 2 0 01-2 2h-11a2 2 0 01-2-2z"></path>'),
-  folderOpen: svgIcon('<path d="M2.5 14.5v-8a2 2 0 012-2h3.2l1.8 2h5a2 2 0 012 2v1"></path><path d="M2.5 14.5l2.2-5.2a1.5 1.5 0 011.4-.8h11l-2.4 6a1.5 1.5 0 01-1.4 1h-9.3a1.5 1.5 0 01-1.5-1z"></path>'),
-  profile: svgIcon('<path d="M10 3.2l6.8 6.8-6.8 6.8L3.2 10z"></path><path d="M10 7.6v4.8"></path>', 14),
+  // Same drawings as the Pipelines / Profiles tabs in index.html, which act as the legend. Folders have no icon.
+  pipeline: svgIcon('<circle cx="4.5" cy="15.5" r="1.8"></circle><circle cx="15.5" cy="4.5" r="1.8"></circle><path d="M9 15.5h4.5a2.75 2.75 0 000-5.5h-7a2.75 2.75 0 010-5.5H11"></path>', 13),
+  profile: svgIcon('<path d="M2 5.5L4.2 7.7 8 3.2"></path><path d="M2 14L4.2 16.2 8 11.7"></path><path d="M11.5 5.8H18M11.5 14.3H18"></path>'),
   link: svgIcon('<path d="M8.5 11.5l3-3"></path><path d="M7.2 13.6l-1.3 1.3a2.2 2.2 0 01-3.1-3.1l2.1-2.1a2.2 2.2 0 013.1 0"></path><path d="M12.8 6.4l1.3-1.3a2.2 2.2 0 013.1 3.1l-2.1 2.1a2.2 2.2 0 01-3.1 0"></path>', 12),
   chevron: svgIcon('<path d="M7.5 5.5L12 10l-4.5 4.5"></path>', 12),
   plus: svgIcon('<path d="M10 4.5v11M4.5 10h11"></path>', 14),
@@ -1555,10 +1555,9 @@ function renderTreeNodes(nodes, depth, filter) {
       const expanded = filter ? true : (state.expandedFolders ? state.expandedFolders.has(node.path) : true);
       const safePath = esc(node.path);
       html += `
-        <div class="tree-item" style="padding-left:${indent}px;" role="treeitem" aria-expanded="${expanded}"
+        <div class="tree-item tree-folder" style="padding-left:${indent}px;" role="treeitem" aria-expanded="${expanded}"
              onclick="toggleFolder('${jsAttr(safePath)}')">
           <span class="tree-caret ${expanded ? 'is-open' : ''}" aria-hidden="true">${TREE_ICONS.chevron}</span>
-          <span class="tree-icon" aria-hidden="true">${expanded ? TREE_ICONS.folderOpen : TREE_ICONS.folder}</span>
           <span class="tree-label" title="${esc(node.name)}">${esc(node.name)}</span>
           <span class="tree-row-actions" onclick="event.stopPropagation()">
             <button class="tree-mini-btn" title="${esc(t('tree.newProfileInFolder'))}" aria-label="${esc(t('tree.newProfileInFolder'))}" onclick="openNewProfileModal('${jsAttr(safePath)}')">${TREE_ICONS.plus}</button>
@@ -1575,7 +1574,7 @@ function renderTreeNodes(nodes, depth, filter) {
       const selected = state.selectedKey === node.path;
       const safePath = esc(node.path);
       html += `
-        <div class="tree-item ${selected ? 'selected' : ''}" style="padding-left:${indent + 12}px;" role="treeitem"
+        <div class="tree-item ${selected ? 'selected' : ''}" style="padding-left:${indent}px;" role="treeitem"
              onclick="selectProfile('${jsAttr(safePath)}')">
           <span class="tree-icon tree-icon-profile" aria-hidden="true">${TREE_ICONS.profile}</span>
           <span class="tree-label" title="${esc(node.name)}&#10;${esc(node.path)}">${esc(node.name)}</span>
