@@ -1,7 +1,8 @@
 /* Home: start from a goal, watch the flow take shape, try a few records */
 .home-workspace { display: flex; flex-direction: column; }
 .home-workspace.hidden { display: none; }
-.home-start { width: 100%; max-width: 760px; margin: 0 auto; padding: 7vh 8px 40px; }
+/* The top space takes a share of the spare height. Not auto margins: the recent list loads late and would move everything. */
+.home-start { width: 100%; max-width: 760px; margin: 0 auto; padding: max(28px, calc((100vh - 620px) * .45)) 8px 40px; }
 .home-start h1 { margin: 0 0 6px; font-size: 25px; line-height: 1.4; text-wrap: balance; }
 .home-lead { margin: 0; color: var(--fg-muted); font-size: 13.5px; line-height: 1.65; }
 .home-ask { margin-top: 20px; padding: 12px; background: var(--bg-subtle); border: 1px solid var(--border-strong); border-radius: var(--radius-panel); }
