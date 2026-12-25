@@ -96,6 +96,21 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-detail dt { color: var(--fg-muted); }
 .use-detail dd { margin: 0; overflow-wrap: anywhere; }
 
+.use-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+/* The way through, as one row of steps; a plain list where there is no room for a row. */
+.use-way { container: use-way / inline-size; }
+.pipe-use .use-steps { display: grid; margin: 0; padding: 0; list-style: none; }
+.use-steps li { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 0 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--border-default); }
+.use-steps small { color: var(--fg-muted); font-size: 12px; }
+.use-steps span { min-width: 0; overflow-wrap: anywhere; }
+@container use-way (min-width: 620px) {
+  .pipe-use .use-steps { display: flex; gap: 30px; }
+  .use-steps li { position: relative; display: block; flex: 1 1 0; min-width: 0; padding: 9px 13px; border: 1px solid var(--border-default); border-radius: 10px; line-height: 1.5; }
+  .use-steps :is(small, span) { display: block; }
+  .use-steps li:last-child { flex-grow: 1.7; } /* Told in a sentence; the others are names. */
+  .use-steps li + li::before { content: "→"; position: absolute; top: 50%; right: 100%; width: 30px; color: var(--fg-muted); text-align: center; transform: translateY(-50%); }
+}
+.use-kinds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px 40px; align-items: start; }
 .use-flow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px 40px; align-items: start; }
 .use-meanings li, .use-after li, .use-done li { display: flex; align-items: baseline; gap: 6px 16px; padding: 11px 0; border-top: 1px solid var(--border-default); }
 /* The tags of a list share one column, as wide as the longest of them. */
@@ -108,7 +123,7 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-then { display: flex; align-items: baseline; gap: 10px; margin-top: 4px !important; color: var(--fg-muted); }
 .use-then::before { content: "→"; }
 .use-about[open] summary { margin-bottom: 10px; }
-.use-about .use-flow > :first-child h2 { display: none; }
+.use-about .use-way h2 { display: none; }
 .use-done li > div { flex: 1; min-width: 0; }
 .use-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .use-chips .chat-example { width: auto; }
@@ -144,7 +159,7 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 
 /* What each result means and what comes last, side by side, so that a wide window is not left half empty. */
 @container use-main (min-width: 860px) {
-  .use-flow:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .use-flow:not(.is-sorted):has(> :nth-child(2)), .use-kinds:not(.is-many) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @container workspace (max-width: 700px) {

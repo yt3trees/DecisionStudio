@@ -103,29 +103,31 @@
     const out = [];
     const add = (key, profile, via) => (profile?.routes || []).forEach(r => {
       const id = `${key}|${r.id}`;
-      if (!out.some(g => g.id === id)) out.push({ id, route: r.id, label: r.label || r.id, color: r.color, desc: r.description || '', via });
+      if (!out.some(g => g.id === id)) out.push({ id, route: r.id, name: r.label || r.id, label: r.label || r.id, color: r.color, desc: r.description || '', via });
     });
     if (branches().length) {
+      // Branches that share a profile share its results.
+      const via = key => branches().filter(b => b.profileKey === key).map(b => b.label || b.id).join(' / ');
       for (const b of branches()) {
-        if (b.profileKey) add(b.profileKey, K().getProfileByKey(b.profileKey), b.label || b.id);
-        else out.push({ id: 'b:' + b.id, label: b.label || b.id, color: b.color, desc: b.description || t('use.noAi') });
+        if (b.profileKey) add(b.profileKey, K().getProfileByKey(b.profileKey), via(b.profileKey));
+        else out.push({ id: 'b:' + b.id, name: b.label || b.id, label: b.label || b.id, color: b.color, desc: b.description || t('use.noAi') });
       }
     } else add(ps().pipeline.profileKey, K().getProfileByKey(ps().pipeline.profileKey));
-    for (const g of out) if (g.via && out.some(o => o !== g && o.label === g.label)) g.label = `${g.via}: ${g.label}`;
+    for (const g of out) if (g.via && out.some(o => o !== g && o.name === g.name)) g.label = `${g.via}: ${g.name}`;
     return out;
   }
 
   /* Every step after the judgement, nested ones and those of branches included. */
   function steps(pipeline = ps().pipeline) {
     const out = [];
-    const walk = (list, profileKey) => (list || []).forEach(a => {
+    const walk = (list, profileKey, branch = '') => (list || []).forEach(a => {
       if (!a || a.enabled === false) return;
       const route = a.trigger === 'route' ? (K().getProfileByKey(profileKey)?.routes || []).find(r => r.id === a.routeId) : null;
       const writes = ['script', 'connector', 'agent'].includes(a.actionType || 'script');
-      out.push({ id: a.id, name: a.description || a.name || a.id, route, group: route ? `${profileKey}|${route.id}` : '', writes, asks: writes && a.requireConfirmation !== false });
-      walk(a.postActions, a.actionType === 'profile' ? a.targetProfileKey : profileKey);
+      out.push({ id: a.id, name: a.description || a.name || a.id, route, group: route ? `${profileKey}|${route.id}` : branch, writes, asks: writes && a.requireConfirmation !== false });
+      walk(a.postActions, a.actionType === 'profile' ? a.targetProfileKey : profileKey, branch);
     });
-    for (const b of pipeline.branches || []) if (b.enabled !== false) walk(b.postActions, b.profileKey);
+    for (const b of pipeline.branches || []) if (b.enabled !== false) walk(b.postActions, b.profileKey, b.profileKey ? '' : 'b:' + b.id);
     walk(pipeline.postActions, pipeline.profileKey);
     return out;
   }
@@ -686,15 +688,45 @@
     return out;
   }
 
+  /* The way from what is read to what is left behind, in at most four steps. Only names the pipeline and its profiles already have. */
+  const KINDS = { xlsx: 'Excel', xlsm: 'Excel', xls: 'Excel', docx: 'Word', pptx: 'PowerPoint', pdf: 'PDF', csv: 'CSV', json: 'JSON', eml: 'EML' };
+  function flowSteps() {
+    const { input = {}, preprocess: pre = {}, profileKey } = ps().pipeline;
+    const type = input.sourceType || 'folder', script = type === 'script', parts = branches();
+    const kind = type === 'folder' && !use.drop ? KINDS[/^\*\.(\w+)$/.exec(input.searchPattern || '')?.[1]?.toLowerCase()] : '';
+    const reads = use.drop ? t('use.flowOnce') : type === 'connector' ? ps().connectors?.connectors?.find(x => x.id === input.connector?.id)?.name || input.connector?.id || t('use.sourceNone')
+      : kind ? t('use.flowKind', { kind }) : type === 'folder' ? t('use.flowFiles') : source().text;
+    const out = [{ label: t('use.flowRead'), text: reads }];
+    if (pre.llm?.enabled) out.push({ label: t('use.flowPrepare'), text: t('use.flowExtract') });
+    else if (pre.enabled && !script) out.push({ label: t('use.flowPrepare'), text: t('use.flowTidy') });
+    if (parts.length) out.push({ label: t(profileKeys().length ? 'use.flowSortJudge' : 'use.flowSort'), text: t('use.flowKinds', { n: parts.length }) });
+    else if (profileKey) out.push({ label: t('use.flowJudge'), text: K().getProfileByKey(profileKey)?.name || baseName(profileKey) });
+    const { own, rest, only } = afterwards();
+    if (only) out.push({ label: t(only.asks ? 'use.afterAsk' : 'use.afterAuto'), text: only.name });
+    else if (rest.length || own.length) out.push({ label: t('use.after'), text: t(rest.length ? 'use.flowSteps' : 'use.flowOwnSteps', { n: rest.length || own.length }) });
+    return out;
+  }
+
+  /** What follows one result is told with that result; the rest comes after all of them. A single last step fits into the flow. */
+  function afterwards(groups = definedGroups()) {
+    const own = [], rest = [];
+    for (const s of steps()) (groups.some(g => g.id === s.group) ? own : rest).push(s);
+    return { own, rest, only: rest.length === 1 && !rest[0].route ? rest[0] : null };
+  }
+
   function meaningsHtml(run) {
-    const groups = definedGroups(), after = steps();
-    if (!groups.length && !after.length) return '';
+    const groups = definedGroups(), { own, rest, only } = afterwards(groups);
+    if (!groups.length && !rest.length) return '';
     const how = s => `<small class="use-by">${esc(t(s.asks ? 'use.afterAsk' : 'use.afterAuto'))}</small>`;
-    // What follows one result is told with that result; the rest comes after all of them.
-    const own = g => after.filter(s => s.group === g.id), rest = after.filter(s => !groups.some(g => g.id === s.group));
-    const body = (groups.length ? `<div><h2>${esc(t('use.meanings'))}</h2><ul class="use-meanings">${groups.map(g => `<li>${tag(g.label, g.color)}<div>${g.desc ? `<p>${esc(g.desc)}</p>` : ''}${own(g).map(s => `<p class="use-then"><span>${esc(s.name)}</span>${how(s)}</p>`).join('')}</div></li>`).join('')}</ul></div>` : '')
-      + (rest.length ? `<div><h2>${esc(t('use.after'))}</h2><ul class="use-after">${rest.map(s => `<li>${s.route ? tag(s.route.label || s.route.id, s.route.color) : ''}<p><span>${esc(s.name)}</span>${how(s)}</p></li>`).join('')}</ul></div>` : '');
-    return run ? `<details class="use-about"><summary>${esc(t('use.meanings'))}</summary><div class="use-flow">${body}</div></details>` : `<section class="use-flow">${body}</section>`;
+    const list = (items, noAi) => `<ul class="use-meanings">${items.map(g => `<li>${tag(g.name, g.color)}<div>${g.desc && !(noAi && g.desc === t('use.noAi')) ? `<p>${esc(g.desc)}</p>` : ''}${own.filter(s => s.group === g.id).map(s => `<p class="use-then"><span>${esc(s.name)}</span>${how(s)}</p>`).join('')}</div></li>`).join('')}</ul>`;
+    // One list for each kind of record: the kinds have results of the same name.
+    const kinds = [...new Set(groups.map(g => g.via || ''))];
+    const sorted = kinds.length < 2 ? list(groups) : `<div class="use-kinds${kinds.length > 2 ? ' is-many' : ''}">${kinds.map(k => `<section><h3>${esc(k || t('use.noAi'))}</h3>${list(groups.filter(g => (g.via || '') === k), !k)}</section>`).join('')}</div>`;
+    const lists = (groups.length ? `<div><h2>${esc(t('use.meanings'))}</h2>${sorted}</div>` : '')
+      + (rest.length && !only ? `<div><h2>${esc(t('use.after'))}</h2><ul class="use-after">${rest.map(s => `<li>${s.route ? tag(s.route.label || s.route.id, s.route.color) : ''}<p><span>${esc(s.name)}</span>${how(s)}</p></li>`).join('')}</ul></div>` : '');
+    const body = `<div class="use-way"><h2>${esc(t('use.flow'))}</h2><ol class="use-steps">${flowSteps().map(s => `<li><small>${esc(s.label)}</small><span>${esc(s.text)}</span></li>`).join('')}</ol></div>
+      <div class="use-flow${kinds.length > 1 ? ' is-sorted' : ''}">${lists}</div>`;
+    return run ? `<details class="use-about"><summary>${esc(t('use.overview'))}</summary><div class="use-overview">${body}</div></details>` : `<section class="use-overview">${body}</section>`;
   }
 
   /* The work in the middle; what it is and what to ask for beside it, or above and below it when there is no room. */
@@ -865,6 +897,7 @@
     const out = [use.drop ? `Reads, for this check only, ${use.drop.length} files the user dropped or pasted: ${source().text.slice(0, 500)}. The saved input is not changed.`
       : `Reads from: ${source().text}` + (use.count ? ` (${use.count.exists ? use.count.n + ' files' : 'folder not found'})` : '')];
     out.push('Profiles that judge: ' + (profileKeys().join(', ') || 'none (no AI)'));
+    out.push('Flow shown: ' + flowSteps().map(s => `${s.label}: ${s.text}`).join(' -> '));
     if (use.issues?.length) out.push('Cannot run: ' + use.issues.join(' / '));
     if (use.error) out.push('Shown error: ' + use.error);
     const run = currentRun();

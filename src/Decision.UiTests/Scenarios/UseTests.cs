@@ -82,6 +82,41 @@ public sealed class UseTests(BrowserFixture fixture)
         await s.AssertNoProblemsAsync();
     }
 
+    /// <summary>The flow in one row, a list for each kind of record, and the single last step only in the flow.</summary>
+    [UiFact]
+    public async Task ThePageShowsTheFlow_AndSortsByKindOfRecord()
+    {
+        await using var s = await AppSession.StartAsync(fixture, viewportWidth: 1980, viewportHeight: 1060, openOnUseSide: true);
+        const string oneRow = "new Set([...document.querySelectorAll('.use-steps li')].map(e => Math.round(e.getBoundingClientRect().top))).size === 1";
+        const string sideBySide = "(() => { const [a, b] = [...document.querySelectorAll('.use-kinds > section')].map(e => e.getBoundingClientRect()); return a.top === b.top && a.right < b.left; })()";
+        const string fits = "document.getElementById('pipeUse').scrollWidth <= document.getElementById('pipeUse').clientWidth";
+        var steps = s.Page.Locator(".use-steps li span");
+        await s.OpenAsync("#/use/Sample/erp/erp-if-batch-resilience");
+        await Expect(steps).ToHaveTextAsync([new Regex("^Excel ファイル$"), new Regex("^内容を整える$"), new Regex("^内容によって 2 種類に分ける$"), new Regex("^元の Excel のコピー")]);
+        await Expect(s.Page.Locator(".use-kinds h3")).ToHaveTextAsync(["外部IF 障害耐性チェック (AI)", "バッチジョブ リラン耐性チェック (AI)"]);
+        await Expect(s.Page.Locator(".use-kinds .home-tag").First).ToHaveTextAsync("BLOCK (設計差し戻し)");
+        await Expect(s.Page.Locator(".use-after")).ToHaveCountAsync(0);
+        Assert.True(await s.EvalAsync<bool>(oneRow));
+        Assert.True(await s.EvalAsync<bool>(sideBySide));
+        Assert.Contains("Flow shown: 読む: Excel ファイル -> ", await s.EvalAsync<string>("editorContext().useContext"));
+        await s.Page.SetViewportSizeAsync(560, 900);
+        Assert.False(await s.EvalAsync<bool>(oneRow));
+        Assert.False(await s.EvalAsync<bool>(sideBySide));
+        Assert.True(await s.EvalAsync<bool>(fits));
+
+        // One profile: its name is in the flow, and the lists have no headings of their own.
+        await s.OpenAsync("#/use/" + Key);
+        await Expect(steps.Nth(2)).ToHaveTextAsync("請求書リスクチェック");
+        await Expect(s.Page.Locator(".use-kinds")).ToHaveCountAsync(0);
+
+        // Kinds handled without AI share one list, each with its own next step.
+        await s.OpenAsync("#/use/Sample/multi-branch-triage-sample");
+        await Expect(s.Page.Locator(".use-kinds h3")).ToHaveCountAsync(4);
+        await Expect(s.Page.Locator(".use-kinds h3").First).ToHaveTextAsync("AI を使わずに処理します");
+        await Expect(s.Page.Locator(".use-kinds > section").First.Locator(".use-then")).ToHaveCountAsync(2);
+        await s.AssertNoProblemsAsync();
+    }
+
     [UiFact]
     public async Task OpeningAnotherPipeline_DrawsItsPageOnce()
     {
