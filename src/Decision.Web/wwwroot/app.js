@@ -1275,7 +1275,7 @@ function syncHash(replace = false) {
 }
 
 /* Opening a pipeline from another screen: that screen stays, out of reach, until the pipeline's page is complete.
-   Otherwise the empty editor, or the pipeline opened before, would show for a moment. */
+   Otherwise the empty editor, or the pipeline opened before, would show for a moment. When it takes long, a note takes its place. */
 const ARRIVAL_LIMIT = 1500;
 let arrival = null; // { from, timer, settled }
 
@@ -1297,20 +1297,32 @@ function beginArrival() {
     from.inert = true;
     area.scrollTop = top;
   }
-  arrival = { from, settled: false, timer: setTimeout(endArrival, ARRIVAL_LIMIT) };
+  arrival = { from, settled: false, timer: setTimeout(waitForArrival, ARRIVAL_LIMIT) };
+}
+
+function waitForArrival() {
+  if (!arrival) return;
+  leaveScreen();
+  document.getElementById('pipelineOpening').classList.remove('hidden');
+}
+
+/** The screen kept in place of the pipeline's page goes away. */
+function leaveScreen() {
+  const { from } = arrival;
+  arrival.from = null;
+  if (!from) return;
+  for (const k of ['top', 'left', 'width', 'height']) from.style[k] = '';
+  from.classList.remove('is-leaving');
+  from.classList.add('hidden');
+  from.inert = false;
 }
 
 function endArrival() {
   if (!arrival) return;
-  const { from, timer } = arrival;
+  clearTimeout(arrival.timer);
+  leaveScreen();
   arrival = null;
-  clearTimeout(timer);
-  if (from) {
-    for (const k of ['top', 'left', 'width', 'height']) from.style[k] = '';
-    from.classList.remove('is-leaving');
-    from.classList.add('hidden');
-    from.inert = false;
-  }
+  document.getElementById('pipelineOpening').classList.add('hidden');
   document.getElementById('pipelineWorkspace').classList.remove('is-arriving');
   document.querySelector('.workspace').scrollTop = 0;
 }

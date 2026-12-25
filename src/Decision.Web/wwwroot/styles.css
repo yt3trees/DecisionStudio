@@ -1224,6 +1224,7 @@ body { overflow: hidden; }
 html.is-booting .workspace { visibility: hidden; }
 /* A pipeline being opened is laid out unseen while the screen before it stays (beginArrival in app.js). */
 .pipeline-workspace.is-arriving { visibility: hidden; }
+.pipeline-opening { margin: 0; padding: 80px 24px; color: var(--fg-muted); text-align: center; }
 .workspace:has(> .is-leaving) { position: relative; }
 .workspace > .is-leaving { position: absolute; z-index: 1; margin: 0; }
 ::selection { background: rgba(255, 255, 255, 0.16); }

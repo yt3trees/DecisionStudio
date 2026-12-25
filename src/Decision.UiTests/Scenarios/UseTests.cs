@@ -214,6 +214,38 @@ public sealed class UseTests(BrowserFixture fixture)
         await s.AssertNoProblemsAsync();
     }
 
+    /// <summary>A first load that takes long used to uncover the editor with nothing in it.</summary>
+    [UiFact]
+    public async Task OpeningSlowly_SaysSo_InsteadOfShowingTheEmptyEditor()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await s.OpenAsync("#/home");
+        await Expect(s.Page.Locator("#pipelineTree .tree-item").First).ToBeVisibleAsync();
+        var loaded = new TaskCompletionSource();
+        await s.Page.RouteAsync(new Regex("/api/pipeline-runs"), async route =>
+        {
+            await loaded.Task;
+            await route.ContinueAsync();
+        });
+        await s.EvalAsync<bool>($"(navigateTo('pipeline', '{Key}', 'use'), true)");
+        await Expect(s.Page.Locator("#pipelineOpening")).ToHaveTextAsync("開いています…");
+        await Expect(s.Page.Locator("#pipelineOpening")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#homeWorkspace")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("#pipelineTitle")).ToBeHiddenAsync();
+
+        // Going elsewhere does not have to wait for it.
+        await s.EvalAsync<bool>("(navigateTo('home'), true)");
+        await Expect(s.Page.Locator("#homeWorkspace")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#pipelineOpening")).ToBeHiddenAsync();
+        Assert.False(await s.EvalAsync<bool>("document.getElementById('homeWorkspace').inert"));
+
+        loaded.SetResult();
+        await s.EvalAsync<bool>($"(navigateTo('pipeline', '{Key}', 'use'), true)");
+        await Expect(s.Page.Locator("[data-use=try]")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#pipelineOpening")).ToBeHiddenAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
     [UiFact]
     public async Task LeavingBeforeThePipelineShows_GoesWhereAsked()
     {
