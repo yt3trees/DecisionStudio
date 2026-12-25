@@ -485,7 +485,7 @@
     return `<div class="use-source"><div class="use-label">${esc(t('use.source'))}</div>
       <div class="use-row"><b class="use-path" title="${esc(src.text)}">${esc(src.text)}</b>${count ? `<span class="use-count">${esc(count)}</span>` : ''}
       ${src.path && n?.exists !== false ? btn('open-source', t(src.folder ? 'use.openFolder' : 'use.openFile'), 'btn btn-default btn-sm') : ''}
-      ${btn('change-source', t('use.changeSource'), 'btn btn-default btn-sm')}</div></div>`;
+      ${src.folder ? btn('change-source', t(src.path ? 'use.changeFolder' : 'use.pickFolder'), 'btn btn-default btn-sm') : ''}</div></div>`;
   }
 
   const liveRuns = () => ps().ownRuns.filter(r => String(r.mode).toLowerCase() === 'live');
@@ -692,9 +692,9 @@
     const how = s => `<small class="use-by">${esc(t(s.asks ? 'use.afterAsk' : 'use.afterAuto'))}</small>`;
     // What follows one result is told with that result; the rest comes after all of them.
     const own = g => after.filter(s => s.group === g.id), rest = after.filter(s => !groups.some(g => g.id === s.group));
-    const body = (groups.length ? `<h2>${esc(t('use.meanings'))}</h2><ul class="use-meanings">${groups.map(g => `<li>${tag(g.label, g.color)}<div>${g.desc ? `<p>${esc(g.desc)}</p>` : ''}${own(g).map(s => `<p class="use-then"><span>${esc(s.name)}</span>${how(s)}</p>`).join('')}</div></li>`).join('')}</ul>` : '')
-      + (rest.length ? `<h2>${esc(t('use.after'))}</h2><ul class="use-after">${rest.map(s => `<li>${s.route ? tag(s.route.label || s.route.id, s.route.color) : ''}<span>${esc(s.name)}</span>${how(s)}</li>`).join('')}</ul>` : '');
-    return run ? `<details class="use-about"><summary>${esc(t('use.meanings'))}</summary>${body}</details>` : `<section>${body}</section>`;
+    const body = (groups.length ? `<div><h2>${esc(t('use.meanings'))}</h2><ul class="use-meanings">${groups.map(g => `<li>${tag(g.label, g.color)}<div>${g.desc ? `<p>${esc(g.desc)}</p>` : ''}${own(g).map(s => `<p class="use-then"><span>${esc(s.name)}</span>${how(s)}</p>`).join('')}</div></li>`).join('')}</ul></div>` : '')
+      + (rest.length ? `<div><h2>${esc(t('use.after'))}</h2><ul class="use-after">${rest.map(s => `<li>${s.route ? tag(s.route.label || s.route.id, s.route.color) : ''}<p><span>${esc(s.name)}</span>${how(s)}</p></li>`).join('')}</ul></div>` : '');
+    return run ? `<details class="use-about"><summary>${esc(t('use.meanings'))}</summary><div class="use-flow">${body}</div></details>` : `<section class="use-flow">${body}</section>`;
   }
 
   /* The work in the middle; what it is and what to ask for beside it, or above and below it when there is no room. */
@@ -1033,7 +1033,6 @@
       case 'open-source': return void openPath(source().path);
       case 'open-file': return void openPath(b.dataset.path);
       case 'change-source':
-        if (!source().folder) return askChat(t('use.changeSourceText'));
         use.editing = ps().pipeline.input.folderPath || '';
         render();
         return document.getElementById('useFolder').focus();

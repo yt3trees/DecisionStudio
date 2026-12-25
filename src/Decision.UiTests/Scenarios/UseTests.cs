@@ -55,6 +55,34 @@ public sealed class UseTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task AWideWindow_PutsTheTwoListsSideBySide_AndLinesUpTheirText()
+    {
+        await using var s = await AppSession.StartAsync(fixture, viewportWidth: 1980, viewportHeight: 1060, openOnUseSide: true);
+        await s.OpenAsync("#/use/Sample/pr-to-security-chain-sample");
+        await Expect(s.Page.Locator(".use-after li")).ToHaveCountAsync(3);
+        const string lefts = "sel => new Set([...document.querySelectorAll(sel)].map(e => Math.round(e.getBoundingClientRect().left))).size";
+        const string sideBySide = "(() => { const [a, b] = [...document.querySelectorAll('.use-flow > div')].map(e => e.getBoundingClientRect()); return a.top === b.top && a.right < b.left; })()";
+        Assert.Equal(1, await s.Page.EvaluateAsync<int>(lefts, ".use-after li > p"));
+        Assert.Equal(1, await s.Page.EvaluateAsync<int>(lefts, ".use-meanings li > div"));
+        Assert.True(await s.EvalAsync<bool>(sideBySide));
+        await Expect(s.Page.Locator("[data-use=change-source]")).ToHaveCountAsync(0); // A script collects it: nothing to change here.
+        await s.Page.SetViewportSizeAsync(1100, 900);
+        Assert.False(await s.EvalAsync<bool>(sideBySide));
+        Assert.Equal(1, await s.Page.EvaluateAsync<int>(lefts, ".use-after li > p"));
+        Assert.True(await s.EvalAsync<bool>("document.getElementById('pipeUse').scrollWidth <= document.getElementById('pipeUse').clientWidth"));
+
+        // A folder can be changed on the spot, with a button beside its name instead of at the far edge.
+        await s.Page.SetViewportSizeAsync(1980, 1060);
+        await s.OpenAsync("#/use/" + Key);
+        await Expect(s.Page.Locator(".use-count")).ToContainTextAsync("24");
+        await Expect(s.Page.Locator("[data-use=change-source]")).ToHaveTextAsync("フォルダを変える");
+        Assert.True(await s.EvalAsync<bool>("document.querySelector('[data-use=change-source]').getBoundingClientRect().right < document.querySelector('.use-card').getBoundingClientRect().left + 700"));
+        await s.Page.Locator("[data-use=change-source]").ClickAsync();
+        await Expect(s.Page.Locator("#useFolder")).ToBeFocusedAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task OpeningAnotherPipeline_DrawsItsPageOnce()
     {
         await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);

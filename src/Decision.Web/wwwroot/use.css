@@ -17,6 +17,7 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 
 .pipe-use { display: flex; flex-direction: column; gap: 24px; padding: 6px calc(var(--use-gutter) - 16px) 48px; font-size: 13.5px; line-height: 1.65; }
 .use-main, .use-side { min-width: 0; }
+.use-main { container: use-main / inline-size; }
 .pipe-use :is(.use-main, .use-side) > * + * { margin-top: 24px; }
 .pipe-use h2 { margin: 0 0 8px; font-size: 15px; }
 .pipe-use h3 { margin: 0 0 6px; font-size: 13px; }
@@ -41,7 +42,6 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-row .input { flex: 1 1 280px; min-width: 0; }
 .use-path { min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
 .use-count { color: var(--fg-muted); }
-.use-source:not(.is-editing) .btn { margin-left: auto; }
 .use-source .btn + .btn { margin-left: -4px; }
 .use-card > .home-actions { margin-top: 16px; }
 .use-card > .home-actions.is-waiting { visibility: hidden; }
@@ -96,17 +96,19 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-detail dt { color: var(--fg-muted); }
 .use-detail dd { margin: 0; overflow-wrap: anywhere; }
 
+.use-flow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px 40px; align-items: start; }
 .use-meanings li, .use-after li, .use-done li { display: flex; align-items: baseline; gap: 6px 16px; padding: 11px 0; border-top: 1px solid var(--border-default); }
-/* The tags share one column, as wide as the longest of them. */
-.use-meanings { display: grid; grid-template-columns: fit-content(240px) minmax(0, 1fr); }
-.use-meanings li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
-.use-meanings .home-tag { justify-self: start; }
-.use-after li > span:not(.home-tag), .use-then span { min-width: 0; overflow-wrap: anywhere; }
+/* The tags of a list share one column, as wide as the longest of them. */
+:is(.use-meanings, .use-after) { display: grid; grid-template-columns: fit-content(240px) minmax(0, 1fr); }
+:is(.use-meanings, .use-after) li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+:is(.use-meanings, .use-after) .home-tag { justify-self: start; }
+.use-after li > p { grid-column: 2; display: flex; align-items: baseline; gap: 10px; }
+.use-after:not(:has(.home-tag)) li > p { grid-column: 1 / -1; }
+.use-after li > p > span, .use-then span { min-width: 0; overflow-wrap: anywhere; }
 .use-then { display: flex; align-items: baseline; gap: 10px; margin-top: 4px !important; color: var(--fg-muted); }
 .use-then::before { content: "→"; }
-.use-meanings + h2 { margin-top: 24px; }
 .use-about[open] summary { margin-bottom: 10px; }
-.use-about h2:first-of-type { display: none; }
+.use-about .use-flow > :first-child h2 { display: none; }
 .use-done li > div { flex: 1; min-width: 0; }
 .use-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .use-chips .chat-example { width: auto; }
@@ -132,11 +134,17 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
   .use-lead h2 { display: block; color: var(--fg-default); }
   .use-side { grid-area: side; }
   :is(.use-lead, .use-side) h2 { font-size: 13.5px; }
-  .use-side .use-chips { flex-direction: column; gap: 6px; }
-  .use-side .chat-example { width: 100%; margin: 0; }
-  .use-side .use-meanings, .use-side .use-meanings li { display: block; }
-  .use-side .use-meanings li > div { margin-top: 5px; }
-  .use-side .use-after li { flex-wrap: wrap; }
+  /* Quiet lines, not boxes: beside the work they must not outweigh it. */
+  .use-side .use-chips { flex-direction: column; gap: 0; margin-inline: -8px; }
+  .use-side .chat-example { width: 100%; margin: 0; padding: 6px 8px; border-color: transparent; border-radius: 8px; background: none; color: var(--fg-muted); font-size: 13px; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 4px; }
+  .use-side .chat-example:hover { background: var(--bg-hover); color: var(--fg-default); }
+  .use-side :is(.use-meanings, .use-after), .use-side :is(.use-meanings, .use-after) li { display: block; }
+  .use-side :is(.use-meanings li > div, .use-after .home-tag + p) { margin-top: 5px; }
+}
+
+/* What each result means and what comes last, side by side, so that a wide window is not left half empty. */
+@container use-main (min-width: 860px) {
+  .use-flow:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @container workspace (max-width: 700px) {
@@ -150,8 +158,7 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
   .use-line { grid-template-columns: minmax(0, 1fr) auto; }
   .use-who, .use-why { grid-column: 1 / -1; }
   .use-mark { grid-row: 1; grid-column: 2; }
-  .use-meanings, .use-meanings li { display: block; }
-  .use-meanings li > div { margin-top: 5px; }
-  .use-after li { flex-wrap: wrap; }
+  :is(.use-meanings, .use-after), :is(.use-meanings, .use-after) li { display: block; }
+  :is(.use-meanings li > div, .use-after .home-tag + p) { margin-top: 5px; }
   .use-detail dl > div { grid-template-columns: 1fr; gap: 0; }
 }
