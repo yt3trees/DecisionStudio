@@ -211,6 +211,9 @@ public sealed class AskTests : IDisposable
         Assert.Equal(("score", true), (scoreFallback.Question.Kind, scoreFallback.Drafted));
         Assert.Equal(3, scoreFallback.Question.Levels!.Count);
         Assert.Contains("5-hour limit", scoreFallback.Error);
+        // The screen says so: levels are written from the question alone, categories also from the first rows.
+        Assert.DoesNotContain("first rows", _writer.Prompts[^1]);
+        Assert.DoesNotContain("解約したいです", _writer.Prompts[^1]);
 
         // Decision AI picks choice and writing LLM fails: WantedKind="choice" + Error is surfaced instead of silently acting drafted.
         _live.Choice = "choice";
@@ -218,6 +221,7 @@ public sealed class AskTests : IDisposable
         Assert.False(failedChoice.Drafted);
         Assert.Equal("choice", failedChoice.WantedKind);
         Assert.Contains("5-hour limit", failedChoice.Error);
+        Assert.Contains("解約したいです", _writer.Prompts[^1]);
         _writer.Failure = null;
     }
 

@@ -1041,6 +1041,8 @@ public sealed class ChatService
           (「複数のチェック項目をまとめて入れる」): heading, question,
           what counts as yes, what counts as no. Pasted spreadsheet cells and files go into its fields. "typed in the item table" lists
           rows not added yet; to help with them, propose them as questions.
+        - The user can edit the questions already added in a table of the same fields (「追加済みの質問 n 個を見る・直す」), press the heading
+          of a column to see and edit one question, and remove one with the bin under its heading.
         - Nothing is judged until the user presses the button. Never claim it was.
         - To change a question that is on the screen, propose it under the same name: it replaces that column, which is then
           answered again. A new name adds a column.

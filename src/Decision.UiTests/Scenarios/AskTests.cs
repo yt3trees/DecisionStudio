@@ -39,7 +39,7 @@ public sealed class AskTests(BrowserFixture fixture)
     {
         await s.Page.Locator("#askQuestion").FillAsync(question);
         await s.Page.Locator("#askQuestion").PressAsync("Enter");
-        await Expect(s.Page.Locator("#askGrid thead th.ask-q .ask-menu")).ToHaveCountAsync(columns);
+        await Expect(s.Page.Locator("#askGrid thead th.ask-q .ask-q-name")).ToHaveCountAsync(columns);
     }
 
     /// <summary>Fixed answers, so that the signs in the table can be told apart: × in the 2nd column of every 3rd document, ？ in the 3rd.</summary>
@@ -268,7 +268,6 @@ public sealed class AskTests(BrowserFixture fixture)
         await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
 
         var head = s.Page.Locator("#askGrid thead th.ask-q").Nth(1);
-        await head.Locator("summary").ClickAsync();
         await head.Locator("[data-act=edit]").ClickAsync();
         await s.Page.Locator(".ask-edit select").SelectOptionAsync("choice");
         await Expect(s.Page.Locator("#confirmModalOkBtn")).ToBeDisabledAsync();
@@ -287,6 +286,51 @@ public sealed class AskTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#pipeUse")).ToBeVisibleAsync();
         await Expect(s.Page.Locator("[data-use=run]").First).ToBeEnabledAsync();
         Assert.True(File.Exists(Path.Combine(s.PipelinesDir, "ask", "声の確認.pipeline.json")));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task AddedQuestionsAreEditedInATable_AndRemovedFromTheirHeading()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await MockBehindLiveAsync(s);
+        await PasteAsync(s, "番号,声\n1,解約したいです\n2,営業時間の質問です\n");
+        await Expect(s.Page.Locator("#askAdded")).ToBeHiddenAsync();
+        await AskAsync(s, "解約しそうですか?", 1);
+        await AskAsync(s, "何の話? (料金・解約)", 2);
+        await s.Page.Locator("[data-act=run]").ClickAsync();
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
+
+        ILocator Added(string part, int row = 0) => s.Page.Locator($"#askAddedRows [data-i='{row}'] [data-part={part}]");
+        await s.Page.Locator("#askAdded > summary").ClickAsync();
+        await Expect(Added("question")).ToHaveValueAsync("解約しそうですか?");
+        await Expect(s.Page.Locator("#askAddedRows .ask-added-kind")).ToContainTextAsync("料金・解約");
+
+        // The next field keeps the focus and what is typed while the first one is being saved.
+        await Added("whenTrue").FillAsync("やめる意思が書かれている");
+        await s.Page.Keyboard.PressAsync("Tab");
+        await s.Page.Keyboard.TypeAsync("質問");
+        await Expect(s.Page.Locator("#askGrid td.ask-a .ask-none")).ToHaveCountAsync(2);
+        await s.Page.Keyboard.TypeAsync("だけ");
+        await Expect(Added("whenFalse")).ToHaveValueAsync("質問だけ");
+        await Expect(Added("whenFalse")).ToBeFocusedAsync();
+
+        // Pressing the start button right from a field saves it first and still starts.
+        await s.Page.Locator("[data-act=run]").ClickAsync();
+        await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
+        var context = await s.EvalAsync<string>("askChatContext()");
+        Assert.Contains("やめる意思が書かれている", context);
+        Assert.Contains("質問だけ", context);
+
+        await Added("question").FillAsync("");
+        await s.Page.Keyboard.PressAsync("Tab");
+        await Expect(Added("question")).ToHaveValueAsync("解約しそうですか?");
+
+        await s.Page.Locator("#askGrid thead [data-act=remove]").First.ClickAsync();
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await Expect(s.Page.Locator("#askGrid thead .ask-q-name")).ToHaveCountAsync(1);
+        await Expect(s.Page.Locator("#askAddedRows .item-row")).ToHaveCountAsync(1);
         await s.AssertNoProblemsAsync();
     }
 

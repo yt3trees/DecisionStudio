@@ -23,7 +23,7 @@ public sealed class WholeWayTests(BrowserFixture fixture)
         await s.Page.Locator("#homeQuestions").FillAsync("解約を考えていそうですか?");
         await s.Page.Locator("[data-home=ask]").ClickAsync();
         await Expect(s.Page.Locator("#askGrid tbody tr")).ToHaveCountAsync(12);
-        await Expect(s.Page.Locator("#askGrid thead .ask-menu")).ToHaveCountAsync(1);
+        await Expect(s.Page.Locator("#askGrid thead .ask-q-name")).ToHaveCountAsync(1);
 
         await s.Page.Locator("[data-act=run]").ClickAsync();
         await Expect(s.Page.Locator("#confirmModal .send-columns li").Filter(new() { HasText = "お客様名" }).Locator("input")).Not.ToBeCheckedAsync();

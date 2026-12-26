@@ -107,12 +107,20 @@
 .ask-chip.is-warn { color: var(--warn-fg); background: var(--warn-subtle); border-color: var(--warn-fg); }
 .ask-flag { margin-left: 6px; color: var(--warn-fg); font-size: 12px; font-style: normal; white-space: nowrap; }
 .ask-reason { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; color: var(--fg-muted); }
-.ask-menu summary { display: inline-block; padding: 0 8px; margin-top: 4px; list-style: none; border: 1px solid var(--border-default); border-radius: 6px; cursor: pointer; }
-.ask-menu summary::-webkit-details-marker { display: none; }
-.ask-menu div { display: grid; justify-items: stretch; gap: 2px; margin-top: 4px; }
-.ask-menu button { padding: 4px 8px; font: inherit; font-weight: 500; text-align: left; color: var(--fg-default); background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: 6px; cursor: pointer; }
-.ask-menu button:hover:not(:disabled) { background: var(--bg-hover); }
-.ask-menu button:disabled { opacity: 0.5; cursor: not-allowed; }
+.ask-q-name { padding: 0; font: inherit; text-align: inherit; color: inherit; background: none; border: 0; cursor: pointer; overflow-wrap: anywhere; }
+.ask-q-name:hover:not(:disabled) { color: var(--accent-fg); text-decoration: underline; text-underline-offset: 3px; }
+.ask-q-remove { display: inline-flex; padding: 4px 6px; color: var(--fg-muted); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.ask-q-remove:hover:not(:disabled) { color: var(--danger-fg); background: var(--danger-subtle); }
+.ask-q-name:disabled, .ask-q-remove:disabled { cursor: default; }
+.ask-q-remove:disabled { opacity: 0.5; }
+
+/* The questions already added */
+.ask-added { padding: 10px 14px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-subtle); }
+.ask-added > summary { font-weight: 600; cursor: pointer; }
+.ask-added > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-width: 1240px; margin-top: 8px; }
+.item-row .ask-added-kind { grid-column: span 2; min-height: 36px; padding: 7px 10px; font: inherit; text-align: left; color: var(--fg-default); background: var(--bg-elevated); border: 1px solid var(--border-default); border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.item-row .ask-added-kind:hover:not(:disabled) { border-color: var(--border-strong); }
+@container (max-width: 640px) { .item-row .ask-added-kind { grid-column: 1; grid-row: auto; } }
 
 /* One item: beside the table when there is room, otherwise a sheet at the bottom. */
 .ask-detail { min-width: 0; padding: 12px 14px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-subtle); overflow: auto; }
@@ -158,8 +166,8 @@
 .ask-grid .ask-matrix :is(.ask-q, .ask-a) { min-width: 66px; max-width: 120px; padding: 4px; text-align: center; vertical-align: middle; }
 .ask-grid .ask-matrix thead .ask-q { vertical-align: bottom; }
 .ask-grid .ask-matrix .ask-q-head span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; word-break: auto-phrase; }
-.ask-q-tools { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 4px; }
-.ask-grid .ask-q-tools .ask-menu summary { margin-top: 2px; }
+.ask-q-tools { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; }
+.ask-grid:not(.is-matrix) .ask-q-tools { justify-content: flex-start; margin-left: -6px; }
 .ask-col-no { margin-top: 2px; padding: 0 6px; font: inherit; line-height: 1.5; color: var(--danger-fg); background: var(--danger-subtle); border: 1px solid transparent; border-radius: 6px; cursor: pointer; white-space: nowrap; }
 .ask-col-no[hidden] { display: none; }
 .ask-col-no[aria-pressed="true"] { border-color: var(--danger-fg); }

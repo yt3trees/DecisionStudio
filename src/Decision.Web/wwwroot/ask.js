@@ -172,6 +172,9 @@
           <p id="askBusy" class="ask-hint hidden">${esc(t('ask.add.busy'))}</p>
           ${checklistHtml()}
         </form>
+        <details id="askAdded" class="ask-added hidden"><summary></summary><div>
+          <div id="askAddedRows" class="item-table" role="group" aria-label="${esc(t('ask.added.label'))}"></div>
+          <p class="ask-hint">${esc(t('ask.added.hint'))}</p></div></details>
         <form id="askVague" class="ask-note ask-vague is-warn hidden" data-form="vague"></form>
         <div id="askRun" class="ask-run"></div>
         <div id="askSummary" class="ask-summary"></div>
@@ -193,6 +196,7 @@
       renderInfo();
     }
     renderInfoNotice();
+    renderAdded();
     renderVague();
     renderRun();
     renderSummary();
@@ -365,13 +369,9 @@
   /** The rows listed, in order. The table, the detail's previous / next and Excel all use it. */
   function visible() {
     const rows = allRows().filter(matches);
-    const q = S.sort && questionOf(S.sort);
     if (S.sort === 'bad') {
       const score = new Map(rows.map(i => { const c = rowCounts(i); return [i, c.no + c.unsure]; }));
       rows.sort((a, b) => score.get(b) - score.get(a) || a - b);
-    } else if (q) {
-      const sure = i => { const a = answerOf(i, q); return a ? a.unread || a.mixed ? 0 : a.confidence ?? 0 : 2; }; // Unanswered rows come last.
-      rows.sort((a, b) => sure(a) - sure(b) || a - b);
     }
     return rows;
   }
@@ -399,6 +399,10 @@
     </tr>`;
   }
 
+  /** The heading of a column opens what the question says; next to it is the button that removes it. */
+  const headButton = (q, text) => `<button type="button" class="ask-q-name" data-act="edit" data-q="${esc(q.name)}" title="${esc(t('ask.col.open', { q: q.instructions }))}" ${S.run ? 'disabled' : ''}><span>${esc(text)}</span></button>`;
+  const removeButton = q => `<button type="button" class="ask-q-remove" data-act="remove" data-q="${esc(q.name)}" aria-label="${esc(t('ask.col.removeNamed', { q: q.instructions }))}" title="${esc(t('ask.col.remove'))}" ${S.run ? 'disabled' : ''}>${TREE_ICONS.trash}</button>`;
+
   /* One function draws the table, so that another view of the same work can replace it. */
   function renderGrid() {
     const host = $('askGrid');
@@ -410,12 +414,8 @@
     const w = S.work;
     const rows = visible();
     const focused = host.contains(document.activeElement) ? document.activeElement.closest('tr[data-row]')?.dataset.row : null;
-    const questionHead = q => `<th scope="col" class="ask-q"><div class="ask-q-head"><span>${esc(q.instructions)}</span><small>${esc(kindName(q.kind))}</small></div>
-      <details class="ask-menu"><summary aria-label="${esc(t('ask.col.menu'))}" title="${esc(t('ask.col.menu'))}">⋯</summary><div>
-        <button type="button" data-act="edit" data-q="${esc(q.name)}" ${S.run ? 'disabled' : ''}>${esc(t('ask.col.edit'))}</button>
-        <button type="button" data-act="sort" data-q="${esc(q.name)}">${esc(t(S.sort === q.name ? 'ask.col.unsort' : 'ask.col.sort'))}</button>
-        <button type="button" data-act="remove" data-q="${esc(q.name)}" ${S.run ? 'disabled' : ''}>${esc(t('ask.col.remove'))}</button>
-      </div></details></th>`;
+    const questionHead = q => `<th scope="col" class="ask-q"><div class="ask-q-head">${headButton(q, q.instructions)}<small>${esc(kindName(q.kind))}</small></div>
+      <div class="ask-q-tools">${removeButton(q)}</div></th>`;
     host.innerHTML = `<table><thead><tr><th scope="col" class="ask-no">#</th>
         ${w.columns.map(c => `<th scope="col" class="ask-v">${esc(columnName(c.name))}${w.sendColumns.includes(c.name) ? '' : ` <small>${esc(t('ask.col.notSent'))}</small>`}</th>`).join('')}
         ${w.questions.map(questionHead).join('')}
@@ -727,10 +727,62 @@
     }
   }
 
+  /* ---------- the questions already added, in the same fields as the table of new items ---------- */
+
+  const PARTS = ['label', 'question', 'whenTrue', 'whenFalse'];
+  const partOf = (q, part) => (part === 'label' ? S.work.labels?.[q.name] : part === 'question' ? q.instructions : q[part]) || '';
+  const choicesOf = q => (q.options?.map(o => o.value) || q.levels?.map(l => l.label) || []).join(getLang() === 'ja' ? '・' : ', ');
+
+  /** Fields keep what is being typed: only a change of the rows themselves draws them again. */
+  function renderAdded() {
+    const box = $('askAdded'), host = $('askAddedRows');
+    if (!box) return;
+    const questions = S.work.questions, documents = S.work.kind === 'documents';
+    box.classList.toggle('hidden', !questions.length);
+    box.querySelector('summary').textContent = t('ask.added.title', { n: num(questions.length) });
+    const field = (q, i, part) => `<label class="is-${part}"><span>${esc(t('items.' + part))}</span><textarea rows="1" maxlength="${part === 'label' ? 16 : 500}" data-q="${esc(q.name)}" data-part="${part}"></textarea></label>`;
+    const shape = JSON.stringify([getLang(), documents, questions.map(q => [q.name, q.kind, q.kind === 'boolean' ? '' : choicesOf(q)])]);
+    const at = host.contains(document.activeElement) ? document.activeElement : null;
+    const typing = at?.matches('textarea') ? { q: at.dataset.q, part: at.dataset.part, value: at.value, from: at.selectionStart, to: at.selectionEnd } : null;
+    if (host.dataset.shape !== shape) {
+      host.dataset.shape = shape;
+      host.classList.toggle('is-plain', !documents);
+      host.innerHTML = `<div class="item-head" aria-hidden="true">${PARTS.map(p => `<span class="is-${p}">${esc(t('items.' + p))}</span>`).join('')}</div>`
+        + questions.map((q, i) => `<div class="item-row" data-i="${i}">${field(q, i, 'label')}${field(q, i, 'question')}${q.kind === 'boolean' ? field(q, i, 'whenTrue') + field(q, i, 'whenFalse')
+          : `<button type="button" class="ask-added-kind" data-act="edit" data-q="${esc(q.name)}" title="${esc(t('ask.added.choices'))}"><b>${esc(kindName(q.kind))}</b> ${esc(choicesOf(q))}</button>`}
+          <button type="button" class="btn btn-ghost btn-sm" data-act="remove" data-q="${esc(q.name)}" aria-label="${esc(t('ask.col.removeNamed', { q: q.instructions }))}" title="${esc(t('ask.col.remove'))}">✕</button></div>`).join('');
+    }
+    for (const el of host.querySelectorAll('textarea')) {
+      const mine = typing && el.dataset.q === typing.q && el.dataset.part === typing.part;
+      if (mine && el !== document.activeElement) { el.value = typing.value; el.focus(); el.setSelectionRange(typing.from, typing.to); }
+      else if (!mine) el.value = partOf(questionOf(el.dataset.q), el.dataset.part);
+    }
+    for (const el of host.querySelectorAll('textarea, button')) el.disabled = !!S.run;
+  }
+
+  // Leaving a field by pressing a button saves it; what that redraws must not take the button away before it is released.
+  let released = Promise.resolve(), release = () => {};
+  addEventListener('pointerdown', () => { release(); released = Promise.race([new Promise(r => { release = r; }), new Promise(r => setTimeout(r, 1000))]); }, true);
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => setTimeout(() => release()), true);
+
+  /** Saved when the field is left. Only a question that says something else than before is answered again. */
+  function saveField(el) {
+    const { q: name, part } = el.dataset, value = el.value.trim(), before = questionOf(name);
+    if (!before || value === partOf(before, part)) return;
+    if (part === 'question' && !value) { el.value = before.instructions; showToast(t('ask.added.empty'), true); return; }
+    queue(async work => {
+      await released;
+      if (S.work !== work || !questionOf(name)) return;
+      if (part !== 'label') { S.check = null; if (S.filter?.q === name) S.filter = null; }
+      const questions = part === 'label' ? work.questions : work.questions.map(q => q.name === name ? { ...q, [part === 'question' ? 'instructions' : part]: value } : q);
+      try { await saveQuestions(work, questions, work.sendColumns, part === 'label' ? { ...work.labels, [name]: value } : undefined); }
+      catch (e) { renderAdded(); throw e; }
+    });
+  }
+
   function removeQuestion(name) {
     const q = questionOf(name);
     openConfirmModal(t('ask.col.removeTitle'), t('ask.col.removeMessage', { q: q.instructions }), () => queue(work => {
-      if (S.sort === name) S.sort = '';
       if (S.filter?.q === name) S.filter = null;
       S.check = null;
       if (S.openQ === name) { S.open = null; S.openQ = null; }
@@ -1097,12 +1149,8 @@
     const focused = host.contains(document.activeElement) && document.activeElement.matches('.ask-cell') ? document.activeElement.dataset : null;
     const back = focused && { row: +focused.row, q: focused.q };
     const counts = tableCounts();
-    const head = q => `<th scope="col" class="ask-q"><div class="ask-q-head" title="${esc(q.instructions)}"><span>${esc(headingOf(q))}</span></div>
-      <div class="ask-q-tools">${columnCount(q, counts.columns[q.name])}<details class="ask-menu"><summary aria-label="${esc(t('ask.grid.menu', { q: headingOf(q) }))}" title="${esc(t('ask.col.menu'))}">⋯</summary><div>
-        <button type="button" data-act="edit" data-q="${esc(q.name)}" ${S.run ? 'disabled' : ''}>${esc(t('ask.col.edit'))}</button>
-        <button type="button" data-act="sort" data-q="${esc(q.name)}">${esc(t(S.sort === q.name ? 'ask.col.unsort' : 'ask.col.sort'))}</button>
-        <button type="button" data-act="remove" data-q="${esc(q.name)}" ${S.run ? 'disabled' : ''}>${esc(t('ask.col.remove'))}</button>
-      </div></details></div></th>`;
+    const head = q => `<th scope="col" class="ask-q"><div class="ask-q-head">${headButton(q, headingOf(q))}</div>
+      <div class="ask-q-tools">${columnCount(q, counts.columns[q.name])}${removeButton(q)}</div></th>`;
     const row = i => `<tr data-row="${i}" class="${S.open === i ? 'is-open' : ''}">
       <th scope="row" class="ask-doc"><button type="button" class="ask-doc-name" data-act="doc" data-row="${i}" title="${esc(docName(i))}">${esc(docName(i))}</button>
         <span class="ask-row-counts">${esc(rowCountText(i))}${partCount(i) ? ' · ' + esc(t('ask.parts.row', { n: partCount(i) })) : ''}</span>${partlyRead(i) ? `<span class="ask-partly" title="${esc(partlyText(i))}">⚠ ${esc(partlyText(i))}</span>` : ''}</th>
@@ -1362,10 +1410,9 @@
     const host = $('askLegend');
     if (!host) return;
     if (!isMatrix()) { host.innerHTML = ''; host.dataset.drawn = ''; return; }
-    const q = S.sort && S.sort !== 'bad' && questionOf(S.sort);
     const option = (value, label) => `<option value="${esc(value)}" ${S.sort === value ? 'selected' : ''}>${esc(label)}</option>`;
     const html = `<p class="ask-legend"><span><b class="ask-sign is-yes">○</b> ${esc(t('ask.yes'))}</span><span><b class="ask-sign is-no">×</b> ${esc(t('ask.no'))}</span><span><b class="ask-sign is-unsure">？</b> ${esc(t('ask.grid.unsure'))}</span><span><b class="ask-sign is-failed">－</b> ${esc(t('ask.grid.noAnswer'))}</span></p>
-      <label class="ask-order">${esc(t('ask.grid.order'))}<select id="askSort">${option('', t('ask.grid.orderOriginal'))}${option('bad', t('ask.grid.orderBad'))}${q ? option(S.sort, t('ask.grid.orderColumn', { q: headingOf(q) })) : ''}</select></label>`;
+      <label class="ask-order">${esc(t('ask.grid.order'))}<select id="askSort">${option('', t('ask.grid.orderOriginal'))}${option('bad', t('ask.grid.orderBad'))}</select></label>`;
     if (host.dataset.drawn === html) return; // Keeps the focus of the select.
     const had = host.contains(document.activeElement);
     host.innerHTML = html;
@@ -1505,7 +1552,6 @@
     more: () => { S.shown += PAGE; renderGrid(); },
     edit: el => editQuestion(el.dataset.q),
     remove: el => removeQuestion(el.dataset.q),
-    sort: el => { S.sort = S.sort === el.dataset.q ? '' : el.dataset.q; S.shown = PAGE; renderGrid(); renderDetail(); },
     prev: () => step(-1),
     next: () => step(1),
     close: () => {
@@ -1532,13 +1578,23 @@
       const tr = e.target.closest('#askGrid tr[data-row]');
       if (tr && !isMatrix() && !String(window.getSelection())) openRow(+tr.dataset.row);
     });
+    workspace.addEventListener('input', e => {
+      if (e.target.matches('#askAddedRows textarea') && /[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, ' ');
+    });
     workspace.addEventListener('keydown', e => {
       if (e.isComposing) return;
+      if (e.key === 'Enter' && e.target.matches('#askAddedRows textarea')) {
+        e.preventDefault(); // Goes down, as in the table of new items; the last row is just saved.
+        const next = [...$('askAddedRows').querySelectorAll(`textarea[data-part=${e.target.dataset.part}]`)];
+        (next[next.indexOf(e.target) + 1] || { focus: () => e.target.blur() }).focus();
+        return;
+      }
       if (e.target.matches('#askGrid .ask-cell') && moveCell(e.target, e.key)) { e.preventDefault(); return; }
       if (e.key === 'Enter' && e.target.matches('#askGrid tr[data-row]')) { e.preventDefault(); openRow(+e.target.dataset.row); $('askDetail').querySelector('button:not(:disabled)')?.focus(); }
       if (e.key === 'Escape' && S.open != null) ACTIONS.close();
     });
     workspace.addEventListener('change', e => {
+      if (e.target.matches('#askAddedRows textarea')) { saveField(e.target); return; }
       if (e.target.id === 'askReadAs') e.target.form.dataset.as = e.target.value;
       if (e.target.id !== 'askSort') return;
       S.sort = e.target.value;
