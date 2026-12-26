@@ -462,13 +462,13 @@ public sealed class JevDecisionBackend : IDecisionBackend
                     break;
                 }
 
-                var confidence = ReadNumber(a, "confidence") ?? (probs.TryGetValue(value, out var pv) ? pv : null);
                 return new DecisionAnswerDto
                 {
                     Kind = "choice",
                     Name = q.Name,
                     Value = value,
-                    Confidence = confidence,
+                    // Jev's own "confidence" is how concentrated the distribution is (docs.typesafe.ai/confidence), not a probability.
+                    Confidence = probs.Count > 0 ? probs.Values.Max() : null,
                     Tied = IsTied(probs.Values),
                     Probabilities = probs.Count > 0 ? probs : null
                 };
@@ -509,7 +509,7 @@ public sealed class JevDecisionBackend : IDecisionBackend
                     Name = q.Name,
                     Level = levels[best].Label,
                     Score = zeroBased.Value + 1,
-                    Confidence = ReadNumber(a, "confidence") ?? indexed[best],
+                    Confidence = indexed[best],
                     Tied = IsTied(indexed),
                     Probabilities = byLabel
                 };

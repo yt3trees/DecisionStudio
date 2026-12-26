@@ -106,8 +106,8 @@ public sealed class JevDecisionBackendTests
         var json = """
         {"model":"jev-1.14.0","answers":{
           "risk":{"type":"noul","noul":0.97},
-          "cat":{"type":"choice","choice":"a","confidence":0.5,"probabilities":{"a":0.5,"b":0.498}},
-          "sev":{"type":"score","score":1.4,"confidence":0.6,"probabilities":{"0":0.1,"1":0.2,"2":0.7}}
+          "cat":{"type":"choice","choice":"a","confidence":0.004,"probabilities":{"a":0.5,"b":0.498}},
+          "sev":{"type":"score","score":1.6,"confidence":0.4,"probabilities":{"0":0.1,"1":0.2,"2":0.7}}
         }}
         """;
         var h = new FakeHandler().Enqueue(HttpStatusCode.OK, json);
@@ -117,10 +117,12 @@ public sealed class JevDecisionBackendTests
         Assert.Equal(0.97, r.Answers[0].Probability);
         Assert.Equal("a", r.Answers[1].Value);
         Assert.True(r.Answers[1].Tied);
+        Assert.Equal(0.5, r.Answers[1].Confidence); // the top probability, not Jev's concentration measure
         Assert.Equal(0.498, r.Answers[1].Probabilities!["b"]);
         var s = r.Answers[2];
         Assert.Equal("High", s.Level);
-        Assert.Equal(2.4, s.Score!.Value, 6);
+        Assert.Equal(2.6, s.Score!.Value, 6);
+        Assert.Equal(0.7, s.Confidence);
         Assert.False(s.Tied);
         Assert.Equal(0.7, s.Probabilities!["High"]);
         Assert.Equal("refused", r.Answers[3].Kind);
