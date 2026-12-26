@@ -218,7 +218,12 @@ public sealed class CopilotDecisionBackend : IDecisionBackend
     private static bool IsSendable(string? value) =>
         value is { Length: > 0 and <= 64 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or '/' or ':');
 
-    private static DecisionAnswerDto MapAnswer(DecisionAnswer answer)
+    /// <summary>
+    /// Puts an SDK answer on the same scale as the other backends: score is 1-based (the SDK gives a zero-based position),
+    /// and confidence is the top probability. The SDK's Confidence is (p_max - 1/n) / (1 - 1/n), so it is not used;
+    /// without probabilities the confidence stays unknown (null).
+    /// </summary>
+    public static DecisionAnswerDto MapAnswer(DecisionAnswer answer)
     {
         return answer switch
         {
@@ -233,7 +238,7 @@ public sealed class CopilotDecisionBackend : IDecisionBackend
                 Kind = "choice",
                 Name = c.Name,
                 Value = c.Value,
-                Confidence = c.Confidence,
+                Confidence = c.Probabilities is { Count: > 0 } cp ? cp.Max(p => p.Probability) : null,
                 Tied = c.Tied,
                 Probabilities = c.Probabilities?.ToDictionary(p => p.Value, p => p.Probability)
             },
@@ -242,8 +247,8 @@ public sealed class CopilotDecisionBackend : IDecisionBackend
                 Kind = "score",
                 Name = s.Name,
                 Level = s.Level,
-                Score = s.Score,
-                Confidence = s.Confidence,
+                Score = s.Score + 1,
+                Confidence = s.Probabilities is { Count: > 0 } sp ? sp.Max(p => p.Probability) : null,
                 Tied = s.Tied,
                 Probabilities = s.Probabilities?.ToDictionary(p => p.Label, p => p.Probability)
             },
