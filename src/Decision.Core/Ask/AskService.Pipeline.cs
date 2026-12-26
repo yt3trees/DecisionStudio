@@ -35,9 +35,15 @@ public sealed partial class AskService
             var doubts = work.Questions.Where(q => answers?.GetValueOrDefault(q.Name)?.Unsure == true
                 || work.Marks.Any(m => m.Row == i && !m.Right && m.Question == q.Name && m.Fingerprint == Fingerprint(q)));
             var notes = doubts.Select(Heading).ToList();
-            if (documents && RecordTemplateRenderer.FormatValue(view.Rows![i].GetValueOrDefault(TableReader.ContentColumn)).Length > MaxTextPerValue)
+            var readUpTo = answers?.Values.Min(a => a.CutAt) ?? MaxTextPerDocument;
+            if (documents && RecordTemplateRenderer.FormatValue(view.Rows![i].GetValueOrDefault(TableReader.ContentColumn)).Length > readUpTo)
             {
-                notes.Add(ja ? $"先頭の {MaxTextPerValue:N0} 文字だけを見ています" : $"Only the first {MaxTextPerValue:N0} characters were read");
+                notes.Add(ja ? $"先頭の {readUpTo:N0} 文字だけを見ています" : $"Only the first {readUpTo:N0} characters were read");
+            }
+
+            if (answers?.Values.Max(a => a.Parts?.Count) is > 1 and var count)
+            {
+                notes.Add(ja ? $"長いため {count} つに分けて判定" : $"Judged in {count} parts because it is long");
             }
 
             cells.Add(string.Join(" / ", notes));
@@ -248,8 +254,9 @@ public sealed partial class AskService
         var current = work.Marks.Where(m => work.Questions.Any(q => q.Name == m.Question && Fingerprint(q) == m.Fingerprint));
         foreach (var marks in current.GroupBy(m => m.Row).OrderBy(g => g.Key))
         {
+            // The pipeline judges at once: what was answered part by part is no test for it.
             if (marks.Any(m => !m.Right) || view.Answers.GetValueOrDefault(marks.Key) is not { } answers
-                || !work.Questions.All(q => answers.TryGetValue(q.Name, out var a) && a.Kind != "refused"))
+                || !work.Questions.All(q => answers.TryGetValue(q.Name, out var a) && a.Kind != "refused" && a.Parts is null))
             {
                 continue;
             }

@@ -23,6 +23,9 @@ public static partial class DocumentText
     private static readonly TimeSpan PdfTimeBudget = TimeSpan.FromSeconds(60);
 
     // Written into the text itself, so neither a person nor the judging AI takes a part that was not read for absent.
+    /// <summary>The reader itself gave up before the end of the document and wrote so.</summary>
+    public static bool StoppedEarly(string text) => text.EndsWith(RestNotRead, StringComparison.Ordinal);
+
     private const string RestNotRead = "(これより後は長すぎるため読み込んでいません / the rest was not read)";
     private const string PageIsImage = "(このページは画像のため読み取れていません / this page is an image and was not read)";
 

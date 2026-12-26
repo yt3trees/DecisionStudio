@@ -68,6 +68,14 @@
 .ask-note label { flex-basis: 100%; }
 .ask-note.is-warn { border-color: var(--warn-fg); }
 .ask-note.is-ok { border-color: var(--success-fg); }
+.ask-vague { display: grid; grid-template-columns: minmax(0, 1fr); }
+.ask-vague.hidden { display: none; }
+.ask-vague summary { font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
+.ask-vague details > * + * { margin-top: 6px; }
+.ask-vague-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px 12px; }
+.ask-vague label { display: grid; gap: 4px; font-size: 12.5px; }
+.ask-vague textarea { width: 100%; min-height: 34px; resize: vertical; }
+.ask-vague button { justify-self: start; }
 .ask-spot { display: grid; grid-template-columns: minmax(0, 1fr); }
 .ask-spot dl { max-height: 220px; overflow: auto; }
 .ask-spot-q { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
@@ -184,6 +192,10 @@
 .ask-find { display: grid; gap: 6px; justify-items: start; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-default); }
 .ask-find p { margin: 0; overflow-wrap: anywhere; }
 .ask-body .ask-find .btn { white-space: normal; }
+.ask-parts { margin-top: 14px; }
+.ask-parts ul { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+.ask-parts button { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; width: 100%; padding: 6px 10px; font: inherit; text-align: left; color: var(--fg-default); background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.ask-parts small { color: var(--fg-muted); }
 .ask-passages { display: grid; gap: 4px; width: 100%; margin: 0; padding: 0; list-style: none; }
 .ask-passages button { width: 100%; padding: 6px 10px; font: inherit; text-align: left; color: var(--fg-default); background: var(--warn-subtle); border: 1px solid var(--border-default); border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
 .ask-detail .ask-find + h3 { margin-top: 16px; }

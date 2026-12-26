@@ -568,6 +568,10 @@ public sealed class ChatTests : IDisposable
         var ok = await ToolAsync(host, "propose_questions", new { summary = "s", questions = new object[] { new { name = "wantsToLeave", kind = "boolean", instructions = "Does the customer want to cancel?" } } });
         Assert.False(ok.IsError);
         Assert.Equal(1, ok.Payload.GetProperty("count").GetInt32());
+        Assert.Equal(0, ok.Payload.GetProperty("warnings").GetArrayLength());
+        var vague = await ToolAsync(host, "propose_questions", new { summary = "s", questions = new object[] { new { name = "terms", kind = "boolean", instructions = "Are the terms sufficient?" } } });
+        Assert.False(vague.IsError);
+        Assert.Contains("sufficient", vague.Payload.GetProperty("warnings")[0].GetString());
         Assert.True((await ToolAsync(host, "propose_questions", new { summary = "s", questions = Array.Empty<object>() })).IsError);
         Assert.True((await ToolAsync(host, "propose_questions", new { summary = "s", questions = new object[] { new { name = "a", kind = "choice", instructions = "Which?" } } })).IsError);
         Assert.True((await ToolAsync(host, "propose_questions", new { summary = "s", questions = "text" })).IsError);

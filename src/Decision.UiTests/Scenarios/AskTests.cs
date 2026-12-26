@@ -407,4 +407,112 @@ public sealed class AskTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#askGrid thead th.ask-q").Nth(1)).ToContainTextAsync("分類");
         await s.AssertNoProblemsAsync();
     }
+
+    [Fact]
+    public async Task AVagueQuestionAsksWhatCountsAsYes_AndKeepsWhatIsTyped()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await MockBehindLiveAsync(s);
+        await PasteAsync(s, List);
+        var vague = s.Page.Locator("#askVague");
+        await Expect(vague).ToBeHiddenAsync();
+
+        await AskAsync(s, "対応は適切ですか?", 1);
+        await Expect(vague).ToContainTextAsync("対応は適切ですか? の「適切」");
+        await vague.Locator("[data-field=whenTrue]").FillAsync("その日のうちに返事をしている");
+
+        // Another question arrives while the user is writing: the words stay.
+        await AskAsync(s, "説明は十分ですか?", 2);
+        await Expect(vague.Locator("details")).ToHaveCountAsync(2);
+        await Expect(vague.Locator("[data-field=whenTrue]").First).ToHaveValueAsync("その日のうちに返事をしている");
+
+        await vague.Locator("summary").Nth(1).ClickAsync();
+        await vague.Locator("[data-act=asIs]").Nth(1).ClickAsync();
+        await Expect(vague.Locator("details")).ToHaveCountAsync(1);
+        await Expect(vague.Locator("[data-field=whenTrue]")).ToHaveValueAsync("その日のうちに返事をしている");
+        Assert.Contains("questions without a standard", await s.EvalAsync<string>("askChatContext()"));
+
+        await vague.Locator("button[type=submit]").ClickAsync();
+        await Expect(vague).ToBeHiddenAsync();
+        Assert.Contains("その日のうちに返事をしている", await s.EvalAsync<string>("askChatContext()"));
+        Assert.DoesNotContain("questions without a standard", await s.EvalAsync<string>("askChatContext()"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [Fact]
+    public async Task ALongDocumentIsOneRow_AndACellShowsWhatEachPartSaid()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        const string parts = """[{"start":0,"length":60000,"kind":"boolean","probability":0.02,"confidence":0.98},{"start":58000,"length":42000,"kind":"boolean","probability":0.97,"confidence":0.97}]""";
+        await s.Page.RouteAsync(new Regex("/api/ask/[^/]+/run-stream$"), route => route.FulfillAsync(new()
+        {
+            ContentType = "application/x-ndjson",
+            Body = $$"""
+                {"type":"row","data":{"row":0,"answers":{"q1":{"kind":"boolean","probability":0.97,"confidence":0.97,"unsure":false,"decidedBy":1,"parts":{{parts}} },"q2":{"kind":"boolean","probability":0.97,"confidence":0.97,"mixed":true,"unsure":true,"decidedBy":1,"parts":{{parts}} } } } }
+                {"type":"done","data":{"counts":{"answered":1,"failed":0},"stopped":false,"elapsedMs":100} }
+
+                """
+        }));
+        await s.OpenAsync("#/ask");
+        var chooser = await s.Page.RunAndWaitForFileChooserAsync(() => s.Page.Locator("[data-act=pick]").ClickAsync());
+        var text = string.Concat(Enumerable.Repeat(new string('あ', 99) + "\n", 580)) + "=== エラー処理 ===\n" + string.Concat(Enumerable.Repeat(new string('い', 99) + "\n", 420));
+        await chooser.SetFilesAsync(new FilePayload { Name = "設計書.txt", MimeType = "text/plain", Buffer = System.Text.Encoding.UTF8.GetBytes(text) });
+        await s.Page.Locator("#askChecklist summary").ClickAsync();
+        await s.Page.Locator("#askList").FillAsync("エラー処理: エラー処理が書かれていますか?\n桁数: すべての項目に桁数がありますか?");
+        await s.Page.Locator("[data-act=addList]").ClickAsync();
+        await Expect(s.Page.Locator("#askGrid .ask-cell")).ToHaveCountAsync(2);
+        await s.Page.Locator("[data-act=run]").ClickAsync();
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+
+        var cells = s.Page.Locator("#askGrid .ask-cell");
+        await Expect(s.Page.Locator("#askGrid tbody tr")).ToHaveCountAsync(1);
+        await Expect(cells.Nth(0)).ToHaveTextAsync("○");
+        await Expect(cells.Nth(1)).ToContainTextAsync("？");
+        await Expect(s.Page.Locator("#askGrid .ask-row-counts")).ToContainTextAsync("2 つに分けて判定");
+        await Expect(s.Page.Locator("#askGrid .ask-partly")).ToHaveCountAsync(0);
+
+        await cells.Nth(0).ClickAsync();
+        var part = s.Page.Locator(".ask-parts li");
+        await Expect(part).ToHaveCountAsync(2);
+        await Expect(part.Nth(0)).ToContainTextAsync("いいえ");
+        await Expect(part.Nth(1)).ToContainTextAsync("この答えを採用");
+        await Expect(part.Nth(1)).ToContainTextAsync("エラー処理");
+        await part.Nth(1).Locator("button").ClickAsync();
+        Assert.True(await s.EvalAsync<bool>("document.getElementById('askDetail').scrollTop > 500"));
+        Assert.Contains("judged in parts", await s.EvalAsync<string>("askChatContext()"));
+
+        await cells.Nth(1).ClickAsync();
+        await Expect(s.Page.Locator(".ask-parts .ask-warn")).ToContainTextAsync("部分によって答えが違い");
+        await Expect(s.Page.Locator("#askDetail .ask-answer")).ToContainTextAsync("確認が必要です");
+        await s.AssertNoProblemsAsync();
+    }
+
+    [Fact]
+    public async Task WhatWasNotReadIsSaid_AndNotThereIsLeftToTheUser()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.Page.RouteAsync(new Regex("/api/ask/[^/]+/run-stream$"), route => route.FulfillAsync(new()
+        {
+            ContentType = "application/x-ndjson",
+            Body = """
+                {"type":"row","data":{"row":0,"answers":{"q1":{"kind":"boolean","probability":0.02,"confidence":0.98,"cutAt":640000,"unread":true,"unsure":true}}}}
+                {"type":"done","data":{"counts":{"answered":1,"failed":0},"stopped":false,"elapsedMs":100}}
+
+                """
+        }));
+        await s.OpenAsync("#/ask");
+        var chooser = await s.Page.RunAndWaitForFileChooserAsync(() => s.Page.Locator("[data-act=pick]").ClickAsync());
+        await chooser.SetFilesAsync(new FilePayload { Name = "設計書.txt", MimeType = "text/plain", Buffer = System.Text.Encoding.UTF8.GetBytes(new string('あ', 650_000)) });
+        await s.Page.Locator("#askChecklist summary").ClickAsync();
+        await s.Page.Locator("#askList").FillAsync("秘密保持: 秘密保持の条項がありますか?");
+        await s.Page.Locator("[data-act=addList]").ClickAsync();
+        await s.Page.Locator("[data-act=run]").ClickAsync();
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        var cell = s.Page.Locator("#askGrid .ask-cell");
+        await Expect(cell).ToHaveTextAsync("？");
+        await Expect(s.Page.Locator("#askGrid .ask-partly")).ToContainTextAsync("先頭の 640,000 文字だけ");
+        await cell.ClickAsync();
+        await Expect(s.Page.Locator("#askDetail")).ToContainTextAsync("読んでいない部分に書いてあるかもしれない");
+        await s.AssertNoProblemsAsync();
+    }
 }

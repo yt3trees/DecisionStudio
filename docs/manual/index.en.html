@@ -1021,6 +1021,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>Check the answers, then press "Answer the remaining n rows". "Stop" keeps what is already answered.</li>
         </ol>
         <p>Columns that look like names, email addresses, phone numbers, addresses or birth dates are marked "May be personal data" and are not sent at first. This is a guess, so check the columns before sending. For counting and totals a spreadsheet is more reliable.</p>
+        <p><strong>When "What counts as "Yes"?" appears</strong>: a yes / no question has a word that people read differently, such as "sufficient" in "Are the acceptance terms sufficient?", and no standard is written. Asked like that, the AI uses a standard of its own, and a wrong answer may not be marked "unsure". Write when the answer is yes, when it is no, or both, and press "Add the standard". It becomes part of the question, and only that column goes back to "Not yet". You can also write it in the question itself, such as "(yes: 10 days or more)". If no standard is needed, "Ask as it is" removes the notice for that question. You can start the check without writing one. The notice looks for certain words, so a question without it can still be vague.</p>
         <h3>Check the answers</h3>
         <ul>
           <li>Answers the AI was unsure about are yellow and marked "unsure". Press a count to show only those rows, or sort by doubt from "…".</li>
@@ -1037,7 +1038,10 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>The order is "As put in" or "Most × and ？ first". Press "× n" in a heading to list only the documents with × there.</li>
           <li>Press a cell to see the whole question, the answer and how sure it is, and the text of the document. "Correct" and "Wrong" leave a small sign on the cell. "Previous × ？" and "Next × ？" move on. The arrow keys move between cells.</li>
           <li>"Ask the AI to find the passage" sends the text of that one document and the question to the AI chosen in the chat. Only quotes that really are in the text are shown and marked; otherwise it says none was found. It is for reference and does not change the ○ or ×.</li>
-          <li>For a very long document only the first 32,000 characters are judged; such a document has a ⚠.</li>
+          <li>A document longer than 64,000 characters is judged in parts, and the parts are put together into one answer. In the table it is still one row. Open a cell to see what each part answered; press a part to go to that place in the text.</li>
+          <li>For a question such as "Is it written?", one part that has it is enough for a yes. When a question asks about all of something ("Does every item have a length?"), or sorts or rates, and the parts disagree, it is shown as ？.</li>
+          <li>At most 640,000 characters of one document are judged. A longer one has a ⚠, and an answer that means "not found" is shown as ？ even when the AI is sure. Answers about documents that an earlier version read only up to 32,000 characters go back to "Not yet".</li>
+          <li>When the Decision AI refuses a document as too long, it is split further and asked again. A flow saved with "Use every time" does not judge in parts: it reads only the first 64,000 characters. Judge long documents on this screen, or split the files.</li>
           <li>Excel gets the short names (or the questions) as headings and ○ × ？ － as values. The text of the documents is left out.</li>
         </ul>
         <h3>Save, or use it every time</h3>

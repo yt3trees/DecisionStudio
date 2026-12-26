@@ -29,24 +29,32 @@ public sealed partial class AskService
     {
         AskWork work;
         Dictionary<string, object?> row;
+        Dictionary<string, AskAnswer>? answers;
         lock (_gate)
         {
             work = Work(id);
             var rows = Rows(id);
             if (request.Row < 0 || request.Row >= rows.Count) throw new AskException("badRow", $"Unknown row: {request.Row}");
             row = rows[request.Row];
+            answers = Current(work, AllAnswers(id)).GetValueOrDefault(request.Row);
         }
 
         var question = work.Questions.FirstOrDefault(q => q.Name.Equals(request.Question, StringComparison.OrdinalIgnoreCase))
             ?? throw new AskException("badQuestion", $"Unknown question: {request.Question}");
-        // Only what the user agreed to send, and only as far as the judgement read it.
+        // Only what the user agreed to send, and no further than a judgement may read.
         if (work.Kind != "documents" || !work.SendColumns.Contains(TableReader.ContentColumn, StringComparer.OrdinalIgnoreCase))
         {
             throw new AskException("noColumns", "The text of the document is not sent.");
         }
 
         var text = RecordTemplateRenderer.FormatValue(row.GetValueOrDefault(TableReader.ContentColumn));
-        if (text.Length > MaxTextPerValue) text = text[..MaxTextPerValue];
+        // Of a long document, the part the answer came from.
+        var parts = Split(text, MaxTextPerValue);
+        var (start, length, part) = answers?.GetValueOrDefault(question.Name) is { Parts: { Count: > 1 } judged } answer
+            ? (judged[answer.DecidedBy].Start, judged[answer.DecidedBy].Length, answer.DecidedBy + 1)
+            : (parts[0].Start, parts[0].Length, 1);
+        int? searched = length < text.Length ? part : null;
+        text = text.Substring(start, length);
         if (!PipelineAiEngines.IsKnown(request.Engine)) throw new AskException("noAi", "No AI that writes text was chosen.");
 
         var marker = "DOCUMENT-" + Guid.NewGuid().ToString("N")[..8];
@@ -89,14 +97,14 @@ public sealed partial class AskService
             throw new AskException("findFailed", ex.Message);
         }
 
-        if (json is not JsonObject answer || answer["quotes"] is not JsonArray array)
+        if (json is not JsonObject found || found["quotes"] is not JsonArray array)
         {
             throw new AskException("findFailed", "The AI did not answer in the expected form.");
         }
 
         var quotes = array.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var s) ? s : "").Where(s => s.Trim().Length > 0).ToList();
         var (passages, rejected) = Locate(text, quotes);
-        var note = answer["note"] is JsonValue value && value.TryGetValue<string>(out var said) ? said.Trim() : null;
+        var note = found["note"] is JsonValue value && value.TryGetValue<string>(out var said) ? said.Trim() : null;
         // An explanation that leans on something not in the document is as misleading as the quote itself.
         if (passages.Count == 0 || rejected || note is null || Quoted().Matches(note).Any(m => Position(Squeeze(text).Text, Squeeze(m.Groups[1].Value).Text) < 0))
         {
@@ -108,7 +116,8 @@ public sealed partial class AskService
             Row = request.Row,
             Question = question.Name,
             Fingerprint = Fingerprint(question),
-            Passages = passages,
+            Passages = [.. passages.Select(p => p with { Start = p.Start + start })],
+            Part = searched,
             Note = note
         };
         lock (_gate)

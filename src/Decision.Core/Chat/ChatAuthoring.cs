@@ -1195,6 +1195,9 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             {
                 proposed = true,
                 count = questions!.Count,
+                warnings = questions.Where(q => QuestionCheck.VagueWord(q) is not null)
+                    .Select(q => $"{q.Name}: \"{QuestionCheck.VagueWord(q)}\" has no standard. Say in whenTrue / whenFalse what counts as yes, or ask the user; the screen will ask them otherwise.")
+                    .ToList(),
                 note = "Shown to the user as a proposal. Nothing is on the screen or judged until the user takes it."
             }, JsonOptions), IsError: false);
     }

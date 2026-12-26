@@ -1041,8 +1041,14 @@ public sealed class ChatService
         - To change a question that is on the screen, propose it under the same name: it replaces that column, which is then
           answered again. A new name adds a column.
         - With documents the table shows ○ for yes, × for no and ？ when unsure: word each item so that yes means no problem.
+        - A long document is judged in parts of 64,000 characters and stays one row. One part that has it makes the answer "it is there".
+          When the question asks about all of something, sorts or rates, and the parts disagree, it is shown as ？ (mixed). Past 640,000
+          characters the rest is not read (⚠) and "not found" is shown as ？. A flow saved with "use every time" reads only the first 64,000 characters.
         - The decision model compares numbers and weighs vague words ("sufficient", "unfavorable") poorly. Put the standard in the question,
           naming what is yes and what is no: "(yes: no cap or 12 months of fees; no: a low cap such as 1 month, or no clause)".
+          Without it the answers look sure and are still wrong. The screen marks such yes / no questions (「何なら「はい」ですか?」 /
+          "What counts as "Yes"?"; listed as "questions without a standard"). When asked for help there, offer a standard the
+          user can check, ask for their limit if you cannot know it, and propose the question under the same name with whenTrue / whenFalse.
 
         # From past decisions (「過去の判断から作る」, active screen "learn")
         The user hands over a list that people already judged. The app writes the criteria from part of it, judges the rest and

@@ -408,18 +408,17 @@ public sealed class AskTests : IDisposable
     [Fact]
     public async Task ExcelOfDocumentsShowsMarksUnderShortNames_AndSaysWhenOnlyTheStartWasRead()
     {
-        var id = await DocumentsAsync("短い本文", new string('あ', AskService.MaxTextPerValue + 1));
+        var id = await DocumentsAsync("短い本文", new string('あ', AskService.MaxTextPerDocument + 1));
         _ask.AddChecklist(id, "支払: 期日は明確?\n準拠法は日本法?");
         _live.Probability = 0.95;
         await RunAsync(id, limit: 1);
         _live.Probability = 0.6;
         await RunAsync(id);
-        Assert.Equal(AskService.MaxTextPerValue, _live.Calls[^1].Text.Length);
 
         using var zip = new ZipArchive(new MemoryStream(_ask.Export(id, null, null, "ja")));
         using var reader = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
         var xml = await reader.ReadToEndAsync();
-        foreach (var expected in new[] { ">支払<", ">準拠法は日本法?<", ">○<", ">？<", "先頭の 32,000 文字だけを見ています" }) Assert.Contains(expected, xml);
+        foreach (var expected in new[] { ">支払<", ">準拠法は日本法?<", ">○<", ">？<", "先頭の 640,000 文字だけを見ています" }) Assert.Contains(expected, xml);
         Assert.DoesNotContain("短い本文", xml);
     }
 
@@ -430,6 +429,7 @@ public sealed class AskTests : IDisposable
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "samples", "contracts", "checklist.txt"))) directory = directory.Parent;
         var sample = Path.Combine(directory!.FullName, "samples", "contracts");
         var items = AskService.ParseChecklist(File.ReadAllText(Path.Combine(sample, "checklist.txt")));
+        Assert.DoesNotContain(items, i => QuestionCheck.VagueWord(YesNo("q", i.Question)) is not null);
         var headings = File.ReadLines(Path.Combine(sample, "reference", "answers.csv")).First().Split(',').Skip(1);
         Assert.Equal(headings, items.Select(i => i.Label));
     }
@@ -445,11 +445,188 @@ public sealed class AskTests : IDisposable
         Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("none").ValueKind);
     }
 
+    [Theory]
+    [InlineData("秘密保持の条項がありますか?", 0.02, true)]
+    [InlineData("秘密保持の条項がありますか?", 0.98, false)]
+    [InlineData("不利な条項はありませんか? (1 か月分の上限があれば「いいえ」)", 0.98, true)]
+    [InlineData("不利な条項はありませんか? (1 か月分の上限があれば「いいえ」)", 0.02, false)]
+    [InlineData("Is there a cap? (no: no clause)", 0.98, false)]
+    [InlineData("Is there no cap?", 0.98, true)]
+    public async Task NotThereIsLeftToAPersonWhenTheEndWasNotRead(string question, double probability, bool look)
+    {
+        _live.Probability = probability;
+        var id = await DocumentsAsync("短い本文", new string('あ', AskService.MaxTextPerDocument + 1));
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", question)] });
+        await RunAsync(id);
+
+        var answers = _ask.Get(id).Answers;
+        Assert.Equal((false, null), (answers[0]["q1"].Unsure, answers[0]["q1"].CutAt));
+        Assert.Equal((look, AskService.MaxTextPerDocument), (answers[1]["q1"].Unsure, answers[1]["q1"].CutAt));
+    }
+
+    [Fact]
+    public async Task ALongDocumentIsJudgedInParts_AndOnePartThatHasItSettlesIt()
+    {
+        _live.Judge = text => text.Contains("秘密保持条項") ? 0.97 : 0.02;
+        var page = string.Concat(Enumerable.Repeat(new string('あ', 99) + "\n", 1500));
+        var id = await DocumentsAsync(page + "秘密保持条項", page, "短い本文");
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "秘密保持の条項がありますか?"), YesNo("q2", "すべての項目に桁数がありますか?"), YesNo("q3", "不足はありませんか?")] });
+        await RunAsync(id);
+
+        var answers = _ask.Get(id).Answers;
+        Assert.All(_live.Calls, c => Assert.InRange(c.Text.Length, 1, AskService.MaxTextPerValue + 100));
+        var found = answers[0]["q1"];
+        Assert.Equal((0.97, false, 3, 2, (int?)null), (found.Probability, found.Unsure, found.Parts!.Count, found.DecidedBy, found.CutAt));
+        Assert.True(answers[0]["q2"] is { Mixed: true, Unsure: true });
+        // "Nothing missing?": the part that says no is the one that counts.
+        Assert.Equal((0.02, false), (answers[0]["q3"].Probability, answers[0]["q3"].Unsure));
+        Assert.Equal((0.02, false), (answers[1]["q1"].Probability, answers[1]["q1"].Unsure));
+        Assert.Null(answers[2]["q1"].Parts);
+        using var zip = new ZipArchive(new MemoryStream(_ask.Export(id, null, null, "ja")));
+        using var reader = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        Assert.Contains("長いため 3 つに分けて判定", await reader.ReadToEndAsync());
+
+        // The passage is looked for where the answer came from, and stands where it is in the whole text.
+        _writer.Answer = """{"quotes":["秘密保持条項"]}""";
+        var find = await _ask.FindAsync(id, new AskFindRequest { Row = 0, Question = "q1", Engine = "claude" });
+        Assert.Equal((3, 150_000), (find.Part, Assert.Single(find.Passages).Start));
+        Assert.True(_writer.Prompts[^1].Length < AskService.MaxTextPerValue + 5000);
+
+        // The saved pipeline reads only the start: such a row is no test for it.
+        foreach (var q in new[] { "q1", "q2", "q3" }) { _ask.Mark(id, 0, q, true); _ask.Mark(id, 2, q, true); }
+        Assert.Equal(1, _ask.MakePipeline(id, new AskPipelineRequest { Name = "long", Lang = "ja" }).Tests);
+    }
+
+    [Fact]
+    public void PartsCoverTheWholeText_AndStartAtASheetOrALine()
+    {
+        var text = string.Concat(Enumerable.Range(0, 9).Select(n => $"=== シート{n} ===\n" + string.Concat(Enumerable.Repeat(new string('あ', 79) + "\n", 200)) + "\n"));
+        foreach (var source in new[] { text, text.Replace("===", "---"), new string('あ', 150_000) })
+        {
+            var parts = AskService.Split(source, 40_000);
+            Assert.Equal((0, source.Length), (parts[0].Start, parts[^1].Start + parts[^1].Length));
+            Assert.All(parts, p => Assert.InRange(p.Length, 1, 40_000));
+            Assert.All(parts.Zip(parts.Skip(1)), p => Assert.InRange(p.First.Start + p.First.Length - p.Second.Start, 0, 2000));
+        }
+
+        Assert.All(AskService.Split(text, 40_000), p => Assert.StartsWith("=== シート", text[p.Start..]));
+        Assert.Equal([(0, 5)], AskService.Split("短い本文です"[..5], 40_000));
+    }
+
+    [Theory]
+    [InlineData("choice", "請求", "請求", "請求", false)]
+    [InlineData("choice", "その他・分からない", "請求", "請求", false)]
+    [InlineData("choice", "請求", "解約", "請求", true)]
+    [InlineData("choice", "その他・分からない", "その他・分からない", "その他・分からない", false)]
+    [InlineData("score", "高", "低", "高", true)]
+    public void PartsThatNameDifferentThingsAreLeftToAPerson(string kind, string first, string second, string value, bool mixed)
+    {
+        AskAnswer Part(string v, double p) => new() { Kind = kind, Value = v, Confidence = p };
+        var merged = AskService.Merge(new DecisionQuestionDef { Kind = kind, Name = "q1", Instructions = "種類は?" }, [(0, 10), (8, 10)], [Part(first, 0.95), Part(second, 0.9)], null);
+        Assert.Equal((value, mixed, mixed), (merged.Value, merged.Mixed, merged.Unsure));
+    }
+
+    [Fact]
+    public void APartTheModelRefusedIsNotTakenAsNotThere()
+    {
+        var question = YesNo("q1", "条項がありますか?");
+        var refused = new AskAnswer { Kind = "refused" };
+        AskAnswer Said(double p) => new() { Kind = "boolean", Probability = p, Confidence = Math.Max(p, 1 - p) };
+        Assert.True(AskService.Merge(question, [(0, 10), (8, 10)], [refused, Said(0.02)], null).Unsure);
+        Assert.False(AskService.Merge(question, [(0, 10), (8, 10)], [refused, Said(0.98)], null).Unsure);
+        Assert.Equal("refused", AskService.Merge(question, [(0, 10), (8, 10)], [refused, refused], null).Kind);
+    }
+
+    [Fact]
+    public async Task ATextTheEngineRefusesIsSplitFurther_AndDoesNotStopTheOthers()
+    {
+        _live.TakesUpTo = 20_000;
+        var id = await DocumentsAsync([.. Enumerable.Repeat(new string('あ', 40_000), 6), "短い本文"]);
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "条項がありますか?")] });
+        await RunAsync(id);
+        var answers = _ask.Get(id).Answers;
+        Assert.Equal(7, answers.Count);
+        Assert.All(Enumerable.Range(0, 6), i => Assert.Equal((3, (int?)null), (answers[i]["q1"].Parts!.Count, answers[i]["q1"].CutAt)));
+
+        // Refused even at its shortest: each of them fails, and the short one is still answered.
+        _live.TakesUpTo = 100;
+        var refused = await DocumentsAsync([.. Enumerable.Repeat(new string('あ', 40_000), 6), "短い本文"]);
+        _ask.Update(refused, new AskUpdateRequest { Questions = [YesNo("q1", "条項がありますか?")] });
+        await RunAsync(refused);
+        Assert.Equal([6], _ask.Get(refused).Answers.Keys);
+    }
+
+    [Fact]
+    public async Task AnswersFromAShorterLimitAreAskedAgain_ButOnlyWhereTheTextWasCut()
+    {
+        var id = await DocumentsAsync("短い本文", new string('あ', 40_000));
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "条項がありますか?")] });
+        await RunAsync(id);
+        _ask.Mark(id, 0, "q1", true);
+        _ask.Mark(id, 1, "q1", true);
+        Assert.Equal(2, _ask.Get(id).Answers.Count);
+
+        // As an earlier version left it: no limit was kept, and it had read 32,000 characters.
+        var file = Path.Combine(_dir, "history", "ask", id, "work.json");
+        await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Replace($"\"textLimit\":{AskService.MaxTextPerDocument}", "\"textLimit\":0"));
+        var view = _ask.Get(id);
+        Assert.Equal([0], view.Answers.Keys);
+        Assert.Equal([0], view.Work.Marks.Select(m => m.Row));
+        await RunAsync(id);
+        Assert.Equal(2, _ask.Get(id).Answers.Count);
+    }
+
     [Fact]
     public void TheChatKnowsHowToChangeAColumn()
     {
         Assert.Contains("under the same name", ChatService.BuildSystemPrompt());
         Assert.Contains("yes means no problem", ChatService.BuildSystemPrompt());
+    }
+
+    [Theory]
+    [InlineData("検収の条件は十分ですか?", "十分")]
+    [InlineData("支払条件は適切ですか？", "適切")]
+    [InlineData("自動更新の条件に問題はありませんか?", "問題はありません")]
+    [InlineData("裁判所の管轄は甲に有利ですか?", "有利")]
+    [InlineData("Are the terms sufficient?", "sufficient")]
+    [InlineData("Is the cap unreasonable?", "unreasonable")]
+    [InlineData("秘密保持は双方の義務ですか?", null)]
+    [InlineData("解約したいと言っていますか?", null)]
+    [InlineData("二十分以上待ったと書いていますか?", null)]
+    [InlineData("検収の期間は 10 日以上あり、十分ですか?", null)]
+    [InlineData("甲は十分な賠償を受けられますか? (上限なしなら「はい」、1 か月分なら「いいえ」)", null)]
+    [InlineData("Is the cap sufficient? (yes: 12 months of fees or more)", null)]
+    [InlineData("Does the customer want to cancel?", null)]
+    public void AWordWithoutAStandardIsFound(string question, string? word) => Assert.Equal(word, QuestionCheck.VagueWord(YesNo("q1", question)));
+
+    [Fact]
+    public void AStandardOrAnotherKindOfAnswerIsNotVague()
+    {
+        var q = YesNo("q1", "検収の条件は十分ですか?");
+        q.WhenFalse = "10 日より短い";
+        Assert.Null(QuestionCheck.VagueWord(q));
+        var kinds = Kinds("q2");
+        kinds.Instructions = "適切な担当は?";
+        Assert.Null(QuestionCheck.VagueWord(kinds));
+    }
+
+    [Fact]
+    public async Task AVagueQuestionIsPointedOutUntilItHasAStandardOrIsAcceptedAsItIs()
+    {
+        var id = await OpenAsync();
+        var added = _ask.AddChecklist(id, "対応は適切ですか?\n説明は十分ですか?\n解約したいですか?").View;
+        Assert.Equal(["q1", "q2"], added.Vague.Select(v => v.Question));
+
+        // Accepted as it is: kept with the work, and forgotten once the wording changes.
+        Assert.Equal(["q2"], _ask.Update(id, new AskUpdateRequest { AsIs = ["q1"] }).Vague.Select(v => v.Question));
+        Assert.Equal(["q2"], _ask.Get(id).Vague.Select(v => v.Question));
+        var questions = _ask.Get(id).Work.Questions;
+        questions[0].Instructions = "返答は適切ですか?";
+        questions[1].WhenTrue = "理由と次の手順が書いてある";
+        Assert.Equal(["q1"], _ask.Update(id, new AskUpdateRequest { Questions = questions }).Vague.Select(v => v.Question));
+
+        await RunAsync(id); // Pointing it out never stops the run.
+        Assert.Equal(3, _ask.Get(id).Answers.Count);
     }
 
     private sealed class FakeAiRunner : IPipelineAiRunner
@@ -472,7 +649,9 @@ public sealed class AskTests : IDisposable
         public List<(string Kind, string Text, string[] Questions)> Calls { get; } = [];
         public Action? Before { get; set; }
         public double Probability { get; set; } = 0.95;
+        public int TakesUpTo { get; set; } = int.MaxValue;
         public string? Choice { get; set; }
+        public Func<string, double>? Judge { get; set; }
 
         public Task<IReadOnlyList<DecisionModelSummary>> ListModelsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<DecisionModelSummary>>([]);
@@ -482,8 +661,9 @@ public sealed class AskTests : IDisposable
         {
             lock (Calls) Calls.Add((contextKind, contextText, questions.Select(q => q.Name).ToArray()));
             Before?.Invoke();
+            if (contextText.Length > TakesUpTo) throw new DecisionBackendException("tooLarge", "The decisions request is too large.");
             var answers = questions.Select(q => q.Kind == "boolean"
-                ? new DecisionAnswerDto { Kind = "boolean", Name = q.Name, Probability = Probability }
+                ? new DecisionAnswerDto { Kind = "boolean", Name = q.Name, Probability = Judge?.Invoke(contextText) ?? Probability }
                 : new DecisionAnswerDto
                 {
                     Kind = "choice", Name = q.Name, Value = Choice ?? q.Options![0].Value,

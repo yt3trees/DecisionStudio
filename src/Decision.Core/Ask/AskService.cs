@@ -24,7 +24,13 @@ public sealed partial class AskService(
     public const double SureBoolean = 0.8;
     public const double SureChoice = 0.7;
     private const int Parallel = 6;
-    public const int MaxTextPerValue = 32000;
+    /// <summary>
+    /// Measured with GitHub Copilot: 80,000 characters of dense Japanese are taken and 90,000 are not, and up to here a longer
+    /// text was answered as well as a short one.
+    /// </summary>
+    public const int MaxTextPerValue = 64000;
+    private const int OldTextPerValue = 32000;
+    private const int MinTextPerValue = 16000;
     private const string RowsFile = "rows.json";
     private const string AnswersFile = "answers.json";
 
@@ -79,7 +85,8 @@ public sealed partial class AskService(
                 Name = table.Name,
                 CreatedAt = now,
                 UpdatedAt = now,
-                Files = paths.Select(p => Path.GetFileName(p)).ToList()
+                Files = paths.Select(p => Path.GetFileName(p)).ToList(),
+                TextLimit = MaxTextPerDocument
             };
             Apply(work, table, request.HeaderRow);
             folder.Save(id, table.Rows, RowsFile);
@@ -197,7 +204,35 @@ public sealed partial class AskService(
         catch (Exception ex) when (ex is JsonException or IOException) { return null; } // One broken folder must not hide the rest.
     }
 
-    private AskWork Work(string id) => folder.Load<AskWork>(id) ?? throw new FileNotFoundException($"Not found: {id}");
+    private AskWork Work(string id)
+    {
+        lock (_gate)
+        {
+            var work = folder.Load<AskWork>(id) ?? throw new FileNotFoundException($"Not found: {id}");
+            if (work.TextLimit != MaxTextPerDocument) ForgetCutRows(work);
+            return work;
+        }
+    }
+
+    /// <summary>Answers given when less (or more) of a long text was read are asked again: the screen would show them as read up to today's limit.</summary>
+    private void ForgetCutRows(AskWork work)
+    {
+        var read = Math.Min(work.TextLimit > 0 ? work.TextLimit : OldTextPerValue, MaxTextPerDocument);
+        var cut = Rows(work.Id)
+            .Select((row, i) => (i, Long: row.Values.Any(v => v is not null && RecordTemplateRenderer.FormatValue(v).Length > read)))
+            .Where(x => x.Long).Select(x => x.i).ToHashSet();
+        if (cut.Count > 0)
+        {
+            var answers = AllAnswers(work.Id);
+            foreach (var i in cut) answers.Remove(i);
+            folder.Save(work.Id, answers, AnswersFile);
+            folder.Save(work.Id, Finds(work.Id).Where(f => !cut.Contains(f.Row)).ToList(), FindsFile);
+            work.Marks.RemoveAll(m => cut.Contains(m.Row));
+        }
+
+        work.TextLimit = MaxTextPerDocument;
+        folder.Save(work.Id, work);
+    }
 
     private List<Dictionary<string, object?>> Rows(string id) => folder.Load<List<Dictionary<string, object?>>>(id, RowsFile) ?? [];
 
@@ -274,6 +309,11 @@ public sealed partial class AskService(
             }
 
             work.Labels = LabelsFor(work.Questions, request.Labels ?? work.Labels);
+            work.AsIs = work.Questions
+                .Where(q => request.AsIs?.Contains(q.Name, StringComparer.OrdinalIgnoreCase) == true || work.AsIs.Contains(Fingerprint(q)))
+                .Select(Fingerprint)
+                .Distinct()
+                .ToList();
 
             work.UpdatedAt = DateTimeOffset.Now;
             folder.Save(id, work);
@@ -382,8 +422,7 @@ public sealed partial class AskService(
                 object message;
                 try
                 {
-                    var asked = await AskRowAsync(work, rows[target.Row], target.Missing, request.Mode, token);
-                    var answers = target.Missing.ToDictionary(q => q.Name, q => ToAnswer(q, asked, sent));
+                    var answers = await AskRowAsync(work, rows[target.Row], target.Missing, sent, request.Mode, token);
                     lock (state)
                     {
                         pending[target.Row] = answers;
@@ -399,7 +438,8 @@ public sealed partial class AskService(
                     lock (state)
                     {
                         failed++;
-                        streak = kind == streakKind ? streak + 1 : 1;
+                        // One text that is too long says nothing about the next one.
+                        streak = kind == "tooLarge" ? 0 : kind == streakKind ? streak + 1 : 1;
                         streakKind = kind;
                         // Not signed in, no model and the like fail every row the same way: do not go through them all.
                         if (streak >= (kind == "unauthorized" ? 3 : 5))
@@ -465,28 +505,54 @@ public sealed partial class AskService(
         }
     }
 
-    private async Task<IReadOnlyList<DecisionAnswerDto>> AskRowAsync(
-        AskWork work, Dictionary<string, object?> row, List<DecisionQuestionDef> questions, string mode, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, AskAnswer>> AskRowAsync(
+        AskWork work, Dictionary<string, object?> row, List<DecisionQuestionDef> questions, string sent, string mode, CancellationToken cancellationToken)
     {
-        var (kind, text) = ContextOf(work, row);
+        var document = work.Kind == "documents" && work.SendColumns.Contains(TableReader.ContentColumn, StringComparer.OrdinalIgnoreCase);
+        for (var limit = MaxTextPerValue; ; limit /= 2)
+        {
+            try
+            {
+                if (document) return await AskDocumentAsync(work, row, questions, sent, limit, mode, cancellationToken);
+                var (kind, text) = ContextOf(work, row, limit);
+                var answers = await JudgeAsync(kind, text, questions, mode, cancellationToken);
+                return questions.ToDictionary(q => q.Name, q => ToAnswer(q, answers, sent, Longest(work, row) > limit ? limit : null));
+            }
+            // Engines count in tokens and differ in how much they take. Some only say that the request is not valid.
+            catch (DecisionBackendException ex) when (limit > MinTextPerValue && Longest(work, row) > limit / 2
+                && (ex.ErrorKind == "tooLarge" || ex.ErrorKind == "invalidRequest" && limit > OldTextPerValue))
+            {
+            }
+        }
+    }
+
+    private async Task<IReadOnlyList<DecisionAnswerDto>> JudgeAsync(
+        string kind, string text, List<DecisionQuestionDef> questions, string mode, CancellationToken cancellationToken)
+    {
         for (var attempt = 0; ; attempt++)
         {
             try
             {
                 return (await decisions.ExecuteAdhocAsync(kind, text, questions, mode, null, 30000, cancellationToken)).Answers;
             }
-            catch (DecisionBackendException ex) when (ex.ErrorKind == "rateLimited" && attempt < 3)
+            // Long texts sent side by side make the engine say it is overloaded; a little later it takes them.
+            catch (DecisionBackendException ex) when (ex.ErrorKind is "rateLimited" && attempt < 3 || ex.ErrorKind is "overloaded" && attempt < 5)
             {
                 await Task.Delay(Math.Clamp(ex.RetryAfterMs ?? 1000 * (attempt + 1), 200, 15000), cancellationToken);
             }
         }
     }
 
+    private static IEnumerable<string> SentTexts(AskWork work, Dictionary<string, object?> row) =>
+        work.SendColumns.Select(c => RecordTemplateRenderer.FormatValue(row.GetValueOrDefault(c)));
+
+    private static int Longest(AskWork work, Dictionary<string, object?> row) => SentTexts(work, row).Max(t => t.Length);
+
     /// <summary>What leaves this PC for one row: the chosen columns and nothing else.</summary>
-    private static (string Kind, string Text) ContextOf(AskWork work, Dictionary<string, object?> row)
+    private static (string Kind, string Text) ContextOf(AskWork work, Dictionary<string, object?> row, int limit = MaxTextPerValue)
     {
-        object? Cut(string column) => row.GetValueOrDefault(column) is { } value && RecordTemplateRenderer.FormatValue(value) is { Length: > MaxTextPerValue } text
-            ? text[..MaxTextPerValue]
+        object? Cut(string column) => row.GetValueOrDefault(column) is { } value && RecordTemplateRenderer.FormatValue(value) is var text && text.Length > limit
+            ? text[..limit]
             : row.GetValueOrDefault(column);
 
         if (work.Kind == "documents")
@@ -500,11 +566,11 @@ public sealed partial class AskService(
         return ("json", JsonSerializer.Serialize(work.SendColumns.ToDictionary(c => c, Cut), WorkFolder.Json));
     }
 
-    private static AskAnswer ToAnswer(DecisionQuestionDef q, IReadOnlyList<DecisionAnswerDto> answers, string sent)
+    private static AskAnswer ToAnswer(DecisionQuestionDef q, IReadOnlyList<DecisionAnswerDto> answers, string sent, int? cutAt)
     {
         var a = answers.FirstOrDefault(x => x.Name.Equals(q.Name, StringComparison.OrdinalIgnoreCase));
         var kind = a?.Kind.ToLowerInvariant();
-        var answer = new AskAnswer { Kind = q.Kind.ToLowerInvariant(), Question = Fingerprint(q), Sent = sent };
+        var answer = new AskAnswer { Kind = q.Kind.ToLowerInvariant(), Question = Fingerprint(q), Sent = sent, CutAt = cutAt };
         if (a is null || kind == "refused")
         {
             answer.Kind = "refused";
@@ -520,6 +586,7 @@ public sealed partial class AskService(
             : a.Probabilities is { Count: > 0 } ? top.Value : a.Confidence;
         answer.Probabilities = a.Probabilities is null ? null : new(a.Probabilities);
         if (answer.Kind == "boolean" ? answer.Probability is null : answer.Value is null) answer.Kind = "refused";
+        answer.Unread = cutAt is not null && SaysNotThere(q, answer);
         return answer;
     }
 

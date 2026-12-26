@@ -9,7 +9,7 @@
     errors: {}, filter: null, sort: '', open: null, shown: PAGE, pending: [], math: [], note: '', sent: null,
     other: null, check: null, saved: null, mock: false, progress: null, queue: Promise.resolve(),
     // Documents against items: the open cell, the cell the keyboard is on, and passages found by the writing AI.
-    openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 32000, shownCell: ''
+    vague: [], openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 640000, partLimit: 64000, shownCell: ''
   });
   Object.assign(S, fresh());
 
@@ -171,6 +171,7 @@
           <p id="askBusy" class="ask-hint hidden">${esc(t('ask.add.busy'))}</p>
           ${checklistHtml()}
         </form>
+        <form id="askVague" class="ask-note ask-vague is-warn hidden" data-form="vague"></form>
         <div id="askRun" class="ask-run"></div>
         <div id="askSummary" class="ask-summary"></div>
         <div id="askNotes" class="ask-notes"></div>
@@ -189,6 +190,7 @@
       renderInfo();
     }
     renderInfoNotice();
+    renderVague();
     renderRun();
     renderSummary();
     renderNotes();
@@ -365,7 +367,7 @@
       const score = new Map(rows.map(i => { const c = rowCounts(i); return [i, c.no + c.unsure]; }));
       rows.sort((a, b) => score.get(b) - score.get(a) || a - b);
     } else if (q) {
-      const sure = i => { const a = answerOf(i, q); return a ? a.confidence ?? 0 : 2; }; // Unanswered rows come last.
+      const sure = i => { const a = answerOf(i, q); return a ? a.unread || a.mixed ? 0 : a.confidence ?? 0 : 2; }; // Unanswered rows come last.
       rows.sort((a, b) => sure(a) - sure(b) || a - b);
     }
     return rows;
@@ -446,7 +448,7 @@
       body = `<p>${chip(a)} <span class="ask-pct">${percent(a.confidence)}</span></p><ul class="ask-probs">`
         + Object.entries(a.probabilities || {}).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<li><span>${esc(k)}</span><span>${percent(v)}</span></li>`).join('') + '</ul>';
     }
-    return `<div class="ask-detail-q"><h3>${esc(q.instructions)}</h3>${body}</div>`;
+    return `<div class="ask-detail-q"><h3>${esc(q.instructions)}</h3>${body}${a?.unread ? `<p class="ask-warn">${a.cutAt ? esc(t('ask.grid.partly', { n: num(a.cutAt) })) + ' ' : ''}${esc(t('ask.unread'))}</p>` : ''}</div>`;
   }
 
   function renderDetail() {
@@ -485,6 +487,57 @@
     if (rows.indexOf(next) >= S.shown) { S.shown += PAGE; renderGrid(); }
     openRow(next);
     $('askGrid').querySelector(`tr[data-row="${next}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /* ---------- questions whose standard is not written ---------- */
+
+  /** Drawn again only when the questions in it change, so that typing (and Japanese conversion) is never disturbed. */
+  function renderVague() {
+    const host = $('askVague');
+    if (!host) return;
+    const items = S.vague.map(v => ({ ...v, q: questionOf(v.question) })).filter(v => v.q);
+    const mark = JSON.stringify(items.map(v => [v.question, v.q.instructions]));
+    host.classList.toggle('hidden', !items.length);
+    if (host.dataset.mark !== mark) {
+      const typed = new Map([...host.querySelectorAll('textarea')].map(el => [el.dataset.of, el.value]));
+      const focused = host.contains(document.activeElement) ? document.activeElement.dataset.of : null;
+      const open = new Set([...host.querySelectorAll('details[open]')].map(el => el.dataset.of));
+      const isOpen = v => open.has(v.question);
+      const first = items.some(isOpen) ? null : items[0]; // Several open ones would push the table off the screen.
+      const field = (v, name) => {
+        const of = JSON.stringify([v.question, v.q.instructions, name]);
+        return `<label>${esc(t('ask.edit.' + name))}<textarea rows="1" maxlength="500" data-q="${esc(v.question)}" data-field="${name}" data-of="${esc(of)}" placeholder="${esc(t('ask.vague.' + name))}">${esc(typed.get(of) || '')}</textarea></label>`;
+      };
+      host.dataset.mark = mark;
+      host.innerHTML = items.length ? `<p><b>${esc(t('ask.vague.title'))}</b></p><p>${esc(t('ask.vague.lead'))}</p>`
+        + items.map(v => `<details data-of="${esc(v.question)}" ${v === first || isOpen(v) ? 'open' : ''}><summary>${esc(t('ask.vague.word', { q: v.q.instructions, word: v.word }))}</summary>
+            <div class="ask-vague-fields">${field(v, 'whenTrue')}${field(v, 'whenFalse')}</div>
+            <button type="button" class="btn btn-ghost btn-sm" data-act="asIs" data-q="${esc(v.question)}">${esc(t('ask.vague.asIs'))}</button></details>`).join('')
+        + `<button type="submit" class="btn btn-default btn-sm">${esc(t('ask.vague.save'))}</button>` : '';
+      if (focused) [...host.querySelectorAll('textarea')].find(el => el.dataset.of === focused)?.focus();
+    }
+    host.querySelectorAll('button').forEach(b => { b.disabled = !!S.run; });
+  }
+
+  function saveStandards() {
+    if (S.run) return;
+    const filled = {};
+    for (const el of $('askVague').querySelectorAll('textarea')) {
+      if (el.value.trim()) (filled[el.dataset.q] ||= {})[el.dataset.field] = el.value.trim();
+    }
+    if (!Object.keys(filled).length) { $('askVague').querySelector('textarea')?.focus(); return; }
+    queue(work => {
+      S.check = null;
+      return saveQuestions(work, work.questions.map(q => filled[q.name] ? { ...q, ...filled[q.name] } : q));
+    });
+  }
+
+  function askAsIs(name) {
+    if (S.run) return;
+    queue(async work => {
+      const view = await call('/api/ask/' + encodeURIComponent(work.id), { method: 'PUT', body: JSON.stringify({ asIs: [name] }) });
+      if (S.work === work) takeView({ ...view, work: Object.assign(work, view.work), rows: null });
+    });
   }
 
   /* ---------- notes: arithmetic, "other", spot check, saved ---------- */
@@ -917,6 +970,7 @@
       for (const [value, label] of values) choices.push([q.name, value, t('ask.every.whenIs', { q: q.instructions, v: label })]);
     }
     const first = work.questions.find(q => q.kind === 'boolean');
+    const long = work.kind === 'documents' ? allRows().filter(i => contentOf(i).length > S.partLimit).length : 0;
     openConfirmModal(t('ask.every.title'), '', () => queue(async () => {
       const [question, answer] = JSON.parse(picked.value);
       const saved = await post('/api/ask/' + encodeURIComponent(work.id) + '/pipeline', {
@@ -931,6 +985,7 @@
     }), {
       okLabel: t('ask.every.ok'), okVariant: 'primary', wide: true,
       html: `<div class="ask-edit"><p>${esc(t('ask.every.lead'))}</p>
+        ${long ? `<p class="ask-warn">${esc(t('ask.every.long', { n: num(long), limit: num(S.partLimit) }))}</p>` : ''}
         <label>${esc(t('ask.every.name'))}<input type="text" id="askEveryName" value="${esc(work.name.replace(/\.[^.]+$/, ''))}"></label>
         <label>${esc(t('ask.every.folder'))}<input type="text" id="askEveryFolder"></label>
         <label>${esc(t('ask.every.when'))}<select id="askEveryWhen">${choices.map(([q, v, label]) =>
@@ -951,11 +1006,14 @@
   const docName = i => textOf(S.rows[i].fileName) || t('ask.row', { n: i + 1 });
   const contentOf = i => textOf(S.rows[i].content);
   // The judgement reads only the start of a very long text; a note at the end says the reader itself stopped early.
-  const partlyRead = i => contentOf(i).length > S.textLimit || contentOf(i).endsWith('/ the rest was not read)');
-  const partlyText = i => contentOf(i).length > S.textLimit ? t('ask.grid.partly', { n: num(S.textLimit) }) : t('ask.grid.partlyRead');
+  const readUpTo = i => Math.min(S.textLimit, ...Object.values(S.answers[i] || {}).map(a => a.cutAt ?? Infinity));
+  const partlyRead = i => contentOf(i).length > readUpTo(i) || contentOf(i).endsWith('/ the rest was not read)');
+  const partlyText = i => contentOf(i).length > readUpTo(i) ? t('ask.grid.partly', { n: num(readUpTo(i)) }) : t('ask.grid.partlyRead');
 
   function takeExtras(view) {
     if (view.textLimit) S.textLimit = view.textLimit;
+    if (view.partLimit) S.partLimit = view.partLimit;
+    if (view.vague) S.vague = view.vague;
     if (view.finds) S.finds = Object.fromEntries(view.finds.map(f => [f.row + '/' + f.question, f]));
   }
 
@@ -1047,7 +1105,7 @@
       </div></details></div></th>`;
     const row = i => `<tr data-row="${i}" class="${S.open === i ? 'is-open' : ''}">
       <th scope="row" class="ask-doc"><button type="button" class="ask-doc-name" data-act="doc" data-row="${i}" title="${esc(docName(i))}">${esc(docName(i))}</button>
-        <span class="ask-row-counts">${esc(rowCountText(i))}</span>${partlyRead(i) ? `<span class="ask-partly" title="${esc(partlyText(i))}">⚠ ${esc(partlyText(i))}</span>` : ''}</th>
+        <span class="ask-row-counts">${esc(rowCountText(i))}${partCount(i) ? ' · ' + esc(t('ask.parts.row', { n: partCount(i) })) : ''}</span>${partlyRead(i) ? `<span class="ask-partly" title="${esc(partlyText(i))}">⚠ ${esc(partlyText(i))}</span>` : ''}</th>
       ${w.questions.map(q => matrixCell(i, q)).join('')}${S.pending.map(() => '<td class="ask-a"><span class="ask-none">…</span></td>').join('')}</tr>`;
     host.innerHTML = `<table class="ask-matrix"><thead><tr><th scope="col" class="ask-doc">${esc(t('ask.grid.document'))}</th>
         ${w.questions.map(head).join('')}
@@ -1137,14 +1195,44 @@
     await opened;
   }
 
-  function markedText(i, find) {
+  // A long document is judged in parts; each start gets an anchor to jump to.
+  function markedText(i, find, parts) {
     const text = contentOf(i);
+    const starts = (parts || []).map((p, n) => ({ at: p.start, n }));
+    const plain = (from, to) => {
+      let html = '';
+      while (starts.length && starts[0].at < to) {
+        const { at, n } = starts.shift();
+        html += esc(text.slice(from, Math.max(from, at))) + `<span data-part="${n}"></span>`;
+        from = Math.max(from, at);
+      }
+      return html + esc(text.slice(from, to));
+    };
     let html = '', from = 0;
     (find?.passages || []).forEach((p, n) => {
-      html += esc(text.slice(from, p.start)) + `<mark data-passage="${n}">${esc(text.slice(p.start, p.start + p.length))}</mark>`;
+      html += plain(from, p.start) + `<mark data-passage="${n}">${esc(text.slice(p.start, p.start + p.length))}</mark>`;
       from = p.start + p.length;
     });
-    return html + esc(text.slice(from));
+    return html + plain(from, text.length);
+  }
+  const partCount = i => Math.max(0, ...Object.values(S.answers[i] || {}).map(a => a.parts?.length || 0));
+  function partsHtml(i, a) {
+    if (!a?.parts) return '';
+    const text = contentOf(i);
+    // A workbook says which sheet a part starts in.
+    const sheet = start => { const all = [...text.slice(0, start + 200).matchAll(/^=== (.+) ===$/gm)].filter(m => m.index <= start); return all.at(-1)?.[1]; };
+    const item = (p, n) => {
+      const refused = p.kind === 'refused', yes = p.probability >= 0.5;
+      const unsure = !refused && p.confidence < (p.kind === 'boolean' ? 0.8 : 0.7);
+      const cls = refused ? 'failed' : unsure ? 'unsure' : p.kind !== 'boolean' ? 'value' : yes ? 'yes' : 'no';
+      const sign = refused ? '－' : p.kind !== 'boolean' ? '' : unsure ? '？' : yes ? '○' : '×';
+      const said = refused ? t('ask.grid.noAnswer') : t(unsure ? 'ask.grid.leaning' : 'ask.grid.sure', { v: p.kind === 'boolean' ? t(yes ? 'ask.yes' : 'ask.no') : p.value, p: percent(p.confidence) });
+      const name = sheet(p.start);
+      return `<li><button type="button" data-act="part" data-n="${n}"><span>${sign ? `<b class="ask-sign is-${cls}" aria-hidden="true">${sign}</b> ` : ''}${esc(said)}${!a.mixed && n === a.decidedBy ? ` <small>${esc(t('ask.parts.used'))}</small>` : ''}</span>
+        <small>${esc(t('ask.parts.where', { n: n + 1, from: num(p.start + 1), to: num(p.start + p.length) }) + (name ? ' ' + t('ask.parts.sheet', { name }) : ''))}</small></button></li>`;
+    };
+    return `<section class="ask-parts"><h3>${esc(t('ask.parts.title', { n: a.parts.length }))}</h3>
+      <p class="${a.mixed ? 'ask-warn' : 'ask-hint'}">${esc(t(a.mixed ? 'ask.parts.mixed' : a.kind === 'boolean' ? 'ask.parts.any' : 'ask.parts.same'))}</p><ul>${a.parts.map(item).join('')}</ul></section>`;
   }
 
   function findHtml(i, q) {
@@ -1160,7 +1248,7 @@
         ? `<ul class="ask-passages">${find.passages.map((p, n) => `<li><button type="button" data-act="passage" data-n="${n}">${esc(cut(p.text.replace(/\s+/g, ' '), 160))}</button></li>`).join('')}</ul>`
           + (find.note ? `<p>${esc(t('ask.find.note', { note: find.note }))}</p>` : '')
         : `<p>${esc(t('ask.find.none'))}</p>`;
-      html += `<p class="ask-hint">${esc(t('ask.find.reference'))}</p>`;
+      html += `<p class="ask-hint">${find.part ? esc(t('ask.find.part', { n: find.part })) + ' ' : ''}${esc(t('ask.find.reference'))}</p>`;
     }
     const to = S.writer ? t('ask.find.sends', { ai: S.writer.engine === 'claude' ? 'Claude Code' : 'GitHub Copilot' }) : t('ask.find.sendsChosen');
     return html + (S.findError[key] ? `<p class="ask-bad" role="alert">${esc(S.findError[key])}</p>` : '')
@@ -1183,7 +1271,7 @@
     else if (a.kind === 'refused') answer = esc(a.reason || t('ask.refused'));
     else {
       const value = a.kind === 'boolean' ? t(a.probability >= 0.5 ? 'ask.yes' : 'ask.no') : a.value;
-      answer = `<b class="ask-sign is-${s.cls}" aria-hidden="true">${esc(s.sign)}</b> <span class="ask-pct">${esc(t(a.unsure ? 'ask.grid.leaning' : 'ask.grid.sure', { v: value, p: percent(a.confidence) }))}</span>`;
+      answer = `<b class="ask-sign is-${s.cls}" aria-hidden="true">${esc(s.sign)}</b> <span class="ask-pct">${esc(t(a.unread || a.mixed ? 'ask.grid.check' : a.unsure ? 'ask.grid.leaning' : 'ask.grid.sure', { v: value, p: percent(a.confidence) }))}</span>`;
     }
     host.innerHTML = `<header><h2>${esc(headingOf(q))}</h2>
         <button type="button" class="btn btn-default btn-sm" data-act="badPrev" ${neighbour(-1) ? '' : 'disabled'}>${esc(t('ask.grid.prev'))}</button>
@@ -1192,12 +1280,13 @@
       <p class="ask-doc-title">${esc(docName(i))}</p>
       <p class="ask-full">${esc(q.instructions)}</p>
       <p class="ask-answer">${answer}</p>
-      ${partlyRead(i) ? `<p class="ask-warn">${esc(partlyText(i))}</p>` : ''}
+      ${partlyRead(i) || a?.unread ? `<p class="ask-warn">${partlyRead(i) ? esc(partlyText(i)) + ' ' : ''}${a?.unread ? esc(t('ask.unread')) : ''}</p>` : ''}
       ${a && a.kind !== 'refused' ? `<div class="ask-judge"><button type="button" class="btn btn-default btn-sm" data-act="cellRight" aria-pressed="${said?.right === true}">${esc(t('ask.spot.right'))}</button>
         <button type="button" class="btn btn-default btn-sm" data-act="cellWrong" aria-pressed="${said?.right === false}">${esc(t('ask.spot.wrong'))}</button></div>` : ''}
+      ${partsHtml(i, a)}
       <section class="ask-find">${findHtml(i, q)}</section>
       <h3>${esc(t('ask.name.content'))}</h3>
-      <div class="ask-doc-text">${markedText(i, S.finds[key])}</div>`;
+      <div class="ask-doc-text">${markedText(i, S.finds[key], a?.parts)}</div>`;
     S.shownCell = key;
     host.scrollTop = top;
     if (!same && S.finds[key]?.passages.length) scrollToPassage(0);
@@ -1205,8 +1294,9 @@
   }
 
   /** Scrolls the panel only; the page stays where the table is. */
-  function scrollToPassage(n) {
-    const host = $('askDetail'), mark = host.querySelector(`mark[data-passage="${n}"]`);
+  const scrollToPassage = n => scrollToMark(`mark[data-passage="${n}"]`);
+  function scrollToMark(selector) {
+    const host = $('askDetail'), mark = host.querySelector(selector);
     if (!mark) return;
     host.scrollTop += mark.getBoundingClientRect().top - host.getBoundingClientRect().top - host.clientHeight / 3;
   }
@@ -1281,7 +1371,7 @@
         ${look ? tile({ look: true }, t('ask.sum.look', { n: num(look) }), 'is-warn') : done ? `<span>${esc(t('ask.sum.nothing'))}</span>` : ''}
         ${bad ? tile({ bad: true }, t('ask.grid.badDocs', { n: num(bad) })) : ''}
         ${S.filter ? `<span class="ask-hint">${esc(t('ask.sum.showing', { n: num(visible().length) }))}</span><button type="button" class="btn btn-ghost btn-sm" data-act="clear">${esc(t('ask.sum.clear'))}</button>` : ''}
-      </div>${partly ? `<p class="ask-warn">${esc(t('ask.grid.partlyCount', { n: num(partly), limit: num(S.textLimit) }))}</p>` : ''}`;
+      </div>${partly ? `<p class="ask-warn">${esc(t('ask.grid.partlyCount', { n: num(partly) }))}</p>` : ''}`;
     if (focused) [...host.querySelectorAll('[data-filter]')].find(b => b.dataset.filter === focused)?.focus();
     // The counts in the headings follow the answers without the table being drawn again.
     for (const button of $('askGrid')?.querySelectorAll('[data-column]') || []) {
@@ -1365,6 +1455,7 @@
     find: findPassage,
     cancelFind: () => S.finding?.controller.abort(),
     passage: el => scrollToPassage(+el.dataset.n),
+    part: el => scrollToMark(`[data-part="${el.dataset.n}"]`),
     badPrev: () => stepBad(-1),
     badNext: () => stepBad(1),
     pick: () => handOver.pickFiles(startFiles),
@@ -1404,6 +1495,7 @@
     },
     suggest: el => suggestOptions(el.dataset.q),
     addOptions,
+    asIs: el => askAsIs(el.dataset.q),
     spot: startSpot,
     spotClose: () => { S.check = null; renderNotes(); },
     right: el => judge(el.dataset.q, true),
@@ -1458,6 +1550,7 @@
         if ($('askKind')) $('askKind').value = 'auto';
         addQuestion(val, true, forcedKind);
       }
+      if (form === 'vague') saveStandards();
       if (form === 'paste') {
         const text = $('askPaste').value;
         if (text.trim()) startFrom({ text }); else $('askPaste').focus();
@@ -1487,6 +1580,7 @@
       `questions=${JSON.stringify(w.questions)}`,
       `answered rows=${allRows().filter(answeredAll).length} worth a look=${allRows().filter(worthALook).length}`
     ];
+    if (S.vague.length) lines.push(`questions without a standard (the screen asks the user what counts as yes)=${JSON.stringify(S.vague)}`);
     for (const q of w.questions) {
       const counts = {};
       for (const i of allRows()) {
@@ -1498,6 +1592,10 @@
       }
       lines.push(`counts ${q.name}=${JSON.stringify(counts)}`);
     }
+    const cut = documents ? allRows().filter(partlyRead) : [];
+    if (cut.length) lines.push(`only the start was judged of ${cut.length} documents: ${JSON.stringify(cut.slice(0, 10).map(docName))}; an answer that says "not there" about them is shown as ？`);
+    const split = documents ? allRows().filter(partCount) : [];
+    if (split.length) lines.push(`judged in parts because they are long: ${JSON.stringify(split.slice(0, 10).map(i => ({ document: docName(i), parts: partCount(i) })))}; decidedBy is the part (from 0) the answer comes from, mixed means the parts disagree and is shown as ？`);
     if (S.filter) lines.push(`filter=${JSON.stringify(S.filter)}`);
     if (documents && w.questions.length) {
       const totals = tableCounts();
