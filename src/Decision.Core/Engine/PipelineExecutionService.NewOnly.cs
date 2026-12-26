@@ -248,6 +248,7 @@ public sealed partial class PipelineExecutionService
             pre?.ContextTemplate,
             branches = (pipeline.Branches ?? []).Where(b => b.Enabled).Select(b => new { b.Id, b.Condition, b.ProfileKey, b.ContextKind, b.ContextTemplate })
         }, HashJson);
+        if (pipeline.Input?.SplitLong == true) json += "splitLong"; // Off adds nothing, so what is remembered already stays valid.
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant()[..16];
     }
 

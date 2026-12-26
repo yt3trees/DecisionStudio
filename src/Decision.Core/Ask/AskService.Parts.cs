@@ -44,11 +44,26 @@ public sealed partial class AskService
         return parts;
     }
 
+    /// <summary>How far the text is judged, or null when to its end.</summary>
+    internal static int? ReadUpTo(string text) =>
+        text.Length > MaxTextPerDocument ? MaxTextPerDocument : DocumentText.StoppedEarly(text) ? text.Length : null;
+
+    /// <summary>The text of each part. One that starts inside a sheet would not say which: its name is put in front.</summary>
+    internal static IEnumerable<string> PartTexts(string text, IEnumerable<(int Start, int Length)> parts)
+    {
+        foreach (var (start, length) in parts)
+        {
+            var part = text.Substring(start, length);
+            var sheet = part.StartsWith("=== ", StringComparison.Ordinal) ? null : SheetHeading().Matches(text[..start]).LastOrDefault()?.Value;
+            yield return sheet is null ? part : $"{sheet}\n{part}";
+        }
+    }
+
     private async Task<Dictionary<string, AskAnswer>> AskDocumentAsync(
         AskWork work, Dictionary<string, object?> row, List<DecisionQuestionDef> questions, string sent, int limit, string mode, CancellationToken cancellationToken)
     {
         var text = RecordTemplateRenderer.FormatValue(row.GetValueOrDefault(TableReader.ContentColumn));
-        int? cutAt = text.Length > MaxTextPerDocument ? MaxTextPerDocument : DocumentText.StoppedEarly(text) ? text.Length : null;
+        var cutAt = ReadUpTo(text);
         var parts = Split(text, limit);
         if (parts.Count == 1)
         {
@@ -58,12 +73,9 @@ public sealed partial class AskService
         }
 
         var judged = new List<IReadOnlyList<DecisionAnswerDto>>();
-        foreach (var (start, length) in parts)
+        foreach (var part in PartTexts(text, parts))
         {
-            // A part that starts inside a sheet would not say which one.
-            var part = text.Substring(start, length);
-            var sheet = part.StartsWith("=== ", StringComparison.Ordinal) ? null : SheetHeading().Matches(text[..start]).LastOrDefault()?.Value;
-            var given = new Dictionary<string, object?>(row, row.Comparer) { [TableReader.ContentColumn] = sheet is null ? part : $"{sheet}\n{part}" };
+            var given = new Dictionary<string, object?>(row, row.Comparer) { [TableReader.ContentColumn] = part };
             var (kind, context) = ContextOf(work, given, int.MaxValue);
             judged.Add(await JudgeAsync(kind, context, questions, mode, cancellationToken));
         }

@@ -9,7 +9,7 @@
     errors: {}, filter: null, sort: '', open: null, shown: PAGE, pending: [], math: [], note: '', sent: null,
     other: null, check: null, saved: null, mock: false, progress: null, queue: Promise.resolve(),
     // Documents against items: the open cell, the cell the keyboard is on, and passages found by the writing AI.
-    vague: [], openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 640000, partLimit: 64000, shownCell: ''
+    vague: [], openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 640000, shownCell: ''
   });
   Object.assign(S, fresh());
 
@@ -448,7 +448,7 @@
       body = `<p>${chip(a)} <span class="ask-pct">${percent(a.confidence)}</span></p><ul class="ask-probs">`
         + Object.entries(a.probabilities || {}).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<li><span>${esc(k)}</span><span>${percent(v)}</span></li>`).join('') + '</ul>';
     }
-    return `<div class="ask-detail-q"><h3>${esc(q.instructions)}</h3>${body}${a?.unread ? `<p class="ask-warn">${a.cutAt ? esc(t('ask.grid.partly', { n: num(a.cutAt) })) + ' ' : ''}${esc(t('ask.unread'))}</p>` : ''}</div>`;
+    return `<div class="ask-detail-q"><h3>${esc(q.instructions)}</h3>${body}${a?.unread ? `<p class="ask-warn">${a.cutAt ? esc(t('ask.grid.partly', { n: num(a.cutAt) })) + ' ' : ''}${esc(unreadText(a))}</p>` : ''}</div>`;
   }
 
   function renderDetail() {
@@ -970,7 +970,6 @@
       for (const [value, label] of values) choices.push([q.name, value, t('ask.every.whenIs', { q: q.instructions, v: label })]);
     }
     const first = work.questions.find(q => q.kind === 'boolean');
-    const long = work.kind === 'documents' ? allRows().filter(i => contentOf(i).length > S.partLimit).length : 0;
     openConfirmModal(t('ask.every.title'), '', () => queue(async () => {
       const [question, answer] = JSON.parse(picked.value);
       const saved = await post('/api/ask/' + encodeURIComponent(work.id) + '/pipeline', {
@@ -985,7 +984,6 @@
     }), {
       okLabel: t('ask.every.ok'), okVariant: 'primary', wide: true,
       html: `<div class="ask-edit"><p>${esc(t('ask.every.lead'))}</p>
-        ${long ? `<p class="ask-warn">${esc(t('ask.every.long', { n: num(long), limit: num(S.partLimit) }))}</p>` : ''}
         <label>${esc(t('ask.every.name'))}<input type="text" id="askEveryName" value="${esc(work.name.replace(/\.[^.]+$/, ''))}"></label>
         <label>${esc(t('ask.every.folder'))}<input type="text" id="askEveryFolder"></label>
         <label>${esc(t('ask.every.when'))}<select id="askEveryWhen">${choices.map(([q, v, label]) =>
@@ -1012,7 +1010,6 @@
 
   function takeExtras(view) {
     if (view.textLimit) S.textLimit = view.textLimit;
-    if (view.partLimit) S.partLimit = view.partLimit;
     if (view.vague) S.vague = view.vague;
     if (view.finds) S.finds = Object.fromEntries(view.finds.map(f => [f.row + '/' + f.question, f]));
   }
@@ -1215,6 +1212,7 @@
     });
     return html + plain(from, text.length);
   }
+  const unreadText = a => a.cutAt ? t('ask.unread') : t('ask.unread.part', { n: (a.parts || []).flatMap((p, n) => p.kind === 'refused' ? [n + 1] : []).join(t('ask.unread.and')) });
   const partCount = i => Math.max(0, ...Object.values(S.answers[i] || {}).map(a => a.parts?.length || 0));
   function partsHtml(i, a) {
     if (!a?.parts) return '';
@@ -1280,7 +1278,7 @@
       <p class="ask-doc-title">${esc(docName(i))}</p>
       <p class="ask-full">${esc(q.instructions)}</p>
       <p class="ask-answer">${answer}</p>
-      ${partlyRead(i) || a?.unread ? `<p class="ask-warn">${partlyRead(i) ? esc(partlyText(i)) + ' ' : ''}${a?.unread ? esc(t('ask.unread')) : ''}</p>` : ''}
+      ${partlyRead(i) || a?.unread ? `<p class="ask-warn">${partlyRead(i) ? esc(partlyText(i)) + ' ' : ''}${a?.unread ? esc(unreadText(a)) : ''}</p>` : ''}
       ${a && a.kind !== 'refused' ? `<div class="ask-judge"><button type="button" class="btn btn-default btn-sm" data-act="cellRight" aria-pressed="${said?.right === true}">${esc(t('ask.spot.right'))}</button>
         <button type="button" class="btn btn-default btn-sm" data-act="cellWrong" aria-pressed="${said?.right === false}">${esc(t('ask.spot.wrong'))}</button></div>` : ''}
       ${partsHtml(i, a)}

@@ -62,6 +62,27 @@ public sealed class DecisionExecutionService
         IReadOnlyList<DecisionAnswerDto> answers;
         long latencyMs;
         string? resolvedModel;
+        int? partCount = null;
+
+        async Task<DecisionBackendAskResult> AskAsync(string? askedModel)
+        {
+            var backend = mode == "mock" ? _mockBackend : _liveBackend;
+            if (request.SplitAt is { } size && request.ContextText.Length > size)
+            {
+                var (result, parts) = await LongInput.AskAsync(backend, profile, contextKind, request.ContextText, mode != "mock", size, askedModel, cancellationToken);
+                partCount = parts;
+                return result;
+            }
+
+            return await backend.AskAsync(
+                contextKind: contextKind,
+                contextText: sentText,
+                questions: profile.Questions,
+                model: askedModel,
+                timeoutMs: timeoutMs,
+                purpose: profile.Purpose,
+                cancellationToken: cancellationToken);
+        }
 
         if (mode == "mock" && request.MockAnswers is { Count: > 0 })
         {
@@ -73,17 +94,9 @@ public sealed class DecisionExecutionService
         }
         else
         {
-            var backend = mode == "mock" ? _mockBackend : _liveBackend;
             try
             {
-                var askResult = await backend.AskAsync(
-                    contextKind: contextKind,
-                    contextText: sentText,
-                    questions: profile.Questions,
-                    model: model,
-                    timeoutMs: timeoutMs,
-                    purpose: profile.Purpose,
-                    cancellationToken: cancellationToken);
+                var askResult = await AskAsync(model);
 
                 answers = askResult.Answers;
                 latencyMs = askResult.LatencyMs;
@@ -153,15 +166,7 @@ public sealed class DecisionExecutionService
                 }
                 else
                 {
-                    var backend = mode == "mock" ? _mockBackend : _liveBackend;
-                    var second = await backend.AskAsync(
-                        contextKind: contextKind,
-                        contextText: sentText,
-                        questions: profile.Questions,
-                        model: escalationModel,
-                        timeoutMs: timeoutMs,
-                        purpose: profile.Purpose,
-                        cancellationToken: cancellationToken);
+                    var second = await AskAsync(escalationModel);
                     secondAnswers = second.Answers;
                     secondLatency = second.LatencyMs;
                     secondModel = second.Model;
@@ -201,6 +206,7 @@ public sealed class DecisionExecutionService
             DecisionConfidence = outcome.DecisionConfidence,
             InputValues = inputValues,
             Escalation = escalation,
+            PartCount = partCount > 1 ? partCount : null,
             ContextKind = contextKind,
             InputWarnings = inputWarnings,
             InputProblems = inputProblems

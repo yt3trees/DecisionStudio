@@ -283,7 +283,7 @@
     return `<section class="home-card use-spot use-detail"><div class="use-head"><h2>${esc(t('use.spotTitle', { i: use.spotAt + 1, k: s.ids.length }))}</h2>
       <span class="use-out">${btn('spot-close', t('use.spotClose'), 'home-link')}</span></div>
       <p>${tag(g.label, g.color)} <b>${esc(title)}</b> ${rest.map(x => `<span class="muted">${esc(x)}</span>`).join(' ')}</p>
-      <ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${reasonText(x)}</span></li>`).join('')}</ul>
+      <ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${reasonText(x)}</span></li>`).join('')}</ul>${longHtml(r)}
       ${inputHtml(r, profile)}
       ${verdictHtml(r, g, groups)}
       ${s.marks[r.recordId] && !v ? `<p class="use-hint">${esc(t(s.marks[r.recordId] === 'ok' ? 'use.spotWasRight' : 'use.spotWasWrong'))}</p>` : ''}
@@ -824,6 +824,7 @@
       ? folder.replace(/[\\/]+$/, '') + '\\' + r.source.replace(/\//g, '\\') : '';
   }
 
+  const longHtml = r => { const note = window.plainWords.longNote(r); return note ? `<p class="use-hint">${esc(note)}</p>` : ''; };
   function detailHtml(r, g, groups, at, total) {
     const ex = verdictOf(r);
     const profile = ex ? judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey) : null;
@@ -831,7 +832,7 @@
     const path = filePath(r), wrote = written(r);
     return `<div class="use-detail">
       ${total > 1 ? `<div class="use-walk">${btn('prev', t('use.prev'), 'home-link', at ? '' : 'disabled')}<span>${at + 1} / ${total}</span>${btn('next', t('use.next1'), 'home-link', at < total - 1 ? '' : 'disabled')}</div>` : ''}
-      <h3>${esc(t('use.why'))}</h3><ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${reasonText(x)}${x.sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(x.sure * 100) + '%' }))}</small>`}</span></li>`).join('')}</ul>
+      <h3>${esc(t('use.why'))}</h3><ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${reasonText(x)}${x.sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(x.sure * 100) + '%' }))}</small>`}</span></li>`).join('')}</ul>${longHtml(r)}
       ${window.inputMatch.recordHtml(ex, profile?.inputSchema)}
       ${verdictHtml(r, g, groups)}
       ${wrote.length ? `<div class="use-wrote"><h3>${esc(t('use.wrote'))}</h3>${valuesHtml(wrote)}</div>` : ''}
@@ -917,6 +918,7 @@
     const list = records(run, groups);
     // Kinds nothing fell into are left out: how it sorts is told beside the results.
     const tile = (id, label, n, color) => `<button type="button" class="use-tile${color ? ` is-${COLORS.includes(color) ? color : 'info'}` : ''}" data-use="filter" data-id="${esc(id)}" aria-pressed="${use.filter === id}"><b>${n}</b><span>${esc(label)}</span></button>`;
+    const cut = run.records.filter(r => r.truncated && window.plainWords.longNote(r)); // Looks as sure as the others otherwise.
     const at = run.timestamp || run.startedAt || ps().ownRuns.find(r => r.runId === run.runId)?.timestamp;
     const fresh = run.newOnly && !run.newOnly.recheckAll ? run.newOnly : null;
     const heading = fresh
@@ -926,6 +928,7 @@
       <span class="muted">${esc(at ? t('use.resultsLead', { n: run.records.length, at: shortTime(at) }) : '')}</span>
       <span class="use-out">${btn('table', t('use.table'), 'home-link', `title="${esc(t('use.inEditHint'))}"`)}${btn('excel', list.length < run.records.length ? t('use.excelSome', { n: list.length }) : t('use.excel'), 'btn btn-default', list.length ? '' : 'disabled')}</span></div>
       <div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.filter(g => g.n).map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>
+      ${cut.length ? `<p class="use-long">⚠ ${esc(t('use.long.count', { n: num(cut.length) }))} ${esc(window.plainWords.longNote(cut[0]))}</p>` : ''}
       ${toolsHtml(run, list)}
       <ul class="use-list">${list.slice(0, use.limit).map((x, i) => rowHtml(x, groups, i, list.length)).join('') || `<li class="muted">${esc(t('use.none'))}</li>`}</ul>
       ${list.length > use.limit ? btn('more', t('use.more', { n: list.length - use.limit })) : ''}</section>`;

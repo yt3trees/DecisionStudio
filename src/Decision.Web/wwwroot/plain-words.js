@@ -102,8 +102,15 @@ window.plainWords = (() => {
       const level = q?.levels?.find(l => l.label === a.level);
       return level?.description ? `${a.level}: ${lead(level.description)}` : a.level || '-';
     }
-    return a.reason || a.kind;
+    return refusedText(a) || a.reason || a.kind;
   }
+
+  /** Why a long record has no answer to a question, or empty for any other reason. */
+  const refusedText = a => ['partsDisagree', 'partNotAnswered', 'notReadToTheEnd'].includes(a.reason) ? t('use.long.' + a.reason) : '';
+
+  /** That a record was judged in parts, or that its end was not judged at all. */
+  const longNote = r => !r.execution || r.execution.errorKind ? '' : r.truncated ? t(r.splitAt ? 'use.long.cut' : 'use.long.cutOff')
+    : r.execution.partCount ? t('use.long.parts', { n: r.execution.partCount }) : '';
 
   /** What made the route of a judgement match: [{ by: 'calc' | 'ai', text, input | question, sure }], the most telling one first. Empty for a default route. */
   function routeReasons(ex, profile) {
@@ -124,6 +131,12 @@ window.plainWords = (() => {
       const text = told ? answerText(told.q, told.a) : q?.whenTrue || answerText(q, a);
       return { ...why, rank: 2, text: a.probability < (ex.threshold ?? 0.5) ? t('use.maybe', { text }) : text };
     }).sort((a, b) => a.rank - b.rank);
+    // No condition matched because the parts of a long record left a question open: say which one.
+    if (!out.length) {
+      for (const a of ex.answers || []) {
+        if (refusedText(a)) out.push({ by: 'ai', question: a.name, text: `${lead(profile?.questions?.find(x => same(x.name, a.name))?.instructions) || a.name}: ${refusedText(a)}` });
+      }
+    }
     return out.filter((x, i) => out.findIndex(y => y.text === x.text) === i);
   }
 
@@ -154,5 +167,5 @@ window.plainWords = (() => {
     return branch.description ? [{ by: 'calc', text: branch.description }] : [];
   }
 
-  return { same, matched, schemaAt, plainValue, answerText, certainty, fact, resultTag, yesNoTag, reasonText, routeParts, routeReasons, branchReasons, told, lead, shortTold };
+  return { same, matched, schemaAt, plainValue, answerText, certainty, fact, resultTag, yesNoTag, reasonText, refusedText, longNote, routeParts, routeReasons, branchReasons, told, lead, shortTold };
 })();

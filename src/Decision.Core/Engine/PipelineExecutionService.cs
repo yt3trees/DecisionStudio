@@ -518,16 +518,12 @@ public sealed partial class PipelineExecutionService
                     Index = i + 1,
                     Source = source,
                     Fields = fields,
-                    ContextKind = contextKind
+                    ContextKind = contextKind,
+                    SplitAt = input.SplitLong ? maxChars : null
                 };
 
                 var rendered = RecordTemplateRenderer.Render(template, pRecord, contextKind);
-                if (rendered.Length > maxChars)
-                {
-                    rendered = rendered[..maxChars];
-                    pRecord.Truncated = true;
-                }
-
+                (rendered, pRecord.Truncated) = CutLong(rendered, maxChars, input.SplitLong);
                 pRecord.ContextText = rendered;
                 pRecord.ContextPreview = rendered.Length > 400 ? rendered[..400] : rendered;
                 if (pipeline.HasBranches)
@@ -551,11 +547,7 @@ public sealed partial class PipelineExecutionService
                             var bRendered = !string.IsNullOrWhiteSpace(matchedBranch.ContextTemplate)
                                 ? RecordTemplateRenderer.Render(matchedBranch.ContextTemplate, pRecord, bKind)
                                 : RecordTemplateRenderer.Render(template, pRecord, bKind);
-                            if (bRendered.Length > maxChars)
-                            {
-                                bRendered = bRendered[..maxChars];
-                                pRecord.Truncated = true;
-                            }
+                            (bRendered, pRecord.Truncated) = CutLong(bRendered, maxChars, input.SplitLong);
                             pRecord.ContextKind = bKind;
                             pRecord.ContextText = bRendered;
                             pRecord.ContextPreview = bRendered.Length > 400 ? bRendered[..400] : bRendered;
@@ -860,6 +852,7 @@ public sealed partial class PipelineExecutionService
                     ContextText = rec.ContextText,
                     ContextPreview = rec.ContextPreview,
                     Truncated = rec.Truncated,
+                    SplitAt = rec.SplitAt,
                     InputProblems = rec.InputProblems,
                     Status = "ready"
                 });
@@ -927,6 +920,7 @@ public sealed partial class PipelineExecutionService
                         ContextKind = rec.ContextKind,
                         ContextText = rec.ContextText,
                         Mode = mode,
+                        SplitAt = rec.SplitAt,
                         ThresholdOverride = request.ThresholdOverride
                     },
                     token);
@@ -944,6 +938,7 @@ public sealed partial class PipelineExecutionService
                     ContextText = rec.ContextText,
                     ContextPreview = rec.ContextPreview,
                     Truncated = rec.Truncated,
+                    SplitAt = rec.SplitAt,
                     Status = failed ? "error" : "ok",
                     Note = failed ? $"{exec.ErrorKind}: {exec.ErrorMessage}" : null,
                     Execution = exec
@@ -974,6 +969,7 @@ public sealed partial class PipelineExecutionService
                     ContextText = rec.ContextText,
                     ContextPreview = rec.ContextPreview,
                     Truncated = rec.Truncated,
+                    SplitAt = rec.SplitAt,
                     Status = "error",
                     Note = ex.Message
                 };
@@ -1219,13 +1215,7 @@ public sealed partial class PipelineExecutionService
             var rendered = !string.IsNullOrWhiteSpace(branch.ContextTemplate)
                 ? RecordTemplateRenderer.Render(branch.ContextTemplate, rec, kind)
                 : RecordTemplateRenderer.Render(pipeline.Preprocess?.ContextTemplate, rec, kind);
-            var truncated = false;
-            if (rendered.Length > maxChars)
-            {
-                rendered = rendered[..maxChars];
-                truncated = true;
-            }
-
+            (rendered, var truncated) = CutLong(rendered, maxChars, pipeline.Input?.SplitLong == true);
             var preview = rendered.Length > 400 ? rendered[..400] : rendered;
             return (kind, rendered, preview, truncated);
         }
@@ -1252,6 +1242,7 @@ public sealed partial class PipelineExecutionService
                         ContextText = ctx.ContextText,
                         ContextPreview = ctx.ContextPreview,
                         Truncated = ctx.Truncated,
+                        SplitAt = rec.SplitAt,
                         Status = "unmatched",
                         Note = "No branch condition matched."
                     });
@@ -1277,6 +1268,7 @@ public sealed partial class PipelineExecutionService
                         ContextText = ctx.ContextText,
                         ContextPreview = ctx.ContextPreview,
                         Truncated = ctx.Truncated,
+                        SplitAt = rec.SplitAt,
                         Status = "ready",
                         BranchId = effId,
                         BranchLabel = label,
@@ -1361,6 +1353,7 @@ public sealed partial class PipelineExecutionService
                     ContextText = rec.ContextText,
                     ContextPreview = rec.ContextPreview,
                     Truncated = rec.Truncated,
+                    SplitAt = rec.SplitAt,
                     Status = "unmatched",
                     Note = "No branch condition matched."
                 };
@@ -1388,6 +1381,7 @@ public sealed partial class PipelineExecutionService
                     ContextText = ctx.ContextText,
                     ContextPreview = ctx.ContextPreview,
                     Truncated = ctx.Truncated,
+                    SplitAt = rec.SplitAt,
                     Status = "ok",
                     BranchId = effId,
                     BranchLabel = label,
@@ -1423,6 +1417,7 @@ public sealed partial class PipelineExecutionService
                             ContextKind = ctx.ContextKind,
                             ContextText = ctx.ContextText,
                             Mode = mode,
+                            SplitAt = rec.SplitAt,
                             ThresholdOverride = request.ThresholdOverride
                         },
                         token);
@@ -1440,6 +1435,7 @@ public sealed partial class PipelineExecutionService
                         ContextText = ctx.ContextText,
                         ContextPreview = ctx.ContextPreview,
                         Truncated = ctx.Truncated,
+                        SplitAt = rec.SplitAt,
                         Status = failed ? "error" : "ok",
                         Note = failed ? $"{exec.ErrorKind}: {exec.ErrorMessage}" : null,
                         BranchId = effId,
@@ -1488,6 +1484,7 @@ public sealed partial class PipelineExecutionService
                         ContextText = ctx.ContextText,
                         ContextPreview = ctx.ContextPreview,
                         Truncated = ctx.Truncated,
+                        SplitAt = rec.SplitAt,
                         Status = "error",
                         Note = ex.Message,
                         BranchId = effId,
@@ -1799,6 +1796,7 @@ public sealed partial class PipelineExecutionService
                     ContextKind = contextKind,
                     ContextText = contextText,
                     Mode = mode,
+                    SplitAt = rec.SplitAt,
                     ThresholdOverride = request.ThresholdOverride
                 },
                 token);
@@ -1815,6 +1813,7 @@ public sealed partial class PipelineExecutionService
                 ContextText = contextText,
                 ContextPreview = contextText.Length > 400 ? contextText[..400] : contextText,
                 Truncated = rec.Truncated,
+                SplitAt = rec.SplitAt,
                 Status = string.IsNullOrEmpty(exec.ErrorKind) ? "ok" : "error",
                 Note = string.IsNullOrEmpty(exec.ErrorKind) ? null : $"{exec.ErrorKind}: {exec.ErrorMessage}",
                 BranchId = rec.BranchId,
@@ -1828,6 +1827,10 @@ public sealed partial class PipelineExecutionService
         var results = slots.ToList();
         return results;
     }
+
+    /// <summary>Split later, a long text stays whole here. Only what is longer than all parts together is not judged.</summary>
+    private static (string Text, bool Truncated) CutLong(string text, int maxChars, bool split) =>
+        split ? (text, text.Length > Ask.AskService.MaxTextPerDocument) : text.Length > maxChars ? (text[..maxChars], true) : (text, false);
 
     public List<string> ValidatePipeline(PipelineDefinition pipeline)
     {
@@ -1858,6 +1861,18 @@ public sealed partial class PipelineExecutionService
 
         ValidatePreprocessLlm(pipeline.Preprocess?.Llm, warnings);
         ValidateConnectors(pipeline, warnings);
+
+        if (pipeline.Input?.SplitLong == true)
+        {
+            var keys = (pipeline.HasBranches ? pipeline.Branches!.Where(b => b.Enabled).Select(b => b.ProfileKey) : [pipeline.ProfileKey]);
+            foreach (var key in keys.Where(k => !string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (_profileStore.GetProfile(key!)?.Profile is { } judge && judge.Routes.FirstOrDefault(r => r.Condition?.IsDefault == true) is { } rest && !AsksPerson(judge, rest))
+                {
+                    warnings.Add($"input.splitLong: when the parts of a long record disagree, the question has no answer and the record can end in the default route '{rest.Id}' of '{key}', which asks no person. Put a route before it that needs an answer to every question, and give the default route agentAction ask_human.");
+                }
+            }
+        }
 
         if (sourceType == "folder" && string.IsNullOrWhiteSpace(pipeline.Input?.FolderPath))
         {
@@ -2350,6 +2365,7 @@ public sealed partial class PipelineExecutionService
                         ContextKind = targetDoc.Profile.ContextKind,
                         ContextText = contextText,
                         Mode = mode,
+                        SplitAt = rec.SplitAt,
                         ThresholdOverride = thresholdOverride
                     },
                     token);

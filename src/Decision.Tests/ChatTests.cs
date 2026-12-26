@@ -620,6 +620,8 @@ public sealed class ChatTests : IDisposable
         Assert.Contains("input.newOnly", text);
         Assert.Contains("keyField", text);
         Assert.Contains("input.newOnly", system);
+        Assert.Contains("input.splitLong", text);
+        Assert.Contains("input.splitLong", system);
     }
 
     [Fact]

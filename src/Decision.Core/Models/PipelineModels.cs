@@ -255,6 +255,11 @@ public sealed class PipelineInputConfig
     [JsonPropertyName("maxCharsPerRecord")]
     public int MaxCharsPerRecord { get; set; } = 32000;
 
+    /// <summary>Judge a record longer than maxCharsPerRecord in parts instead of cutting it off.</summary>
+    [JsonPropertyName("splitLong")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SplitLong { get; set; }
+
     /// <summary>Judge only what is new or changed since the last Live run.</summary>
     [JsonPropertyName("newOnly")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -735,6 +740,11 @@ public sealed class PipelineRecord
     [JsonPropertyName("truncated")]
     public bool Truncated { get; set; }
 
+    /// <summary>Judged in parts of this many characters when it is longer (input.splitLong).</summary>
+    [JsonPropertyName("splitAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SplitAt { get; set; }
+
     [JsonPropertyName("branchId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BranchId { get; set; }
@@ -859,6 +869,11 @@ public sealed class PipelineRecordResult
 
     [JsonPropertyName("truncated")]
     public bool Truncated { get; set; }
+
+    /// <summary>Judged in parts of this many characters when it is longer (input.splitLong).</summary>
+    [JsonPropertyName("splitAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SplitAt { get; set; }
 
     [JsonPropertyName("status")]
     public string Status { get; set; } = "ok";

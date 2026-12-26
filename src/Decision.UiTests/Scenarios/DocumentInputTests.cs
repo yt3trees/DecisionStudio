@@ -54,6 +54,39 @@ public sealed class DocumentInputTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task ALongFileSaysThatOnlyItsStartWasJudged_UntilItIsJudgedInParts()
+    {
+        await using var s = await StartAsync(fixture, openOnUseSide: false);
+        var inbox = Path.Combine(s.Root, "long");
+        Directory.CreateDirectory(inbox);
+        await File.WriteAllTextAsync(Path.Combine(inbox, "spec.txt"), string.Concat(Enumerable.Repeat(new string('あ', 99) + "\n", 200)));
+        await File.WriteAllTextAsync(Path.Combine(s.PipelinesDir, "long.pipeline.json"),
+            """
+            { "id": "long", "name": "長い設計書", "profileKey": "Sample/customer-ops/inquiry-routing-ja",
+              "input": { "sourceType": "folder", "folderPath": "INBOX", "searchPattern": "*.txt", "maxCharsPerRecord": 9000 } }
+            """.Replace("INBOX", inbox.Replace('\\', '/')));
+        await UseTests.MockBehindLiveAsync(s);
+
+        await s.OpenAsync("#/use/long");
+        await s.Page.Locator("[data-use=run]").ClickAsync();
+        await Expect(s.Page.Locator(".use-long")).ToContainTextAsync("長いため先頭だけを判定しています", new() { Timeout = 30_000 });
+
+        await s.Page.Locator("[data-pipe-side=edit]").ClickAsync();
+        await s.EvalAsync<bool>("(() => { const box = document.getElementById('pipeSplitLong'); box.checked = true; box.dispatchEvent(new Event('change')); return true; })()");
+        Assert.True(await s.EvalAsync<bool>("kitPipeline.state.pipeline.input.splitLong"));
+        await s.EvalAsync<bool>("(() => { const box = document.getElementById('pipeSplitLong'); box.checked = false; box.dispatchEvent(new Event('change')); return true; })()");
+        Assert.False(await s.EvalAsync<bool>("'splitLong' in JSON.parse(JSON.stringify(kitPipeline.state.pipeline.input))"));
+        await s.EvalAsync<bool>("(() => { const box = document.getElementById('pipeSplitLong'); box.checked = true; box.dispatchEvent(new Event('change')); return true; })()");
+
+        await s.Page.Locator("[data-pipe-side=use]").ClickAsync();
+        await s.Page.Locator("[data-use=run]").ClickAsync();
+        await Expect(s.Page.Locator(".use-long")).ToHaveCountAsync(0, new() { Timeout = 30_000 });
+        await s.Page.Locator(".use-line").ClickAsync();
+        await Expect(s.Page.Locator("#pipeUse")).ToContainTextAsync("3 つに分けて判定しました", new() { Timeout = 30_000 });
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task ADroppedPdfIsCheckedOnce()
     {
         await using var s = await StartAsync(fixture);

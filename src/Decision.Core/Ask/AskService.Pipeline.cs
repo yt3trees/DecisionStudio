@@ -118,7 +118,8 @@ public sealed partial class AskService
                 ExpandStructuredFiles = !documents, // Off, a workbook is one document.
                 MaxRecords = MaxRows,
                 MaxSizeBytes = 50L * 1024 * 1024,
-                MaxCharsPerRecord = MaxTextPerValue
+                MaxCharsPerRecord = MaxTextPerValue,
+                SplitLong = true
             },
             // Only the chosen columns go into the template, so the others never reach the model.
             Preprocess = new PipelinePreprocessConfig
@@ -214,10 +215,10 @@ public sealed partial class AskService
         routes.Add(new DecisionRouteDef
         {
             Id = "unanswered",
-            Label = ja ? "AI が答えられなかったので確認" : "Not answered, please check",
+            Label = ja ? "答えが決まらなかったので確認" : "No clear answer, please check",
             Color = "warn",
             AgentAction = AgentActions.AskHuman,
-            Description = ja ? "AI が答えなかった質問がある場合: 内容を見て答えを決めてください" : "When the AI did not answer a question: read it and decide",
+            Description = ja ? "AI が答えなかった質問や、長い書類で部分の答えが食い違った質問がある場合: 内容を見て答えを決めてください" : "When the AI did not answer a question, or the parts of a long document disagree: read it and decide",
             Condition = new DecisionRouteCondition { IsDefault = true }
         });
 
@@ -254,7 +255,7 @@ public sealed partial class AskService
         var current = work.Marks.Where(m => work.Questions.Any(q => q.Name == m.Question && Fingerprint(q) == m.Fingerprint));
         foreach (var marks in current.GroupBy(m => m.Row).OrderBy(g => g.Key))
         {
-            // The pipeline judges at once: what was answered part by part is no test for it.
+            // A test judges its text at once: what was answered part by part is no test.
             if (marks.Any(m => !m.Right) || view.Answers.GetValueOrDefault(marks.Key) is not { } answers
                 || !work.Questions.All(q => answers.TryGetValue(q.Name, out var a) && a.Kind != "refused" && a.Parts is null))
             {

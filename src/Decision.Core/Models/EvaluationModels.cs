@@ -57,6 +57,10 @@ public sealed class DecisionExecutionRequest
 
     [JsonPropertyName("mockEscalationAnswers")]
     public List<DecisionAnswerDto>? MockEscalationAnswers { get; set; }
+
+    /// <summary>An input longer than this many characters is judged in parts (input.splitLong of a pipeline).</summary>
+    [JsonIgnore]
+    public int? SplitAt { get; set; }
 }
 
 public sealed class DecisionEscalationInfo
@@ -162,6 +166,11 @@ public sealed class DecisionExecutionResult
     [JsonPropertyName("escalation")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DecisionEscalationInfo? Escalation { get; set; }
+
+    /// <summary>In how many parts a long input was judged. Null when it was judged at once.</summary>
+    [JsonPropertyName("partCount")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PartCount { get; set; }
 
     /// <summary>How the input was read (text or json) after applying the profile's contextKind.</summary>
     [JsonPropertyName("contextKind")]

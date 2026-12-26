@@ -498,6 +498,56 @@ public sealed class AskTests : IDisposable
     }
 
     [Fact]
+    public async Task TheSavedPipelineJudgesALongDocumentInParts_AndHandsWhatStaysOpenToAPerson()
+    {
+        _live.Judge = text => text.Contains("秘密保持条項") ? 0.97 : 0.02;
+        var page = string.Concat(Enumerable.Repeat(new string('あ', 99) + "\n", 1500));
+        var id = await DocumentsAsync(page + "秘密保持条項", page, "短い本文");
+        _ask.Update(id, new AskUpdateRequest { SendColumns = ["fileName", "content"], Questions = [YesNo("q1", "秘密保持の条項がありますか?")] });
+        var service = new PipelineExecutionService(_profiles, _decisions, _pipelines,
+            new PipelineRunStore(Path.Combine(_dir, "history", "pipeline-runs")), new ScriptExecutionService(), aiRunner: _writer);
+        async Task<List<PipelineRecordResult>> SaveAndRunAsync(string name, Action<PipelineDefinition>? change = null)
+        {
+            var key = _ask.MakePipeline(id, new AskPipelineRequest { Name = name, Lang = "ja" }).PipelineKey;
+            var pipeline = _pipelines.GetPipeline(key)!.Pipeline;
+            Assert.Empty(service.ValidatePipeline(pipeline));
+            change?.Invoke(pipeline);
+            _pipelines.SavePipeline(key, pipeline);
+            return (await service.ExecutePipelineAsync(new PipelineRunRequest { PipelineKey = key, Mode = "live" })).Records;
+        }
+
+        var records = await SaveAndRunAsync("long");
+        Assert.All(records, r => Assert.Equal(("ok", false, null), (r.Status, r.Truncated, r.Execution!.InputWarnings)));
+        Assert.Equal(["check", "ok", "ok"], records.Select(r => r.Execution!.Route));
+        Assert.Equal([3, 3, null], records.Select(r => r.Execution!.PartCount));
+        Assert.All(_live.Calls, c => Assert.InRange(c.Text.Length, 1, AskService.MaxTextPerValue + 1000));
+        Assert.All(_live.Calls, c => Assert.Contains(".txt", c.Text)); // Every part keeps the other fields.
+
+        // Judged again as a chosen record: still in parts.
+        var again = await service.RerunRecordsAsync(new PipelineRecordRerunRequest
+        {
+            ProfileKey = "ask/long", Mode = "live", ContextKind = "json",
+            Records = [new PipelineRecord { RecordId = "1", ContextKind = "json", ContextText = records[0].ContextText, SplitAt = records[0].SplitAt }]
+        });
+        Assert.Equal("check", again[0].Execution!.Route);
+
+        // Off, as in a pipeline of an earlier version, only the start is judged.
+        records = await SaveAndRunAsync("cut", p => p.Input.SplitLong = false);
+        Assert.Equal([true, true, false], records.Select(r => r.Truncated));
+        Assert.Equal("ok", records[0].Execution!.Route);
+
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "すべての項目に桁数がありますか?")] });
+        records = await SaveAndRunAsync("all");
+        Assert.Equal(("unanswered", "ask_human", "partsDisagree"), (records[0].Execution!.Route, records[0].Execution!.AgentAction, records[0].Execution!.Answers[0].Reason));
+
+        // A default route that asks nobody would let such a record pass.
+        var profile = _profiles.GetProfile("ask/all")!;
+        profile.Profile.Routes[^1].AgentAction = "proceed";
+        _profiles.SaveProfile("ask/all", profile.Profile, profile.TestSuite!);
+        Assert.Contains(service.ValidatePipeline(_pipelines.GetPipeline("ask/all")!.Pipeline), w => w.Contains("splitLong"));
+    }
+
+    [Fact]
     public void PartsCoverTheWholeText_AndStartAtASheetOrALine()
     {
         var text = string.Concat(Enumerable.Range(0, 9).Select(n => $"=== シート{n} ===\n" + string.Concat(Enumerable.Repeat(new string('あ', 79) + "\n", 200)) + "\n"));

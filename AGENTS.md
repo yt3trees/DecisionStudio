@@ -115,7 +115,7 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 - 1 回の判定に渡すのは 64,000 文字まで (`AskService.MaxTextPerValue`)。GitHub Copilot は漢字の多い文章を 80,000 文字まで受け付け、90,000 文字は `tooLarge` で拒否する (2026-12 に測定)。拒否されたら半分にして聞き直す (`AskRowAsync`、16,000 文字まで)
 - それより長い書類は `AskService.Parts.cs` が分けて判定し、1 つの答えにまとめる。`Split` はシート・段落・行の切れ目で分けて 2,000 文字重ね (シートの切れ目では重ねない)、シートの途中から始まる部分にはシート名を付ける。合計 640,000 文字 (`MaxTextPerDocument`) まで読み、それを超えた長さは `AskAnswer.CutAt` に残して「先頭の文字だけを見ています」と出す。一覧の行は分けず、1 つの値を切る
 - まとめ方 (`Merge`): 「はい / いいえ」は、1 つの部分にでもあれば「ある」 (「〜はありませんか」は「いいえ」が 1 つでもあれば「いいえ」)。「すべて」「各」を尋ねる質問 (`QuestionCheck.AsksAboutAll`) と段階で部分の答えが違うとき、分類で「その他」以外が割れたときは `Mixed` で要確認。部分ごとの答えは `Parts`、採用した部分は `DecidedBy`。各部分に「関係する記述があるか」も聞く方式は、測ると正解率が下がったので使わない
-- 「毎回使う」のパイプラインは分けて判定しない。長い書類があるときは保存の画面で知らせ、分けて判定した行はテストにしない
+- 「毎回使う」のパイプラインも `input.splitLong` で同じように分けて判定する。答えが決まらない設問は「答えが決まらなかったので確認」に進む。分けて判定した行はテストにしない (テストは 1 回で判定するため)
 - 後ろを読んでいない本文への「書いていない」という答え (ふつうの質問の「いいえ」、「〜はありませんか」の「はい」、分類の「その他」) は、確信度が高くても `AskAnswer.Unread` で要確認 (？) にする。向きは `QuestionCheck.SaysAbsent` が決める
 - 上限を変えると、前の上限で切れていた行の答えは `ForgetCutRows` が消して「まだ」に戻す (`AskWork.TextLimit`)
 - Excel は見出しが短い名前 (なければ質問の全文)、値が ○ × ？ －。本文の列は出さない
@@ -445,6 +445,12 @@ AI チャットでは「MCP なし」(direct) と MCP モードのどちらで�
 「Decision Studio 起動中に定期実行する」は `schedule.enabled` に対応します。保存すると起動中に `schedule.intervalMinutes` 分ごとに `schedule.mode` で実行します。Windows タスク スケジューラ用の `pipeline-schedule` は、登録用 PowerShell を表示するだけです。CLI で `--interval-minutes`（1～10080）を省略すると毎日 9 時になります。画面では保存後に「登録用 PowerShell をコピー」を押し、PowerShell に貼り付けて 1 回実行すると指定間隔で登録できます。組み込みと Windows の二重実行に注意してください。「タスク XML を保存」は同じ設定と絶対パスを使い、作成時刻の 1 間隔後からログオン中に繰り返す Windows タスク定義を出力します。利用者が「タスクのインポート」で登録します。Windows のみで動かすなら `schedule.enabled` は false にします。
 
 フォルダ / ファイル入力は Word、PDF、Excel も読めます (`input.searchPattern` に `*.docx;*.pdf;*.xlsx` を書く。既定には含まない)。Excel は、フォルダ入力で `expandStructuredFiles` がオン (既定) なら 1 枚目のシートを 1 行 1 件、オフなら 1 冊 1 件の文書 (`content` に全シートの文章)。`files` 入力ではオフのときだけ Excel を読む。画面のチェックは「CSV・Excel の行 / JSON配列を個別レコードに展開」。前処理スクリプトがなければ 1 ファイル 1 件 (`content`、PDF は `pages` も) で、読めないファイルはログに理由を出して除きます。前処理スクリプトにはファイルのパスだけが渡ります (`PipelineExecutionService.Documents.cs`)。
+
+`input.maxCharsPerRecord` を超えるレコードは、既定では先頭だけを判定します。`input.splitLong: true` (GUI では STEP 1 の「長いものは分けて判定する」) にすると、その文字数ごとに分けて判定し、「まとめて質問」と同じ `AskService.Merge` で 1 つの答えにまとめます (`Engine/LongInput.cs`)。
+
+- JSON の入力では、最も長い文字列の項目だけを分け、ほかの項目は全部の部分に付ける。ルートの `input` 条件は分ける前の入力で見る。全体で 640,000 文字まで
+- 部分の答えが食い違うなどで決まらない設問は `kind: "refused"` にし、`reason` に `partsDisagree` / `partNotAnswered` / `notReadToTheEnd` を入れる。どの条件にも一致しないので、既定のルートは `ask_human` にする (違えば `ValidatePipeline` が警告する)
+- 分けた数は結果の `partCount`。切ったときと分けたときは、「使う」と 1 件の詳細に `plainWords.longNote` が出す。切った件があれば、「使う」の一覧の上にも件数を出す。単発の判定とテストは分けない
 
 判定結果テーブルの列は、「列の表示設定」の 📌 で左端に固定できます。定義には `tableConfig.pinnedColumns` (配列。`in:<入力項目>` または `q:<設問名>`) として保存され、AI チャットの `propose_decision_pipeline` でも指定できます。
 

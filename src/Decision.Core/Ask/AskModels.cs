@@ -200,9 +200,9 @@ public sealed record AskPipelineResult(string PipelineKey, string ProfileKey, st
 
 public sealed record AskListItem(string Id, string Name, string Kind, int Count, int Questions, DateTimeOffset UpdatedAt);
 
-/// <summary>TextLimit: how many characters of one document are judged. PartLimit: how many at once.</summary>
+/// <summary>TextLimit: how many characters of one document are judged.</summary>
 public sealed record AskView(AskWork Work, List<Dictionary<string, object?>>? Rows, Dictionary<int, Dictionary<string, AskAnswer>> Answers,
-    List<AskFind>? Finds = null, int TextLimit = AskService.MaxTextPerDocument, int PartLimit = AskService.MaxTextPerValue)
+    List<AskFind>? Finds = null, int TextLimit = AskService.MaxTextPerDocument)
 {
     /// <summary>Questions whose standard is not written, except those the user wants asked as they are.</summary>
     public List<AskVague> Vague { get; } = Work.Questions

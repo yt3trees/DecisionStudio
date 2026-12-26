@@ -30,7 +30,7 @@ public sealed partial class AskService(
     /// </summary>
     public const int MaxTextPerValue = 64000;
     private const int OldTextPerValue = 32000;
-    private const int MinTextPerValue = 16000;
+    internal const int MinTextPerValue = 16000;
     private const string RowsFile = "rows.json";
     private const string AnswersFile = "answers.json";
 
@@ -518,22 +518,27 @@ public sealed partial class AskService(
                 var answers = await JudgeAsync(kind, text, questions, mode, cancellationToken);
                 return questions.ToDictionary(q => q.Name, q => ToAnswer(q, answers, sent, Longest(work, row) > limit ? limit : null));
             }
-            // Engines count in tokens and differ in how much they take. Some only say that the request is not valid.
-            catch (DecisionBackendException ex) when (limit > MinTextPerValue && Longest(work, row) > limit / 2
-                && (ex.ErrorKind == "tooLarge" || ex.ErrorKind == "invalidRequest" && limit > OldTextPerValue))
+            catch (DecisionBackendException ex) when (limit > MinTextPerValue && Longest(work, row) > limit / 2 && IsTooLong(ex, limit))
             {
             }
         }
     }
 
+    /// <summary>Engines count in tokens and differ in how much they take. Some only say that the request is not valid.</summary>
+    internal static bool IsTooLong(DecisionBackendException ex, int limit) =>
+        ex.ErrorKind == "tooLarge" || ex.ErrorKind == "invalidRequest" && limit > OldTextPerValue;
+
     private async Task<IReadOnlyList<DecisionAnswerDto>> JudgeAsync(
-        string kind, string text, List<DecisionQuestionDef> questions, string mode, CancellationToken cancellationToken)
+        string kind, string text, List<DecisionQuestionDef> questions, string mode, CancellationToken cancellationToken) =>
+        (await WhenBusyAgainAsync(() => decisions.ExecuteAdhocAsync(kind, text, questions, mode, null, 30000, cancellationToken), cancellationToken)).Answers;
+
+    internal static async Task<T> WhenBusyAgainAsync<T>(Func<Task<T>> ask, CancellationToken cancellationToken)
     {
         for (var attempt = 0; ; attempt++)
         {
             try
             {
-                return (await decisions.ExecuteAdhocAsync(kind, text, questions, mode, null, 30000, cancellationToken)).Answers;
+                return await ask();
             }
             // Long texts sent side by side make the engine say it is overloaded; a little later it takes them.
             catch (DecisionBackendException ex) when (ex.ErrorKind is "rateLimited" && attempt < 3 || ex.ErrorKind is "overloaded" && attempt < 5)
@@ -566,7 +571,7 @@ public sealed partial class AskService(
         return ("json", JsonSerializer.Serialize(work.SendColumns.ToDictionary(c => c, Cut), WorkFolder.Json));
     }
 
-    private static AskAnswer ToAnswer(DecisionQuestionDef q, IReadOnlyList<DecisionAnswerDto> answers, string sent, int? cutAt)
+    internal static AskAnswer ToAnswer(DecisionQuestionDef q, IReadOnlyList<DecisionAnswerDto> answers, string sent, int? cutAt)
     {
         var a = answers.FirstOrDefault(x => x.Name.Equals(q.Name, StringComparison.OrdinalIgnoreCase));
         var kind = a?.Kind.ToLowerInvariant();

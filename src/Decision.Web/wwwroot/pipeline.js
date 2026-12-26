@@ -1510,6 +1510,7 @@ output_records = rows`
     setVal('batchMaxChars', String(inp.maxCharsPerRecord || 32000));
     setChecked('batchRecursive', !!inp.includeSubdirectories);
     setChecked('pipeExpandStructured', inp.expandStructuredFiles !== false);
+    setChecked('pipeSplitLong', !!inp.splitLong);
     setVal('pipeFilePathsInput', (inp.filePaths || []).join('\n'));
     setVal('pipePrevRouteFilter', inp.previousRouteFilter || '');
     setVal('pipeConcurrency', String(pipelineConcurrency(p)));
@@ -1674,6 +1675,7 @@ output_records = rows`
     p.input.maxSizeBytes = maxKb && Number(maxKb) > 0 ? Math.round(Number(maxKb) * 1024) : 5 * 1024 * 1024;
     p.input.includeSubdirectories = !!document.getElementById('batchRecursive')?.checked;
     p.input.expandStructuredFiles = !!document.getElementById('pipeExpandStructured')?.checked;
+    p.input.splitLong = document.getElementById('pipeSplitLong')?.checked || undefined; // Off is not written.
     p.input.maxRecords = Math.min(5000, Math.max(1, Number(document.getElementById('batchMaxFiles')?.value || 500)));
     p.input.maxCharsPerRecord = Math.min(200000, Math.max(500, Number(document.getElementById('batchMaxChars')?.value || 32000)));
     const fileLines = (document.getElementById('pipeFilePathsInput')?.value || '')
@@ -3375,7 +3377,7 @@ output_records = rows`
       tag = window.plainWords.resultTag(a.level || '-');
       text = window.plainWords.lead(q?.levels?.find(l => l.label === a.level)?.description);
       if (a.score != null) notes.push(esc(t('pipe.detailScore', { n: Number(a.score).toFixed(2) })));
-    } else if (a.kind === 'refused') value = 'refused';
+    } else if (a.kind === 'refused') value = window.plainWords.refusedText(a) ? '' : 'refused';
     if (unused) notes.unshift(`<b>${esc(t('pipe.detailUnused'))}</b>`);
     const line = `${tag}<span class="rec-ans-text" title="${esc(picked != null ? `${a.name} = ${picked}` : a.name)}">${esc(text)}</span><b class="rec-ans-value">${esc(value)}</b>`;
     const under = gauge + (notes.length ? `<div class="rec-ans-notes">${notes.join('<i>·</i>')}</div>` : '');
@@ -3441,7 +3443,7 @@ output_records = rows`
           : `<span class="badge badge-fail">${esc(rec.status)}</span>`;
     // What to do about it comes right under the conclusion.
     const todo = window.plainWords.routeParts(ex?.routeDescription).todo;
-    const verdictNote = rec.skippedAi && !pState.pipeline.preprocess?.llm?.enabled ? t('pipe.detailNoAi') : '';
+    const verdictNote = rec.skippedAi && !pState.pipeline.preprocess?.llm?.enabled ? t('pipe.detailNoAi') : window.plainWords.longNote(rec);
     const judgement = recordJudgementHtml(rec, judgedBy, profile);
 
     head.innerHTML = `<h3 class="mono">${esc(rec.source || rec.recordId)}</h3>`;

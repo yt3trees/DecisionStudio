@@ -900,7 +900,7 @@ public sealed class ChatService
              PipelineDefinition JSON only for a new pipeline or when most of it changes.
              A folder or files input reads Word (.docx) and PDF text into {{content}} when input.searchPattern lists them
              (e.g. "*.docx;*.pdf"). A workbook (*.xlsx) gives one record per row, or with input.expandStructuredFiles: false
-             one record per workbook, for specifications written in Excel; see pipelineSchema.preprocessConventions.documents.
+             one record per workbook, for specifications written in Excel. For long documents set input.splitLong: true, or only the start is judged; see pipelineSchema.preprocessConventions.documents.
              When records should branch mechanically after Step 2 (without calling AI) into multiple Step 3 profiles or
              into AI-skip direct post-actions (profileKey: null), use pipeline.branches[] (see pipelineBranches and
              pipelineSchema.sampleBranchedPipeline in get_authoring_guide) and keep top-level profileKey empty ("") and
@@ -1043,7 +1043,7 @@ public sealed class ChatService
         - With documents the table shows ○ for yes, × for no and ？ when unsure: word each item so that yes means no problem.
         - A long document is judged in parts of 64,000 characters and stays one row. One part that has it makes the answer "it is there".
           When the question asks about all of something, sorts or rates, and the parts disagree, it is shown as ？ (mixed). Past 640,000
-          characters the rest is not read (⚠) and "not found" is shown as ？. A flow saved with "use every time" reads only the first 64,000 characters.
+          characters the rest is not read (⚠) and "not found" is shown as ？. A flow saved with "use every time" does the same (input.splitLong) and hands such records to a person.
         - The decision model compares numbers and weighs vague words ("sufficient", "unfavorable") poorly. Put the standard in the question,
           naming what is yes and what is no: "(yes: no cap or 12 months of fees; no: a low cap such as 1 month, or no clause)".
           Without it the answers look sure and are still wrong. The screen marks such yes / no questions (「何なら「はい」ですか?」 /
