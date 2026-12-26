@@ -5,8 +5,20 @@
   const VIEWS = ['home', 'ask', 'learn'];
   const drawn = {};
 
+  function activeJudgeName() {
+    const judge = state.providerSettings, judgeModel = providerDefaultModel(judge);
+    return `${PROVIDER_NAMES[judge?.provider] || PROVIDER_NAMES.copilot}${judgeModel ? ` ${judgeModel}` : ''}`;
+  }
+  window.activeJudgeName = activeJudgeName;
+
   function draw(view) {
     const b = currentBackend(), box = $(view + 'Ai'), menu = $(view + 'AiMenu');
+    const judgeBtn = $(view + 'JudgeBtn'), judgeLabel = $(view + 'JudgeLabel');
+    const judgeText = activeJudgeName();
+    if (judgeBtn && judgeLabel) {
+      judgeBtn.classList.remove('hidden');
+      if (judgeLabel.textContent !== judgeText) judgeLabel.textContent = judgeText;
+    }
     box.classList.toggle('hidden', !b);
     if (!b) return;
     const home = view === 'home'; // Only the chat takes an effort; the other screens send the AI and the model.
@@ -14,7 +26,6 @@
     const name = id => id === '' ? t('chat.modelDefault') : id === 'auto' ? t('chat.modelAuto') : models.find(m => m.id === id)?.name || id;
     const ids = [...chatEl('chatModel').options].map(o => o.value).filter(v => v !== '__custom__');
     const custom = chatEl('chatModel').value === '__custom__';
-    const judge = state.providerSettings, judgeModel = providerDefaultModel(judge);
     const label = !home && !b.available ? `<b class="ai-none">${esc(t('ai.none'))}</b>`
       : `${esc(b.name)}<b>${esc(now === 'auto' || (!home && now === '') ? t('home.aiAuto') : name(now))}</b>${home && effort.value ? `<span>${esc(effort.value)}</span>` : ''}`;
     const html = `${home ? '' : `<p>${esc(t('ai.hint.' + view))}</p>`}
@@ -22,7 +33,7 @@
       <div class="home-ai-models" role="group" aria-label="${esc(t('chat.model'))}">${ids.map((id, i) => `<button type="button" class="split-item" data-model="${esc(id)}" aria-pressed="${!custom && id === now}"><span>${esc(name(id))}</span>${!custom && id === now ? '<i aria-hidden="true">✓</i>' : i < 9 ? `<kbd aria-hidden="true">${i + 1}</kbd>` : ''}</button>`).join('')}</div>
       ${home && effort.options.length > 1 ? `<label class="home-ai-row"><span>${esc(t('chat.effort'))}</span><select id="homeEffort">${effort.innerHTML}</select></label>` : ''}
       ${b.allowCustomModel ? `<label class="home-ai-row"><span>${esc(t('home.aiOther'))}</span><input id="${view}Model" class="input input-sm" spellcheck="false" placeholder="${esc(t('chat.modelCustomPlaceholder'))}" value="${custom ? esc(now) : ''}"></label>` : ''}
-      ${home ? `<p>${esc(t('home.aiHint'))}</p>` : `<div class="home-ai-row ai-judge"><span>${esc(t('ai.judge'))}<b>${esc(PROVIDER_NAMES[judge?.provider] || PROVIDER_NAMES.copilot)}${judgeModel ? ` ${esc(judgeModel)}` : ''}</b></span><button type="button" class="btn btn-default btn-sm" data-judge>${esc(t('ai.judgeChange'))}</button></div>`}`;
+      ${home ? `<p>${esc(t('home.aiHint'))}</p>` : `<div class="home-ai-row ai-judge"><span>${esc(t('ai.judge'))}<b>${esc(judgeText)}</b></span><button type="button" class="btn btn-default btn-sm" data-judge>${esc(t('ai.judgeChange'))}</button></div>`}`;
     // Only what changed: a label redrawn under the pointer would count as a click outside and close the menu.
     if (label !== drawn[view]?.label) $(view + 'AiLabel').innerHTML = label;
     if (html !== drawn[view]?.html) menu.innerHTML = html;

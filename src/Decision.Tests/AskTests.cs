@@ -166,6 +166,62 @@ public sealed class AskTests : IDisposable
     }
 
     [Fact]
+    public async Task WrittenChoicesAndLevelsParseImmediately_AndDecisionAiClassifiesBeforeCallingTheLlm()
+    {
+        var id = await OpenAsync();
+
+        // Explicit "(A・B・C)" and "(3 段階)" never call either the decision engine or the writing LLM.
+        var writtenChoice = await _ask.DraftAsync(new AskAiRequest
+        {
+            Id = id, Text = "話題: 何についての声ですか? (商品・接客・価格・その他)", Engine = "claude", Mode = "live"
+        });
+        Assert.True(writtenChoice.Drafted);
+        Assert.Equal("written", writtenChoice.DraftedBy);
+        Assert.Equal("話題", writtenChoice.Label);
+        Assert.Equal("choice", writtenChoice.Question.Kind);
+        Assert.Equal("何についての声ですか?", writtenChoice.Question.Instructions);
+        Assert.Equal(["商品", "接客", "価格", "その他・分からない"], writtenChoice.Question.Options!.Select(o => o.Value));
+
+        var writtenScore = await _ask.DraftAsync(new AskAiRequest
+        {
+            Id = id, Text = "返信はどのくらい急ぎますか? (3 段階)", Engine = "claude", Mode = "live"
+        });
+        Assert.True(writtenScore.Drafted);
+        Assert.Equal("score", writtenScore.Question.Kind);
+        Assert.Equal("返信はどのくらい急ぎますか?", writtenScore.Question.Instructions);
+        Assert.Equal(["低い", "中くらい", "高い"], writtenScore.Question.Levels!.Select(l => l.Label));
+        Assert.Empty(_live.Calls);
+        Assert.Empty(_writer.Prompts);
+
+        // Prose standards in parentheses must NOT be mistaken for option lists.
+        var contractStandard = AskService.TryParseWrittenQuestion("賠償の上限は十分ですか? (上限なしか12か月分なら「はい」、1か月分なら「いいえ」)", ja: true);
+        Assert.Null(contractStandard.Question);
+
+        // Decision AI picks boolean: no writing LLM call is needed.
+        _live.Choice = "boolean";
+        var yesNo = await _ask.DraftAsync(new AskAiRequest { Id = id, Text = "苦情ですか?", Engine = "claude", Mode = "live" });
+        Assert.Equal(("boolean", true), (yesNo.Question.Kind, yesNo.Drafted));
+        Assert.Single(_live.Calls);
+        Assert.Empty(_writer.Prompts);
+
+        // Decision AI picks score and writing LLM fails (e.g. out of quota): still becomes a 3-level score, not yes/no.
+        _live.Choice = "score";
+        _writer.Failure = "You've hit your 5-hour limit";
+        var scoreFallback = await _ask.DraftAsync(new AskAiRequest { Id = id, Text = "不満はどのくらい強いですか?", Engine = "claude", Mode = "live" });
+        Assert.Equal(("score", true), (scoreFallback.Question.Kind, scoreFallback.Drafted));
+        Assert.Equal(3, scoreFallback.Question.Levels!.Count);
+        Assert.Contains("5-hour limit", scoreFallback.Error);
+
+        // Decision AI picks choice and writing LLM fails: WantedKind="choice" + Error is surfaced instead of silently acting drafted.
+        _live.Choice = "choice";
+        var failedChoice = await _ask.DraftAsync(new AskAiRequest { Id = id, Text = "主に何についての話ですか?", Engine = "claude", Mode = "live" });
+        Assert.False(failedChoice.Drafted);
+        Assert.Equal("choice", failedChoice.WantedKind);
+        Assert.Contains("5-hour limit", failedChoice.Error);
+        _writer.Failure = null;
+    }
+
+    [Fact]
     public async Task SuggestedOptionsSkipTheOnesThereAlready()
     {
         var id = await OpenAsync(questions: [Kinds("q1")]);
@@ -399,12 +455,15 @@ public sealed class AskTests : IDisposable
     private sealed class FakeAiRunner : IPipelineAiRunner
     {
         public string Answer { get; set; } = "{}";
+        public string? Failure { get; set; }
         public List<string> Prompts { get; } = [];
 
         public Task<PipelineAiResult> RunAsync(string engine, PipelineAiRequest request, CancellationToken cancellationToken = default)
         {
             Prompts.Add(request.Prompt);
-            return Task.FromResult(new PipelineAiResult { Success = true, Text = Answer });
+            return Failure is not null
+                ? Task.FromResult(new PipelineAiResult { Success = false, Error = Failure })
+                : Task.FromResult(new PipelineAiResult { Success = true, Text = Answer });
         }
     }
 

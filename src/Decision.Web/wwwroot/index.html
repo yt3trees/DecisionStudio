@@ -25,11 +25,11 @@
   <link rel="stylesheet" href="/kit.css?v=uistacks7" />
   <link rel="stylesheet" href="/reviews.css?v=1" />
   <link rel="stylesheet" href="/connectors.css?v=1" />
-  <link rel="stylesheet" href="/home.css?v=4" />
+  <link rel="stylesheet" href="/home.css?v=5" />
   <link rel="stylesheet" href="/use.css?v=4" />
   <link rel="stylesheet" href="/hand-over.css?v=1" />
   <link rel="stylesheet" href="/explain.css?v=3" />
-  <link rel="stylesheet" href="/ask.css?v=2" />
+  <link rel="stylesheet" href="/ask.css?v=3" />
   <link rel="stylesheet" href="/learn.css?v=2" />
   <link rel="stylesheet" href="/guard.css?v=1" />
 </head>
@@ -1460,6 +1460,9 @@
           </div>
           <div class="page-actions">
             <div id="askActions" class="page-actions"></div>
+            <button id="askJudgeBtn" class="meta-menu-btn ai-judge-pill hidden" type="button" onclick="openProviderModal()" data-i18n-title="ai.judgeHint">
+              <small data-i18n="ai.judgeShort">Decision AI</small><b id="askJudgeLabel"></b>
+            </button>
             <details id="askAi" class="meta-menu home-ai ai-pick hidden">
               <summary data-i18n-title="ai.hint.ask"><small data-i18n="ai.use.ask"></small><span id="askAiLabel"></span><svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg></summary>
               <div id="askAiMenu" class="meta-menu-pop"></div>
@@ -1483,6 +1486,9 @@
           </div>
           <div class="page-actions">
             <div id="learnActions" class="page-actions"></div>
+            <button id="learnJudgeBtn" class="meta-menu-btn ai-judge-pill hidden" type="button" onclick="openProviderModal()" data-i18n-title="ai.judgeHint">
+              <small data-i18n="ai.judgeShort">Decision AI</small><b id="learnJudgeLabel"></b>
+            </button>
             <details id="learnAi" class="meta-menu home-ai ai-pick hidden">
               <summary data-i18n-title="ai.hint.learn"><small data-i18n="ai.use.learn"></small><span id="learnAiLabel"></span><svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg></summary>
               <div id="learnAiMenu" class="meta-menu-pop"></div>
@@ -2365,12 +2371,12 @@
 
   <script src="/i18n.js?v=foot1"></script>
   <script src="/chat-i18n.js?v=work1"></script>
-  <script src="/home-i18n.js?v=5"></script>
-  <script src="/use-i18n.js?v=3"></script>
-  <script src="/hand-over-i18n.js?v=1"></script>
+  <script src="/home-i18n.js?v=6"></script>
+  <script src="/use-i18n.js?v=4"></script>
+  <script src="/hand-over-i18n.js?v=2"></script>
   <script src="/explain-i18n.js?v=2"></script>
-  <script src="/ask-i18n.js?v=3"></script>
-  <script src="/learn-i18n.js?v=2"></script>
+  <script src="/ask-i18n.js?v=4"></script>
+  <script src="/learn-i18n.js?v=3"></script>
   <script src="/guard-i18n.js?v=1"></script>
   <script>applyI18n();</script>
   <script src="/pick-list.js?v=1"></script>
@@ -2384,13 +2390,13 @@
   <script src="/kit.js?v=cases1"></script>
   <script src="/chat-review.js?v=schema1"></script>
   <script src="/chat.js?v=work2"></script>
-  <script src="/hand-over.js?v=1"></script>
+  <script src="/hand-over.js?v=2"></script>
   <script src="/explain.js?v=2"></script>
-  <script src="/ai-picker.js?v=1"></script>
-  <script src="/ask.js?v=3"></script>
+  <script src="/ai-picker.js?v=2"></script>
+  <script src="/ask.js?v=4"></script>
   <script src="/learn.js?v=3"></script>
   <script src="/guard.js?v=3"></script>
-  <script src="/home.js?v=9"></script>
+  <script src="/home.js?v=10"></script>
   <script src="/use.js?v=why1"></script>
   <script src="/reviews.js?v=3"></script>
   <script src="/connectors.js?v=3"></script>

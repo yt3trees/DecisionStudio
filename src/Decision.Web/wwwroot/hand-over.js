@@ -79,7 +79,8 @@
    */
   function confirmSend({ engine, count, columns, estimateMs = null, docs = false }) {
     return new Promise(resolve => {
-      const to = t('send.engine.' + (engine || state.providerSettings?.provider || 'copilot'));
+      const rawName = t('send.engine.' + (engine || state.providerSettings?.provider || 'copilot'));
+      const to = t('send.judgeSuffix', { name: rawName });
       const html = `<dl class="send-facts"><dt>${esc(t('send.to'))}</dt><dd>${esc(to)}</dd>
           <dt>${esc(t('send.what'))}</dt><dd>${esc(t(docs ? 'send.docs' : 'send.rows', { n: count.toLocaleString() }))}</dd>
           <dt>${esc(t('send.time'))}</dt><dd>${esc(estimateMs == null ? t('send.timeUnknown') : t('send.timeAbout', { time: duration(estimateMs) }))}</dd></dl>

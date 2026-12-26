@@ -1,7 +1,8 @@
 /* Strings shared by the screens that take files and send rows to an AI. */
 Object.assign(I18N.en, {
   'send.title': 'Before anything is sent',
-  'send.to': 'Goes to',
+  'send.to': 'Goes to (Decision AI)',
+  'send.judgeSuffix': '{name} (Decision AI)',
   'send.what': 'What is sent',
   'send.rows': '{n} rows',
   'send.docs': '{n} documents',
@@ -24,7 +25,8 @@ Object.assign(I18N.en, {
 });
 Object.assign(I18N.ja, {
   'send.title': '送る前の確認',
-  'send.to': '送り先',
+  'send.to': '送り先 (判定 AI)',
+  'send.judgeSuffix': '{name} (判定 AI)',
   'send.what': '送るもの',
   'send.rows': '{n} 件',
   'send.docs': '文書 {n} 件',

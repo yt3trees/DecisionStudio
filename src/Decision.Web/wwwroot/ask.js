@@ -107,9 +107,14 @@
       if (seq !== S.seq) return;
       takeView(view);
       if (state.view === 'ask') syncHash();
-      // A checklist of a sample is put in as written: no AI is asked to reword the items.
-      if (what.asWritten && what.questions?.length) await addChecklist(what.questions.join('\n'));
-      else for (const q of what.questions || []) addQuestion(q, false);
+      // Sample definitions and checklists go in immediately without asking an AI to reword them.
+      if (what.definedQuestions?.length) {
+        await saveQuestions(S.work, what.definedQuestions.map((q, i) => ({ ...q, name: 'q' + (i + 1) })));
+      } else if (what.asWritten && what.questions?.length) {
+        await addChecklist(what.questions.join('\n'));
+      } else {
+        for (const q of what.questions || []) addQuestion(q, false);
+      }
     } catch (e) {
       if (seq !== S.seq) return;
       showToast(e.message, true);
@@ -149,6 +154,7 @@
     const mark = S.work.id + ':' + getLang() + ':' + S.work.sheet + ':' + S.work.headerRow;
     if (host.dataset.work !== mark) {
       const typed = $('askQuestion')?.value || '';
+      const kind = $('askKind')?.value || 'auto';
       const list = $('askList')?.value || '';
       host.dataset.work = mark;
       host.innerHTML = `<div class="ask-open">
@@ -157,13 +163,14 @@
           <label for="askQuestion">${esc(t('ask.add.label'))}</label>
           <div class="ask-add-line">
             <input id="askQuestion" type="text" maxlength="500" autocomplete="off" placeholder="${esc(t('ask.add.placeholder'))}">
+            <select id="askKind" aria-label="${esc(t('ask.edit.kind'))}">${['auto', 'boolean', 'choice', 'score'].map(k => `<option value="${k}">${esc(t('ask.kind.' + k))}</option>`).join('')}</select>
             <button type="submit" class="btn btn-default">${esc(t('ask.add.button'))}</button>
           </div>
           <div class="ask-examples"><span>${esc(t('ask.add.examples'))}</span>${[1, 2, 3].map(n => `<button type="button" data-act="example" data-n="${n}">${esc(t('ask.ex' + n))}</button>`).join('')}</div>
           <p class="ask-hint">${esc(t('ask.add.reads'))}</p>
           <p id="askBusy" class="ask-hint hidden">${esc(t('ask.add.busy'))}</p>
+          ${checklistHtml()}
         </form>
-        ${S.work.kind === 'documents' ? checklistHtml() : ''}
         <div id="askRun" class="ask-run"></div>
         <div id="askSummary" class="ask-summary"></div>
         <div id="askNotes" class="ask-notes"></div>
@@ -174,12 +181,14 @@
         </div>
       </div>`;
       $('askQuestion').value = typed;
+      $('askKind').value = kind;
       if ($('askList')) {
         $('askList').value = list;
         handOver.dropZone($('askChecklist'), files => readList(files[0]));
       }
       renderInfo();
     }
+    renderInfoNotice();
     renderRun();
     renderSummary();
     renderNotes();
@@ -201,9 +210,25 @@
   function renderActions() {
     const host = $('askActions');
     if (!S.work) { host.innerHTML = ''; return; }
-    host.innerHTML = `<button type="button" class="btn btn-default" data-act="excel">${esc(t('ask.excel'))}</button>
-      <button type="button" class="btn btn-default" data-act="every" ${S.work.questions.length && !S.run ? '' : 'disabled'}>${esc(t('ask.every'))}</button>
-      <button type="button" class="btn btn-default" data-act="another">${esc(t('ask.other'))}</button>`;
+    const hasQuestions = S.work.questions.length > 0;
+    host.innerHTML = (hasQuestions ? `<button type="button" class="btn btn-default" data-act="excel">${esc(t('ask.excel'))}</button>
+      <button type="button" class="btn btn-default" data-act="every" ${!S.run ? '' : 'disabled'}>${esc(t('ask.every'))}</button>` : '')
+      + `<button type="button" class="btn btn-default" data-act="another">${esc(t('ask.other'))}</button>`;
+  }
+
+  function looksLikeQuestionList() {
+    const w = S.work;
+    if (!w || w.kind !== 'documents' || w.count !== 1 || w.questions.length > 0 || S.rows.length !== 1) return false;
+    const lines = contentOf(0).split('\n').map(l => l.trim()).filter(Boolean);
+    return lines.length >= 2 && lines.length <= 60 && lines.filter(l => /[?？]$/.test(l)).length >= Math.ceil(lines.length * 0.6);
+  }
+
+  function renderInfoNotice() {
+    const slot = $('askInfoNotice');
+    if (!slot) return;
+    slot.innerHTML = looksLikeQuestionList()
+      ? `<div class="ask-note is-warn"><p>${esc(t('ask.looksLikeList', { name: S.work.name }))}</p><button type="button" class="btn btn-default btn-sm" data-act="another">${esc(t('ask.other'))}</button></div>`
+      : '';
   }
 
   function renderInfo() {
@@ -215,7 +240,8 @@
       + (w.sheets?.length > 1 ? `<form class="ask-sheet" data-form="sheet">
           <label>${esc(t('ask.sheet'))}<select id="askSheetName">${w.sheets.map(s => `<option ${s === w.sheet ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
           <label>${esc(t('ask.headerRow'))}<input id="askHeaderRow" type="number" min="1" value="${esc(w.headerRow || '')}"></label>
-          <button type="submit" class="btn btn-default btn-sm">${esc(t('ask.reread'))}</button></form>` : '');
+          <button type="submit" class="btn btn-default btn-sm">${esc(t('ask.reread'))}</button></form>` : '')
+      + '<div id="askInfoNotice"></div>';
   }
 
   const answeredAll = i => S.work.questions.length > 0 && S.work.questions.every(q => answerOf(i, q));
@@ -229,6 +255,7 @@
     if (!host) return;
     const busy = !!S.run;
     $('askQuestion').disabled = busy;
+    if ($('askKind')) $('askKind').disabled = busy;
     document.querySelector('.ask-add button[type=submit]').disabled = busy;
     document.querySelectorAll('[data-act=example]').forEach(b => { b.disabled = busy; });
     $('askBusy').classList.toggle('hidden', !busy);
@@ -248,11 +275,14 @@
     const left = remaining().length;
     const started = allRows().some(i => S.answers[i]);
     let html = '';
-    if (!S.work.questions.length) html = `<button type="button" class="btn btn-primary" disabled>${esc(t('ask.run.first'))}</button>`;
-    else if (!left) html = `<span class="ask-done">${esc(t('ask.run.done'))}</span>`;
-    else {
+    if (!S.work.questions.length) {
+      html = `<span class="ask-hint">${esc(t(S.pending.length ? 'ask.thinking' : 'ask.run.firstHint'))}</span>`;
+    } else if (!left) {
+      html = `<span class="ask-done">${esc(t('ask.run.done'))}</span>`;
+    } else {
       const label = started ? t('ask.run.rest', { n: num(left) }) : left > TRY ? t('ask.run.try') : t('ask.run.all', { n: num(left) });
-      html = `<button type="button" class="btn btn-primary" data-act="run">${esc(label)}</button>`;
+      const judge = window.activeJudgeName?.() || PROVIDER_NAMES[state.providerSettings?.provider] || PROVIDER_NAMES.copilot;
+      html = `<button type="button" class="btn btn-primary" data-act="run">${esc(label)}</button><span class="ask-judge-note">${esc(t('ask.run.byJudge', { ai: judge }))}</span>`;
     }
     host.innerHTML = html + (S.note ? `<span class="ask-hint" role="status">${esc(S.note)}</span>` : '')
       + (S.mock ? `<span class="ask-warn">${esc(t('ask.run.mock'))}</span>` : '');
@@ -553,29 +583,74 @@
     return 'q' + n;
   }
 
+  const defaultScoreLevels = () => getLang() === 'ja'
+    ? [{ label: '低い' }, { label: '中くらい' }, { label: '高い' }]
+    : [{ label: 'Low' }, { label: 'Medium' }, { label: 'High' }];
+  const otherCategory = () => getLang() === 'ja'
+    ? { value: 'その他・分からない', description: 'どれにも当てはまらない、または判断できない' }
+    : { value: 'Other or cannot tell', description: 'None of the others, or it cannot be told' };
+  const shortErr = text => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+
   /** withRows: the first rows go to the writing AI too. The field on this screen says so; a question handed over from Home was promised that no row leaves before the user has seen what is sent. */
-  function addQuestion(text, withRows = true) {
-    if (!S.work || S.run || !text.trim()) return;
-    const pending = { text: text.trim() };
+  async function addQuestion(text, withRows = true, forcedKind = 'auto') {
+    const work = S.work;
+    if (!work || S.run || !text.trim()) return;
+    const raw = text.trim();
+
+    if (forcedKind === 'boolean') {
+      return addChecklist(raw);
+    }
+    if (forcedKind === 'choice' && !/[(\uff08].*[・/／、,|｜].*[)\uff09]/.test(raw)) {
+      openQuestionModal(null, { kind: 'choice', instructions: raw, notice: t('ask.choiceNeedManual') });
+      return;
+    }
+    if (forcedKind === 'score' && !/段階|levels?|stages?|point/i.test(raw)) {
+      return queue(async w => {
+        const name = newName(w.questions);
+        await saveQuestions(w, [...w.questions, { kind: 'score', name, instructions: raw, levels: defaultScoreLevels() }]);
+      });
+    }
+
+    const pending = { text: raw };
     S.pending.push(pending);
+    renderRun();
     renderGrid();
-    return queue(async work => {
-      try {
-        const ai = await handOver.writingAi();
-        const draft = await post('/api/ask/draft', { id: withRows ? work.id : null, text: pending.text, ...(ai || {}) });
-        if (S.work !== work) return;
-        const question = { ...draft.question, name: newName(work.questions) };
-        S.pending = S.pending.filter(p => p !== pending);
-        if (draft.needsMath) S.math.push(question.name);
-        if (!draft.drafted) showToast(t('ask.draftedPlain'));
-        await saveQuestions(work, [...work.questions, question]);
-      } finally {
-        if (S.work === work && S.pending.includes(pending)) {
-          S.pending = S.pending.filter(p => p !== pending);
-          renderGrid();
-        }
+    try {
+      const ai = await handOver.writingAi();
+      const draft = await post('/api/ask/draft', { id: withRows ? work.id : null, text: pending.text, mode: 'live', ...(ai || {}) });
+      if (S.work !== work) return;
+      S.pending = S.pending.filter(p => p !== pending);
+
+      if (draft.wantedKind === 'choice' && !draft.drafted) {
+        renderRun();
+        renderGrid();
+        openQuestionModal(null, {
+          kind: 'choice',
+          instructions: draft.question?.instructions || pending.text,
+          label: draft.label || '',
+          notice: draft.error ? t('ask.choiceNeedManualErr', { error: shortErr(draft.error) }) : t('ask.choiceNeedManual')
+        });
+        return;
       }
-    });
+
+      await queue(async w => {
+        const name = newName(w.questions);
+        const question = { ...draft.question, name };
+        if (draft.needsMath) S.math.push(question.name);
+        if (draft.question?.kind === 'score' && draft.error) showToast(t('ask.scoreFallback', { error: shortErr(draft.error) }));
+        else if (!draft.drafted) showToast(t('ask.draftedPlain'));
+        const labels = draft.label ? { ...w.labels, [name]: draft.label } : undefined;
+        await saveQuestions(w, [...w.questions, question], w.sendColumns, labels);
+      });
+    } catch (e) {
+      if (S.work === work) showToast(e.message, true);
+    } finally {
+      if (S.work === work && S.pending.includes(pending)) {
+        S.pending = S.pending.filter(p => p !== pending);
+        renderRun();
+        renderGrid();
+      }
+    }
   }
 
   function removeQuestion(name) {
@@ -590,11 +665,18 @@
   }
 
   function editQuestion(name) {
-    if (S.run) return;
-    const original = questionOf(name);
+    openQuestionModal(name);
+  }
+
+  function openQuestionModal(name, seed = null) {
+    if (S.run || !S.work) return;
+    const isNew = !name;
+    const original = isNew
+      ? { kind: seed?.kind || 'choice', instructions: seed?.instructions || '', options: [{ value: '' }, { value: '' }, otherCategory()] }
+      : questionOf(name);
     const q = JSON.parse(JSON.stringify(original));
     const documents = S.work.kind === 'documents';
-    let label = S.work.labels?.[name] || '';
+    let label = isNew ? (seed?.label || '') : (S.work.labels?.[name] || '');
     const lines = () => q.kind === 'choice' ? (q.options ||= [{ value: '' }, { value: '' }]) : (q.levels ||= [{ label: '' }, { label: '' }, { label: '' }]);
     const key = () => q.kind === 'choice' ? 'value' : 'label';
     const fields = () => q.kind === 'boolean'
@@ -616,22 +698,28 @@
       const r = result(), names = (r.options || r.levels || []).map(o => (o.value ?? o.label).trim().toLowerCase());
       return !!r.instructions && (r.kind === 'boolean' || names.length >= 2 && new Set(names).size === names.length && names.length <= (r.kind === 'score' ? 10 : 20));
     };
-    openConfirmModal(t('ask.edit.title'), '', () => {
+    openConfirmModal(t(isNew ? 'ask.edit.addTitle' : 'ask.edit.title'), '', () => {
       const changed = result();
       const heading = label;
       return queue(work => {
         S.check = null;
+        if (isNew) {
+          const newColName = newName(work.questions);
+          const labels = heading ? { ...work.labels, [newColName]: heading } : undefined;
+          return saveQuestions(work, [...work.questions, { ...changed, name: newColName }], work.sendColumns, labels);
+        }
         if (S.filter?.q === name) S.filter = null;
         return saveQuestions(work, work.questions.map(x => x.name === name ? changed : x), work.sendColumns, documents ? { ...work.labels, [name]: heading } : undefined);
       });
     }, {
-      okLabel: t('ask.edit.ok'), okVariant: 'primary', wide: true,
+      okLabel: t(isNew ? 'ask.edit.addOk' : 'ask.edit.ok'), okVariant: 'primary', wide: true,
       html: `<div class="ask-edit">
+        ${seed?.notice ? `<div class="ask-note is-warn"><p>${esc(seed.notice)}</p></div>` : ''}
         <label>${esc(t('ask.edit.question'))}<textarea rows="2" data-field="instructions">${esc(q.instructions)}</textarea></label>
         ${documents ? `<label>${esc(t('ask.edit.label'))}<input type="text" maxlength="16" data-label value="${esc(label)}"></label>` : ''}
         <label>${esc(t('ask.edit.kind'))}<select data-field="kind">${['boolean', 'choice', 'score'].map(k => `<option value="${k}" ${k === q.kind ? 'selected' : ''}>${esc(kindName(k))}</option>`).join('')}</select></label>
         <div class="ask-edit-fields">${fields()}</div>
-        <p class="ask-hint">${esc(t('ask.edit.note'))}</p><p class="ask-bad" role="alert"></p></div>`
+        ${isNew ? '' : `<p class="ask-hint">${esc(t('ask.edit.note'))}</p>`}<p class="ask-bad" role="alert"></p></div>`
     });
     const box = $('confirmModalMessage').querySelector('.ask-edit');
     const ok = $('confirmModalOkBtn');
@@ -995,10 +1083,12 @@
     if (S.open != null) renderDetail();
   }
 
-  // The detail names the AI that would look for the passage.
+  // The detail names the AI that would look for the passage, and the run bar names the Decision AI.
   window.addEventListener('ds:ai-changed', async () => {
     const work = S.work;
-    if (state.view !== 'ask' || !work || S.open == null) return;
+    if (state.view !== 'ask' || !work) return;
+    if (!S.run) renderRun();
+    if (S.open == null) return;
     const writer = await handOver.writingAi().catch(() => null);
     if (S.work !== work || S.open == null || JSON.stringify(writer) === JSON.stringify(S.writer)) return;
     S.writer = writer;
@@ -1192,11 +1282,11 @@
   const listLines = () => ($('askList')?.value || '').split('\n').filter(l => l.trim()).length;
 
   function checklistHtml() {
-    return `<details id="askChecklist" class="ask-checklist" ${S.work.questions.length ? '' : 'open'}>
+    return `<details id="askChecklist" class="ask-checklist">
       <summary>${esc(t('ask.list.title'))}</summary>
       <div>
         <label for="askList">${esc(t('ask.list.label'))}</label>
-        <textarea id="askList" rows="6" placeholder="${esc(t('ask.list.placeholder'))}"></textarea>
+        <textarea id="askList" rows="5" placeholder="${esc(t('ask.list.placeholder'))}"></textarea>
         <p class="ask-hint">${esc(t('ask.list.hint'))}</p>
         <p id="askListOver" class="ask-warn" role="status"></p>
         <div class="ask-list-actions"><button type="button" class="btn btn-default" data-act="addList"></button>
@@ -1324,14 +1414,29 @@
       renderGrid(); renderDetail();
     });
     workspace.addEventListener('focusin', e => { if (e.target.matches('#askGrid .ask-cell')) setAt(e.target); });
+    workspace.addEventListener('paste', e => {
+      if (e.target.id !== 'askQuestion' || S.run) return;
+      const pasted = e.clipboardData?.getData('text/plain') || '';
+      const lines = pasted.split('\n').map(l => l.trim()).filter(Boolean);
+      if (lines.length >= 2 && $('askChecklist') && $('askList')) {
+        e.preventDefault();
+        $('askChecklist').open = true;
+        $('askList').value = [$('askList').value, lines.join('\n')].filter(Boolean).join('\n');
+        renderListCount();
+        $('askList').focus();
+      }
+    });
     workspace.addEventListener('submit', e => {
       e.preventDefault();
       const form = e.target.dataset.form;
       if (form === 'add') {
         const input = $('askQuestion');
+        const forcedKind = $('askKind')?.value || 'auto';
         if (!input.value.trim()) { input.focus(); return; }
-        addQuestion(input.value);
+        const val = input.value;
         input.value = '';
+        if ($('askKind')) $('askKind').value = 'auto';
+        addQuestion(val, true, forcedKind);
       }
       if (form === 'paste') {
         const text = $('askPaste').value;

@@ -145,9 +145,18 @@ public sealed class AskAiRequest
     public string? Question { get; set; }
     public string? Engine { get; set; }
     public string? Model { get; set; }
+    /// <summary>"live" or "mock": asks the decision engine to pick yes/no, categories or levels before calling the writing LLM.</summary>
+    public string? Mode { get; set; }
 }
 
-public sealed record AskDraft(DecisionQuestionDef Question, bool Drafted, bool NeedsMath);
+public sealed record AskDraft(
+    DecisionQuestionDef Question,
+    bool Drafted,
+    bool NeedsMath,
+    string? Label = null,
+    string? WantedKind = null,
+    string? Error = null,
+    string? DraftedBy = null);
 
 public sealed class AskReviewWhen
 {

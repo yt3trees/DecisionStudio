@@ -269,6 +269,30 @@
       questions: {
         ja: ['解約や、もう利用しないことをほのめかしていますか?', '何についての声ですか? (商品・接客・価格・店舗や設備・アプリや予約・その他)', '不満はどのくらい強いですか?'],
         en: ['Does the customer hint at cancelling or not coming back?', 'What is it about? (products, service, price, the shop, app or booking, other)', 'How strong is the complaint?']
+      },
+      defined: {
+        ja: [
+          { kind: 'boolean', instructions: '解約や、もう利用しないことをほのめかしていますか?', whenTrue: '解約・退会・他店への乗り換え・もう行かない等の意向が見える', whenFalse: 'そうした記述はない' },
+          { kind: 'choice', instructions: '何についての声ですか?', options: [
+            { value: '商品', description: '味・品質・品揃え・提供内容' }, { value: '接客', description: '店員の対応・言葉遣い・案内' },
+            { value: '価格', description: '値段・会計・コスパ' }, { value: '店舗や設備', description: '清潔さ・席・空調・騒音・駐車場' },
+            { value: 'アプリや予約', description: 'モバイルオーダー・通知・予約画面' }, { value: 'その他・分からない', description: 'どれにも当てはまらない、または判断できない' }
+          ] },
+          { kind: 'score', instructions: '不満はどのくらい強いですか?', levels: [
+            { label: 'なし・好評', description: 'お礼や満足の声で不満はない' }, { label: '軽い要望', description: '改善の希望や小さな気付き' }, { label: '強い不満', description: '明確な苦情・怒り・返金や謝罪の要求' }
+          ] }
+        ],
+        en: [
+          { kind: 'boolean', instructions: 'Does the customer hint at cancelling or not coming back?', whenTrue: 'Mentions cancelling, switching or not returning', whenFalse: 'No such hint' },
+          { kind: 'choice', instructions: 'What is it about?', options: [
+            { value: 'Products', description: 'Quality, taste or selection' }, { value: 'Service', description: 'Staff attitude or waiting' },
+            { value: 'Price', description: 'Pricing or billing' }, { value: 'Shop & facilities', description: 'Cleanliness, seating, noise or parking' },
+            { value: 'App & booking', description: 'Mobile order, notifications or reservation' }, { value: 'Other or cannot tell', description: 'None of the others, or it cannot be told' }
+          ] },
+          { kind: 'score', instructions: 'How strong is the complaint?', levels: [
+            { label: 'None / praise', description: 'Positive feedback with no complaint' }, { label: 'Mild request', description: 'A small suggestion or minor annoyance' }, { label: 'Strong complaint', description: 'Clear anger, serious issue or refund demand' }
+          ] }
+        ]
       }
     },
     {
@@ -276,6 +300,26 @@
       questions: {
         ja: ['今日中に返信が必要ですか?', 'どの担当に回しますか? (配送・請求と支払い・定期便の契約・商品の不具合・アカウントと個人情報・その他)', '個人情報の漏えいや、けが・体調不良などの事故に関わりますか?'],
         en: ['Does it need a reply today?', 'Who should handle it? (delivery, billing, subscription, faulty goods, account and personal data, other)', 'Does it involve leaked personal data, or an injury or illness?']
+      },
+      defined: {
+        ja: [
+          { kind: 'boolean', instructions: '今日中に返信が必要ですか?', whenTrue: '事故・業務停止・今日が期限・強い怒りなどで当日中の対応が必要', whenFalse: '通常の順番で返信してよい' },
+          { kind: 'choice', instructions: 'どの担当に回しますか?', options: [
+            { value: '配送', description: '発送・到着日・住所変更・未着' }, { value: '請求と支払い', description: '請求金額・決済・領収書・返金' },
+            { value: '定期便の契約', description: '解約・休止・周期やコース変更' }, { value: '商品の不具合', description: '破損・不良品・異物・交換' },
+            { value: 'アカウントと個人情報', description: 'ログイン・登録情報・個人情報の扱い' }, { value: 'その他・分からない', description: 'どれにも当てはまらない、または判断できない' }
+          ] },
+          { kind: 'boolean', instructions: '個人情報の漏えいや、けが・体調不良などの事故に関わりますか?', whenTrue: '他人の情報の誤表示・誤配送、またはけが・体調不良・発煙などの安全上の事故がある', whenFalse: '関わらない' }
+        ],
+        en: [
+          { kind: 'boolean', instructions: 'Does it need a reply today?', whenTrue: 'Safety issue, urgent deadline today, or severe escalation', whenFalse: 'Can be answered in normal order' },
+          { kind: 'choice', instructions: 'Who should handle it?', options: [
+            { value: 'Delivery', description: 'Shipping status, address or missing parcel' }, { value: 'Billing', description: 'Charges, payment, invoice or refund' },
+            { value: 'Subscription', description: 'Cancel, pause or change plan' }, { value: 'Faulty goods', description: 'Damaged or defective item' },
+            { value: 'Account & privacy', description: 'Sign-in, profile or personal data' }, { value: 'Other or cannot tell', description: 'None of the others, or it cannot be told' }
+          ] },
+          { kind: 'boolean', instructions: 'Does it involve leaked personal data, or an injury or illness?', whenTrue: 'Mentions exposed personal data, injury, illness or hazard', whenFalse: 'No such incident' }
+        ]
       }
     },
     {
@@ -307,7 +351,13 @@
 
   function openWorkSample(id) {
     const x = WORK_SAMPLES.find(v => v.id === id);
-    handOver.open('ask', { sample: x.sample, asWritten: x.asWritten, questions: [...x.questions[getLang() === 'ja' ? 'ja' : 'en']] });
+    const lang = getLang() === 'ja' ? 'ja' : 'en';
+    handOver.open('ask', {
+      sample: x.sample,
+      asWritten: x.asWritten,
+      questions: [...x.questions[lang]],
+      definedQuestions: x.defined?.[lang]?.map(q => JSON.parse(JSON.stringify(q)))
+    });
   }
 
   function drawStart() {

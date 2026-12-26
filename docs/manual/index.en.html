@@ -1000,7 +1000,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <h2>Ask in bulk</h2>
         </div>
         <p>"Ask in bulk" asks the same questions of every row of a list or of every document, and adds the answers as columns. Open it from "Ask in bulk" under "Workspace" in the sidebar. You do not need to build a pipeline or a profile.</p>
-        <p>"Words questions" at the top right chooses the AI and the model that tidy your questions and look for passages. The choice is shared with Home and the chat. The AI that answers each item is a separate one: its name is at the bottom of the same menu, and "Change" opens the decision engine setting.</p>
+        <p>At the top right, the screen shows both the "Decision AI" that answers and scores every row (click it to open the decision engine setting) and "LLM (questions)" (shared with Home and the chat), which drafts open-ended category options and looks for quotes in documents.</p>
         <h3>Put in a list</h3>
         <ul>
           <li>Drop an Excel, CSV or document file, or pick it with "Choose files". In a table each row is one item; each document is one item.</li>
@@ -1012,7 +1012,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         </ul>
         <h3>Write questions and get answers</h3>
         <ol>
-          <li>Write in your own words under "Add a question" and press Enter. The AI picks how to answer (yes / no, category or scale) and adds a column. Without an AI it becomes a yes / no question.</li>
+          <li>Write in your own words under "Add a question" and press Enter (or pick Yes / No, Categories, or Levels directly). Adding "(billing, service, quality)" or "(3 levels)" turns it into categories or levels right away without waiting for an AI. Otherwise the Decision AI picks the answer type first, and only open-ended category options call the LLM at the top right (with the first 5 rows). If the LLM cannot be used, the category dialog opens so you can enter the choices yourself.</li>
           <li>Use "…" on a column and "Edit" to change the wording or the choices. Only that column goes back to "Not yet".</li>
           <li>Press "Try 20 rows first". The first time, a confirmation shows where the data goes, how many items and which columns.</li>
           <li>Check the answers, then press "Answer the remaining n rows". "Stop" keeps what is already answered.</li>
@@ -1020,7 +1020,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p>Columns that look like names, email addresses, phone numbers, addresses or birth dates are marked "May be personal data" and are not sent at first. This is a guess, so check the columns before sending. For counting and totals a spreadsheet is more reliable.</p>
         <h3>Check the answers</h3>
         <ul>
-          <li>Answers the AI was unsure about are yellow and marked "Check". Press a count to show only those rows, or sort by doubt from "…".</li>
+          <li>Answers the AI was unsure about are yellow and marked "unsure". Press a count to show only those rows, or sort by doubt from "…".</li>
           <li>Press a row to see its full text and the probabilities. "Previous" and "Next" move through the list.</li>
           <li>"Check 5 of the n rows the AI was sure about" picks five of them for you to mark right or wrong. If some are wrong, edit the question.</li>
           <li>When many rows fall under "Other or cannot tell", the screen can suggest choices to add.</li>
@@ -1028,7 +1028,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <h3>Checking documents item by item (the table of ○ × ？)</h3>
         <p>When you put in documents and add questions, they are shown as a table: documents down the side, items across. ○ is yes, × is no, ？ means the AI was unsure, and － means there is no answer. The "contracts" sample on Home opens with 30 made-up contracts and 12 items in place. No AI runs until you start it.</p>
         <ul>
-          <li>"Put in a whole list of items to check" takes one item per line, pasted or read from a file (.txt, .csv, or the first column of .xlsx). Fix the text, then press "Put in these n": each line becomes a yes / no question exactly as written. There can be 20 columns at most; lines that do not fit stay in the box.</li>
+          <li>Open "Paste multiple yes/no items or read from a file" under the question box (or paste multiple lines directly into the question box), or load a file (.txt, .csv, or the first column of .xlsx). Press "Put in these n": each line becomes a yes / no question as written. There can be 20 columns at most; lines that do not fit stay in the box.</li>
           <li>Write "Short name: question" (the name up to 16 characters) to use the short name as the heading. You can change it with "Edit" on the column. Word items so that yes means no problem.</li>
           <li>When people could disagree about an item, write the standard too. "Is the client well compensated? (Yes: no cap, or a cap of 12 months of fees. No: a low cap such as 1 month, or no clause)" is answered far better than "Is it enough?" alone. The AI is poor at comparing amounts such as "2 months or more".</li>
           <li>The order is "As put in" or "Most × and ？ first". Press "× n" in a heading to list only the documents with × there.</li>

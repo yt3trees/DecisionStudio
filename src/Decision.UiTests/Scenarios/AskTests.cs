@@ -17,10 +17,10 @@ public sealed class AskTests(BrowserFixture fixture)
     private static async Task<List<string>> MockBehindLiveAsync(AppSession s)
     {
         var sent = new List<string>();
-        await s.Page.RouteAsync(new Regex("/api/ask/[^/]+/run-stream$"), async route =>
+        await s.Page.RouteAsync(new Regex("/api/ask/(draft$|[^/]+/run-stream$)"), async route =>
         {
             var body = route.Request.PostData ?? "";
-            sent.Add(body);
+            if (route.Request.Url.EndsWith("/run-stream", StringComparison.Ordinal)) sent.Add(body);
             var response = await route.FetchAsync(new() { PostData = System.Text.Encoding.UTF8.GetBytes(body.Replace("\"mode\":\"live\"", "\"mode\":\"mock\"")) });
             await route.FulfillAsync(new() { Response = response, Body = await response.TextAsync() });
         });
@@ -318,6 +318,53 @@ public sealed class AskTests(BrowserFixture fixture)
         await s.Page.Locator("#askGrid tbody tr").First.ClickAsync();
         await Expect(s.Page.Locator("#askDetail")).ToBeVisibleAsync();
         Assert.True(await s.EvalAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('.workspace').scrollWidth <= document.querySelector('.workspace').clientWidth"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task VoiceSampleAndWrittenOptions_CreateCategoriesAndLevelsImmediately_AndWarnOnChecklistAsDocument()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await MockBehindLiveAsync(s);
+        var drafts = 0;
+        s.Page.Request += (_, r) => { if (r.Url.Contains("/api/ask/draft")) drafts++; };
+
+        // Home's customer-voice sample opens immediately with Yes/No, Categories and Levels — zero draft calls.
+        await s.OpenAsync("#/home");
+        await s.Page.Locator("#homeWorkSampleList [data-id=voice]").ClickAsync();
+        var heads = s.Page.Locator("#askGrid thead th.ask-q");
+        await Expect(heads).ToHaveCountAsync(3);
+        await Expect(heads.Nth(0)).ToContainTextAsync("はい / いいえ");
+        await Expect(heads.Nth(1)).ToContainTextAsync("分類");
+        await Expect(heads.Nth(2)).ToContainTextAsync("段階");
+        await Expect(s.Page.Locator("#askJudgeBtn")).ToContainTextAsync("GitHub Copilot");
+        await Expect(s.Page.Locator("#askRun")).ToContainTextAsync("判定 AI");
+        Assert.Equal(0, drafts);
+
+        // Opening a question-list .txt as a target document warns the user instead of showing two big forms.
+        await s.OpenAsync("#/ask");
+        var chooser = await s.Page.RunAndWaitForFileChooserAsync(() => s.Page.Locator("[data-act=pick]").ClickAsync());
+        await chooser.SetFilesAsync(new FilePayload
+        {
+            Name = "観点の一覧.txt", MimeType = "text/plain",
+            Buffer = System.Text.Encoding.UTF8.GetBytes("期間: 開始日と終了日はありますか?\n秘密保持: 条項はありますか?\n解約: 予告期間がありますか?")
+        });
+        await Expect(s.Page.Locator("#askInfoNotice")).ToContainTextAsync("質問の一覧のように見えます");
+        await Expect(s.Page.Locator("#askChecklist")).Not.ToHaveAttributeAsync("open", "");
+
+        // Written "(A・B・C)" becomes a Categories column; an open-ended category question without an LLM opens the option modal.
+        await PasteAsync(s, List);
+        await AskAsync(s, "何についての話ですか? (料金・接客・品質)", 1);
+        await Expect(s.Page.Locator("#askGrid thead th.ask-q").First).ToContainTextAsync("分類");
+
+        await s.Page.Locator("#askQuestion").FillAsync("主に何についての話ですか?");
+        await s.Page.Locator("#askQuestion").PressAsync("Enter");
+        await Expect(s.Page.Locator("#confirmModal")).ToBeVisibleAsync();
+        await s.Page.Locator(".ask-edit-line input[data-part=value]").Nth(0).FillAsync("料金");
+        await s.Page.Locator(".ask-edit-line input[data-part=value]").Nth(1).FillAsync("営業時間");
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await Expect(s.Page.Locator("#askGrid thead th.ask-q")).ToHaveCountAsync(2);
+        await Expect(s.Page.Locator("#askGrid thead th.ask-q").Nth(1)).ToContainTextAsync("分類");
         await s.AssertNoProblemsAsync();
     }
 }
