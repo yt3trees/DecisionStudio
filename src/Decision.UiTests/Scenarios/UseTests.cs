@@ -16,7 +16,7 @@ public sealed class UseTests(BrowserFixture fixture)
     private const string ProfileKey = "Sample/finance/invoice-risk-check-ja";
 
     /// <summary>Judges with Mock on the server while the page sees a live run. Returns the bodies the page sent.</summary>
-    private static async Task<List<string>> MockBehindLiveAsync(AppSession s)
+    internal static async Task<List<string>> MockBehindLiveAsync(AppSession s)
     {
         var sent = new List<string>();
         await s.Page.RouteAsync(new Regex("/api/pipelines/(preprocess|run-stream|run|rerun-records)$"), async route =>

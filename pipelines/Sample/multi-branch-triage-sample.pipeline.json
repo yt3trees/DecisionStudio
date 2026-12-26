@@ -199,7 +199,8 @@
   ],
   "tableConfig": {
     "hiddenColumns": [],
-    "columnOrder": []
+    "columnOrder": [],
+    "pinnedColumns": ["in:title", "in:category"]
   },
   "schedule": {
     "enabled": false,

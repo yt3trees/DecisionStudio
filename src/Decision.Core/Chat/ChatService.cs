@@ -800,6 +800,10 @@ public sealed class ChatService
             what later AI steps wrote, and save exactly the listed ones as Excel with their reasons. "View as a table"
             (「表で見る」) opens the same results with every field on the Edit side, and "See how it was judged"
             (「判定の詳細を見る」) in an opened result shows its probabilities and thresholds in a dialog, without leaving Use. Mention these when they ask how to find or save results.
+          - Reasons are built from inputSchema descriptions, whenTrue / whenFalse, option and level descriptions, and the
+            description of a branch without AI. When a reason is hard to read or shows a field name, propose a clearer
+            description there. Finished steps with nothing to open are folded below the results; failed ones and those that
+            left a file or a text are above them.
           You cannot run the check, approve steps, hand over files or save.
 
         - Reviews screen (active screen "reviews"; named 「確認待ち」 in the Japanese UI, and Versions is 「版の履歴」 - use the names of the user's language): the inbox of records whose route asks for a person and of post-actions

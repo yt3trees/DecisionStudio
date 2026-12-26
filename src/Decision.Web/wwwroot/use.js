@@ -372,95 +372,22 @@
     return judged.get(id) || K().getProfileByKey(key);
   }
 
-  const same = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
-  function compare(actual, operator, target) {
-    if (actual == null || Number.isNaN(actual)) return false;
-    switch ((operator || 'gte').toLowerCase()) {
-      case 'gt': return actual > target;
-      case 'lte': return actual <= target;
-      case 'lt': return actual < target;
-      case 'eq': return Math.abs(actual - target) < 1e-9;
-      case 'neq': return Math.abs(actual - target) >= 1e-9;
-      default: return actual >= target;
-    }
-  }
-
-  function leafMatches(c, ex) {
-    if (c.input) {
-      const v = ex.inputValues?.[c.input];
-      if (v == null) return false;
-      if (c.stringValue != null) return same(typeof v === 'object' ? JSON.stringify(v) : v, c.stringValue) !== same(c.operator, 'neq');
-      return compare(Array.isArray(v) ? v.length : Number(v), c.operator, c.value ?? 0);
-    }
-    const a = ex.answers?.find(x => same(x.name, c.question));
-    if (!a || a.kind === 'refused') return false;
-    if (c.stringValue && !conditionMetric(c)) return same(a.value ?? a.level, c.stringValue) !== same(c.operator, 'neq');
-    return compare(answerMetric(a, conditionMetric(c)), c.operator, conditionTarget(c, ex.threshold, ex.warnThreshold));
-  }
-
-  /** The single conditions that made this condition true, or null when it is not true. */
-  function matched(c, ex, depth = 0) {
-    if (!c || c.isDefault || depth > 16) return null;
-    const out = [];
-    if (c.question || c.input) {
-      if (!leafMatches(c, ex)) return null;
-      out.push(c);
-    }
-    for (const child of c.all || []) {
-      const m = matched(child, ex, depth + 1);
-      if (!m) return null;
-      out.push(...m);
-    }
-    if (c.any?.length) {
-      const hits = c.any.map(child => matched(child, ex, depth + 1)).filter(Boolean);
-      if (!hits.length) return null;
-      hits.forEach(m => out.push(...m));
-    }
-    return out;
-  }
-
-  function schemaAt(schema, path) {
-    return String(path).split('.').reduce((s, k) => s?.properties?.[k], schema);
-  }
-  const plainValue = v => v === true || v === 'true' ? t('use.yes') : v === false || v === 'false' ? t('use.no')
-    : Array.isArray(v) ? v.map(x => typeof x === 'object' ? JSON.stringify(x) : x).join(', ')
-    : typeof v === 'number' ? v.toLocaleString() : v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
-
-  function answerText(q, a) {
-    if (a.kind === 'boolean') return (a.probability >= 0.5 ? q?.whenTrue : q?.whenFalse) || `${q?.instructions || a.name}: ${t(a.probability >= 0.5 ? 'use.yes' : 'use.no')}`;
-    if (a.kind === 'choice') return q?.options?.find(o => o.value === a.value)?.description || a.value || '-';
-    if (a.kind === 'score') {
-      const level = q?.levels?.find(l => l.label === a.level);
-      return level?.description ? `${a.level}: ${level.description}` : a.level || '-';
-    }
-    return a.reason || a.kind;
-  }
+  const { same, schemaAt, plainValue, answerText, routeReasons, branchReasons } = window.plainWords;
 
   /** Why a record got its result: [{ by: 'calc' | 'ai' | '', text }], the most telling one first. */
   function reasons(r) {
     const ex = verdictOf(r);
     if (failed(r)) return [{ by: '', text: r.note || r.execution?.errorMessage || r.status }];
     if (r.review) return [{ by: '', text: t('use.personChose', { ai: ex?.routeLabel || ex?.route || '' }) }];
-    if (!ex) return [{ by: '', text: r.skippedAi ? t('use.noAi') : r.note || '' }];
+    if (r.skippedAi && !ex) {
+      const why = branchReasons(branches().find(b => b.id === r.branchId), r.fields, profileKeys().map(K().getProfileByKey));
+      return why.length ? why : [{ by: '', text: t('use.noAi') }];
+    }
+    if (!ex) return [{ by: '', text: r.note || '' }];
     const profile = judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey);
-    const route = profile?.routes?.find(x => x.id === ex.route);
-    const hits = matched(route?.condition, ex) || [];
-    const out = hits.map(c => {
-      if (c.input) {
-        const v = ex.inputValues?.[c.input];
-        return { rank: 0, by: 'calc', text: `${schemaAt(profile.inputSchema, c.input)?.description || c.input}: ${plainValue(v)}` };
-      }
-      if (conditionMetric(c)) return { rank: 3, by: 'ai', text: t('use.unsure') };
-      const q = profile.questions?.find(x => same(x.name, c.question));
-      const a = ex.answers.find(x => same(x.name, c.question));
-      if (a.kind !== 'boolean') return { rank: 1, by: 'ai', text: answerText(q, a) };
-      if (['lt', 'lte'].includes(String(c.operator).toLowerCase())) return { rank: 2, by: 'ai', text: q?.whenFalse || answerText(q, a) };
-      const text = q?.whenTrue || answerText(q, a);
-      return { rank: 2, by: 'ai', text: a.probability < (ex.threshold ?? 0.5) ? t('use.maybe', { text }) : text };
-    }).sort((a, b) => a.rank - b.rank);
-    const unique = out.filter((x, i) => out.findIndex(y => y.text === x.text) === i);
-    if (unique.length) return unique;
-    return [{ by: '', text: ex.routeDescription || route?.description || t('use.otherwise') }];
+    const why = routeReasons(ex, profile);
+    if (why.length) return why;
+    return [{ by: '', text: ex.routeDescription || profile?.routes?.find(x => x.id === ex.route)?.description || t('use.otherwise') }];
   }
 
   /* How a person tells the records apart: the pinned columns, else the file and the start of its text. */
@@ -779,12 +706,13 @@
     const groups = resultGroups(run);
     if (use.filter && !groups.some(g => g.id === use.filter && g.n)) use.filter = '';
     const list = records(run, groups);
-    const tile = (id, label, n, color) => `<button type="button" class="use-tile${color ? ` is-${COLORS.includes(color) ? color : 'info'}` : ''}" data-use="filter" data-id="${esc(id)}" aria-pressed="${use.filter === id}" ${n || !id ? '' : 'disabled'}><b>${n}</b><span>${esc(label)}</span></button>`;
+    // Kinds nothing fell into are left out: how it sorts is told beside the results.
+    const tile = (id, label, n, color) => `<button type="button" class="use-tile${color ? ` is-${COLORS.includes(color) ? color : 'info'}` : ''}" data-use="filter" data-id="${esc(id)}" aria-pressed="${use.filter === id}"><b>${n}</b><span>${esc(label)}</span></button>`;
     const at = run.timestamp || run.startedAt || ps().ownRuns.find(r => r.runId === run.runId)?.timestamp;
     return `<section class="use-results"><div class="use-head"><h2>${esc(t('use.results'))}</h2>${run.oneOff ? `<span class="use-by">${esc(t('history.oneOff'))}</span>` : ''}
       <span class="muted">${esc(at ? t('use.resultsLead', { n: run.records.length, at: shortTime(at) }) : '')}</span>
       <span class="use-out">${btn('table', t('use.table'), 'home-link', `title="${esc(t('use.inEditHint'))}"`)}${btn('excel', list.length < run.records.length ? t('use.excelSome', { n: list.length }) : t('use.excel'), 'btn btn-default', list.length ? '' : 'disabled')}</span></div>
-      <div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>
+      <div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.filter(g => g.n).map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>
       ${toolsHtml(run, list)}
       <ul class="use-list">${list.slice(0, use.limit).map((x, i) => rowHtml(x, groups, i, list.length)).join('') || `<li class="muted">${esc(t('use.none'))}</li>`}</ul>
       ${list.length > use.limit ? btn('more', t('use.more', { n: list.length - use.limit })) : ''}</section>`;
@@ -800,6 +728,23 @@
     return warn;
   }
 
+  /* The steps that ran. One tells something when it failed or left a file or a text to open. */
+  function doneSteps(run) {
+    return (run.postActionResults || []).filter(p => ['ok', 'error', 'failed'].includes(p.status)).map(p => {
+      const ok = p.status === 'ok';
+      const more = `${p.errorMessage ? `<p>${esc(p.errorMessage)}</p>` : ''}${K().outputPathsHtml([p.outputText, p.outputPreview, ...(p.logs || []).map(l => l.message)].filter(Boolean).join('\n'))}${outputHtml(p)}`;
+      return { ok, tells: !ok || !!more, name: steps().find(s => s.id === p.actionId)?.name || p.actionId, more };
+    });
+  }
+  const doneList = list => `<ul class="use-done">${list.map(s => `<li><span class="${s.ok ? 'home-ok' : 'use-bad'}">${esc(t(s.ok ? 'use.stepOk' : 'use.stepError'))}</span><div><b>${esc(s.name)}</b>${s.more}</div></li>`).join('')}</ul>`;
+
+  /* Those with nothing to look at come after the results, in one line. */
+  function restHtml(run) {
+    if (!run || running() || isTrial(run) || use.stopped) return '';
+    const all = doneSteps(run), rest = all.filter(s => !s.tells);
+    return rest.length ? `<details class="use-rest"><summary>${esc(t(rest.length < all.length ? 'use.doneOthers' : 'use.doneAll', { n: rest.length }))}</summary>${doneList(rest)}</details>` : '';
+  }
+
   function afterHtml(run) {
     if (!run || running() || isTrial(run) || use.stopped) return '';
     let out = '';
@@ -810,11 +755,8 @@
         <ul>${pending.map(e => `<li>${esc(name(e.pr.actionId))}</li>`).join('')}</ul>
         <div class="home-actions">${btn('approve', t('use.nextOpen'), 'btn btn-primary')}</div></section>`;
     }
-    const done = (run.postActionResults || []).filter(p => ['ok', 'error', 'failed'].includes(p.status));
-    if (done.length) {
-      out += `<section><h2>${esc(t('use.done'))}</h2><ul class="use-done">${done.map(p => `<li><span class="${p.status === 'ok' ? 'home-ok' : 'use-bad'}">${esc(t(p.status === 'ok' ? 'use.stepOk' : 'use.stepError'))}</span>
-        <div><b>${esc(name(p.actionId))}</b>${p.errorMessage ? `<p>${esc(p.errorMessage)}</p>` : ''}${K().outputPathsHtml([p.outputText, p.outputPreview, ...(p.logs || []).map(l => l.message)].filter(Boolean).join('\n'))}${outputHtml(p)}</div></li>`).join('')}</ul></section>`;
-    }
+    const shown = doneSteps(run).filter(s => s.tells);
+    if (shown.length) out += `<section><h2>${esc(t('use.done'))}</h2>${doneList(shown)}</section>`;
     const waiting = run.records.filter(waitsForPerson).length;
     if (waiting) out += `<p class="use-hint">${esc(t('use.reviews', { n: waiting }))} ${btn('reviews', t('use.reviewsOpen'), 'home-link')}</p>`;
     return out;
@@ -867,7 +809,7 @@
     return (desc ? `<section class="use-lead"><h2>${esc(t('use.about'))}</h2><p>${esc(desc)}</p></section>` : '')
       + '<div class="use-main">'
       + (K().isDirty() ? `<div class="use-dirty"><span>${esc(t('use.dirty'))}</span>${btn('save', t('use.save'), 'btn btn-default btn-sm')}${btn('discard', t('use.discard'), 'home-link')}</div>` : '')
-      + startHtml(run) + problemHtml() + changedHtml(run) + afterHtml(run) + resultsHtml(run) + (run ? '' : meanings)
+      + startHtml(run) + problemHtml() + changedHtml(run) + afterHtml(run) + resultsHtml(run) + restHtml(run) + (run ? '' : meanings)
       + `</div><div class="use-side">${run ? meanings : ''}<section><h2>${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section></div>`;
   }
 

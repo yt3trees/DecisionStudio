@@ -1,0 +1,118 @@
+/* Decision Studio — says in plain words why a record got its result, from the descriptions the profile already has.
+   Shared by the Use side (use.js) and the record detail of the editor (pipeline.js). */
+window.plainWords = (() => {
+  const same = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
+
+  function compare(actual, operator, target) {
+    if (actual == null || Number.isNaN(actual)) return false;
+    switch ((operator || 'gte').toLowerCase()) {
+      case 'gt': return actual > target;
+      case 'lte': return actual <= target;
+      case 'lt': return actual < target;
+      case 'eq': return Math.abs(actual - target) < 1e-9;
+      case 'neq': return Math.abs(actual - target) >= 1e-9;
+      default: return actual >= target;
+    }
+  }
+
+  function leafMatches(c, ex) {
+    if (c.input) {
+      const v = ex.inputValues?.[c.input];
+      if (v == null) return false;
+      if (c.stringValue != null) {
+        const text = typeof v === 'object' ? JSON.stringify(v) : String(v), op = String(c.operator || 'eq').toLowerCase();
+        if (op === 'contains' || op === 'not_contains') return !!c.stringValue && text.toLowerCase().includes(c.stringValue.toLowerCase()) === (op === 'contains');
+        return same(text, c.stringValue) !== (op === 'neq');
+      }
+      return compare(Array.isArray(v) ? v.length : Number(v), c.operator, c.value ?? 0);
+    }
+    const a = ex.answers?.find(x => same(x.name, c.question));
+    if (!a || a.kind === 'refused') return false;
+    if (c.stringValue && !conditionMetric(c)) return same(a.value ?? a.level, c.stringValue) !== same(c.operator, 'neq');
+    return compare(answerMetric(a, conditionMetric(c)), c.operator, conditionTarget(c, ex.threshold, ex.warnThreshold));
+  }
+
+  /** The single conditions that made this condition true, or null when it is not true. */
+  function matched(c, ex, depth = 0) {
+    if (!c || c.isDefault || depth > 16) return null;
+    const out = [];
+    if (c.question || c.input) {
+      if (!leafMatches(c, ex)) return null;
+      out.push(c);
+    }
+    for (const child of c.all || []) {
+      const m = matched(child, ex, depth + 1);
+      if (!m) return null;
+      out.push(...m);
+    }
+    if (c.any?.length) {
+      const hits = c.any.map(child => matched(child, ex, depth + 1)).filter(Boolean);
+      if (!hits.length) return null;
+      hits.forEach(m => out.push(...m));
+    }
+    return out;
+  }
+
+  function schemaAt(schema, path) {
+    return String(path).split('.').reduce((s, k) => s?.properties?.[k], schema);
+  }
+
+  const plainValue = v => v === true || v === 'true' ? t('use.yes') : v === false || v === 'false' ? t('use.no')
+    : Array.isArray(v) ? v.map(x => typeof x === 'object' ? JSON.stringify(x) : x).join(', ')
+    : typeof v === 'number' ? v.toLocaleString() : v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
+
+  function answerText(q, a) {
+    if (a.kind === 'boolean') return (a.probability >= 0.5 ? q?.whenTrue : q?.whenFalse) || `${q?.instructions || a.name}: ${t(a.probability >= 0.5 ? 'use.yes' : 'use.no')}`;
+    if (a.kind === 'choice') return q?.options?.find(o => o.value === a.value)?.description || a.value || '-';
+    if (a.kind === 'score') {
+      const level = q?.levels?.find(l => l.label === a.level);
+      return level?.description ? `${a.level}: ${level.description}` : a.level || '-';
+    }
+    return a.reason || a.kind;
+  }
+
+  /** What made the route of a judgement match: [{ by: 'calc' | 'ai', text, input | question }], the most telling one first. Empty for a default route. */
+  function routeReasons(ex, profile) {
+    const route = profile?.routes?.find(x => x.id === ex.route);
+    const out = (matched(route?.condition, ex) || []).map(c => {
+      if (c.input) {
+        return { rank: 0, by: 'calc', input: c.input, text: `${schemaAt(profile.inputSchema, c.input)?.description || c.input}: ${plainValue(ex.inputValues?.[c.input])}` };
+      }
+      if (conditionMetric(c)) return { rank: 3, by: 'ai', question: c.question, unsure: true, text: t('use.unsure') };
+      const q = profile.questions?.find(x => same(x.name, c.question));
+      const a = ex.answers.find(x => same(x.name, c.question));
+      const why = { by: 'ai', question: c.question };
+      if (a.kind !== 'boolean') return { ...why, rank: 1, text: answerText(q, a) };
+      if (['lt', 'lte'].includes(String(c.operator).toLowerCase())) return { ...why, rank: 2, text: q?.whenFalse || answerText(q, a) };
+      const text = q?.whenTrue || answerText(q, a);
+      return { ...why, rank: 2, text: a.probability < (ex.threshold ?? 0.5) ? t('use.maybe', { text }) : text };
+    }).sort((a, b) => a.rank - b.rank);
+    return out.filter((x, i) => out.findIndex(y => y.text === x.text) === i);
+  }
+
+  /** What the profiles of a pipeline call a field of its records. Nothing when they do not agree. */
+  function told(profiles, path) {
+    const all = [...new Set(profiles.map(p => schemaAt(p?.inputSchema, path)?.description).filter(Boolean))];
+    return all.length === 1 ? all[0] : '';
+  }
+
+  /** The first words of a description when they are short enough for a column heading. */
+  function shortTold(text) {
+    const head = String(text || '').split(/[。．:：;(（]|\. /)[0].trim();
+    return head.length <= (/[^\x00-\x7f]/.test(head) ? 16 : 28) ? head : '';
+  }
+
+  const fieldAt = (fields, path) => String(path).split('.').reduce((o, k) => o && typeof o === 'object' ? o[Object.keys(o).find(x => same(x, k))] : undefined, fields);
+
+  /** Why a record went to a branch that uses no AI: what was found, or what the branch says about itself when a field has no description. */
+  function branchReasons(branch, fields, profiles) {
+    if (!branch) return [];
+    const inputValues = {};
+    forEachLeafCondition(branch.condition, c => { if (c.input) inputValues[c.input] = fieldAt(fields, c.input); });
+    const out = (matched(branch.condition, { inputValues }) || []).map(c => ({ by: 'calc', input: c.input, name: told(profiles, c.input), text: '' }));
+    if (out.length && out.every(x => x.name)) return out.map(x => ({ ...x, text: `${x.name}: ${plainValue(inputValues[x.input])}` }));
+    return branch.description ? [{ by: 'calc', text: branch.description }] : [];
+  }
+
+  return { same, matched, schemaAt, plainValue, answerText, routeReasons, branchReasons, told, shortTold };
+})();
