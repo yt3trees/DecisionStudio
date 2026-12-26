@@ -146,13 +146,13 @@ function renderEffortOptions() {
   const saved = CHAT_PREF.effort(b.id);
   select.value = efforts.includes(saved) ? saved : '';
   chatEl('chatEffortWrap').classList.toggle('hidden', !efforts.length);
-  window.syncHomeAi?.();
+  window.syncAiPickers?.();
 }
 
 function onChatEffortChange() {
   const b = currentBackend();
   if (b) CHAT_PREF.setEffort(b.id, chatEl('chatEffort').value);
-  window.syncHomeAi?.();
+  window.syncAiPickers?.();
 }
 
 function renderChatStatus() {

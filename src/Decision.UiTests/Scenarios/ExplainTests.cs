@@ -15,44 +15,32 @@ public sealed class ExplainTests(BrowserFixture fixture)
             : Task.CompletedTask;
 
     [UiFact]
-    public async Task ThePictureIsThereAtFirst_StaysClosedOnceClosed_AndComesBackWithTheButton()
+    public async Task TheButtonOpensThePictureOfItsScreen_AndClosingGivesTheFocusBack()
     {
         await using var s = await AppSession.StartAsync(fixture);
+        var box = s.Page.Locator("#explainModal");
+        var titles = new HashSet<string>();
         foreach (var view in Views)
         {
             await s.OpenAsync("#/" + view);
-            var box = s.Page.Locator($"#{view}Explain");
             var button = s.Page.Locator($"#{view}ExplainBtn");
-            await Expect(box.Locator(".ex-steps > li")).ToHaveCountAsync(3);
-            await Expect(button).ToHaveAttributeAsync("aria-expanded", "true");
-            await ShotAsync(s, "explain-" + view);
-
-            await box.Locator("[data-explain=close]").ClickAsync();
-            await Expect(box).ToBeHiddenAsync();
-            await Expect(button).ToBeFocusedAsync();
-            await s.OpenAsync("#/" + view);
-            await Expect(button).ToHaveAttributeAsync("aria-expanded", "false");
-            await Expect(box).ToBeHiddenAsync();
+            await Expect(button).ToBeVisibleAsync();
+            await Expect(box).ToBeHiddenAsync(); // Never by itself.
             await ShotAsync(s, "closed-" + view);
 
             await button.ClickAsync();
-            await Expect(box).ToBeVisibleAsync();
-        }
-    }
+            await Expect(box.Locator(".ex-steps > li")).ToHaveCountAsync(3);
+            await Expect(box.Locator(":focus")).ToHaveCountAsync(1);
+            titles.Add(await box.Locator("#explainTitle").InnerTextAsync());
+            await ShotAsync(s, "explain-" + view);
 
-    [UiFact]
-    public async Task ItMakesWayWhenWorkBegins_AndCanStillBeOpened()
-    {
-        await using var s = await AppSession.StartAsync(fixture);
-        await s.OpenAsync("#/ask");
-        await Expect(s.Page.Locator("#askExplain")).ToBeVisibleAsync();
-        await s.Page.Locator("#askPaste").FillAsync("会計で 15 分待った\n店員さんが親切だった");
-        await s.Page.Locator("[data-form=paste] button").ClickAsync();
-        await Expect(s.Page.Locator("#askGrid tbody tr")).ToHaveCountAsync(2);
-        await Expect(s.Page.Locator("#askExplain")).ToBeHiddenAsync();
-        await s.Page.Locator("#askExplainBtn").ClickAsync();
-        await Expect(s.Page.Locator("#askExplain")).ToBeVisibleAsync();
-        await ShotAsync(s, "explain-ask-work");
+            if (view == "home") await box.Locator(".modal-head button").ClickAsync();
+            else if (view == "ask") await s.Page.Mouse.ClickAsync(5, 5);
+            else await s.Page.Keyboard.PressAsync("Escape");
+            await Expect(box).ToBeHiddenAsync();
+            await Expect(button).ToBeFocusedAsync();
+        }
+        Assert.Equal(4, titles.Count);
     }
 
     [UiFact]
@@ -82,21 +70,24 @@ public sealed class ExplainTests(BrowserFixture fixture)
         foreach (var view in Views)
         {
             await s.OpenAsync("#/" + view);
-            await Expect(s.Page.Locator($"#{view}Explain")).ToContainTextAsync("3");
-            var over = await s.EvalAsync<string>($$"""
-                [...document.querySelectorAll('#{{view}}Explain, #{{view}}Explain *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className || e.tagName).join()
+            await s.Page.Locator($"#{view}ExplainBtn").ClickAsync();
+            await Expect(s.Page.Locator("#explainModal .ex-steps > li")).ToHaveCountAsync(3);
+            var over = await s.EvalAsync<string>("""
+                [...document.querySelectorAll('#explainModal *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className || e.tagName).join()
                 """);
             Assert.Equal("", over);
             await ShotAsync(s, "narrow-" + view);
+            await s.Page.Keyboard.PressAsync("Escape");
         }
         await s.Page.SetViewportSizeAsync(1440, 900);
         foreach (var view in Views)
         {
             await s.OpenAsync("#/" + view);
             await s.EvalAsync<string>("(document.documentElement.dataset.colorMode = 'dark')");
-            await Expect(s.Page.Locator($"#{view}Explain")).ToBeVisibleAsync();
+            await s.Page.Locator($"#{view}ExplainBtn").ClickAsync();
             await s.Page.WaitForTimeoutAsync(400); // colours fade in
             await ShotAsync(s, "dark-" + view);
+            await s.Page.Keyboard.PressAsync("Escape");
         }
     }
 }

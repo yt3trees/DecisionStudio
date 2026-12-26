@@ -38,6 +38,7 @@
   /* ---------- opening ---------- */
 
   async function openAskView(key = '') {
+    window.showAiPicker();
     const handed = handOver.take('ask');
     if (handed) { await startFrom(handed); return; }
     if (!key && S.run) key = S.work.id; // Coming back while it is still answering.
@@ -125,7 +126,6 @@
     const host = $('askBody');
     renderActions();
     window.renderChatContext?.();
-    explainBox.sync('ask', !S.work && !S.loading);
     if (S.loading) { host.innerHTML = `<div class="ask-empty" role="status">${esc(t('ask.loading'))}</div>`; host.dataset.work = ''; return; }
     if (!S.work) {
       host.dataset.work = '';
@@ -994,6 +994,16 @@
     S.writer = writer;
     if (S.open != null) renderDetail();
   }
+
+  // The detail names the AI that would look for the passage.
+  window.addEventListener('ds:ai-changed', async () => {
+    const work = S.work;
+    if (state.view !== 'ask' || !work || S.open == null) return;
+    const writer = await handOver.writingAi().catch(() => null);
+    if (S.work !== work || S.open == null || JSON.stringify(writer) === JSON.stringify(S.writer)) return;
+    S.writer = writer;
+    renderDetail();
+  });
 
   /** Every × and ？ cell that is listed, in reading order. */
   function badCells() {

@@ -92,8 +92,15 @@ public sealed class I18nTests(BrowserFixture fixture)
             await CheckAsync("new profile modal");
             await s.Page.Keyboard.PressAsync("Escape");
 
+            await s.Page.OpenIntegrationMenuAsync();
+            await CheckAsync("integration menu");
+
             await s.Page.Locator("#mcpModalBtn").ClickAsync();
             await CheckAsync("MCP modal");
+            await s.Page.Keyboard.PressAsync("Escape");
+
+            await s.Page.OpenHelpMenuAsync();
+            await CheckAsync("help menu");
             await s.Page.Keyboard.PressAsync("Escape");
 
             await s.Page.Locator("#historyNavBtn").ClickAsync();

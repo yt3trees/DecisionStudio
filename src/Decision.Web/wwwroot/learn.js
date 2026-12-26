@@ -86,6 +86,7 @@
 
   /* ---------- Opening ---------- */
   async function openLearnView(key = '') {
+    window.showAiPicker();
     const given = window.handOver.take('learn');
     if (given) {
       if (S.abort) S.abort.abort();
@@ -123,6 +124,8 @@
     S.ai = ai;
     render();
   }
+
+  window.addEventListener('ds:ai-changed', () => { if (shown()) refreshAi(); });
 
   function syncIfShown() {
     if (!shown()) return;
@@ -378,7 +381,6 @@
       next?.focus({ preventScroll: true });
       if (next && sel) try { next.setSelectionRange(...sel); } catch { /* not a text field */ }
     }
-    explainBox.sync('learn', !S.id);
     $('learnActions').innerHTML = S.work ? `<button type="button" class="btn btn-default" data-learn="new">${esc(t('learn.other'))}</button>` : '';
     window.renderChatContext?.();
   }

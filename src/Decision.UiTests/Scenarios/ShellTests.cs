@@ -133,6 +133,7 @@ public sealed class ShellTests(BrowserFixture fixture)
         await s.SelectProfileAsync("Sample/security/agent-safety-gate");
         await s.SwitchTabAsync("tests");
 
+        await s.Page.OpenHelpMenuAsync();
         await s.Page.Locator("#tourNavBtn").ClickAsync();
         var root = s.Page.Locator("#tourRoot");
         await Expect(root).ToBeVisibleAsync();
@@ -259,6 +260,7 @@ public sealed class ShellTests(BrowserFixture fixture)
         await using var s = await AppSession.StartAsync(fixture);
         await s.OpenAsync();
         await s.SelectProfileAsync("Sample/engineering/bug-triage");
+        await s.Page.OpenIntegrationMenuAsync();
         await s.Page.Locator("#mcpModalBtn").ClickAsync();
         await s.Page.ExpectModalOpenAsync("mcpModal");
         await Expect(s.Page.Locator("#cliSnippetPre")).ToContainTextAsync("Sample/engineering/bug-triage");
@@ -277,6 +279,7 @@ public sealed class ShellTests(BrowserFixture fixture)
         var file = Path.Combine(project, ".mcp.json");
         File.WriteAllText(file, """{ "mcpServers": { "other": { "command": "npx" } } }""");
         await s.OpenAsync();
+        await s.Page.OpenIntegrationMenuAsync();
         await s.Page.Locator("#mcpModalBtn").ClickAsync();
         await s.Page.Locator("#mcpRegFolder").FillAsync(project);
         await s.Page.Locator("#mcpRegCheck").ClickAsync();

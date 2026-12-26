@@ -865,7 +865,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <h2>Home: put files down and ask, or build with the AI</h2>
         </div>
         <p>Home is the first screen when you open the app without an address. From other screens, choose Home under Workspace in the Sidebar.</p>
-        <p>The first time you open it, a picture in three steps shows what this screen is for. Once you press "Close" it stays away. To see it again, press "? What is this?" at the top right. "Ask in bulk", "From past decisions" and "AI watch" have the same picture and button.</p>
+        <p>If you are not sure what this screen is for, press "?" next to its title. A picture in three steps opens. "Ask in bulk", "From past decisions" and "AI watch" have the same button.</p>
         <h3 id="home-ask">Put files down and ask</h3>
         <ol>
           <li><strong>Put them down.</strong> Drop Excel, CSV or documents on the dashed box, or use "Choose files". Several files are fine, up to 50 MB in total. "Paste text" or Ctrl+V gives text instead.</li>
@@ -1000,6 +1000,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <h2>Ask in bulk</h2>
         </div>
         <p>"Ask in bulk" asks the same questions of every row of a list or of every document, and adds the answers as columns. Open it from "Ask in bulk" under "Workspace" in the sidebar. You do not need to build a pipeline or a profile.</p>
+        <p>"Words questions" at the top right chooses the AI and the model that tidy your questions and look for passages. The choice is shared with Home and the chat. The AI that answers each item is a separate one: its name is at the bottom of the same menu, and "Change" opens the decision engine setting.</p>
         <h3>Put in a list</h3>
         <ul>
           <li>Drop an Excel, CSV or document file, or pick it with "Choose files". In a table each row is one item; each document is one item.</li>
@@ -1050,6 +1051,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <h2>From past decisions</h2>
         </div>
         <p>Hand over a list that people have already judged. The AI writes down how those decisions were made, then checks itself on the remaining rows. You decide how much to leave to the AI by looking at counts. Open it from "From past decisions" in the sidebar. The sample button lets you try the whole flow with a list of inquiries.</p>
+        <p>"Writes criteria" at the top right chooses the AI and the model that write the criteria. The AI that answers each item is chosen with "Change" at the bottom of the same menu.</p>
         <ol>
           <li><strong>Hand over</strong>: give it one Excel or CSV file. Check which column holds the decision (2 to 12 different values) and which columns the AI may see. Columns that give the answer away, such as the reason or who handled it, are not used. Columns that look like names or email addresses start unticked.</li>
           <li><strong>Criteria</strong>: the AI reads some of the rows and writes how to tell the decisions apart. You can edit the words, and the rows it relied on are shown. If no AI that writes is available, choose to write them yourself.</li>
@@ -1129,11 +1131,11 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <text x="28" y="148" font-size="11" fill="#e6edf3">› Sample / engineering</text>
             <text x="42" y="166" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
             <circle cx="186" cy="162" r="3" fill="#3fb950"/>
-            <text x="28" y="198" font-size="11" font-weight="700" fill="#8b949e">Workspace / Integration</text>
-            <text x="28" y="216" font-size="10.5" fill="#c9d1d9">Run history (all)</text>
-            <text x="28" y="234" font-size="10.5" fill="#c9d1d9">MCP / CLI · Manual</text>
+            <text x="28" y="200" font-size="10.5" fill="#c9d1d9">Home · Ask in bulk</text>
+            <text x="28" y="218" font-size="10.5" fill="#c9d1d9">From past decisions</text>
+            <text x="28" y="236" font-size="10.5" fill="#c9d1d9">Reviews · Run history (all)</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ Settings (Theme/Lang/Dir)</text>
+            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ Settings | Integration ▾ | ?</text>
 
             <!-- Header -->
             <rect x="224" y="10" width="440" height="58" rx="10" fill="#161b22" stroke="#30363d"/>
@@ -1199,7 +1201,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
               <li>Switch between "Pipelines" and "Profiles" at the top. A pipeline is the whole flow; a profile is the judging rule used inside it. The app starts with the pipeline list. Both support nested folders (e.g. <code>Sample/engineering/pr-review</code>), with buttons at the top to create a folder, create a new item (Ctrl+N), and reload.</li>
               <li>Hover over a folder row to add an item or subfolder, rename, or delete. Hover over an item row to duplicate, move, or delete it.</li>
               <li>The "● 4" at the right is the number of unit tests. The dot color shows the last test result (green = PASS, yellow = has WARN, red = has FAIL).</li>
-              <li>Drag the right edge to resize the Sidebar (220-480px; double-click to reset to the default width; Ctrl+B toggles it). Open Settings at the bottom to change the theme (Auto / Light / Dark), language (EN / 日本語), or profiles storage folder.</li>
+              <li>Drag the right edge to resize the Sidebar (220-480px; double-click to reset to the default width; Ctrl+B toggles it). The bottom bar groups Settings (theme, language, decision engine, profiles folder), Integration (Connectors, AI watch, MCP / CLI integration), and "?" (Manual, Guided tour).</li>
             </ul>
           </div>
           <div class="card">
@@ -1660,7 +1662,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p><code>src/Decision.Mcp</code> is a stdio MCP server. Just put a <code>.mcp.json</code> in your project, and Claude Code or GitHub Copilot can call the profiles you built in the GUI as tools.</p>
 
         <h3>1. Register the MCP configuration (<code>.mcp.json</code>)</h3>
-        <p><strong>Register from the app.</strong> Open "MCP / CLI integration" in the sidebar, enter the folder of the project where you use Claude Code or GitHub Copilot under "Register in a project", and select "Check the change" (the desktop app also has "Browse…"). The app shows <code>.mcp.json</code> before and after; "Register" writes it.</p>
+        <p><strong>Register from the app.</strong> Open "Integration" → "MCP / CLI integration" at the bottom of the sidebar, enter the folder of the project where you use Claude Code or GitHub Copilot under "Register in a project", and select "Check the change" (the desktop app also has "Browse…"). The app shows <code>.mcp.json</code> before and after; "Register" writes it.</p>
         <ul>
           <li>Other servers in the file stay, and so does any <code>env</code> you added to <code>decision-studio</code>. If the file changed after you checked it, nothing is written</li>
           <li>Files with comments, broken JSON, or a format other than <code>mcpServers</code> are left alone. Fix the file or add the entry by hand as described below</li>
@@ -1670,7 +1672,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>AI chat can read and explain the state of this dialog, but it does not register or unregister</li>
         </ul>
         <p><strong>Add it by hand.</strong></p>
-        <p>Copy the bundled <code>.mcp.json.example</code>, or copy it from "MCP / CLI integration" in the Sidebar. In a published build (<code>dist\DecisionStudio</code>), the configuration shown points to the bundled <code>Decision.Mcp.exe</code>.</p>
+        <p>Copy the bundled <code>.mcp.json.example</code>, or copy it from "Integration" → "MCP / CLI integration" at the bottom of the Sidebar. In a published build (<code>dist\DecisionStudio</code>), the configuration shown points to the bundled <code>Decision.Mcp.exe</code>.</p>
         <div class="code-wrap">
           <div class="code-head"><span>.mcp.json (Claude Code / GitHub Copilot)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
           <pre>{

@@ -1019,9 +1019,12 @@ public sealed class ChatService
         """
 
         # What a screen is for
-        Home, Ask in bulk, From past decisions and AI watch have a "What is this?" button (「これは何?」) at the top right that shows a
+        Home, Ask in bulk, From past decisions and AI watch have a "?" button (named "What is this?" / 「これは何?」) beside the title that opens a
         picture in three steps. When the user does not know what such a screen is for, explain it in two or three plain sentences
         with an example from their own work, and mention the button.
+        Two AIs work there. The one that writes (tidies questions, writes criteria) is the one chosen in this chat; Ask in bulk and
+        From past decisions show it in a menu at the top right. The one that answers each row is the decision engine; the same menu
+        names it, and its "Change" button (「変える」) opens the setting. Only the user changes either.
 
         # Ask in bulk (「まとめて質問」, active screen "ask")
         The user hands over a list (Excel, CSV) or documents and writes questions; each question becomes a column answered for

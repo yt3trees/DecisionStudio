@@ -1,7 +1,6 @@
 /* Strings of "What is this?" (explain.js). In the examples, a line is a row and "|" separates its cells. */
 Object.assign(I18N.en, {
   'explain.button': 'What is this?',
-  'explain.close': 'Close',
 
   'explain.home.title': 'An AI reads everything for you and answers your questions, item by item',
   'explain.home.notes': 'Good for customer comments, inquiries, applications, contracts: things you would otherwise read one by one.\nIf the same kind of thing keeps coming in, you can turn it into a flow that runs every time.',
@@ -43,7 +42,6 @@ Object.assign(I18N.en, {
 
 Object.assign(I18N.ja, {
   'explain.button': 'これは何?',
-  'explain.close': '閉じる',
 
   'explain.home.title': 'AI が全部読んで、あなたの質問に 1 件ずつ答えるアプリです',
   'explain.home.notes': 'お客様の声、問い合わせ、申請、契約書など、1 件ずつ読むのが大変なものに向いています。\n同じものが毎回届くなら、自動の流れにして繰り返し使えます。',

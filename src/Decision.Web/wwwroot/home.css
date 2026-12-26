@@ -43,8 +43,19 @@
 .home-ai summary { display: flex; align-items: center; gap: 6px; height: 100%; padding: 4px 9px; border-radius: 8px; color: var(--fg-muted); font-size: 12.5px; list-style: none; cursor: pointer; }
 .home-ai summary::-webkit-details-marker { display: none; }
 .home-ai summary:hover, .home-ai[open] summary { background: var(--bg-hover); color: var(--fg-default); }
-#homeAiLabel b { margin-left: 7px; color: var(--fg-default); font-weight: 600; }
-#homeAiLabel span { margin-left: 7px; }
+.home-ai summary b { margin-left: 7px; color: var(--fg-default); font-weight: 600; }
+.home-ai summary span span { margin-left: 7px; }
+/* In the header of Ask in bulk and From past decisions. */
+.ai-pick summary { min-height: 30px; border: 1px solid var(--border-default); white-space: nowrap; }
+.ai-pick summary small { font-size: 12px; }
+.ai-pick summary b.ai-none { margin-left: 0; }
+.home-ai .ai-judge { padding-block: 9px 4px; }
+.home-ai .ai-judge span { flex: 1; min-width: 0; color: var(--fg-muted); font-size: 12px; }
+.ai-judge b { display: block; color: var(--fg-default); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .ai-pick summary small { display: none; }
+  .home-ai.ai-pick .meta-menu-pop { position: fixed; top: auto; inset-inline: 12px; width: auto; margin-top: 6px; max-width: none; }
+}
 .home-ai .meta-menu-pop { left: auto; right: 0; width: 310px; min-width: 0; max-width: calc(100vw - 48px); gap: 6px; }
 .home-ai .mode-btn { min-height: 28px; }
 .home-ai .mode-btn:disabled { opacity: .5; cursor: default; }

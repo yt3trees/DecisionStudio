@@ -34,7 +34,7 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 - 保存は利用者がボタンを押したときだけ。直接保存できるのは新規のキーと、ホームで作ってから他で変わっていないキー。それ以外は通常の差分確認に回す
 - 「最近使ったもの」のパイプラインにファイルをドロップすると、そのパイプラインの「使う」を開いて今回だけの入力にする (`handOverToPipeline`)。実行はしない。ピン留めは `localStorage` の `ds.homePins` に残し、最近の 3 件より上に出す。目的の入力欄へのドロップは添付にする
 - 「完成した見本を使ってみる」は `home.js` の `SAMPLES` にある、データ付きの見本を「使う」で開く。実行はしない。最近使ったものとピン留めの合計が 3 件になると出さない。見本を足すときは `home.sample<n>.*` の文言も足す
-- 入力欄の右下のボタン (`#homeAi`、`home.js` の `drawAi`) で、一緒に作る AI・モデル・思考の深さを選ぶ。値はチャットの選択 (`#chatBackend` / `#chatModel` / `#chatEffort`) が持ち、ホームは写して表示するだけ。チャット側が変わると `syncHomeAi` で描き直す。判定エンジンとは別
+- 入力欄の右下のボタン (`#homeAi`) で、一緒に作る AI・モデル・思考の深さを選ぶ。「まとめて質問」 (`#askAi`) と「過去の判断から作る」 (`#learnAi`) の右上にも同じメニューがある。3 つとも `ai-picker.js` が描く。値はチャットの選択 (`#chatBackend` / `#chatModel` / `#chatEffort`) が持ち、ここでは写して表示し、変えるだけ。チャット側が変わると `syncAiPickers` で描き直し、`ds:ai-changed` を送る。思考の深さはチャットにしか渡らないので、ホームだけに出す。判定エンジンとは別で、2 画面のメニューの下の段に「1 件ずつ答える AI」として名前と「変える」 (設定を開く) を出す
 - 使える AI がないときは、`#homeAiOff` に案内を出す (`checkAi`。開いた時点で調べ、案内は相談の面の中にある)
 - ガイドツアーはホームから始めると短い版 (`tour.js` の `HOME_STEPS`)、ほかの画面からは全体版になる
 - 試行は `PipelineRunRequest.trial: true` で、後続処理を動かさず「確認待ち」にも入れない
@@ -156,7 +156,7 @@ Claude Code の `PreToolUse` フックとして、コマンド実行・ファイ
 - ファイルの受け取り (`handOver.readFiles` / `dropZone` / `pickFiles`)、ほかの画面への受け渡し (`handOver.open(view, { files, text, sample, questions })` と、開いた側の `handOver.take(view)`)、送る前の確認 (`handOver.confirmSend`) は共通のものを使う
 - 文章を書かせる AI (質問や基準の下書き) は、チャットで選ばれているもの (`handOver.writingAi()`) を使う。判定エンジンとは別
 - 表と文書の読み込みは `TableReader.Read`、画面ごとの保存は `WorkFolder` (`history/<画面>/<id>/work.json` と `files/`)、設問の検査は `QuestionCheck`
-- 「これは何?」の図は `explain.js` / `explain.css` / `explain-i18n.js`。ホーム・まとめて質問・過去の判断から作る・見張り番の 4 画面にあり、各画面が描くたびに `explainBox.sync(view, atStart)` を呼ぶ。何も開いていないときだけ自動で出し、閉じたことは `localStorage` の `ds.explained` に残す。右上の `#<view>ExplainBtn` でいつでも出せる
+- 「これは何?」の図は `explain.js` / `explain.css` / `explain-i18n.js`。ホーム・まとめて質問・過去の判断から作る・見張り番の 4 画面の、画面名のすぐ右の「?」 (`data-explain-view`。文字は付けず、名前は `title` と `aria-label` だけ) を押すと、`#explainModal` に開く。自動では開かない
 - 図は「渡すもの → すること → 結果」の 3 コマで、見本に近い具体例を使う。図の例は実際の動き (見張り番なら既定の決まり) と合わせ、「はい / いいえ」に良し悪しの色を付けない。画面の動きを変えたら図も直す
 - AI チャットには `window.<view>ChatContext()` (`workContext`) で画面の内容を渡し、質問の提案は `propose_questions` を `window.questionTakers[view]` で受け取る
 

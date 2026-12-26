@@ -1262,8 +1262,8 @@ kbd {
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  padding: 14px 10px 10px;
-  gap: 10px;
+  padding: 12px 10px 8px;
+  gap: 8px;
 }
 .sidebar-brand { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
 .brand-mark {
@@ -1314,7 +1314,7 @@ kbd {
 .tree-mini-btn { color: var(--fg-muted); }
 .tree-mini-btn:hover { background: var(--bg-hover); }
 
-.sidebar-nav { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--border-muted); padding-top: 8px; }
+.sidebar-nav { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--border-muted); padding-top: 6px; }
 .sidebar-nav .sidebar-section-head { padding-bottom: 3px; }
 .nav-item {
   display: flex; align-items: center; gap: 8px;
@@ -1328,7 +1328,15 @@ kbd {
 .nav-item:hover { background: var(--bg-subtle); color: var(--fg-default); }
 .nav-item svg { flex-shrink: 0; }
 
-.sidebar-foot { display: flex; flex-direction: column; gap: 8px; }
+.sidebar-foot {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  border-top: 1px solid var(--border-muted);
+  padding-top: 6px;
+}
 .mode-switch {
   display: grid; grid-template-columns: 1fr 1fr;
   background: var(--bg-subtle); border: 1px solid var(--border-default);
@@ -2830,14 +2838,26 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
 .nav-opens { font-style: normal; font-size: 12px; color: var(--fg-subtle); width: 14px; text-align: center; flex-shrink: 0; }
 .nav-item.active { background: var(--bg-elevated); color: var(--fg-default); }
 .settings-menu { position: relative; }
+.sidebar-foot > .foot-menu { position: static; flex: 1 1 auto; min-width: 0; }
+.sidebar-foot > .foot-menu-icon { flex: none; }
 .settings-btn { list-style: none; }
 .settings-btn::-webkit-details-marker { display: none; }
+.foot-btn { width: 100%; min-width: 0; gap: 5px; padding: 5px 6px; }
+.foot-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot-caret { flex: none; color: var(--fg-muted); transition: transform 0.15s; }
+.foot-menu[open] .foot-caret { transform: rotate(180deg); }
+.foot-icon-btn { width: 30px; padding: 5px 0; justify-content: center; }
 .settings-menu[open] .settings-btn { background: var(--bg-subtle); color: var(--fg-default); }
+.foot-menu:has(.nav-item.active) > .foot-btn { background: var(--bg-elevated); color: var(--fg-default); }
 .settings-pop {
   position: absolute; bottom: calc(100% + 6px); left: 0; right: 0; z-index: 40;
   background: var(--bg-elevated); border: 1px solid var(--border-default); border-radius: 12px;
   box-shadow: var(--shadow-float); padding: 10px; display: flex; flex-direction: column; gap: 10px;
 }
+.foot-list-pop { padding: 5px; gap: 2px; }
+.foot-list-pop .nav-item { width: 100%; color: var(--fg-default); }
+.foot-list-pop .nav-item:hover { background: var(--bg-hover); color: var(--fg-default); }
+.foot-list-pop .nav-item.active { background: var(--bg-hover); color: var(--fg-default); font-weight: 600; }
 .settings-row { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .settings-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .settings-label { font-size: 12px; font-weight: 600; color: var(--fg-subtle); }
@@ -2973,8 +2993,8 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
 .link-btn { font-size: 12.5px; }
 /* Clearing removes every profile's history, so it is offered only on the full-width history view */
 .history-panel.is-profile-scope .history-clear-btn { display: none; }
-.sidebar-nav .nav-item > span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-nav .nav-item kbd { flex-shrink: 0; }
+:is(.sidebar-nav, .sidebar-foot) .nav-item > span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.sidebar-nav, .sidebar-foot) .nav-item kbd { flex-shrink: 0; }
 
 /* One-line result summary: hidden while the result column sits beside the flow */
 .result-peek { display: none; }

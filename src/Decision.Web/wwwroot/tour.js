@@ -57,9 +57,9 @@
     'tour.places.title': 'What you make is kept here',
     'tour.places.body': '<b>Pipelines</b> are the checks you run. <b>Profiles</b> are the judging rules they use. You only need to open <b>Profiles</b> to adjust the rules in detail.',
     'tour.finish.title': 'You are ready',
-    'tour.finish.body': 'Start with a sample, or write your own goal. For the detailed screens, open <b>Profiles</b> and press this button again.',
+    'tour.finish.body': 'Start with a sample, or write your own goal. For the detailed screens, open <b>Profiles</b> and choose <b>Guided tour</b> from <b>?</b>.',
     'tour.end.title': 'You are ready',
-    'tour.end.body': 'Open a sample pipeline to start. You can replay this tour from here at any time.'
+    'tour.end.body': 'Open a sample pipeline to start. You can replay this tour from <b>?</b> at any time.'
   });
 
   Object.assign(I18N.ja, {
@@ -110,9 +110,9 @@
     'tour.places.title': '作ったものはここに入ります',
     'tour.places.body': '<b>パイプライン</b>は実行する自動処理、<b>プロファイル</b>はその中で使う判定のルールです。<b>プロファイル</b>を開くのは、ルールを細かく直したいときだけで大丈夫です。',
     'tour.finish.title': '準備ができました',
-    'tour.finish.body': '見本を開くか、やりたいことを書いて始めてください。細かい画面の案内は、<b>プロファイル</b>を開いてからこのボタンを押すと見られます。',
+    'tour.finish.body': '見本を開くか、やりたいことを書いて始めてください。細かい画面の案内は、<b>プロファイル</b>を開いてから下の <b>?</b> の<b>ガイドツアー</b>で見られます。',
     'tour.end.title': '準備ができました',
-    'tour.end.body': 'まずはサンプルのパイプラインを開いてみてください。このツアーはここからいつでも見直せます。'
+    'tour.end.body': 'まずはサンプルのパイプラインを開いてみてください。このツアーは下の <b>?</b> からいつでも見直せます。'
   });
 
   // applyI18n() ran before these strings existed: translate the sidebar entry now.
@@ -136,8 +136,8 @@
     { id: 'editor', target: '#tabbtn-editor', view: 'profile', mode: 'editor', placement: 'bottom' },
     { id: 'save', target: '#saveProfileBtn', view: 'profile', placement: 'bottom' },
     { id: 'chat', target: '#profileWorkspace [data-chat-toggle]', view: 'profile', placement: 'bottom' },
-    { id: 'nav', target: '.sidebar-nav', placement: 'right' },
-    { id: 'end', target: '#tourNavBtn', placement: 'right' }
+    { id: 'nav', target: '.sidebar-nav, .sidebar-foot', placement: 'right' },
+    { id: 'end', target: '#helpMenuBtn', placement: 'right' }
   ];
 
   // Started from Home: only what a first-time user needs. The detailed screens keep the full tour.
@@ -147,7 +147,7 @@
     { id: 'samples', target: '#homeWorkSamples', placement: 'top' },
     { id: 'ask', target: '#homeWays', placement: 'top' },
     { id: 'places', target: '.view-switch', placement: 'right' },
-    { id: 'finish', target: '#tourNavBtn', placement: 'right' }
+    { id: 'finish', target: '#helpMenuBtn', placement: 'right' }
   ];
 
   const PAD = 6;
@@ -410,7 +410,7 @@
     if (restore.collapsed) document.getElementById('appShell')?.classList.add('sidebar-collapsed');
     const ws = document.querySelector('.workspace');
     if (ws) ws.scrollTop = restore.scroll;
-    const back = skipped ? restore.focus : document.getElementById('tourNavBtn');
+    const back = skipped ? restore.focus : (document.getElementById('helpMenuBtn') || document.getElementById('tourNavBtn'));
     if (back && document.contains(back)) back.focus({ preventScroll: true });
     if (!skipped) showToast?.(t('tour.end.title'));
   }

@@ -93,4 +93,22 @@ internal static class Ui
             await menu.Locator("summary").ClickAsync();
         }
     }
+
+    public static async Task OpenIntegrationMenuAsync(this IPage page)
+    {
+        var menu = page.Locator("#integrationMenu");
+        if (await menu.GetAttributeAsync("open") is null)
+        {
+            await menu.Locator("summary").ClickAsync();
+        }
+    }
+
+    public static async Task OpenHelpMenuAsync(this IPage page)
+    {
+        var menu = page.Locator("#helpMenu");
+        if (await menu.GetAttributeAsync("open") is null)
+        {
+            await menu.Locator("summary").ClickAsync();
+        }
+    }
 }

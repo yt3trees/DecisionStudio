@@ -17,6 +17,7 @@ public sealed class ConnectorsScreenTests(BrowserFixture fixture)
     private static async Task OpenScreenAsync(AppSession s)
     {
         await s.OpenAsync();
+        await s.Page.OpenIntegrationMenuAsync();
         await s.Page.Locator("#connectorsNavBtn").ClickAsync();
         await Expect(Card(s, "excel")).ToBeVisibleAsync();
     }
@@ -83,6 +84,7 @@ public sealed class ConnectorsScreenTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#pipeConnectorForm")).ToContainTextAsync("*");
         Assert.Equal("connector", JsonNode.Parse(await PipelineAsync(s))!["input"]!["sourceType"]!.GetValue<string>());
 
+        await s.Page.OpenIntegrationMenuAsync();
         await s.Page.Locator("#connectorsNavBtn").ClickAsync();
         await s.Page.Locator("#confirmModalAltBtn").ClickAsync();
         await Card(s, "excel").Locator("[data-add=input]").ClickAsync();
@@ -99,6 +101,7 @@ public sealed class ConnectorsScreenTests(BrowserFixture fixture)
     /// <summary>A new pipeline that reads the given workbook, with an output of the given connector selected.</summary>
     private static async Task AddOutputAsync(AppSession s, string connector)
     {
+        await s.Page.OpenIntegrationMenuAsync();
         await s.Page.Locator("#connectorsNavBtn").ClickAsync();
         if (await s.Page.Locator("#confirmModalAltBtn").IsVisibleAsync()) await s.Page.Locator("#confirmModalAltBtn").ClickAsync();
         await Card(s, connector).Locator("[data-add=output]").ClickAsync();

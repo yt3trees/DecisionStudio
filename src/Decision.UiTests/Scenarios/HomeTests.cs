@@ -244,6 +244,7 @@ public sealed class HomeTests(BrowserFixture fixture)
         await s.OpenAsync("#/home");
         await Expect(s.Page.Locator("#homeAsk")).ToBeHiddenAsync();
 
+        await s.Page.OpenHelpMenuAsync();
         await s.Page.Locator("#tourNavBtn").ClickAsync();
         var root = s.Page.Locator("#tourRoot");
         await Expect(s.Page.Locator("#tourCount")).ToHaveTextAsync("1 / 6");

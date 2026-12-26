@@ -820,6 +820,7 @@ function renderProviderHint() {
   const name = PROVIDER_NAMES[ps?.provider] || PROVIDER_NAMES.copilot;
   const model = providerDefaultModel(ps);
   el.textContent = model ? `${name} · ${model}` : name;
+  window.syncAiPickers?.();
 }
 
 function renderProviderKeyFields(ps) {
@@ -1065,7 +1066,7 @@ function setupPopoverMenus() {
   document.addEventListener('click', e => {
     document.querySelectorAll('details.split-menu[open], details.settings-menu[open], details.meta-menu[open]').forEach(menu => {
       const insidePop = menu.contains(e.target);
-      const onItem = e.target.closest?.('.split-item');
+      const onItem = e.target.closest?.('.split-item, .foot-pop-item');
       if (!insidePop || onItem) menu.open = false;
     });
   });
@@ -1403,6 +1404,7 @@ function showView(view) {
     document.getElementById(v + 'Workspace')?.classList.toggle('hidden', view !== v);
     document.getElementById(v + 'NavBtn')?.classList.toggle('active', view === v);
   }
+  document.getElementById('integrationMenuBtn')?.classList.toggle('active', view === 'connectors' || view === 'guard');
   renderSidebarChrome();
   if (view === 'profile' && state.doc) {
     const p = state.doc.profile;
@@ -5578,6 +5580,8 @@ function fillMcpModal() {
 }
 
 function openMcpModal() {
+  const integrationMenu = document.getElementById('integrationMenu');
+  if (integrationMenu) integrationMenu.open = false;
   fillMcpModal();
   document.getElementById('mcpModal').classList.remove('hidden');
   window.resetMcpRegister?.();

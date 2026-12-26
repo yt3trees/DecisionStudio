@@ -1,12 +1,6 @@
 /* "What is this?" pictures. Colours come from the variables in styles.css, so both themes work. */
-.explain { container-type: inline-size; width: 100%; max-width: 860px; margin: 8px auto 6px; padding: 14px 18px 16px; background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-panel); font-size: 13px; line-height: 1.55; text-align: left; }
-.explain.hidden { display: none; }
-#askExplain { max-width: 760px; }
-#guardExplain { margin-left: 0; }
-#homeExplain { margin: 18px 0 0; }
-.ex-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.explain .ex-head h2 { margin: 0; color: var(--fg-default); font-size: 15px; line-height: 1.5; font-weight: 600; text-wrap: balance; word-break: auto-phrase; }
-.ex-head button { flex: none; }
+.modal-dialog.explain-dialog { max-width: 860px; }
+.explain { container-type: inline-size; padding: 4px 18px 18px; font-size: 13px; line-height: 1.55; }
 .ex-steps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .95fr) minmax(0, 1.3fr); gap: 8px 30px; margin: 12px 0 0; padding: 0; list-style: none; }
 /* Two shared rows, so the pictures line up whatever the length of the headings. */
 .ex-steps > li { position: relative; display: grid; grid-row: span 2; grid-template-rows: subgrid; min-width: 0; }
@@ -32,15 +26,11 @@
 .ex-share span { padding: 4px 3px; background: var(--bg-hover); border-radius: 6px 0 0 6px; }
 .ex-share span + span { background: none; border: 1px dashed var(--border-strong); border-radius: 0 6px 6px 0; }
 .ex-notes { display: grid; gap: 3px; margin: 14px 0 0; padding: 10px 0 0 18px; border-top: 1px solid var(--border-muted); color: var(--fg-muted); font-size: 12.5px; }
-.explain-btn span { display: inline-grid; place-items: center; width: 15px; height: 15px; border: 1.5px solid currentColor; border-radius: 50%; font-size: 10.5px; font-weight: 700; line-height: 1; }
-.explain-btn[aria-expanded="true"] { background: var(--bg-hover); }
-/* The picture says the same thing. */
-#askExplain:not(.hidden) ~ .ask-body .ask-lead, #learnExplain:not(.hidden) ~ .learn-body .learn-lead { display: none; }
+.explain-btn { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; background: none; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--fg-muted); font: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; }
+.explain-btn.hidden { display: none; }
+.explain-btn:hover { background: var(--bg-hover); color: var(--fg-default); }
 @container (max-width: 620px) {
   .ex-steps { grid-template-columns: minmax(0, 1fr); gap: 30px; }
   .ex-steps > li { grid-row: auto; grid-template-rows: auto; gap: 8px; }
   .ex-steps > li:not(:last-child)::after { content: "↓" / ""; top: auto; right: auto; bottom: -24px; left: 0; width: 100%; }
-}
-@media (max-width: 640px) {
-  .explain-btn b { display: none; }
 }

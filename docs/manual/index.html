@@ -865,7 +865,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <h2>ホーム: 置いて聞く、または AI と作る</h2>
         </div>
         <p>「ホーム」は、アドレスを指定せずにアプリを開いたときの最初の画面です。ほかの画面からは、サイドバーの「ワークスペース」にある「ホーム」で戻れます。</p>
-        <p>初めて開いたときは、この画面で何ができるかを 3 コマの図で示します。「閉じる」を押すと次からは出ません。もう一度見るには、右上の「? これは何?」を押します。「まとめて質問」「過去の判断から作る」「AI の見張り番」にも、同じ図とボタンがあります。</p>
+        <p>何をする画面か分からないときは、画面名の右の「?」を押します。使い方が 3 コマの図で開きます。「まとめて質問」「過去の判断から作る」「AI の見張り番」にも、同じボタンがあります。</p>
         <h3 id="home-ask">ファイルを置いて、聞く</h3>
         <ol>
           <li><strong>置く</strong>　Excel、CSV、文書を点線の欄にドロップするか、「ファイルを選ぶ」で選びます。複数選べて、合計 50 MB までです。「文章を貼り付ける」か Ctrl+V で、文章も渡せます。</li>
@@ -1001,6 +1001,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <h2>まとめて質問</h2>
         </div>
         <p>「まとめて質問」は、一覧や文書の全部の行に同じ質問をして、答えを列として足す画面です。サイドバーの「ワークスペース」にある「まとめて質問」から開きます。パイプラインやプロファイルを作る必要はありません。</p>
+        <p>右上の「質問を整える AI」で、質問を整えたり、該当する箇所を探したりする AI とモデルを選べます。ホームやチャットの選択と共通です。1 件ずつ答える AI は別で、同じメニューの下の段に名前が出ます。「変える」を押すと「判定エンジン」の設定が開きます。</p>
         <h3>一覧を入れる</h3>
         <ul>
           <li>Excel、CSV、文書のファイルをドロップするか「ファイルを選ぶ」で選びます。表は 1 行が 1 件、文書は 1 ファイルが 1 件です。</li>
@@ -1051,6 +1052,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <h2>過去の判断から作る</h2>
         </div>
         <p>人が判断し終えた一覧を渡すと、AI が判断の基準を書き起こし、残りの行で答え合わせをします。どこまで AI に任せるかは、件数を見て決めます。サイドバーの「過去の判断から作る」から開きます。初めてのときは「見本でためす」を押すと、問い合わせの一覧で一通り試せます。</p>
+        <p>基準を書く AI とモデルは、右上の「基準を書く AI」で選べます。1 件ずつ答える AI は、同じメニューの下の段の「変える」から選びます。</p>
         <ol>
           <li><strong>渡す</strong>　Excel か CSV を 1 つ渡します。判断が書いてある列 (「対応」「承認/却下」など、2〜12 種類) と、AI に見せる列を確かめます。判断の理由や担当者など、答えが分かってしまう列は使いません。名前やメールアドレスらしい列は、最初は外れています。</li>
           <li><strong>基準</strong>　AI が一部の行を読み、見分け方を書きます。言葉は直せます。根拠にした行も表示します。文章を書ける AI がないときは、「自分で書く」を選びます。</li>
@@ -1130,11 +1132,11 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <text x="28" y="148" font-size="11" fill="#e6edf3">› Sample / engineering</text>
             <text x="42" y="166" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
             <circle cx="186" cy="162" r="3" fill="#3fb950"/>
-            <text x="28" y="198" font-size="11" font-weight="700" fill="#8b949e">ワークスペース / 連携</text>
-            <text x="28" y="216" font-size="10.5" fill="#c9d1d9">実行履歴 (全体)</text>
-            <text x="28" y="234" font-size="10.5" fill="#c9d1d9">MCP / CLI 連携 ・ マニュアル</text>
+            <text x="28" y="200" font-size="10.5" fill="#c9d1d9">ホーム ・ まとめて質問</text>
+            <text x="28" y="218" font-size="10.5" fill="#c9d1d9">過去の判断から作る</text>
+            <text x="28" y="236" font-size="10.5" fill="#c9d1d9">確認待ち ・ 実行履歴 (全体)</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ 設定 (テーマ/言語/保存先)</text>
+            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ 設定 ｜ 連携 ▾ ｜ ?</text>
 
             <!-- Header -->
             <rect x="224" y="10" width="440" height="58" rx="10" fill="#161b22" stroke="#30363d"/>
@@ -1200,7 +1202,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
               <li>上部の「パイプライン | プロファイル」タブで画面を切り替えます。パイプラインは処理の流れ全体、プロファイルはその中で使う判定のルールです。起動時はパイプラインの一覧が表示されます。プロファイル・パイプラインどちらも多階層フォルダで整理でき (例: <code>Sample/engineering/pr-review</code>)、上部のボタンで新規フォルダ・新規作成 (Ctrl+N)・再読み込みができます。</li>
               <li>フォルダ行にマウスを合わせると、アイテム追加・サブフォルダ追加・名前変更・削除のボタンが出ます。アイテム行では複製・移動・削除ができます。</li>
               <li>右端の「● 4」は単体テスト件数です。点の色は前回のテスト結果 (緑=PASS、黄=WARN あり、赤=FAIL あり) です。</li>
-              <li>右端をドラッグするとサイドバーの幅を変えられます (220〜480px。ダブルクリックで既定の幅に戻ります。Ctrl+B で開閉)。下部の「設定」からテーマ (自動 / ライト / ダーク)・言語 (EN / 日本語)・プロファイル保存先フォルダを変更できます。</li>
+              <li>右端をドラッグするとサイドバーの幅を変えられます (220〜480px。ダブルクリックで既定の幅に戻ります。Ctrl+B で開閉)。最下部のバーには「設定」(テーマ・言語・判定エンジン・プロファイル保存先フォルダ)、「連携」(コネクタ / AI の見張り番 / MCP・CLI 連携)、「?」(マニュアル / ガイドツアー) がまとまっています。</li>
             </ul>
           </div>
           <div class="card">
@@ -1660,7 +1662,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p><code>src/Decision.Mcp</code> は標準入出力 (stdio) の MCP サーバーです。対象プロジェクトに <code>.mcp.json</code> を配置するだけで、GUI で作ったプロファイルを Claude Code や GitHub Copilot から直接ツール呼び出しできます。</p>
 
         <h3>1. MCP 設定ファイル (<code>.mcp.json</code>) を登録</h3>
-        <p><strong>画面から登録する</strong>　サイドバーの「MCP / CLI 連携」を開き、「プロジェクトに登録する」に Claude Code や GitHub Copilot を使うプロジェクトのフォルダを入れて「変更内容を確認」を押します (デスクトップ版は「参照…」で選べます)。<code>.mcp.json</code> の変更前後が表示され、「登録する」を押すと書き込まれます。</p>
+        <p><strong>画面から登録する</strong>　サイドバー下部の「連携」→「MCP / CLI 連携」を開き、「プロジェクトに登録する」に Claude Code や GitHub Copilot を使うプロジェクトのフォルダを入れて「変更内容を確認」を押します (デスクトップ版は「参照…」で選べます)。<code>.mcp.json</code> の変更前後が表示され、「登録する」を押すと書き込まれます。</p>
         <ul>
           <li>ファイルにあるほかのサーバーや、<code>decision-studio</code> に自分で足した <code>env</code> は残ります。確認したあとにファイルが変わっていたときは書き込みません</li>
           <li>コメント付きや壊れた JSON、<code>mcpServers</code> 形式ではないファイルは変更しません。直すか、下の方法で手で追加してください</li>
@@ -1670,7 +1672,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>AI チャットは、この画面の状態を読んで説明できますが、登録や解除はしません</li>
         </ul>
         <p><strong>手で追加する</strong></p>
-        <p>同梱の <code>.mcp.json.example</code> をコピーするか、サイドバーの「MCP / CLI 連携」からコピーしてください。発行版 (<code>dist\DecisionStudio</code>) では同梱の <code>Decision.Mcp.exe</code> を指す設定が表示されます。</p>
+        <p>同梱の <code>.mcp.json.example</code> をコピーするか、サイドバー下部の「連携」→「MCP / CLI 連携」からコピーしてください。発行版 (<code>dist\DecisionStudio</code>) では同梱の <code>Decision.Mcp.exe</code> を指す設定が表示されます。</p>
         <div class="code-wrap">
           <div class="code-head"><span>.mcp.json (Claude Code / GitHub Copilot 共通)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
           <pre>{

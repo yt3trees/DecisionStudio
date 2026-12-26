@@ -1,13 +1,8 @@
 /* Decision Studio — "What is this?": a picture in three steps on Home, Ask in bulk, From past decisions and AI watch.
-   Shown by itself on an empty screen until the user closes it once; the ? button in the header shows it again.
+   The ? button beside the title (data-explain-view) opens it as a dialog. It never opens by itself.
    Everything in the picture is a made-up example. */
 (() => {
   const $ = id => document.getElementById(id);
-  const KEY = 'ds.explained';
-  const shown = {}; // view -> { atStart, forced: true | false | undefined, html }
-
-  const closedOnce = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
-  const remember = view => { try { localStorage.setItem(KEY, JSON.stringify({ ...closedOnce(), [view]: true })); } catch { /* not kept */ } };
 
   /** Lines of cells: "a|b" per line. */
   const lines = key => t(key).split('\n').map(x => x.split('|'));
@@ -42,45 +37,20 @@
 
   const STEPS = { home: askSteps, ask: askSteps, learn: learnSteps, guard: guardSteps };
 
-  function draw(view) {
-    const box = $(view + 'Explain'), button = $(view + 'ExplainBtn'), s = shown[view];
-    if (!box || !button || !s) return;
-    const open = s.forced ?? (s.atStart && !closedOnce()[view]);
-    box.classList.toggle('hidden', !open);
-    button.setAttribute('aria-expanded', String(open));
-    const html = open ? `<div class="ex-head"><h2 id="${view}ExplainHead">${esc(t(`explain.${view}.title`))}</h2>
-        <button type="button" class="btn btn-ghost btn-sm" data-explain="close">${esc(t('explain.close'))}</button></div>
-      <ol class="ex-steps">${STEPS[view]()}</ol>
-      <ul class="ex-notes">${t(`explain.${view}.notes`).split('\n').map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
-    if (html !== s.html) { s.html = html; box.innerHTML = html; } // Screens redraw often; keep the focus.
+  let current = '';
+
+  function draw() {
+    $('explainTitle').textContent = t(`explain.${current}.title`);
+    $('explainBody').innerHTML = `<ol class="ex-steps">${STEPS[current]()}</ol>
+      <ul class="ex-notes">${t(`explain.${current}.notes`).split('\n').map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
   }
 
-  /** Each screen calls this when it draws. atStart: nothing is open on it yet. */
-  function sync(view, atStart) {
-    const s = shown[view] ||= { atStart, html: '' };
-    if (s.atStart && !atStart) s.forced = undefined; // Work has begun: out of the way.
-    s.atStart = atStart;
-    draw(view);
-  }
-
-  function set(view, open) {
-    const s = shown[view] ||= { atStart: false, html: '' };
-    s.forced = open;
-    if (!open) remember(view);
-    draw(view);
-    if (open) $(view + 'Explain').scrollIntoView({ block: 'nearest' });
-  }
-
-  for (const view of Object.keys(STEPS)) {
-    $(view + 'ExplainBtn').addEventListener('click', () => set(view, $(view + 'Explain').classList.contains('hidden')));
-    $(view + 'Explain').addEventListener('click', e => {
-      if (!e.target.closest('[data-explain=close]')) return;
-      set(view, false);
-      $(view + 'ExplainBtn').focus();
-    });
-  }
+  document.querySelectorAll('[data-explain-view]').forEach(button => button.addEventListener('click', () => {
+    current = button.dataset.explainView;
+    draw();
+    $('explainModal').classList.remove('hidden');
+  }));
 
   const setLanguageBase = window.setLanguage;
-  window.setLanguage = (...args) => { const r = setLanguageBase(...args); Object.keys(shown).forEach(draw); return r; };
-  window.explainBox = { sync };
+  window.setLanguage = (...args) => { const r = setLanguageBase(...args); if (current) draw(); return r; };
 })();

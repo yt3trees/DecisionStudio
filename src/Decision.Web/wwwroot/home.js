@@ -181,7 +181,6 @@
     const box = $('homeBuild');
     box.classList.toggle('hidden', !active);
     $('homeExplainBtn').classList.toggle('hidden', active);
-    explainBox.sync('home', !active);
     $('homeAttachments').innerHTML = active ? '' : chat.attachments.map((a, i) => attachmentChip(a, i)).join('');
     if (!active) { home.html = ''; box.innerHTML = ''; drawStart(); return; }
     const html = `<div class="home-build-head"><div><h1>${esc(s.plan.name || s.goal.split('\n')[0].slice(0, 80))}</h1><p class="home-lead">${esc(t('home.building'))}</p></div>`
@@ -404,55 +403,7 @@
     $('homeAiOff').classList.toggle('hidden', !chat.backends.length || aiReady());
   }
 
-  /* ---------- Which AI builds with you: the chat's own choice, shown where the goal is written ---------- */
-  function drawAi() {
-    const b = currentBackend(), menu = $('homeAiMenu');
-    $('homeAi').classList.toggle('hidden', !b);
-    if (!b) return;
-    const models = chat.models[b.id] || [], now = selectedModel(), effort = chatEl('chatEffort');
-    const name = id => id === '' ? t('chat.modelDefault') : id === 'auto' ? t('chat.modelAuto') : models.find(m => m.id === id)?.name || id;
-    const ids = [...chatEl('chatModel').options].map(o => o.value).filter(v => v !== '__custom__');
-    const custom = chatEl('chatModel').value === '__custom__';
-    $('homeAiLabel').innerHTML = `${esc(b.name)}<b>${esc(now === 'auto' ? t('home.aiAuto') : name(now))}</b>${effort.value ? `<span>${esc(effort.value)}</span>` : ''}`;
-    menu.innerHTML = `<div class="mode-switch" role="group" aria-label="${esc(t('chat.backend'))}">${chat.backends.map(x => `<button type="button" class="mode-btn${x === b ? ' active' : ''}" data-ai="${esc(x.id)}" aria-pressed="${x === b}" ${x.available ? '' : `disabled title="${esc(x.detail || '')}"`}>${esc(x.name)}</button>`).join('')}</div>
-      <div class="home-ai-models" role="group" aria-label="${esc(t('chat.model'))}">${ids.map((id, i) => `<button type="button" class="split-item" data-model="${esc(id)}" aria-pressed="${!custom && id === now}"><span>${esc(name(id))}</span>${!custom && id === now ? '<i aria-hidden="true">✓</i>' : i < 9 ? `<kbd aria-hidden="true">${i + 1}</kbd>` : ''}</button>`).join('')}</div>
-      ${effort.options.length > 1 ? `<label class="home-ai-row"><span>${esc(t('chat.effort'))}</span><select id="homeEffort">${effort.innerHTML}</select></label>` : ''}
-      ${b.allowCustomModel ? `<label class="home-ai-row"><span>${esc(t('home.aiOther'))}</span><input id="homeModel" class="input input-sm" spellcheck="false" placeholder="${esc(t('chat.modelCustomPlaceholder'))}" value="${custom ? esc(now) : ''}"></label>` : ''}
-      <p>${esc(t('home.aiHint'))}</p>`;
-    if ($('homeEffort')) $('homeEffort').value = effort.value;
-  }
-  let aiTimer = 0;
-  // Later, not now: a menu redrawn during its own click counts as a click outside and closes.
-  window.syncHomeAi = () => { clearTimeout(aiTimer); aiTimer = setTimeout(() => {
-    const had = $('homeAiMenu').contains(document.activeElement) ? document.activeElement : null;
-    const back = had?.dataset.ai ? `[data-ai="${CSS.escape(had.dataset.ai)}"]` : had?.id ? '#' + had.id : '';
-    drawAi();
-    if (back) $('homeAiMenu').querySelector(back)?.focus();
-  }, 0); };
-  function pickModel(id, own = false) {
-    if (own) chatEl('chatModelCustom').value = id;
-    chatEl('chatModel').value = own ? '__custom__' : id;
-    onChatModelChange();
-  }
-  $('homeAi').addEventListener('toggle', () => { if ($('homeAi').open) $('homeAiMenu').querySelector('.split-item[aria-pressed="true"]')?.focus(); });
-  $('homeAiMenu').addEventListener('click', e => {
-    const b = e.target.closest('button');
-    if (b?.dataset.ai) { chatEl('chatBackend').value = b.dataset.ai; onChatBackendChange(); $('homeError').textContent = ''; }
-    else if (b) { pickModel(b.dataset.model); $('homeAi').querySelector('summary').focus(); }
-  });
-  $('homeAiMenu').addEventListener('change', e => {
-    if (e.target.id === 'homeEffort') { chatEl('chatEffort').value = e.target.value; onChatEffortChange(); }
-    if (e.target.id === 'homeModel') { const v = e.target.value.trim(); pickModel(v || chatEl('chatModel').options[0].value, !!v); }
-  });
-  $('homeAiMenu').addEventListener('keydown', e => {
-    if (e.target.matches('input, select') || e.ctrlKey || e.metaKey || e.altKey) return;
-    const items = [...$('homeAiMenu').querySelectorAll('.split-item')], at = items.indexOf(document.activeElement);
-    if (/^[1-9]$/.test(e.key)) items[e.key - 1]?.click();
-    else if (e.key === 'ArrowDown') items[Math.min(at + 1, items.length - 1)]?.focus();
-    else if (e.key === 'ArrowUp') items[Math.max(at - 1, 0)]?.focus();
-    else return;
-    e.preventDefault();
-  });
+  $('homeAiMenu').addEventListener('click', e => { if (e.target.closest('[data-ai]')) $('homeError').textContent = ''; });
 
   /* ---------- Starting ---------- */
   async function start(text) {
