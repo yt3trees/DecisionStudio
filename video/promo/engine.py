@@ -74,7 +74,7 @@ in vec2 uv; out vec4 f; uniform sampler2D img; uniform sampler2D over; uniform f
 vec3 srgb(vec3 c){ return mix(12.92*c,1.055*pow(max(c,1e-5),vec3(1./2.4))-.055,step(.0031308,c)); }
 void main(){ vec4 raw=texture(img,uv)/n; vec3 c=raw.rgb; vec3 b=(textureLod(img,uv,5.).rgb+textureLod(img,uv+.004,5.5).rgb+textureLod(img,uv-.004,5.5).rgb+textureLod(img,uv,6.5).rgb)/(4.*n); c=mix(c,b,.055);
   vec2 p=uv-.5; c*=1.-.24*dot(p,p); vec3 k=vec3(.86); c=mix(c,k+(1.-k)*(1.-exp(-(c-k)/(1.-k))),step(k,c)); c=srgb(c); c=mix(vec3(.5),c,1.035)-.004;
-  vec3 mist=vec3(.850,.904,.957); vec3 vl=veil*clamp(raw.a,0.,1.); c=mix(c,mist,vl.x*smoothstep(.60,.80,uv.y)); c=mix(c,mist,vl.y*(1.-smoothstep(.33,.445,uv.x))); c=mix(c,mist,vl.z*(1.-smoothstep(.10,.34,uv.y)));
+  vec3 mist=vec3(.850,.904,.957); vec3 vl=veil*clamp(raw.a,0.,1.); c=mix(c,mist,vl.x*smoothstep(.60,.80,uv.y)); c=mix(c,mist,vl.y*(1.-smoothstep(.33,.445,uv.x))); c=mix(c,mist,vl.z*(1.-smoothstep(.165,.215,uv.y)));
   vec4 o=texture(over,uv)/n; c=c*(1.-o.a)+o.rgb; c=mix(c,vec3(.965,.975,.985),white);
   float d=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(floor(t*60.),64.),vec2(.06711056,.00583715)))); f=vec4(c+(d-.5)*(1.6/255.),1.); }''')
 

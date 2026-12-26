@@ -145,7 +145,7 @@ def emblem(s, b, at, size=LS, pop_=1., rise=1., alpha=1.):
 def hook(s, b):
     H = np.array([84., 0, 0])
     if b < 3.02:
-        s.cam = cam(b, [(-.3, H + [0, 6, 0], 6.6, 30, -12, 5, (0, 100)), (1.0, H + [0, 4, 0], 5.9, 27, -9, 5, (0, 110)), (1.35, H * .9, 3.6, 28, -7, 4, (0, 120)), (2.55, (0, 60, 0), .285, 24, -1, 2.5, (0, 130)), (3.05, (0, 60, 0), .262, 23, 0, 2.5, (0, 130))]); s.veil = (float(seg(b, .92, 1.12)), 0, 0)
+        s.cam = cam(b, [(-.3, H + [0, 6, 0], 5.8, 30, -12, 5, (0, 4)), (1.0, H + [0, 4, 0], 5.35, 27, -9, 5, (0, 12)), (1.35, H * .9, 3.6, 28, -7, 4, (0, 90)), (2.55, (0, 60, 0), .285, 24, -1, 2.5, (0, 130)), (3.05, (0, 60, 0), .262, 23, 0, 2.5, (0, 130))]); s.veil = (float(seg(b, .92, 1.12)), 0, 0)
     elif b < 4.02:
         s.cam = cam(b, [(3.0, (-1700, -1050, 0), 1.5, 66, 34, 18, (0, 190)), (4.05, (500, -420, 0), 1.25, 58, 8, 18, (0, 170))]); s.veil = (1., 0, 0)
     else:
@@ -161,13 +161,13 @@ TOUR = [  # 63 件に分かれるところから、始め方のカードまで�
     (8.36, (0, 0, 0), 1., 9, 0, 3, (0, 0)), (10.02, (0, 0, 0), 1.06, 6, 1.5, 3, (0, 0)),
     (10.36, FIT, .93, 18, -3, 5, (0, 20)), (12.9, FIT, .97, 8, 1, 5, (0, 20)),
     (13.26, home.at(635, 330), .98, 24, -8, 6, L), (14.6, home.at(635, 300), 1.0, 13, -4, 6, L), (15.3, home.at(600, 335), 1.1, 10, -3, 5, L), (16.9, home.at(600, 345), 1.13, 7, -2, 5, L),
-    (17.28, listed.at(300, 420), 1.27, 22, -7, 6, L), (17.9, listed.at(300, 440), 1.31, 11, -3, 5, L), (20.86, listed.at(300, 446), 1.34, 6, -1, 5, L), (21.24, listed.at(635, 462), .96, 12, -2, 4, W_), (22.9, listed.at(635, 462), .98, 6, 0, 4, W_),
+    (17.28, listed.at(300, 420), 1.27, 22, -7, 6, L), (17.9, listed.at(300, 466), 1.27, 11, -3, 5, L), (20.86, listed.at(300, 474), 1.29, 6, -1, 5, L), (21.24, listed.at(635, 462), .96, 12, -2, 4, W_), (22.9, listed.at(635, 462), .98, 6, 0, 4, W_),
     (23.28, send.at(640, 366), 1.30, 22, -7, 6, L), (23.8, send.at(640, 362), 1.38, 10, -3, 5, L), (27.88, send.at(640, 362), 1.42, 5, -1, 5, L),
     (28.24, sheet.at(560, 690), 1.02, 30, -9, 6, L), (28.7, sheet.at(570, 740), .96, 22, -6, 5, L), (29.6, sheet.at(620, 1010), .52, 14, -4, 3, L), (30.3, sheet.at(640, 1256), .335, 7, -2, 2, (340, -85)), (32.86, sheet.at(640, 1256), .34, 3, 0, 2, (340, -85)),
-    (33.26, SP + [170, -30, 0], 1.45, 22, -7, 7, L), (33.62, SP + [170, -40, 0], 1.5, 18, -5, 7, L), (34.05, DP, .815, 11, -3, 4, L), (36.9, DP, .845, 4, -1, 4, L),
-    (37.26, look_.at(600, 240), 1.10, 22, -7, 6, L), (37.6, look_.at(600, 245), 1.12, 16, -5, 5, L), (37.98, look_.at(850, 420), .93, 11, -3, 4, L), (38.56, look_.at(850, 420), .95, 9, -2, 4, L), (38.98, EP, .815, 11, -3, 4, L), (40.9, EP, .84, 5, -1, 4, L),
-    (41.24, save.at(700, 200), 1.15, 20, -6, 6, L), (41.56, save.at(700, 200), 1.17, 15, -4, 5, L), (42.06, book.at(560, 380), .70, 18, -5, 4, L), (42.4, book.at(580, 370), .71, 14, -4, 4, L), (42.78, book.at(675, 322), .90, 9, -1, 4, W_), (43.92, book.at(675, 322), .915, 5, 0, 4, W_),
-    (44.28, again.at(385, 215), 1.05, 22, -7, 6, L), (44.9, again.at(385, 212), 1.08, 11, -3, 5, L), (45.95, again.at(385, 212), 1.1, 8, -2, 5, L), (46.34, PILE + [0, 60, 0], .94, 34, -8, 5, L), (47.2, PILE + [0, 60, 0], .98, 28, -4, 5, L), (47.6, again.at(400, 500), .99, 12, -3, 5, L), (48.92, again.at(400, 500), 1.02, 6, -1, 5, L),
+    (33.26, SP + [170, -30, 0], 1.45, 22, -7, 7, L), (33.62, SP + [170, -40, 0], 1.5, 18, -5, 7, L), (34.05, DP, .815, 11, -3, 4, L), (36.4, DP, .845, 4, -1, 4, L),
+    (36.76, look_.at(600, 240), 1.10, 22, -7, 6, L), (37.1, look_.at(600, 245), 1.12, 16, -5, 5, L), (37.48, look_.at(850, 420), .93, 11, -3, 4, L), (38.06, look_.at(850, 420), .95, 9, -2, 4, L), (38.48, EP, .815, 11, -3, 4, L), (39.96, EP, .835, 6, -1, 4, L), (40.36, look_.at(225, 225), 1.42, 12, -4, 5, L), (41.4, look_.at(225, 225), 1.47, 6, -1, 5, L),
+    (41.66, save.at(700, 200), 1.15, 20, -6, 6, L), (41.96, save.at(700, 200), 1.17, 15, -4, 5, L), (42.44, book.at(560, 380), .70, 18, -5, 4, L), (42.72, book.at(580, 370), .71, 14, -4, 4, L), (43.08, book.at(675, 322), .90, 9, -1, 4, W_), (43.92, book.at(675, 322), .915, 5, 0, 4, W_),
+    (44.28, again.at(385, 215), 1.05, 22, -7, 6, L), (44.9, again.at(385, 212), 1.08, 11, -3, 5, L), (45.95, again.at(385, 212), 1.1, 8, -2, 5, L), (46.34, PILE + [0, 20, 0], .92, 34, -8, 5, L), (47.2, PILE + [0, 20, 0], .96, 28, -4, 5, L), (47.6, again.at(400, 500), .99, 12, -3, 5, L), (48.92, again.at(400, 500), 1.02, 6, -1, 5, L),
     (49.28, rule.at(312, 392), 1.26, 22, -7, 6, L), (49.8, rule.at(312, 392), 1.36, 11, -3, 5, L), (50.95, rule.at(312, 392), 1.39, 8, -2, 5, L), (51.32, rule.at(655, 335), 1.22, 11, -4, 5, L), (52.9, rule.at(655, 335), 1.26, 5, -1, 5, L),
     (53.26, cons.at(635, 410), .92, 22, -7, 6, L), (53.62, cons.at(500, 425), 1.36, 11, -3, 5, L), (54.28, cons.at(510, 425), 1.38, 9, -3, 5, L), (54.56, cons.at(650, 425), 1.06, 8, -2, 5, L), (54.86, cons.at(650, 425), 1.08, 7, -2, 5, L), (55.22, flow.at(379, 372), 1.48, 12, -2, 4, W_), (56.92, flow.at(379, 372), 1.55, 5, 0, 4, W_),
     (57.3, USES, .93, 18, -3, 5, (0, 20)), (60.92, USES, .975, 7, 1, 5, (0, 20)),
@@ -231,15 +231,15 @@ def ask_send(s, b):
     r = BOX['send.rows']; two = lambda a, c: [417, a[1], 446, c[1] + c[3] - a[1]]; mark(s, D, b, two(r[0], r[1]), 23.75, 24.76); mark(s, D, b, two(r[3], r[4]), 24.86, 26.2); mark(s, D, b, [417, r[0][1], 446, r[0][3]], 26.3, 27.4)
     g_ = BOX['send.ok']; mark(s, D, b, g_, 27.42, 28.2, BLUE, 4); D.pointer(s, b, [(27.2, 700, 460), (27.6, *mid(g_)), (27.8, *mid(g_)), (28.0, 860, 580)], [SEND_AT])
 
-CELLT = np.array([(28.42 + 1.10 * (c['row'] / 19) ** .8 if c['row'] < 20 else 29.78 + .42 * (c['row'] - 20) / 9) + .16 * (c['col'] - 1) / 11 for c in CELLS]); KIND = np.array([{'○': 0, '×': 1, '？': 2}[c['text']] for c in CELLS]); MANY = [int((KIND == k).sum()) for k in range(3)]; TALL = {}
+CELLT = np.array([(28.42 + 1.10 * (c['row'] / 19) ** .8 if c['row'] < 20 else 29.70 + .30 * (c['row'] - 20) / 9) + .16 * (c['col'] - 1) / 11 for c in CELLS]); KIND = np.array([{'○': 0, '×': 1, '？': 2}[c['text']] for c in CELLS]); MANY = [int((KIND == k).sum()) for k in range(3)]; TALL = {}
 GLOW = linear('#ffffff'), linear('#ff9f98'), linear('#ffc02a'); SHOWN = (30.42, 30.84, 31.26)  # ○ × ？ の件数を出す時刻
 FIND, FD, LINES = 34.42, BOX['found.detail'], BOX['found.lines']
 def tall(n):
     if n not in TALL: from PIL import Image; TALL[n] = Image.open(HERE / f'shots/{n}.png').height / 3
     return TALL[n]
-def slip(s, b, at, a, crop, A, B, t):
-    """詳細の紙が、右から滑り込む。"""
-    z = 2.; k = float(seg(b, a, a + .34, out)); p = at + np.array([500, -300, 300.]) * (1 - k); D = Panel(p[:2], SIZE, z, z=p[2], thick=14, crop=tuple(crop)); s.add(slabs(1, pos=p, rot=euler(10 * (1 - k), -46 * (1 - k), 8 * (1 - k)), size=(crop[2] * z, crop[3] * z, 14), radius=20, bevel=2.4, unlit=UNLIT, spec=.6, front='#f5f5f5', back='#e8ebee', lf=-2, uv=D.uv(*crop)), A, B, float(seg(b, t + .02, t + .08, line))); return D
+def slip(s, b, at, a, crop, A, B, t, leave=99.):
+    """詳細の紙が、右から滑り込む。leave からは、右へ抜ける。"""
+    z = 2.; k = float(seg(b, a, a + .34, out)); p = at + np.array([500, -300, 300.]) * (1 - k) + np.array([1900, -120, 260.]) * float(seg(b, leave, leave + .36, inn)); D = Panel(p[:2], SIZE, z, z=p[2], thick=14, crop=tuple(crop)); s.add(slabs(1, pos=p, rot=euler(10 * (1 - k), -46 * (1 - k), 8 * (1 - k)), size=(crop[2] * z, crop[3] * z, 14), radius=20, bevel=2.4, unlit=UNLIT, spec=.6, front='#f5f5f5', back='#e8ebee', lf=-2, uv=D.uv(*crop)), A, B, float(seg(b, t + .02, t + .08, line))); return D
 def ask_sheet(s, b):
     s.add(sheet.body(), 'sheet-bare'); n = int((np.array([t for t, c in zip(CELLT, CELLS) if c['col'] == 12]) <= NOW[0]).sum()); top = f'sheet-b{min(30, n):02d}' if b < 30.3 else 'sheet-end'; h = tall(top); s.add(sheet.patch(1, 60, 1278, 378)); s.add(sheet.piece(0, 60, 1280, h - 61, lift=1.2, radius=0, thick=1.2, css=(1280, h), front='#f5f5f5'), top)
     out_ = 1 - float(seg(b, 32.8, 33.05, line)); up = np.array([0. if k == 0 else float(seg(b, SHOWN[k] + .0006 * i, SHOWN[k] + .16 + .0006 * i, back)) for i, k in enumerate(KIND)]) * out_; col = np.array([mix(GLOW[0], GLOW[k], min(1., max(0., u))) for k, u in zip(KIND, up)])
@@ -255,32 +255,33 @@ def ask_sheet(s, b):
             t = 34.86 + .42 * n; k = float(seg(b, t, t + (.42 if n == 0 else .24), sine))
             if k > 0: s.add(D.piece(x, y - 1, max(2, w * k), h + 2, lift=.4, radius=3, thick=2, tint='#ffd23c'), 'found')
 
-HIT, SIGHT, NO = 37.52, [c for c in SEEN if c['text'] == '？' and c['y'] < 690], 40.36
+HIT, SIGHT, NO = 37.02, [c for c in SEEN if c['text'] == '？' and c['y'] < 690], 39.8; AWAY, SPOT = 39.98, (16, 134, 242, 27)
 def ask_look(s, b):
     s.add(look_.body(-8 * float(settle(b, HIT, 2.6, 8))), 'save' if b < HIT else 'look'); X = BOX['look.tile']
-    up = float(seg(b, 37.14, 37.32, back)) * (1 - float(seg(b, HIT - .06, HIT, inn)))
+    up = float(seg(b, 36.64, 36.82, back)) * (1 - float(seg(b, HIT - .06, HIT, inn)))
     if b < HIT: s.add(look_.patch(*X)); s.add(look_.frame(*X, 4.5, 3, 40 * up + 4, YELLOW, 1.)); s.add(look_.piece(*X, lift=42 * up + 4, radius=9, thick=7, tint='#ffd873'), 'save')
     else:
         s.add(look_.frame(*X, 4.5, 3, 4, YELLOW))
         for n, c in enumerate(SIGHT):
-            t = 37.86 + .05 * n; k = float(seg(b, t, t + .16, back))
+            t = 37.36 + .05 * n; k = float(seg(b, t, t + .16, back))
             if b > t: s.add(look_.piece(c['x'], c['y'], c['w'], c['h'], lift=2 + 22 * k, scale=1 + .10 * k, radius=9, thick=8, tint='#ffc93c'), 'look')
-    if b < 38.2: look_.pointer(s, b, [(37.05, 760, 330), (37.4, *mid(X)), (37.58, *mid(X)), (37.84, 780, 260)], [HIT - .02], z=90)
-    else: look_.pointer(s, b, [(38.24, 720, 600), (38.5, ASK['x'] + 42, ASK['y'] + 18), (38.64, ASK['x'] + 42, ASK['y'] + 18), (38.8, ASK['x'] + 90, ASK['y'] + 70)], [38.58], z=70)
-    if b > 38.66:
-        D = slip(s, b, EP, 38.66, FD, 'doubt', None, 99); k = float(seg(b, 39.1, 39.42, out)); q = (838, 264, 412, 108)
-        if b > 39.1: s.add(D.frame(q[0], q[1] + 158, q[2], q[3], 1, 4, 40, YELLOW, k, k)); s.add(D.piece(*q, lift=26 + 260 * (1 - k), off=(0, 158), radius=16, thick=8, alpha=min(1., k * 2)), 'doubt-found')
-        g_ = [934, 370, 48, 28]; mark(s, D, b, g_, 40.06, 41.2, YELLOW, 4); D.pointer(s, b, [(39.86, 1130, 640), (40.22, *mid(g_)), (40.44, *mid(g_)), (40.7, 1060, 430)], [NO], z=60)
+    if b < 37.7: look_.pointer(s, b, [(36.55, 760, 330), (36.9, *mid(X)), (37.08, *mid(X)), (37.34, 780, 260)], [HIT - .02], z=90)
+    else: look_.pointer(s, b, [(37.74, 720, 600), (38.0, ASK['x'] + 42, ASK['y'] + 18), (38.14, ASK['x'] + 42, ASK['y'] + 18), (38.3, ASK['x'] + 90, ASK['y'] + 70)], [38.08], z=70)
+    if 38.16 < b < AWAY + .4:
+        D = slip(s, b, EP, 38.16, FD, 'doubt', None, 99, AWAY); k = float(seg(b, 38.6, 38.92, out)); q = (838, 264, 412, 108)
+        if b > 38.6: s.add(D.frame(q[0], q[1] + 158, q[2], q[3], 1, 4, 40, YELLOW, k, k)); s.add(D.piece(*q, lift=26 + 260 * (1 - k), off=(0, 158), radius=16, thick=8, alpha=min(1., k * 2)), 'doubt-found')
+        g_ = [934, 370, 48, 28]; mark(s, D, b, g_, 39.5, AWAY, YELLOW, 4); D.pointer(s, b, [(39.3, 1130, 640), (39.66, *mid(g_)), (39.88, *mid(g_)), (40.0, 1000, 400)], [NO], z=60)
+    if b > 40.2: raised(s, look_, 'look', SPOT, b, 40.3, 41.3, 26.); mark(s, look_, b, SPOT, 40.46, 41.6, BLUE, 6, 34.) # 迷わなかった答えの抜き取り
 
-SAVED = 41.52; ROWN = [4, 5, 6, 7, 8, 13, 14, 22, 23]
+SAVED = 41.92; ROWN = [4, 5, 6, 7, 8, 13, 14, 22, 23]
 def ask_save(s, b):
-    if b < 42.4:
-        s.add(save.body(), 'save'); X = BOX['save.excel']; mark(s, save, b, X, 41.16, 41.9, BLUE, 4); save.pointer(s, b, [(41.05, 620, 200), (41.38, *mid(X)), (41.58, *mid(X)), (41.8, 860, 160)], [SAVED])
+    if b < 42.8:
+        s.add(save.body(), 'save'); X = BOX['save.excel']; mark(s, save, b, X, 41.6, 42.3, BLUE, 4); save.pointer(s, b, [(41.48, 620, 200), (41.78, *mid(X)), (41.98, *mid(X)), (42.2, 860, 160)], [SAVED])
     if b < SAVED: return
     k = float(seg(b, SAVED + .02, SAVED + .46)); a = save.at(769, 29, 40); p = mix(a, book.pos, k); p[2] += 420 * np.sin(np.pi * k); z = mix(.1, 1., k); x, y, w, h = book.crop; s.add(slabs(1, pos=p, rot=euler(30 * np.sin(np.pi * k), 0, -10 * np.sin(np.pi * k)), size=(w * 1.5 * z, h * 1.5 * z, 14), radius=12, bevel=2, rough=.3, unlit=UNLIT, spec=.6, front='#ffffff', back='#ffffff', lf=-2, uv=book.uv(x, y, w, h)), 'excel')
-    if b > 42.8:
+    if b > 43.0:
         for n, r in enumerate(ROWN): # 人が確かめる観点の列
-            t = 42.86 + .04 * n; u = float(seg(b, t, t + .16, back)); s.add(book.piece(1235, 71 + 28.05 * (r - 1), 113, 27, lift=.5 + 14 * u, scale=1 + .04 * u, radius=5, thick=5, tint='#ffe08a'), 'excel') if b > t else None
+            t = 43.08 + .04 * n; u = float(seg(b, t, t + .16, back)); s.add(book.piece(1235, 71 + 28.05 * (r - 1), 113, 27, lift=.5 + 14 * u, scale=1 + .04 * u, radius=5, thick=5, tint='#ffe08a'), 'excel') if b > t else None
 
 RUN = 45.84; BOOKS = [(-330, 60, 46.38), (0, 60, 46.46), (330, 60, 46.54), (-165, -165, 46.66), (165, -165, 46.74)]
 def ask_again(s, b):
@@ -344,25 +345,25 @@ def words(s, b, n):
         for id, big, x, y, colour, t in [('sure', '937', 200, 905, 'digitsb', 6.5), ('you', '63', 1060, 905, 'digits', 6.62)]:
             if b > t: k = float(expo(clamp((b - t) / .26))) ; o = 1 - float(seg(b, 6.95, 7.06, line)); w = digits(s, big, x, y + 40 * (1 - k), .74, a=k * o, id=colour); s.ink.whole('ken', x + w + 34, y + 66 + 40 * (1 - k), 1, k * o); say(s, id, x + w + 76, y + 40, t + .05, 7.06, b)
     say(s, 'f1', 960, 96, 10.2, 12.92, b, align='c'); say(s, 'o1', 960, 96, 57.12, 60.92, b, align='c'); say(s, 'g1', 960, 96, 61.12, 64.1, b, align='c')
-    for a, z in ((13.12, 20.86), (23.0, 42.42), (44.0, 48.94)): pop(s, 'eg', 104, 58, a, z, b)  # 表を画面いっぱいに見せる間は、重なるので出さない
-    for id, a, z in (('1', 13.08, 16.96), ('2', 17.08, 20.86), ('3', 23.08, 27.96), ('4', 28.08, 32.96), ('5', 33.08, 36.96), ('6', 37.08, 40.96), ('7', 41.08, 42.42)): column(s, b, 'b6y' if id == '6' else 'b' + id, 's' + id, a, z)
+    for a, z in ((13.12, 20.86), (23.0, 42.72), (44.0, 48.94)): pop(s, 'eg', 104, 58, a, z, b)  # 表を画面いっぱいに見せる間は、重なるので出さない
+    for id, a, z in (('1', 13.08, 16.96), ('2', 17.08, 20.86), ('3', 23.08, 27.96), ('4', 28.08, 32.96), ('5', 33.08, 36.46), ('6', 36.58, 41.38), ('7', 41.5, 42.72)): column(s, b, 'b6y' if id == '6' else 'b' + id, 's' + id, a, z)
     column(s, b, 'again', 's8', 44.08, 48.94); column(s, b, 'more', 's9', 49.08, 52.96); column(s, b, 'more', 's10', 53.08, 54.94); pop(s, 'eg2', 104, 58, 49.12, 54.94, b)
-    for n in range(3): pop(s, f't{n + 1}', 104, 580 + 68 * n, 49.72 + .16 * n, 51.1, b)  # 浮かせる質問と同時に、答え方の名前を出す
-    for n in range(2): pop(s, f'w{n + 1}', 104, 580 + 68 * n, 51.4 + .16 * n, 52.94, b)
+    for i in range(3): pop(s, f't{i + 1}', 104, 580 + 68 * i, 49.72 + .16 * i, 51.1, b)  # 浮かせる質問と同時に、答え方の名前を出す
+    for i in range(2): pop(s, f'w{i + 1}', 104, 580 + 68 * i, 51.4 + .16 * i, 52.94, b)
     def count(txt, label, y, a, z, scale=.56, id='digitsb', x=104, dy=31):
         if a < b < z: k = float(seg(b, a, a + .2, out)); o = 1 - float(seg(b, z - .11, z, line)); w = digits(s, txt, x, y + 30 * (1 - k), scale, a=k * o, id=id); say(s, label, x + w + 14, y + dy, a + .04, z, b)
     if 26.2 < b < 27.96: # 選べる AI
         say(s, 'ai', 106, 580, 26.3, 27.94, b)
-        for n, (id, x, y) in enumerate((('a1', 104, 640), ('a2', 104, 704), ('a3', 390, 640), ('a4', 410, 704))): pop(s, id, x, y, 26.4 + .09 * n, 27.94, b)
+        for i, (id, x, y) in enumerate((('a1', 104, 640), ('a2', 104, 704), ('a3', 390, 640), ('a4', 410, 704))): pop(s, id, x, y, 26.4 + .09 * i, 27.94, b)
     count(f'{int((CELLT <= n).sum())}', 'masu', 600, 28.4, 30.36, .9, dy=68)
     for k in range(3): pop(s, f'k{k + 1}', 104, 572 + 96 * k, SHOWN[k], 32.94, b); count(str(MANY[k]), f'l{k + 1}', 566 + 96 * k, SHOWN[k] + .04, 32.94, .54, 'digits', 204, 27)
     count('27', 'm1', 590, 46.3, 48.92); count('5', 'm2', 690, 46.7, 48.92)
-    if 13.1 < b < 56.95: o = min(float(seg(b, 13.1, 13.3, line)), 1 - float(seg(b, 56.8, 56.95, line)), 1 - float(seg(b, 42.45, 42.6, line) * (1 - seg(b, 44.0, 44.15, line)))); [s.ink.glyph(c, 104 + c['x'] + c['w'] / 2, 1022 + c['y'] + c['h'] / 2, 1, 1, 0, o) for c in TYPE['note']['chars']]
+    if 13.1 < b < 56.95: o = min(float(seg(b, 13.1, 13.3, line)), 1 - float(seg(b, 56.8, 56.95, line)), 1 - float(seg(b, 42.74, 42.88, line) * (1 - seg(b, 44.0, 44.15, line)))); [s.ink.glyph(c, 104 + c['x'] + c['w'] / 2, 1022 + c['y'] + c['h'] / 2, 1, 1, 0, o) for c in TYPE['note']['chars']]
     for i, (a, z) in enumerate(SAID): # 下の説明
         if a <= b < z: k = float(seg(b, a, a + .12, out)); s.ink.whole(f'c{i}', 960, 944 + 16 * (1 - k), 1, k * (1 - float(seg(b, z - .07, z, line))))
 
 SAID = json.loads((HERE / 'type/captions.json').read_text('utf8'))
-SCENES = [(10.0, 13.3, lambda s, b: slide(s, b, THREE, FIT)), (12.9, 17.3, ask_home), (16.9, 23.3, ask_list), (22.9, 28.3, ask_send), (27.9, 37.3, ask_sheet), (36.9, 41.3, ask_look), (40.9, 44.3, ask_save), (43.9, 49.3, ask_again), (48.9, 53.3, ask_rule), (52.9, 55.2, ask_consult), (54.8, 57.3, ask_flow), (56.9, 61.3, lambda s, b: slide(s, b, OTHERS, USES)), (60.9, 64.0, lambda s, b: slide(s, b, BEGIN, START_))]
+SCENES = [(10.0, 13.3, lambda s, b: slide(s, b, THREE, FIT)), (12.9, 17.3, ask_home), (16.9, 23.3, ask_list), (22.9, 28.3, ask_send), (27.9, 36.8, ask_sheet), (36.4, 41.7, ask_look), (41.3, 44.3, ask_save), (43.9, 49.3, ask_again), (48.9, 53.3, ask_rule), (52.9, 55.2, ask_consult), (54.8, 57.3, ask_flow), (56.9, 61.3, lambda s, b: slide(s, b, OTHERS, USES)), (60.9, 64.0, lambda s, b: slide(s, b, BEGIN, START_))]
 def score():
     """絵の動きと同じ時刻に、効果音の合図を置く。"""
     side = lambda x, w: .75 * x / w
@@ -375,11 +376,11 @@ def score():
     cue(WAVE[HOME] + .2, 'flip', 1.); cue(2.0, 'riser', .5, d=.55); cue(2.52, 'boom', .7); cue(3.02, 'whoosh', .8, -.3); cue(4.0, 'whoosh', .5, .3); cue(5.0, 'riser', .7, d=.98)
     cue(5.99, 'boom', .8); cue(6.22, 'whoosh', .9); cue(6.30, 'pop', .9); cue(7.16, 'whoosh', .8, .3); cue(7.55, 'riser', .9, d=.78); cue(8.0, 'whoosh', .9)
     cue(8.33, 'boom', 1.); cue(8.36, 'shine', 1.); cue(8.62, 'pop', .5)
-    for b, v in [(10.18, .9), (13.06, .9), (17.06, .9), (21.04, .5), (23.06, .9), (28.06, .9), (29.4, .4), (33.05, .8), (37.06, .9), (38.8, .4), (41.06, .8), (42.58, .5), (44.08, .9), (46.14, .7), (47.4, .6), (49.06, .9), (51.12, .4), (53.06, .8), (55.02, .6), (57.1, .9), (61.1, .9), (64.25, .8)]: cue(b, 'whoosh', v, .25)
-    for b in (13.1, 17.1, 23.1, 28.1, 33.1, 37.1, 41.1, 44.1, 49.1, 53.1): cue(b, 'pop', .5, -.45)
+    for b, v in [(10.18, .9), (13.06, .9), (17.06, .9), (21.04, .5), (23.06, .9), (28.06, .9), (29.4, .4), (33.05, .8), (36.56, .9), (38.3, .4), (40.16, .6), (41.46, .8), (42.9, .5), (44.08, .9), (46.14, .7), (47.4, .6), (49.06, .9), (51.12, .4), (53.06, .8), (55.02, .6), (57.1, .9), (61.1, .9), (64.25, .8)]: cue(b, 'whoosh', v, .25)
+    for b in (13.1, 17.1, 23.1, 28.1, 33.1, 36.6, 41.52, 44.1, 49.1, 53.1): cue(b, 'pop', .5, -.45)
     for (_, x, w, h, t, r_) in THREE + OTHERS + BEGIN: cue(t - .16, 'slide', .5, .4); cue(t, 'thud', .7, x / 900)
     cue(11.66, 'shine', .5); cue(13.75, 'whoosh', .35, .5); cue(DROPPED, 'thud', .9, .2)
-    for t, p in [(OPEN, .1), (UNFOLD, 0), (ADD, 0), (SEND_AT, .4), (33.6, 0), (FIND, .3), (HIT - .02, .2), (38.58, .1), (NO, .3), (SAVED, .3), (RUN, .1), (GO, .3)]: cue(t, 'click', 1., p)
+    for t, p in [(OPEN, .1), (UNFOLD, 0), (ADD, 0), (SEND_AT, .4), (33.6, 0), (FIND, .3), (HIT - .02, .2), (38.08, .1), (NO, .3), (SAVED, .3), (RUN, .1), (GO, .3)]: cue(t, 'click', 1., p)
     for n, t in enumerate(LINE): cue(t + .1, 'key', .8, .1)
     for n in range(12): cue(21.34 + .05 * (n + 1), 'note', .42, -.4 + .07 * n, n)
     cue(23.4, 'slide', .7, .3)
@@ -388,10 +389,10 @@ def score():
     for c, t in zip(CELLS, CELLT): cue(t, 'card', .20, .1 + .06 * (c['col'] - 5))
     for n, t in enumerate(SHOWN): cue(t, 'note', .8, -.4, n + 3); cue(t + .02, 'pop', .4, -.4)
     cue(30.3, 'done', .6); cue(33.76, 'slide', .8, .4); cue(34.86, 'marker', 1., .3, d=.42); cue(35.28, 'marker', .8, .1, d=.24)
-    cue(37.2, 'pop', .6, .2)
-    for n in range(len(SIGHT)): cue(37.94 + .05 * n, 'note', .5, .2 + .1 * (n % 3), n + 2)
-    cue(38.74, 'slide', .8, .4); cue(39.2, 'slide', .5, .4); cue(41.7, 'slide', .8, .2); cue(42.0, 'thud', .7, .2)
-    for n in range(len(ROWN)): cue(42.94 + .04 * n, 'note', .4, .5, n)
+    cue(36.7, 'pop', .6, .2)
+    for n in range(len(SIGHT)): cue(37.44 + .05 * n, 'note', .5, .2 + .1 * (n % 3), n + 2)
+    cue(38.24, 'slide', .8, .4); cue(38.7, 'slide', .5, .4); cue(40.38, 'pop', .6, .1); cue(42.1, 'slide', .8, .2); cue(42.4, 'thud', .7, .2)
+    for n in range(len(ROWN)): cue(43.16 + .04 * n, 'note', .4, .5, n)
     for x, y, t in BOOKS: cue(t, 'card', .9, x / 700)
     for n in range(3): cue(49.8 + .16 * n, 'note', .6, .1, n + 2); cue(51.94 + .16 * n, 'note', .6, .4, n + 5)
     cue(51.4, 'pop', .5, .3)
@@ -405,8 +406,9 @@ def scene(t, now=None):
     """その瞬間の中身。now は、いま描いているコマの時刻。"""
     b = (t - START) / BAR; NOW[0] = (t if now is None else now) / BAR - START / BAR; s = Scene(); left = lambda a, z: seg(b, a, a + .22) * (1 - seg(b, z - .1, z + .1))
     if b < 6.0: hook(s, b)
-    elif b < 64.0: s.cam = cam(b, TOUR); s.veil = (float(1 - seg(b, 7.02, 7.25)) + float(left(10.1, 13.0) + left(57.0, 61.0) + seg(b, 61.0, 61.2)), float(left(12.9, 20.95) + left(22.9, 42.5) + left(43.9, 49.0) + left(48.9, 54.95)), 0)
+    elif b < 64.0: s.cam = cam(b, TOUR); s.veil = (float(1 - seg(b, 7.02, 7.25)) + float(left(10.1, 13.0) + left(57.0, 61.0) + seg(b, 61.0, 61.2)), float(left(12.9, 20.95) + left(22.9, 42.8) + left(43.9, 49.0) + left(48.9, 54.95)), 0)
     else: ending(s, b)
+    s.veil = (*s.veil[:2], float(1 - seg(b, 5.92, 6.04)) + float(left(12.95, 56.9)))
     if b < 10.35:
         field(s, b, cards(min(b, 9.)))
         if b > 8.26: title(s, b, 8.34)
@@ -418,5 +420,5 @@ def scene(t, now=None):
 def weight(t):
     """その瞬間に重ねる回数。速く動くときほど増やして、ブレをなめらかにする。"""
     b = (t - START) / BAR
-    fast = [(.5, 3.0), (4.5, 5.6), (6.0, 7.4), (7.8, 8.4), (10.0, 10.4), (12.88, 13.28), (16.88, 17.3), (20.84, 21.26), (22.88, 23.3), (27.86, 28.3), (32.86, 33.28), (33.66, 34.05), (36.88, 37.28), (38.6, 39.0), (40.88, 41.26), (41.54, 42.1), (43.9, 44.3), (45.95, 46.9), (47.2, 47.6), (48.9, 49.3), (50.95, 51.32), (52.9, 53.3), (54.84, 55.24), (56.9, 57.3), (60.9, 61.3), (64.0, 65.0)]
+    fast = [(.5, 3.0), (4.5, 5.6), (6.0, 7.4), (7.8, 8.4), (10.0, 10.4), (12.88, 13.28), (16.88, 17.3), (20.84, 21.26), (22.88, 23.3), (27.86, 28.3), (32.86, 33.28), (33.66, 34.05), (36.38, 36.78), (38.1, 38.5), (39.94, 40.4), (41.38, 41.7), (41.94, 42.5), (43.9, 44.3), (45.95, 46.9), (47.2, 47.6), (48.9, 49.3), (50.95, 51.32), (52.9, 53.3), (54.84, 55.24), (56.9, 57.3), (60.9, 61.3), (64.0, 65.0)]
     return 128 if any(a <= b <= z for a, z in fast) else 64
