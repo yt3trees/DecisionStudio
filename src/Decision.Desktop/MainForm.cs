@@ -500,8 +500,8 @@ internal sealed partial class MainForm : Form
         foreach (var path in dialog.FileNames)
         {
             var info = new FileInfo(path);
-            // Word and PDF do not survive as text, so their bytes go along for the pipeline to read.
-            var isDocument = DocumentText.CanRead(info.Extension);
+            // Word, PDF and Excel do not survive as text, so their bytes go along for the pipeline to read.
+            var isDocument = DocumentText.CanRead(info.Extension) || DocumentText.IsWorkbook(info.Extension);
             var text = isDocument ? DocumentText.Read(path).Text
                 : info.Length > MaxFileBytes ? ReadPrefix(path, MaxFileBytes)
                 : File.ReadAllText(path);

@@ -19,11 +19,14 @@ public sealed class TableData
     /// <summary>Sheets of the workbook, when there is a choice.</summary>
     public List<string> Sheets { get; init; } = [];
     public string? Sheet { get; init; }
+    /// <summary>A workbook read as a list whose cells look like a document's.</summary>
+    public bool LooksLikeDocument { get; init; }
 }
 
 /// <summary>
 /// Reads lists (.xlsx, .xlsm, .csv, .tsv, .json arrays) and documents (text, Word, PDF) into one shape.
-/// One list gives its rows. Several files, or anything that is not a list, give one row per file.
+/// One list gives its rows. Several files, or anything that is not a list, give one row per file. A workbook can be
+/// either: alone it is a list unless asDocuments, among several files it is a document.
 /// </summary>
 public static class TableReader
 {
@@ -31,17 +34,16 @@ public static class TableReader
     public const string ContentColumn = "content";
     private const long MaxFileBytes = 50L * 1024 * 1024;
 
-    private static readonly string[] Workbooks = [".xlsx", ".xlsm"];
     private static readonly string[] Lists = [".csv", ".tsv"];
     private static readonly string[] Texts = [".txt", ".md", ".log", ".json", ".xml", ".html", ".htm", ".eml", ".yml", ".yaml"];
 
     public static bool CanRead(string path)
     {
         var ext = Path.GetExtension(path).ToLowerInvariant();
-        return Workbooks.Contains(ext) || Lists.Contains(ext) || Texts.Contains(ext) || DocumentText.CanRead(ext);
+        return DocumentText.IsWorkbook(ext) || Lists.Contains(ext) || Texts.Contains(ext) || DocumentText.CanRead(ext);
     }
 
-    public static TableData Read(IReadOnlyList<string> paths, string? sheet, int? headerRow, int maxRows, CancellationToken cancellationToken = default)
+    public static TableData Read(IReadOnlyList<string> paths, string? sheet, int? headerRow, int maxRows, CancellationToken cancellationToken = default, bool asDocuments = false)
     {
         if (paths is not { Count: > 0 }) throw new ArgumentException("No files were given.");
         foreach (var path in paths)
@@ -49,7 +51,7 @@ public static class TableReader
             if (new FileInfo(path).Length > MaxFileBytes) throw new InvalidDataException($"{Path.GetFileName(path)} is larger than 50 MB.");
         }
 
-        if (paths.Count == 1 && ReadList(paths[0], sheet, headerRow, maxRows) is { } list) return list;
+        if (paths.Count == 1 && !asDocuments && ReadList(paths[0], sheet, headerRow, maxRows) is { } list) return list;
 
         var rows = new List<Dictionary<string, object?>>();
         var problems = new List<(string, string)>();
@@ -60,7 +62,7 @@ public static class TableReader
             var name = Path.GetFileName(path);
             var ext = Path.GetExtension(path).ToLowerInvariant();
             string text;
-            if (DocumentText.CanRead(ext))
+            if (DocumentText.CanRead(ext) || DocumentText.IsWorkbook(ext))
             {
                 var read = DocumentText.Read(path, cancellationToken);
                 if (read.Problem is not null) { problems.Add((name, read.Problem)); continue; }
@@ -98,11 +100,13 @@ public static class TableReader
         List<Dictionary<string, object?>> rows;
         List<string> sheets = [];
         string? usedSheet = null;
-        if (Workbooks.Contains(ext))
+        var free = false;
+        if (DocumentText.IsWorkbook(ext))
         {
             var overview = ExcelWorkbook.Describe(path, sheet, headerRow ?? 0); // 0: find the headings.
             sheets = overview.Sheets;
             usedSheet = overview.Sheet;
+            free = overview.LaidOutFreely;
             rows = ExcelWorkbook.ReadRows(path, usedSheet, overview.HeaderRow, maxRows);
             foreach (var row in rows)
             {
@@ -139,7 +143,8 @@ public static class TableReader
             Rows = rows.Take(maxRows).ToList(),
             Truncated = rows.Count > maxRows,
             Sheets = sheets,
-            Sheet = usedSheet
+            Sheet = usedSheet,
+            LooksLikeDocument = free
         };
     }
 }

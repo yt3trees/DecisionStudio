@@ -260,7 +260,7 @@ public sealed partial class PipelineExecutionService
                     .ToList();
                 fileNames = InputFileNames(null, diskPaths);
 
-                var (inline, unreadDocuments) = await ReadInlineDocumentsAsync(inlineFiles ?? [], logs, cancellationToken);
+                var (inline, unreadDocuments) = await ReadInlineDocumentsAsync(inlineFiles ?? [], input, logs, cancellationToken);
                 skipped += unreadDocuments;
 
                 if (pre.Enabled)
@@ -318,7 +318,7 @@ public sealed partial class PipelineExecutionService
                         }
 
                         var info = new FileInfo(filePath);
-                        if (DocumentText.CanRead(info.Extension))
+                        if (IsDocument(info.Extension, input))
                         {
                             if (ReadInputDocument(filePath, info.Name, logs, cancellationToken) is { } document) AddDocumentRecord(rawRecords, info.Name, info.Name, info.Length, document);
                             else skipped++;
@@ -401,10 +401,11 @@ public sealed partial class PipelineExecutionService
 
                         var relPath = Path.GetRelativePath(fullFolder, filePath).Replace('\\', '/');
                         var info = new FileInfo(filePath);
-                        var isDocument = DocumentText.CanRead(info.Extension);
-                        // A workbook is read row by row only when the pipeline asks for workbooks by name.
-                        var workbook = input.ExpandStructuredFiles && info.Extension.ToLowerInvariant() is ".xlsx" or ".xlsm"
+                        // A workbook is read only when the pipeline asks for workbooks by name: row by row, or as one document.
+                        var named = DocumentText.IsWorkbook(info.Extension)
                             && (input.SearchPattern ?? string.Empty).Contains("*" + info.Extension, StringComparison.OrdinalIgnoreCase);
+                        var workbook = named && input.ExpandStructuredFiles;
+                        var isDocument = DocumentText.CanRead(info.Extension) || (named && !workbook);
                         if (!isDocument && !workbook && BinaryExtensions.Contains(info.Extension))
                         {
                             skipped++;

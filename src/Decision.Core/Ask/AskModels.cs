@@ -47,6 +47,8 @@ public sealed class AskWork
     public List<string> Sheets { get; set; } = [];
     public string? Sheet { get; set; }
     public int? HeaderRow { get; set; }
+    /// <summary>A single workbook read as a list that looks like a specification: the screen offers to read it as a document.</summary>
+    public bool LooksLikeDocument { get; set; }
     public List<string> Files { get; set; } = [];
     public List<AskMark> Marks { get; set; } = [];
     /// <summary>Time per row of the last run, for the estimate shown before sending.</summary>

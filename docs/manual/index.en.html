@@ -1003,13 +1003,16 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p>At the top right, the screen shows both the "Decision AI" that answers and scores every row (click it to open the decision engine setting) and "LLM (questions)" (shared with Home and the chat), which drafts open-ended category options and looks for quotes in documents.</p>
         <h3>Put in a list</h3>
         <ul>
-          <li>Drop an Excel, CSV or document file, or pick it with "Choose files". In a table each row is one item; each document is one item.</li>
+          <li>Drop an Excel, CSV or document file, or pick it with "Choose files". In a table each row is one item; each document is one item. A document written in Excel (.xlsx / .xlsm), such as a design specification, can be read as a document like Word or PDF. With several Excel files, each workbook is one item.</li>
           <li>You can also paste a table copied from a spreadsheet, or plain text, and press "Start with this text".</li>
           <li>If you have no file at hand, "Try with a sample" opens 1,000 made-up customer comments. Pressing it does not start the check.</li>
-          <li>For Excel you can change the sheet and the heading row. Doing so removes the answers.</li>
+          <li>A single Excel file is read as a list (one row is one item). You can change the sheet and the heading row. Doing so removes the answers.</li>
+          <li>To read that one workbook as a document, set "Read this workbook as" to "One document (all sheets)" and press "Read again (answers are cleared)". When its cells are laid out like a specification, a button to read it as a document is offered. When reading it as a list leaves no rows, it is read as a document automatically.</li>
           <li>Up to 5,000 items are read. The screen says when there were more.</li>
           <li>"Recent" reopens earlier work with its answers.</li>
         </ul>
+        <p>Questions that need every row of a table checked, such as "Does every field have a length?", are easily answered wrong. Use a spreadsheet formula for those.</p>
+        <p><strong>Excel read as a document</strong>: the visible sheets are read in order, each with its name. Merged cells, tables, cells with several lines, formula results, dates (as 2026-06-01) and text in shapes such as text boxes (at the end of each sheet) are read. So are rows hidden by a filter and rows or columns collapsed in a group. Hidden sheets, rows and columns and struck-out text are not read, and the text says so. Text inside pictures, comments and notes, print headers and footers, charts, SmartArt and <code>.xls</code> files are not read. Two tables side by side are read as the same lines. Password-protected, damaged, picture-only and empty workbooks are left out with the reason.</p>
         <h3>Write questions and get answers</h3>
         <ol>
           <li>Write in your own words under "Add a question" and press Enter (or pick Yes / No, Categories, or Levels directly). Adding "(billing, service, quality)" or "(3 levels)" turns it into categories or levels right away without waiting for an AI. Otherwise the Decision AI picks the answer type first, and only open-ended category options call the LLM at the top right (with the first 5 rows). If the LLM cannot be used, the category dialog opens so you can enter the choices yourself.</li>
@@ -1040,7 +1043,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <h3>Save, or use it every time</h3>
         <ul>
           <li>"Save to Excel" writes the original columns, the question columns and a mark on the rows to check.</li>
-          <li>"Use every time" saves the questions as a pipeline. From then on, put files in the folder shown and run it from the "Use" screen. Lists can be Excel or CSV; keep the column names.</li>
+          <li>"Use every time" saves the questions as a pipeline. From then on, put files in the folder shown and run it from the "Use" screen. Lists can be Excel or CSV; keep the column names. For documents, each <code>.xlsx</code> / <code>.xlsm</code> workbook is one item.</li>
         </ul>
         <p>You can ask the AI chat (Ctrl+J) for a question, for example "add a question about whether they may cancel". Applying the proposal adds a column; a change to a question on screen replaces that column.</p>
       </section>
@@ -2074,8 +2077,9 @@ dotnet test DecisionStudio.slnx</pre>
         <div class="grid-2">
           <div class="card">
             <h4>STEP 1 · Input source</h4>
-            <p>Choose Folder, Files, Script, Previous result, or <a href="#connectors">Connector</a>. Automatically expands CSV rows and JSON arrays, with exclude patterns, content keyword, modified time, size, and max-record filters.</p>
+            <p>Choose Folder, Files, Script, Previous result, or <a href="#connectors">Connector</a>. Automatically expands CSV and Excel rows and JSON arrays, with exclude patterns, content keyword, modified time, size, and max-record filters.</p>
             <p><strong>Word and PDF</strong>: add <code>*.docx;*.pdf</code> to "File pattern" and each file's text becomes one record (<code>content</code>, plus the page count <code>pages</code> for PDF). The content keyword searches that text. Image-only (scanned) PDFs, password-protected or damaged files and old <code>.doc</code> files are not read: the log says why and they count as skipped. The per-file size limit (5 MB by default) still applies. A PDF keeps its line breaks, so a keyword that spans two lines may not be found. Vertical writing and text inside pictures are not read. A preprocess script only receives the file paths and reads the files itself. Sample contracts are in <code>samples/contracts/inbox/</code>.</p>
+            <p><strong>Excel</strong>: with "Folder", name <code>*.xlsx</code> (<code>*.xlsm</code>) in "File pattern". While "Expand CSV and Excel rows / JSON arrays" is on (the default), each row of the first sheet is one record. When it is off, each workbook is one document and <code>content</code> holds the text of all its sheets. What is read is the same as in <a href="#ask">Ask in bulk</a>. With "Files", Excel is read only when the box is off. A preprocess script only receives the file paths.</p>
             <p>A folder chosen with "Browser pick" is read instead of the saved folder, with the same filters. "Clear uploaded" or opening another pipeline goes back to the saved one.</p>
           </div>
           <div class="card">

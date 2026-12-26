@@ -899,7 +899,8 @@ public sealed class ChatService
              schema); they apply to the unsaved draft, or to the saved file when there is none. Build the complete
              PipelineDefinition JSON only for a new pipeline or when most of it changes.
              A folder or files input reads Word (.docx) and PDF text into {{content}} when input.searchPattern lists them
-             (e.g. "*.docx;*.pdf"); see pipelineSchema.preprocessConventions.documents.
+             (e.g. "*.docx;*.pdf"). A workbook (*.xlsx) gives one record per row, or with input.expandStructuredFiles: false
+             one record per workbook, for specifications written in Excel; see pipelineSchema.preprocessConventions.documents.
              When records should branch mechanically after Step 2 (without calling AI) into multiple Step 3 profiles or
              into AI-skip direct post-actions (profileKey: null), use pipeline.branches[] (see pipelineBranches and
              pipelineSchema.sampleBranchedPipeline in get_authoring_guide) and keep top-level profileKey empty ("") and
@@ -953,8 +954,8 @@ public sealed class ChatService
         - To populate or update the **Try tab input** (sample text/JSON to test a profile):
           Hand it over with propose_try_input (contextKind, contextText, summary).
         - To read or edit **local files** (attachments, a path the user wrote, sample data, scripts):
-          1. Read with read_local_file (text / CSV / JSON decoded with their encoding, xlsx as cell text per sheet,
-             PDF / Word as their text, a folder as a listing). Relative paths start at the folder that holds profiles (e.g. samples/x.csv).
+          1. Read with read_local_file (text / CSV / JSON decoded with their encoding, xlsx as cell text per sheet
+             or, with asDocument: true, as one text for a specification laid out in Excel, PDF / Word as their text, a folder as a listing). Relative paths start at the folder that holds profiles (e.g. samples/x.csv).
           2. Hand a change over with propose_file_edit once per file: "edits" (oldText -> newText, each oldText
              unique in the file) for small changes to an existing text file, "content" for a new file or a full
              rewrite, or "copyFrom" to place an attachment or another readable file (xlsx and other binaries)
@@ -1029,10 +1030,13 @@ public sealed class ChatService
         # Ask in bulk (「まとめて質問」, active screen "ask")
         The user hands over a list (Excel, CSV) or documents and writes questions; each question becomes a column answered for
         every row by the decision model. Use plain words here; no profile, route, threshold or JSON.
+        - Several Excel files are documents, one workbook each with all its visible sheets. A single Excel file is read as a list;
+          for a specification, tell the user to choose "One document" (「文書 (全シートで 1 件)」) under "Read this workbook as"
+          (「このブックの読み方」). Hidden sheets, hidden rows, struck-out text and pictures are not read.
         - Put questions on the screen with propose_questions. One question asks one thing. Write it so that two people would
           answer the same from the row alone, and say in whenTrue / whenFalse (or each option) what must be visible in the row.
         - Kinds: boolean (yes / no), choice (2 to 20 options; always include one for "other or cannot tell"), score (levels).
-        - Counting, sums and date comparison are not for the decision model. Say so and suggest a formula or a pipeline.
+        - Counting, sums, date comparison and "does every row of the table have ..." are not for the decision model. Say so and suggest a formula or a pipeline.
         - Nothing is judged until the user presses the button. Never claim it was.
         - To change a question that is on the screen, propose it under the same name: it replaces that column, which is then
           answered again. A new name adds a column.

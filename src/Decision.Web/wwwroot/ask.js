@@ -228,7 +228,24 @@
     if (!slot) return;
     slot.innerHTML = looksLikeQuestionList()
       ? `<div class="ask-note is-warn"><p>${esc(t('ask.looksLikeList', { name: S.work.name }))}</p><button type="button" class="btn btn-default btn-sm" data-act="another">${esc(t('ask.other'))}</button></div>`
-      : '';
+      : looksLikeDocument()
+        ? `<div class="ask-note is-warn"><p>${esc(t('ask.looksLikeDocument', { name: S.work.name }))}</p><button type="button" class="btn btn-default btn-sm" data-act="asDocument">${esc(t('ask.looksLikeDocument.go'))}</button></div>`
+        : '';
+  }
+
+  /* A single workbook is a list or one document: only the person who has it can tell for sure. */
+  const oneWorkbook = () => S.work?.files?.length === 1 && /\.xls[xm]$/i.test(S.work.files[0]);
+
+  const looksLikeDocument = () => !!S.work?.looksLikeDocument && oneWorkbook() && !Object.keys(S.answers).length;
+
+  function readAgain(options) {
+    return queue(async work => {
+      const view = await post(workUrl('/sheet'), options);
+      if (S.work !== work) return;
+      Object.assign(S, fresh(), { queue: S.queue });
+      $('askBody').dataset.work = '';
+      takeView(view);
+    });
   }
 
   function renderInfo() {
@@ -237,9 +254,10 @@
     $('askInfo').innerHTML = `<p class="ask-name"><b>${esc(w.name)}</b> <span>${esc(t(w.kind === 'documents' ? 'ask.count.docs' : 'ask.count.rows', { n: num(w.count) }))}</span></p>`
       + (w.truncated ? `<p class="ask-warn">${esc(t('ask.truncated', { n: num(w.count) }))}</p>` : '')
       + (problems.length ? `<p class="ask-warn">${esc(t('ask.unreadable', { list: problems.join(', ') }))}</p>` : '')
-      + (w.sheets?.length > 1 ? `<form class="ask-sheet" data-form="sheet">
-          <label>${esc(t('ask.sheet'))}<select id="askSheetName">${w.sheets.map(s => `<option ${s === w.sheet ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
-          <label>${esc(t('ask.headerRow'))}<input id="askHeaderRow" type="number" min="1" value="${esc(w.headerRow || '')}"></label>
+      + (oneWorkbook() ? `<form class="ask-sheet" data-form="sheet" ${w.kind === 'documents' ? 'data-as="document"' : ''}>
+          <label>${esc(t('ask.readAs'))}<select id="askReadAs"><option value="list">${esc(t('ask.readAs.list'))}</option><option value="document" ${w.kind === 'documents' ? 'selected' : ''}>${esc(t('ask.readAs.document'))}</option></select></label>
+          <label class="ask-as-list ${w.sheets?.length > 1 ? '' : 'hidden'}">${esc(t('ask.sheet'))}<select id="askSheetName">${(w.sheets || []).map(s => `<option ${s === w.sheet ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+          <label class="ask-as-list ${w.sheets?.length > 1 ? '' : 'hidden'}">${esc(t('ask.headerRow'))}<input id="askHeaderRow" type="number" min="1" value="${esc(w.headerRow || '')}"></label>
           <button type="submit" class="btn btn-default btn-sm">${esc(t('ask.reread'))}</button></form>` : '')
       + '<div id="askInfoNotice"></div>';
   }
@@ -1341,6 +1359,7 @@
     doc: el => openCell(+el.dataset.row, (S.work.questions.find(q => ['no', 'unsure'].includes(cellState(+el.dataset.row, q).cls)) || S.work.questions[0])?.name),
     addList: () => { const text = $('askList').value; if (text.trim()) addChecklist(text, true); else $('askList').focus(); },
     pickList: () => handOver.pickFiles(files => readList(files[0]), '.txt,.csv,.xlsx,.xlsm'),
+    asDocument: () => { if (!S.run) readAgain({ asDocument: true }); },
     cellRight: () => markCell(true),
     cellWrong: () => markCell(false),
     find: findPassage,
@@ -1408,6 +1427,7 @@
     });
     workspace.addEventListener('input', e => { if (e.target.id === 'askList') renderListCount(); });
     workspace.addEventListener('change', e => {
+      if (e.target.id === 'askReadAs') e.target.form.dataset.as = e.target.value;
       if (e.target.id !== 'askSort') return;
       S.sort = e.target.value;
       S.shown = PAGE;
@@ -1443,14 +1463,8 @@
         if (text.trim()) startFrom({ text }); else $('askPaste').focus();
       }
       if (form === 'sheet' && !S.run) {
-        const sheet = $('askSheetName').value, headerRow = +$('askHeaderRow').value || null;
-        queue(async work => {
-          const view = await post(workUrl('/sheet'), { sheet, headerRow });
-          if (S.work !== work) return;
-          Object.assign(S, fresh(), { queue: S.queue });
-          $('askBody').dataset.work = '';
-          takeView(view);
-        });
+        readAgain($('askReadAs').value === 'document' ? { asDocument: true }
+          : { sheet: $('askSheetName').value || null, headerRow: +$('askHeaderRow').value || null });
       }
     });
     handOver.dropZone($('askBody'), startFiles);
@@ -1468,6 +1482,7 @@
     const shared = w.columns.filter(c => w.sendColumns.includes(c.name) && !c.personal && !documents).map(c => c.name);
     const lines = [
       `file=${w.name} kind=${w.kind} rows=${w.count}`,
+      ...(oneWorkbook() ? [`the workbook is read as ${documents ? 'one document (all visible sheets)' : 'a list (one row = one item)'}; the user can switch with 「${t('ask.readAs')}」 above the questions, which clears the answers`] : []),
       `columns=${JSON.stringify(w.columns.map(c => c.name))} sent to the decision model=${JSON.stringify(w.sendColumns)}`,
       `questions=${JSON.stringify(w.questions)}`,
       `answered rows=${allRows().filter(answeredAll).length} worth a look=${allRows().filter(worthALook).length}`

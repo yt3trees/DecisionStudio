@@ -60,6 +60,12 @@ public sealed partial class AskService(
                 throw new AskException("empty", "Nothing was handed over.");
             }
 
+            // A cover page alone has no rows below its headings: such a workbook is a document, not an empty list.
+            if (table is { Rows.Count: 0, Kind: "table" } && IsOneWorkbook(paths))
+            {
+                table = Read(paths, null, null, cancellationToken, asDocuments: true);
+            }
+
             if (table.Rows.Count == 0)
             {
                 var problem = table.Problems.Count > 0 ? table.Problems[0].Code : "empty";
@@ -87,11 +93,13 @@ public sealed partial class AskService(
         }
     }
 
-    private static TableData Read(IReadOnlyList<string> paths, string? sheet, int? headerRow, CancellationToken cancellationToken)
+    private static bool IsOneWorkbook(IReadOnlyList<string> files) => files.Count == 1 && DocumentText.IsWorkbook(Path.GetExtension(files[0]));
+
+    private static TableData Read(IReadOnlyList<string> paths, string? sheet, int? headerRow, CancellationToken cancellationToken, bool asDocuments = false)
     {
         try
         {
-            return TableReader.Read(paths, string.IsNullOrWhiteSpace(sheet) ? null : sheet, headerRow, MaxRows, cancellationToken);
+            return TableReader.Read(paths, string.IsNullOrWhiteSpace(sheet) ? null : sheet, headerRow, MaxRows, cancellationToken, asDocuments);
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or AskException))
         {
@@ -166,6 +174,7 @@ public sealed partial class AskService(
         work.Sheets = table.Sheets;
         work.Sheet = table.Sheet;
         work.HeaderRow = headerRow;
+        work.LooksLikeDocument = table.LooksLikeDocument;
     }
 
     private static AskColumn Describe(string column, List<Dictionary<string, object?>> rows)
@@ -272,16 +281,19 @@ public sealed partial class AskService(
         }
     }
 
-    /// <summary>Reads another sheet or heading row of the workbook. Questions stay; answers were about other rows.</summary>
-    public AskView Reread(string id, string? sheet, int? headerRow, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Reads the workbook again: another sheet or heading row of the list, or the whole workbook as one document.
+    /// Questions stay; answers were about other rows.
+    /// </summary>
+    public AskView Reread(string id, string? sheet, int? headerRow, CancellationToken cancellationToken = default, bool asDocument = false)
     {
         lock (_gate)
         {
             var work = Work(id);
-            if (work.Files.Count != 1 || work.Sheets.Count == 0) throw new AskException("noSheets", "This has no sheets to choose from.");
-            var table = Read([Path.Combine(folder.PathOf(id), "files", work.Files[0])], sheet, headerRow, cancellationToken);
-            if (table.Rows.Count == 0) throw new AskException("empty", "That sheet has no rows.");
-            Apply(work, table, headerRow);
+            if (!IsOneWorkbook(work.Files)) throw new AskException("noSheets", "This has no sheets to choose from.");
+            var table = Read([Path.Combine(folder.PathOf(id), "files", work.Files[0])], sheet, headerRow, cancellationToken, asDocument);
+            if (table.Rows.Count == 0) throw new AskException(table.Problems.Count > 0 ? table.Problems[0].Code : "empty", "Nothing to read there.");
+            Apply(work, table, asDocument ? null : headerRow);
             work.Marks.Clear();
             work.Revision++;
             folder.Save(id, new List<AskFind>(), FindsFile);

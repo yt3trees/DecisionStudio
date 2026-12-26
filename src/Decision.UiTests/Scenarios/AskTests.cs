@@ -299,6 +299,46 @@ public sealed class AskTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task AWorkbookIsAListUntilReadAsADocument_AndSeveralAreDocuments()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await MockBehindLiveAsync(s);
+        static FilePayload Book(string name) => new()
+        {
+            Name = name, MimeType = "application/octet-stream",
+            Buffer = Decision.Core.Engine.SimpleXlsxExporter.ExportTable("機能概要", ["項目", "内容"], [["目的", "受注を取り込む"], ["排他制御", "行ロックする"]])
+        };
+        async Task PickAsync(params FilePayload[] files)
+        {
+            await s.OpenAsync("#/ask");
+            var chooser = await s.Page.RunAndWaitForFileChooserAsync(() => s.Page.Locator("[data-act=pick]").ClickAsync());
+            await chooser.SetFilesAsync(files);
+        }
+
+        await PickAsync(Book("設計書.xlsx"));
+        await Expect(s.Page.Locator(".ask-name")).ToContainTextAsync("2 件");
+        await AskAsync(s, "排他制御の方法が書かれていますか?", 1);
+        await s.Page.Locator("#askReadAs").SelectOptionAsync("document");
+        await s.Page.Locator(".ask-sheet button").ClickAsync();
+        await Expect(s.Page.Locator(".ask-name")).ToContainTextAsync("文書 1 件");
+        await Expect(s.Page.Locator("#askGrid .ask-matrix tbody tr")).ToHaveCountAsync(1); // The question stayed.
+        Assert.Contains("one document", await s.EvalAsync<string>("window.askChatContext()"));
+        await s.Page.Locator("#askReadAs").SelectOptionAsync("list");
+        await s.Page.Locator(".ask-sheet button").ClickAsync();
+        await Expect(s.Page.Locator(".ask-name")).ToContainTextAsync("設計書.xlsx 2 件");
+
+        await PickAsync(Book("a.xlsx"), Book("b.xlsm"));
+        await Expect(s.Page.Locator(".ask-name")).ToContainTextAsync("文書 2 件");
+        await Expect(s.Page.Locator("#askReadAs")).ToHaveCountAsync(0);
+        await AskAsync(s, "排他制御の方法が書かれていますか?", 1);
+        await s.Page.Locator("[data-act=run]").ClickAsync();
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await Expect(s.Page.Locator("#askGrid .ask-matrix .ask-cell")).ToHaveCountAsync(2);
+        await Expect(s.Page.Locator(".ask-band b")).ToContainTextAsync("2 件に答え");
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task AFileThatCannotBeReadIsExplained_AndTheScreenFitsAPhoneInTheDark()
     {
         await using var s = await AppSession.StartAsync(fixture, viewportWidth: 390, viewportHeight: 780);

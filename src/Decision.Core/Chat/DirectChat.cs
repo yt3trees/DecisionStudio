@@ -31,7 +31,7 @@ internal static class DirectChat
         ```
         - list_decision_profiles / list_decision_pipelines: optional folder and offset (100 items per page).
         - get_decision_profile: profileKey. get_decision_pipeline: pipelineKey.
-        - read_local_file: path (folder for listing or file for content), optional offsetLine and maxChars.
+        - read_local_file: path (folder for listing or file for content), optional offsetLine and maxChars; asDocument: true reads a workbook as one text (specifications laid out in Excel).
           Use profiles/, pipelines/, samples/, connectors/, attachments or paths supplied by the user.
         - run_decision_tests: profileKey. test_draft_profile: profileKey and EITHER profile with testSuite OR edits.
         - run_decision_profile: profileKey, text or json, optional mockAnswers.

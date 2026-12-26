@@ -234,8 +234,8 @@ public sealed class ChatFileService
 
     public static string Sha256Hex(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
-    /// <summary>Reads a text / CSV / JSON file (decoded), an xlsx workbook (cell text per sheet), the text of a PDF or Word file, or a folder listing.</summary>
-    public object Read(string path, int maxChars = 60_000, int offsetLine = 1, int maxRowsPerSheet = 200)
+    /// <summary>Reads a text / CSV / JSON file (decoded), an xlsx workbook (cell text per sheet), the text of a PDF or Word file (or, asDocument, of a workbook), or a folder listing.</summary>
+    public object Read(string path, int maxChars = 60_000, int offsetLine = 1, int maxRowsPerSheet = 200, bool asDocument = false)
     {
         var full = Scope.Resolve(path);
         if (Scope.CheckRead(full) is { } denied) return new { error = denied, path = full };
@@ -256,7 +256,7 @@ public sealed class ChatFileService
         var sha = Sha256Hex(bytes);
         var ext = Path.GetExtension(full).ToLowerInvariant();
         var (writeError, outside) = Scope.CheckWrite(full);
-        if (ext is ".xlsx" or ".xlsm")
+        if (DocumentText.IsWorkbook(ext) && !asDocument)
         {
             try
             {
@@ -265,7 +265,7 @@ public sealed class ChatFileService
                 return new
                 {
                     path = full, displayPath = Scope.Display(full), kind = "xlsx", size = info.Length, sha256 = sha,
-                    note = "Cell text only (formulas, formatting and dates as stored). xlsx files cannot be edited from the chat; propose a CSV or copy the file instead.",
+                    note = "Cell text only (formulas, formatting and dates as stored). For a workbook written as a document (a specification on merged cells, text boxes), read it again with asDocument: true. xlsx files cannot be edited from the chat; propose a CSV or copy the file instead.",
                     sheets = sheets.Select(s => new { name = s.Name, totalRows = s.TotalRows, totalColumns = s.TotalColumns, truncated = s.Truncated, rows = s.Rows })
                 };
             }
@@ -274,7 +274,7 @@ public sealed class ChatFileService
                 return new { error = "Could not read the workbook: " + ex.Message, path = full };
             }
         }
-        if (DocumentText.CanRead(ext))
+        if (DocumentText.CanRead(ext) || DocumentText.IsWorkbook(ext))
         {
             var document = DocumentText.Read(full);
             if (document.Problem is not null)
@@ -285,8 +285,8 @@ public sealed class ChatFileService
             var part = Window(document.Text, offsetLine, maxChars);
             return new
             {
-                path = full, displayPath = Scope.Display(full), kind = ext == ".pdf" ? "pdf" : "word", size = info.Length, sha256 = sha,
-                note = "Text only, without layout. PDF and Word files cannot be edited from the chat.",
+                path = full, displayPath = Scope.Display(full), kind = ext == ".pdf" ? "pdf" : DocumentText.IsWorkbook(ext) ? "xlsx" : "word", size = info.Length, sha256 = sha,
+                note = "Text only, without layout. PDF, Word and Excel files cannot be edited from the chat.",
                 pages = document.Pages, totalLines = part.TotalLines, fromLine = part.From, toLine = part.To, truncated = part.To < part.TotalLines || document.Truncated,
                 nextOffsetLine = part.To < part.TotalLines ? part.To + 1 : (int?)null,
                 text = part.Text

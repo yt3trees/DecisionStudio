@@ -83,7 +83,7 @@ public sealed class DocumentInputTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#pipeCanvas")).ToBeVisibleAsync();
         await s.Page.Locator("#pipeCanvas [data-node]").First.ClickAsync();
         var hint = s.Page.Locator("#batchPatternHint");
-        await Expect(hint).ToHaveTextAsync("Word と PDF も読めます: *.pdf;*.docx");
+        await Expect(hint).ToHaveTextAsync("Word、PDF、Excel も読めます: *.pdf;*.docx;*.xlsx");
         await hint.ScrollIntoViewIfNeededAsync();
         Assert.True(await s.EvalAsync<bool>("(() => { const r = document.getElementById('batchPatternHint').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()"));
         await s.AssertNoProblemsAsync();

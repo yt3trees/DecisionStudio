@@ -845,16 +845,16 @@
                     <label class="field pipe-pattern-field">
                       <span data-i18n="pipe.patternShort">File pattern</span>
                       <input id="batchPattern" class="input mono" value="*.txt;*.md;*.json;*.log;*.csv" placeholder="*.txt;*.md;*.json" data-i18n-title="pipe.patternHint" aria-describedby="batchPatternHint" oninput="syncPipelineFromForm()" />
-                      <small id="batchPatternHint" class="muted" data-i18n="pipe.patternHint">Word and PDF can be read too: *.pdf;*.docx</small>
+                      <small id="batchPatternHint" class="muted" data-i18n="pipe.patternHint">Word, PDF and Excel can be read too: *.pdf;*.docx;*.xlsx</small>
                     </label>
                     <div class="pipe-folder-checks">
                       <label class="checkbox-inline">
                         <input id="batchRecursive" type="checkbox" onchange="syncPipelineFromForm()" />
                         <span data-i18n="batch.recursive">Include subfolders</span>
                       </label>
-                      <label class="checkbox-inline">
+                      <label class="checkbox-inline" data-i18n-title="pipe.expandStructuredHint">
                         <input id="pipeExpandStructured" type="checkbox" checked onchange="syncPipelineFromForm()" />
-                        <span data-i18n="pipe.expandStructured">Expand CSV rows / JSON arrays</span>
+                        <span data-i18n="pipe.expandStructured">Expand CSV and Excel rows / JSON arrays</span>
                       </label>
                     </div>
                   </div>

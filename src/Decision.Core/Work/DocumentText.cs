@@ -13,7 +13,7 @@ namespace Decision.Core.Work;
 /// </summary>
 public sealed record DocumentTextResult(string Text, int? Pages = null, string? Problem = null, bool Truncated = false);
 
-/// <summary>Reads the text out of documents that are not plain text (Word, PDF).</summary>
+/// <summary>Reads the text out of documents that are not plain text (Word, PDF, and Excel workbooks written as documents).</summary>
 public static partial class DocumentText
 {
     public const int MaxPdfPages = 500;
@@ -29,12 +29,19 @@ public static partial class DocumentText
     public static bool CanRead(string? extension) =>
         extension?.ToLowerInvariant() is ".docx" or ".docm" or ".pdf";
 
+    /// <summary>
+    /// Read takes workbooks too, but a workbook is just as often a list. So CanRead leaves them out, and each caller
+    /// decides when one is a document.
+    /// </summary>
+    public static bool IsWorkbook(string? extension) => extension?.ToLowerInvariant() is ".xlsx" or ".xlsm";
+
     public static DocumentTextResult Read(string path, CancellationToken cancellationToken = default)
     {
         try
         {
-            return Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase)
-                ? ReadPdf(path, cancellationToken)
+            var extension = Path.GetExtension(path);
+            return extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase) ? ReadPdf(path, cancellationToken)
+                : IsWorkbook(extension) ? ReadWorkbook(path, cancellationToken)
                 : ReadWord(path, cancellationToken);
         }
         catch (PdfDocumentEncryptedException)

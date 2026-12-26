@@ -3,9 +3,13 @@ using Decision.Core.Work;
 
 namespace Decision.Core.Engine;
 
-/// <summary>Word and PDF files as pipeline input.</summary>
+/// <summary>Word, PDF and Excel files as pipeline input, one record each.</summary>
 public sealed partial class PipelineExecutionService
 {
+    /// <summary>A workbook is a document only when the pipeline does not expand files into rows.</summary>
+    private static bool IsDocument(string? extension, PipelineInputConfig input) =>
+        DocumentText.CanRead(extension) || (!input.ExpandStructuredFiles && DocumentText.IsWorkbook(extension));
+
     /// <summary>The document's text, or null with the reason in the log.</summary>
     private static DocumentTextResult? ReadInputDocument(string path, string shown, List<PipelineLogEntry> logs, CancellationToken cancellationToken)
     {
@@ -34,18 +38,18 @@ public sealed partial class PipelineExecutionService
     }
 
     /// <summary>
-    /// Word and PDF files in an input file list picked in the browser arrive as bytes; records and scripts need their text.
+    /// Word, PDF and Excel files in an input file list picked in the browser arrive as bytes; records and scripts need their text.
     /// Those without readable text are left out and counted.
     /// </summary>
     private static async Task<(List<(PipelineInlineFile File, DocumentTextResult? Document)> Files, int Skipped)> ReadInlineDocumentsAsync(
-        IReadOnlyList<PipelineInlineFile> files, List<PipelineLogEntry> logs, CancellationToken cancellationToken)
+        IReadOnlyList<PipelineInlineFile> files, PipelineInputConfig input, List<PipelineLogEntry> logs, CancellationToken cancellationToken)
     {
         var result = new List<(PipelineInlineFile, DocumentTextResult?)>();
         var skipped = 0;
         foreach (var file in files)
         {
             var extension = Path.GetExtension(file.Name);
-            if (!DocumentText.CanRead(extension))
+            if (!IsDocument(extension, input))
             {
                 result.Add((file, null));
                 continue;
@@ -54,7 +58,7 @@ public sealed partial class PipelineExecutionService
             DocumentTextResult? read;
             if (file.Data is null)
             {
-                // A caller that hands over text only: a Word or PDF file does not survive that.
+                // A caller that hands over text only: such a file does not survive that.
                 logs.Add(Log("warn", "input", $"Skipped document: {file.Name}: only its text was handed over. Add its path to the file list instead."));
                 skipped++;
                 continue;

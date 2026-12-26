@@ -342,7 +342,9 @@
   function patterns() {
     const input = ps().pipeline.input || {};
     const list = input.sourceType === 'files' ? [] : String(input.searchPattern || '').split(/[;,]/).map(x => x.trim()).filter(Boolean);
-    return list.length ? list : ['*'];
+    if (list.length) return list;
+    // The staged files are read as a folder, which takes workbooks only by name.
+    return input.expandStructuredFiles === false ? ['*', '*.xlsx', '*.xlsm'] : ['*'];
   }
   const fits = name => patterns().some(p => p === '*.*'
     || new RegExp('^' + p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i').test(name));

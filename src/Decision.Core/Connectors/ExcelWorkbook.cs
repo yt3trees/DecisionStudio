@@ -29,6 +29,12 @@ public sealed class ExcelOverview
     /// <summary>Record field names, with their zero-based column.</summary>
     public List<ExcelOverviewColumn> Columns { get; init; } = [];
     public List<ExcelOverviewRow> Rows { get; init; } = [];
+    /// <summary>
+    /// The cells below the headings are laid out freely, as in a specification: many are merged across columns, or many
+    /// columns have no heading. A category merged down the rows of a list does not count.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LaidOutFreely { get; init; }
 }
 
 public sealed record ExcelOverviewColumn(int Index, string Name);
@@ -68,10 +74,15 @@ public static class ExcelWorkbook
             })]));
         }
         while (rows.Count > 1 && rows[^1].Cells.Count == 0) rows.RemoveAt(rows.Count - 1);
+        var headers = Headers(data, book, headerRow);
+        var unnamed = headers.Count(h => h.Name.StartsWith("column" + (h.Column + 1).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+        var across = data.Document.Descendants().Where(e => e.Name.LocalName == "mergeCell")
+            .Count(e => Range.Parse((string?)e.Attribute("ref")) is { } m && m.LastColumn > m.FirstColumn && m.FirstRow > headerRow);
         return new()
         {
             Sheets = sheets, Sheet = book.SheetName, HeaderRow = headerRow, SuggestedHeaderRow = suggested, Rows = rows,
-            Columns = [.. Headers(data, book, headerRow).Select(h => new ExcelOverviewColumn(h.Column, h.Name))]
+            Columns = [.. headers.Select(h => new ExcelOverviewColumn(h.Column, h.Name))],
+            LaidOutFreely = across >= 3 || (unnamed > 0 && unnamed * 3 >= headers.Count)
         };
     }
 
@@ -582,10 +593,7 @@ public static class ExcelWorkbook
             foreach (var xf in root.Elements().Where(e => e.Name.LocalName == "cellXfs").Elements().Where(e => e.Name.LocalName == "xf"))
             {
                 _ = int.TryParse((string?)xf.Attribute("numFmtId"), out var id);
-                var isDate = custom.TryGetValue(id, out var code)
-                    ? IsDateFormat(code)
-                    : id is >= 14 and <= 22 or >= 27 and <= 36 or >= 45 and <= 47 or >= 50 and <= 58;
-                if (isDate)
+                if (IsDateFormat(id, custom.GetValueOrDefault(id)))
                 {
                     result.Add(index);
                 }
@@ -594,31 +602,6 @@ public static class ExcelWorkbook
             }
 
             return result;
-        }
-
-        private static bool IsDateFormat(string code)
-        {
-            for (var i = 0; i < code.Length; i++)
-            {
-                switch (code[i])
-                {
-                    case '"':
-                        var quote = code.IndexOf('"', i + 1);
-                        i = quote < 0 ? code.Length : quote;
-                        break;
-                    case '[':
-                        var bracket = code.IndexOf(']', i + 1);
-                        i = bracket < 0 ? code.Length : bracket;
-                        break;
-                    case '\\' or '_' or '*':
-                        i++;
-                        break;
-                    case 'y' or 'm' or 'd' or 'h' or 's' or 'Y' or 'M' or 'D' or 'H' or 'S':
-                        return true;
-                }
-            }
-
-            return false;
         }
 
         public object? Value(XElement cell)
@@ -640,7 +623,7 @@ public static class ExcelWorkbook
                 return text;
             }
 
-            if (int.TryParse((string?)cell.Attribute("s"), out var style) && DateStyles.Contains(style) && FormatDate(number) is { } date)
+            if (int.TryParse((string?)cell.Attribute("s"), out var style) && DateStyles.Contains(style) && FormatDate(number, Date1904) is { } date)
             {
                 return date;
             }
@@ -652,30 +635,59 @@ public static class ExcelWorkbook
 
             return double.Parse(number.ToString("G15", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
         }
+    }
 
-        private string? FormatDate(double serial)
+    /// <summary>True for a style whose numbers are dates or times. Code is the workbook's own format, null for a built-in one.</summary>
+    internal static bool IsDateFormat(int id, string? code) =>
+        code is not null ? IsDateFormat(code) : id is >= 14 and <= 22 or >= 27 and <= 36 or >= 45 and <= 47 or >= 50 and <= 58;
+
+    private static bool IsDateFormat(string code)
+    {
+        for (var i = 0; i < code.Length; i++)
         {
-            if (serial < 0 || serial >= 2_958_466)
+            switch (code[i])
             {
-                return null;
+                case '"':
+                    var quote = code.IndexOf('"', i + 1);
+                    i = quote < 0 ? code.Length : quote;
+                    break;
+                case '[':
+                    var bracket = code.IndexOf(']', i + 1);
+                    i = bracket < 0 ? code.Length : bracket;
+                    break;
+                case '\\' or '_' or '*':
+                    i++;
+                    break;
+                case 'y' or 'm' or 'd' or 'h' or 's' or 'Y' or 'M' or 'D' or 'H' or 'S':
+                    return true;
             }
-
-            var seconds = (long)Math.Round(serial * 86400, MidpointRounding.AwayFromZero);
-            if (serial < 1 && seconds < 86400)
-            {
-                return TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
-            }
-
-            // The 1900 system counts a non-existent 1900-02-29, hence the two epochs.
-            var epoch = Date1904 ? new DateTime(1904, 1, 1) : serial < 60 ? new DateTime(1899, 12, 31) : new DateTime(1899, 12, 30);
-            if (seconds / 86400 > (DateTime.MaxValue - epoch).Days)
-            {
-                return null;
-            }
-
-            var date = epoch.AddSeconds(seconds);
-            return date.ToString(seconds % 86400 == 0 ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         }
+
+        return false;
+    }
+
+    internal static string? FormatDate(double serial, bool date1904)
+    {
+        if (serial < 0 || serial >= 2_958_466)
+        {
+            return null;
+        }
+
+        var seconds = (long)Math.Round(serial * 86400, MidpointRounding.AwayFromZero);
+        if (serial < 1 && seconds < 86400)
+        {
+            return TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
+        }
+
+        // The 1900 system counts a non-existent 1900-02-29, hence the two epochs.
+        var epoch = date1904 ? new DateTime(1904, 1, 1) : serial < 60 ? new DateTime(1899, 12, 31) : new DateTime(1899, 12, 30);
+        if (seconds / 86400 > (DateTime.MaxValue - epoch).Days)
+        {
+            return null;
+        }
+
+        var date = epoch.AddSeconds(seconds);
+        return date.ToString(seconds % 86400 == 0 ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     }
 
     private readonly record struct Range(int FirstRow, int FirstColumn, int LastRow, int LastColumn)

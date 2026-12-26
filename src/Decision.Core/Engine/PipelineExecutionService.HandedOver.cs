@@ -151,7 +151,9 @@ public sealed partial class PipelineExecutionService
             throw new ArgumentException($"This pipeline reads from '{source}', not from files, so files or text cannot be handed over. Run it on its saved input.");
         var patterns = source == "files" ? [] : (pipeline.Input?.SearchPattern ?? string.Empty)
             .Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
-        return patterns.Count > 0 ? patterns : ["*"];
+        if (patterns.Count > 0) return patterns;
+        // The staged files are read as a folder, which takes workbooks only by name.
+        return pipeline.Input?.ExpandStructuredFiles == false ? ["*", "*.xlsx", "*.xlsm"] : ["*"];
     }
 
     private static bool Fits(List<string> patterns, string name) =>

@@ -98,7 +98,8 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 - 質問の下書き (`/api/ask/draft`、`AskService.DraftAsync`) は、`(A・B・C)` のようなカッコ書き選択肢や `(3 段階)` のような段階指定があれば AI を呼ばずその場で `choice` / `score` に分解する (`TryParseWrittenQuestion`)。それ以外はまず判定 AI (`ClassifyKindAsync`) で `boolean` / `choice` / `score` を決め、`boolean` と標準の `score` は通常の LLM を待たずに列にする。自由な `choice` の選択肢を作るときだけ通常の LLM (画面で足した質問には先頭の 5 件の送る列も渡す。ホームから渡した質問は `id` を付けず文だけ) を呼び、LLM が使えない・失敗したときは無言で「はい / いいえ」に落とさず、理由を示して選択肢の入力ダイアログを開く。分類には必ず「その他・分からない」を足す。件数や合計を尋ねる文には「計算は表計算のほうが確実」と添える
 - AI チャットの `propose_questions` は、同じ `name` ならその列を置き換え、違えば列を足す
 - 「毎回使う」は `ask/<名前>` のプロファイルとパイプラインを新しいキーで保存する (既存は上書きしない)。迷った件と、最初の「はい / いいえ」が「はい」の件と、AI が答えなかった件は `ask_human`。読み込み先の初期値は `inbox/<名前>` で、今の一覧を UTF-8 の CSV (文書はテキスト) にして 1 つ置く。コンテキストは `{{_value.<列名>}}` で組み、送る列以外は判定に渡らない。全部「合っている」にした行はテストになる
-- 後から置く一覧は Excel か CSV (UTF-8 か Shift_JIS)。列の名前は変えない
+- 後から置く一覧は Excel か CSV (UTF-8 か Shift_JIS)。列の名前は変えない。文書の仕事のパイプラインは `*.xlsx` / `*.xlsm` も 1 冊 1 件で読む (`expandStructuredFiles` はオフ)
+- Excel が 1 つだけなら一覧、複数なら 1 冊 1 件の文書。1 つのときは「このブックの読み方」で「文書 (全シートで 1 件)」に変えて読み直せる (`Reread` の `asDocument`)。見出しのない列や、見出しより下で横に結合したセルが多いとき (`LooksLikeDocument`、縦の結合は一覧の分類にもあるので数えない) は「文書として読む」を案内し、一覧として 1 行も残らないときは自動で文書として読む
 - 個人情報らしい列の推測は `Work/PersonalData.Looks` だけで行い、「まとめて質問」と「過去の判断から作る」が同じものを使う
 
 ### 書類 × 観点の表
@@ -107,7 +108,7 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 
 - マスは「はい」で確か = ○、「いいえ」で確か = ×、迷い = ？、まだ = 空、答えなし = －。分類と段階は値を出す。色だけに頼らず、記号と `aria-label` で示す。矢印キーで移動し、タブ順に入るマスは 1 つ。回答中はマスのボタンをその場で書き換える (`patchCells`)
 - 「複数のチェック項目をまとめて貼り付ける・ファイルから読む」 (`#askChecklist`、質問カードの折りたたみ、既定は閉じる。質問欄に複数行を貼り付けると自動で開く) は 1 行 1 項目を、書いた文のまま「はい / いいえ」にする (`POST /api/ask/{id}/checklist`、AI は使わない)。`短い名前: 質問` (`:` か `：`、名前は 16 文字以内) の名前は `AskWork.Labels` に置き、質問の定義と指紋と判定には入れない。上限は 20 列で、入らない行は欄に残す。ファイル (.txt / .csv / .xlsx の先頭の列) は `POST /api/ask/checklist-file` が欄に読み込むだけ。質問一覧のテキストを誤って調べる文書として 1 件開いたときは、上部に案内を出す
-- 判定 AI は、数の大小 (「2 か月以上」に「3 か月前」)、打ち消し、基準のない言葉 (「十分ですか」) が苦手。見本の観点は「何なら「はい」で、何なら「いいえ」か」を質問の中に書く。書き換えたら Live で 30 件を判定し、`reference/answers.csv` と比べる
+- 判定 AI は、数の大小 (「2 か月以上」に「3 か月前」)、打ち消し、基準のない言葉 (「十分ですか」)、「すべての項目に桁数がある」のような表の全件の確認が苦手 (全件の確認は前処理で数える)。見本の観点は「何なら「はい」で、何なら「いいえ」か」を質問の中に書く。書き換えたら Live で 30 件を判定し、`reference/answers.csv` と比べる
 - `handOver.open('ask', { sample, questions, asWritten: true })` は、質問をこの一覧として入れる (ホームの契約書の見本)
 - 「該当する箇所を AI に探してもらう」は `POST /api/ask/{id}/find`。チャットで選んだ文章を書く AI に、その 1 件の本文 (判定と同じ先頭 32,000 文字) と質問だけを送る。抜き書きは `AskService.Locate` が本文にあるものだけを残し (空白と改行の違いは無視)、表示する文字も本文から切り出す。確かめられない抜き書きが混じったときや、説明の引用が本文にないときは、AI の説明を出さない。判定は変えない。結果は質問の指紋付きで `finds.json` に残し、質問を直すと出なくなる。この照合を緩めない
 - 32,000 文字を超える本文は、行と詳細と Excel に「先頭の文字だけを見ています」と出す
@@ -116,11 +117,17 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 
 ### 書類の読み込みとチェックリスト
 
-`Work/DocumentText.cs` が Word (.docx / .docm、自前で zip と XML を読む) と PDF (PdfPig、Apache-2.0) の文章を読みます。まとめて質問 (`TableReader`)、パイプラインのフォルダ / ファイル入力、AI チャットの `read_local_file` が同じものを使います。
+`Work/DocumentText.cs` が Word (.docx / .docm、自前で zip と XML を読む)、Excel (.xlsx / .xlsm、同じく自前) と PDF (PdfPig、Apache-2.0) の文章を読みます。まとめて質問 (`TableReader`)、パイプラインのフォルダ / ファイル入力、AI チャットの `read_local_file` が同じものを使います (`read_local_file` の xlsx は既定でシートごとのセル、`asDocument: true` で文書としての文章)。
 
 - 返すのは文章と PDF のページ数。読めないものは `Problem` が `scanned` (文字がない) / `locked` (パスワード) / `unreadable` (壊れている)。`.doc` は読まない
 - Word は段落・表 (セルはタブ)・自動番号と箇条書き・脚注・ヘッダー / フッター (同じ内容は 1 回) を読み、変更履歴の削除分は除く。展開後 50 MB、入れ子 200 段まで。DTD は禁止
 - PDF は行の位置から読み順を組み立てる。長い行が左右に並ぶページは左の段から読み、表は行のまま残す。縦書きと画像の中の文字 (OCR) は扱わない。500 ページか 60 秒で打ち切り、本文の末尾にその旨を書く (`Truncated`)
+- Excel は `DocumentText.Excel.cs` が読み、zip と展開上限の処理は `DocumentText.Office.cs` で Word と共通にする。`CanRead` は Word と PDF だけのままで、Excel は `IsWorkbook` を見て呼び出し側が一覧か文書かを決める (1 つのブックは一覧でも文書でもありうるため)
+- Excel の非表示のシート・行・列と取り消し線の文字は、見る人にとって有効でないので読まず、その旨を本文に書く (旧仕様で ○ が付くのを防ぐ)。フィルターと折りたたみは一時的な表示なので読む
+- Excel の図形の文字は、表を切らないようにセルの後にまとめる。数式は保存済みの値、なければ式
+- 表とみなすのは、セルの始まる列がそろう 3 列以上の行の並びで、空のセルを残し、縦の結合セル (40 文字以内) は各行に補う。空行で区切るが、結合セルや非表示の行による隙間では区切らない
+- シートはストリームで読み、展開後 50 MB を超えたらそこまでを `Truncated` で返す (先頭から読めなければ `unreadable`)
+- 根拠探しの `Locate` は空白と改行を無視するので、Excel のために照合は変えていない
 - 見本は `samples/contracts/` (架空の業務委託契約書 30 件は `inbox/`、観点は `checklist.txt` (`短い名前: 質問`)、正解表は `reference/answers.csv`)。`New-SampleContracts.py` で作り直す
 
 ## 過去の判断から作る (`#/learn/<id>`)
@@ -431,7 +438,7 @@ AI チャットでは「MCP なし」(direct) と MCP モードのどちらで�
 
 「Decision Studio 起動中に定期実行する」は `schedule.enabled` に対応します。保存すると起動中に `schedule.intervalMinutes` 分ごとに `schedule.mode` で実行します。Windows タスク スケジューラ用の `pipeline-schedule` は、登録用 PowerShell を表示するだけです。CLI で `--interval-minutes`（1～10080）を省略すると毎日 9 時になります。画面では保存後に「登録用 PowerShell をコピー」を押し、PowerShell に貼り付けて 1 回実行すると指定間隔で登録できます。組み込みと Windows の二重実行に注意してください。「タスク XML を保存」は同じ設定と絶対パスを使い、作成時刻の 1 間隔後からログオン中に繰り返す Windows タスク定義を出力します。利用者が「タスクのインポート」で登録します。Windows のみで動かすなら `schedule.enabled` は false にします。
 
-フォルダ / ファイル入力は Word と PDF も読めます (`input.searchPattern` に `*.docx;*.pdf` を書く。既定には含まない)。前処理スクリプトがなければ 1 ファイル 1 件 (`content`、PDF は `pages` も) で、読めないファイルはログに理由を出して除きます。前処理スクリプトにはファイルのパスだけが渡ります (`PipelineExecutionService.Documents.cs`)。
+フォルダ / ファイル入力は Word、PDF、Excel も読めます (`input.searchPattern` に `*.docx;*.pdf;*.xlsx` を書く。既定には含まない)。Excel は、フォルダ入力で `expandStructuredFiles` がオン (既定) なら 1 枚目のシートを 1 行 1 件、オフなら 1 冊 1 件の文書 (`content` に全シートの文章)。`files` 入力ではオフのときだけ Excel を読む。画面のチェックは「CSV・Excel の行 / JSON配列を個別レコードに展開」。前処理スクリプトがなければ 1 ファイル 1 件 (`content`、PDF は `pages` も) で、読めないファイルはログに理由を出して除きます。前処理スクリプトにはファイルのパスだけが渡ります (`PipelineExecutionService.Documents.cs`)。
 
 判定結果テーブルの列は、「列の表示設定」の 📌 で左端に固定できます。定義には `tableConfig.pinnedColumns` (配列。`in:<入力項目>` または `q:<設問名>`) として保存され、AI チャットの `propose_decision_pipeline` でも指定できます。
 

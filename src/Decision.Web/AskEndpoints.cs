@@ -44,7 +44,7 @@ internal static class AskEndpoints
         api.MapPut("/ask/{id}", (string id, AskUpdateRequest request, AskService ask) => Run(() => Results.Ok(ask.Update(id, request))));
 
         api.MapPost("/ask/{id}/sheet", (string id, AskSheetRequest request, AskService ask, CancellationToken ct) =>
-            Run(() => Results.Ok(ask.Reread(id, request.Sheet, request.HeaderRow, ct))));
+            Run(() => Results.Ok(ask.Reread(id, request.Sheet, request.HeaderRow, ct, request.AsDocument))));
 
         api.MapPost("/ask/checklist-file", (AskChecklistRequest request) => Run(() =>
             Results.Ok(new { text = AskService.ReadChecklist(request.File ?? new QuickInputFile()) })));
@@ -138,7 +138,7 @@ internal static class AskEndpoints
     };
 }
 
-internal sealed record AskSheetRequest(string? Sheet, int? HeaderRow);
+internal sealed record AskSheetRequest(string? Sheet, int? HeaderRow, bool AsDocument = false);
 
 internal sealed record AskMarkRequest(int Row, string Question, bool Right);
 

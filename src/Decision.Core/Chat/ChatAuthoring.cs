@@ -125,7 +125,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                     File.GetAttributes(part.FullName).HasFlag(FileAttributes.ReparsePoint))
                     throw new UnauthorizedAccessException("Cannot follow links in chat.");
             return JsonSerializer.Serialize(files.Read(full, Math.Clamp(args["maxChars"]?.GetValue<int>() ?? 12000, 1, 30000),
-                Math.Max(1, args["offsetLine"]?.GetValue<int>() ?? 1), 50), JsonOptions);
+                Math.Max(1, args["offsetLine"]?.GetValue<int>() ?? 1), 50, args["asDocument"]?.GetValue<bool>() ?? false), JsonOptions);
         }
         if (name == "get_decision_pipeline")
         {
@@ -589,7 +589,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                 useSide = "A saved pipeline opens on its Use side for people who only run it. It shows name and description as written, each route's label and description as the meaning of a result, postActions[].description as what happens afterwards, and one reason per result taken from the matched condition: inputSchema descriptions, whenTrue / whenFalse and option / level descriptions. A branch without AI gives the inputSchema descriptions of the fields that matched, or its own description when a field has none, so let it say why a record goes there. Write all of these as short plain sentences without internal names. Set tableConfig.pinnedColumns to the 1-3 fields a person recognises a record by (for example [\"in:vendor\", \"in:total\"]); without it the file name is shown. What an llm or agent step writes is shown there too, named by the description of its outputSchema property, so give every property a short plain description.",
                 preprocessConventions = new
                 {
-                    documents = "A folder / files input also reads Word (.docx, .docm) and PDF: add them to input.searchPattern (e.g. '*.docx;*.pdf', not in the default). Without a preprocess script each file is one record with source, fileName, sizeBytes, content (the extracted text) and, for PDF, pages; contentContains searches that text. Scanned (image only), password-protected and damaged files and old .doc are skipped with a warning. maxSizeBytes (default 5 MB) applies. A preprocess script gets only the file paths and reads them itself.",
+                    documents = "A folder / files input also reads Word (.docx, .docm) and PDF: add them to input.searchPattern (e.g. '*.docx;*.pdf', not in the default). Without a preprocess script each file is one record with source, fileName, sizeBytes, content (the extracted text) and, for PDF, pages; contentContains searches that text. Excel (.xlsx, .xlsm) must be named in searchPattern too ('*.xlsx'). With input.expandStructuredFiles true (the default) the first sheet gives one record per row; with false each workbook is one record like a Word file, with the text of all visible sheets in content (each under '=== sheet name ==='; tables tab-separated, text boxes after the cells; hidden sheets and rows, struck-out text and pictures left out): use false for specifications and forms, true for lists. In a files input, workbooks are read only with false. Scanned (image only), password-protected and damaged files and old .doc are skipped with a warning. maxSizeBytes (default 5 MB) applies. A preprocess script gets only the file paths and reads them itself.",
                     variables = "$InputFolder, $InputFiles, $InputRecords (Python: InputFolder, InputFiles, InputRecords, assign output_records = [...])",
                     timeout = "preprocess.timeoutSec (script run limit in seconds, default 60, 5..3600). Script post-actions use their own timeoutSec with the same default and range. Raise it for slow cloud or API queries.",
                     output = "Emit PSCustomObject / dict objects. Use {{fieldName}} placeholders in preprocess.contextTemplate so only minimal fields are sent to the AI. {{_value.fieldName}} writes the field as a JSON value, for a template that builds a JSON object.",
@@ -762,7 +762,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             },
             localFiles = new
             {
-                summary = "In-app chat only: read_local_file reads text/CSV/JSON (decoded), xlsx (cell text), PDF and Word (.docx / .docm, text only) and folder listings; propose_file_edit proposes a file change that the user approves in a diff dialog before anything is written.",
+                summary = "In-app chat only: read_local_file reads text/CSV/JSON (decoded), xlsx (cell text, or one text with asDocument), PDF and Word (.docx / .docm, text only) and folder listings; propose_file_edit proposes a file change that the user approves in a diff dialog before anything is written.",
                 readable = "The folder that holds profiles (except .git, bin, obj, node_modules), chat attachments, and absolute paths the user wrote in the chat.",
                 writable = "profiles/, pipelines/ and samples/ (relative paths start at the folder that holds profiles). Outside them only paths the user wrote in the chat, with an extra confirmation by the user.",
                 modes = new[]

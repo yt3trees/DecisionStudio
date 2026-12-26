@@ -283,7 +283,8 @@ public sealed partial class McpServerHost
                     ["path"] = new JsonObject { ["type"] = "string", ["description"] = "Absolute path, or a path relative to the folder that holds profiles" },
                     ["offsetLine"] = new JsonObject { ["type"] = "integer", ["description"] = "Text files: first line to return (default 1); use nextOffsetLine from a truncated result" },
                     ["maxChars"] = new JsonObject { ["type"] = "integer", ["description"] = "Text files: most characters to return (default 60000, max 200000)" },
-                    ["maxRowsPerSheet"] = new JsonObject { ["type"] = "integer", ["description"] = "xlsx: most rows per sheet (default 200)" }
+                    ["maxRowsPerSheet"] = new JsonObject { ["type"] = "integer", ["description"] = "xlsx: most rows per sheet (default 200)" },
+                    ["asDocument"] = new JsonObject { ["type"] = "boolean", ["description"] = "xlsx: true reads the whole workbook as one text, sheet by sheet with its text boxes, as Ask in bulk judges it. For specifications laid out on merged cells; offsetLine and maxChars apply" }
                 }
             }
         });
@@ -516,7 +517,7 @@ public sealed partial class McpServerHost
             var maxChars = Math.Clamp(args["maxChars"]?.GetValue<int>() ?? 60_000, 1_000, 200_000);
             var offset = Math.Max(1, args["offsetLine"]?.GetValue<int>() ?? 1);
             var rows = Math.Clamp(args["maxRowsPerSheet"]?.GetValue<int>() ?? 200, 1, 2_000);
-            var result = ChatFiles().Read(path, maxChars, offset, rows);
+            var result = ChatFiles().Read(path, maxChars, offset, rows, args["asDocument"]?.GetValue<bool>() ?? false);
             var json = JsonSerializer.Serialize(result, JsonOptions);
             return BuildToolTextSuccess(id, json, isError: json.StartsWith("{\"error\"", StringComparison.Ordinal));
         }

@@ -2104,8 +2104,9 @@ output_records = rows`
   function inlineFilesToSend() {
     const type = pState.pipeline.input?.sourceType || 'folder';
     if (!pState.inlineFiles.length || !['folder', 'files'].includes(type)) return null;
-    // Word and PDF files are read on the server, so they keep their bytes in the file list too.
-    return pState.inlineFiles.map(({ data, text, ...f }) => (type === 'folder' || /\.(pdf|docx|docm)$/i.test(f.name)) && data != null ? { ...f, data } : { ...f, text });
+    // Word and PDF files are read on the server, so they keep their bytes in the file list too. So do workbooks read as documents.
+    const kept = pState.pipeline.input?.expandStructuredFiles === false ? /\.(pdf|docx|docm|xlsx|xlsm)$/i : /\.(pdf|docx|docm)$/i;
+    return pState.inlineFiles.map(({ data, text, ...f }) => (type === 'folder' || kept.test(f.name)) && data != null ? { ...f, data } : { ...f, text });
   }
 
   function updateInlineFilesHint() {

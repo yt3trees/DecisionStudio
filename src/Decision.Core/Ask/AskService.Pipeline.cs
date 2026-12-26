@@ -107,9 +107,9 @@ public sealed partial class AskService
             {
                 SourceType = "folder",
                 FolderPath = folderPath,
-                SearchPattern = documents ? "*.docx;*.pdf;*.txt;*.md;*.log;*.json;*.xml;*.html;*.htm;*.eml;*.yml;*.yaml;*.csv" : "*.csv;*.xlsx;*.xlsm",
+                SearchPattern = documents ? "*.docx;*.pdf;*.xlsx;*.xlsm;*.txt;*.md;*.log;*.json;*.xml;*.html;*.htm;*.eml;*.yml;*.yaml;*.csv" : "*.csv;*.xlsx;*.xlsm",
                 ExcludePattern = "~$*",
-                ExpandStructuredFiles = !documents,
+                ExpandStructuredFiles = !documents, // Off, a workbook is one document.
                 MaxRecords = MaxRows,
                 MaxSizeBytes = 50L * 1024 * 1024,
                 MaxCharsPerRecord = MaxTextPerValue

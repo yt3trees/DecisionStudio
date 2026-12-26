@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Text;
-using System.Xml;
 using System.Xml.Linq;
 
 namespace Decision.Core.Work;
@@ -10,26 +9,15 @@ public static partial class DocumentText
 {
     private static DocumentTextResult ReadWord(string path, CancellationToken cancellationToken)
     {
-        using var stream = File.OpenRead(path);
-        // A password-protected Word file is not a zip but an OLE container holding the encrypted package.
-        Span<byte> magic = stackalloc byte[4];
-        if (stream.ReadAtLeast(magic, 4, throwOnEndOfStream: false) == 4 && magic is [0xD0, 0xCF, 0x11, 0xE0])
-        {
-            var bytes = File.ReadAllBytes(path);
-            var locked = bytes.AsSpan().IndexOf(Encoding.Unicode.GetBytes("EncryptedPackage")) >= 0;
-            return new(string.Empty, Problem: locked ? "locked" : "unreadable");
-        }
-
-        stream.Position = 0;
+        using var stream = OpenOffice(path, out var problem);
+        if (problem is not null) return new(string.Empty, Problem: problem);
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
-        var package = new WordPackage(zip, cancellationToken);
+        var package = new WordPackage(new OfficeZip(zip, cancellationToken), cancellationToken);
         return Finish(package.Text(), null, truncated: false);
     }
 
-    private sealed class WordPackage(ZipArchive zip, CancellationToken cancellationToken)
+    private sealed class WordPackage(OfficeZip zip, CancellationToken cancellationToken)
     {
-        // The sizes written in a zip can lie, so what is actually unpacked is counted.
-        private long _budget = MaxUnzippedBytes;
         private readonly Dictionary<string, XElement> _abstractNumbers = [];
         private readonly Dictionary<string, (string Abstract, XElement Num)> _numbers = [];
         private readonly Dictionary<string, XElement> _styles = [];
@@ -37,76 +25,30 @@ public static partial class DocumentText
         private readonly HashSet<string> _restarted = [];
         private readonly List<string> _footnoteOrder = [];
 
-        private XElement? Load(string name)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var entry = zip.GetEntry(name);
-            if (entry is null) return null;
-            using var unpacked = entry.Open();
-            using var buffer = new MemoryStream();
-            var chunk = new byte[81920];
-            int read;
-            while ((read = unpacked.Read(chunk)) > 0)
-            {
-                if ((_budget -= read) < 0) throw new InvalidDataException("The document is too large when unpacked.");
-                buffer.Write(chunk, 0, read);
-            }
-
-            buffer.Position = 0;
-            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
-            using var reader = XmlReader.Create(buffer, settings);
-            // Checked before building the tree: walking it recurses, and a crafted depth would end the process.
-            while (reader.Read())
-            {
-                if (reader.Depth > MaxXmlDepth) throw new InvalidDataException("The document is nested too deeply.");
-            }
-
-            buffer.Position = 0;
-            using var again = XmlReader.Create(buffer, settings);
-            return XDocument.Load(again, LoadOptions.PreserveWhitespace).Root;
-        }
-
-        private List<(string Type, string Target)> Relations(string part)
-        {
-            var slash = part.LastIndexOf('/') + 1;
-            var folder = part[..slash];
-            var root = Load($"{folder}_rels/{part[slash..]}.rels");
-            var result = new List<(string, string)>();
-            foreach (var relation in root?.Elements() ?? [])
-            {
-                var target = relation.Attribute("Target")?.Value;
-                var type = relation.Attribute("Type")?.Value;
-                if (target is null || type is null || relation.Attribute("TargetMode")?.Value == "External") continue;
-                result.Add((type[(type.LastIndexOf('/') + 1)..], target.StartsWith('/') ? target[1..] : folder + target));
-            }
-
-            return result;
-        }
-
         public string Text()
         {
-            var main = Relations(string.Empty).FirstOrDefault(r => r.Type == "officeDocument").Target ?? "word/document.xml";
-            var body = Child(Load(main) ?? throw new InvalidDataException("No document inside."), "body")
+            var main = zip.Relations(string.Empty).FirstOrDefault(r => r.Type == "officeDocument").Target ?? "word/document.xml";
+            var body = Child(zip.Load(main) ?? throw new InvalidDataException("No document inside."), "body")
                 ?? throw new InvalidDataException("No document body.");
-            var relations = Relations(main);
+            var relations = zip.Relations(main);
             string? Part(string type) => relations.FirstOrDefault(r => r.Type == type).Target;
 
-            if (Part("numbering") is { } numbering && Load(numbering) is { } numbers)
+            if (Part("numbering") is { } numbering && zip.Load(numbering) is { } numbers)
             {
                 foreach (var a in Children(numbers, "abstractNum")) _abstractNumbers[Attr(a, "abstractNumId") ?? ""] = a;
                 foreach (var n in Children(numbers, "num")) _numbers[Attr(n, "numId") ?? ""] = (Val(Child(n, "abstractNumId")) ?? "", n);
             }
 
-            if (Part("styles") is { } styles && Load(styles) is { } styleRoot)
+            if (Part("styles") is { } styles && zip.Load(styles) is { } styleRoot)
             {
                 foreach (var s in Children(styleRoot, "style")) _styles[Attr(s, "styleId") ?? ""] = s;
             }
 
             var headers = new List<string>();
             var footers = new List<string>();
-            foreach (var (type, target) in relations)
+            foreach (var (_, type, target) in relations)
             {
-                if (type is not ("header" or "footer") || Load(target) is not { } part) continue;
+                if (type is not ("header" or "footer") || zip.Load(target) is not { } part) continue;
                 var text = Blocks(part).Trim();
                 // Each section repeats them (first page, even pages): once is enough.
                 if (text.Length > 0 && !headers.Contains(text) && !footers.Contains(text)) (type == "header" ? headers : footers).Add(text);
@@ -118,7 +60,7 @@ public static partial class DocumentText
 
             foreach (var (type, mark) in new[] { ("footnotes", ""), ("endnotes", "*") })
             {
-                if (Part(type) is not { } name || Load(name) is not { } notes) continue;
+                if (Part(type) is not { } name || zip.Load(name) is not { } notes) continue;
                 foreach (var note in notes.Elements())
                 {
                     if (Attr(note, "type") is "separator" or "continuationSeparator") continue;
