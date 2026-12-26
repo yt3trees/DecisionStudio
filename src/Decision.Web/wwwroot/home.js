@@ -180,6 +180,8 @@
     $('homeStart').classList.toggle('hidden', active);
     const box = $('homeBuild');
     box.classList.toggle('hidden', !active);
+    $('homeExplainBtn').classList.toggle('hidden', active);
+    explainBox.sync('home', !active);
     $('homeAttachments').innerHTML = active ? '' : chat.attachments.map((a, i) => attachmentChip(a, i)).join('');
     if (!active) { home.html = ''; box.innerHTML = ''; drawStart(); return; }
     const html = `<div class="home-build-head"><div><h1>${esc(s.plan.name || s.goal.split('\n')[0].slice(0, 80))}</h1><p class="home-lead">${esc(t('home.building'))}</p></div>`
@@ -257,7 +259,7 @@
   async function ask() {
     const text = pastedText(), questions = questionLines();
     if (!home.files.length && !text) { dropError(t('home.drop.empty')); $('homePaste').focus(); return; }
-    // Only opens the screen with them; nothing is sent to an AI until the user confirms there.
+    // Only opens the screen with them; no row is sent to an AI until the user confirms there (the questions are, to tidy them).
     if (await handOver.open('ask', home.files.length ? { files: home.files, questions } : { text, questions })) clearIntake();
   }
 
@@ -740,6 +742,11 @@
   window.openHomeView = () => { home.html = ''; dropError(''); render(); loadRecent().then(render); loadSamples(); checkAi(); }; // The list tells what is on disk.
   window.renderHome = render;
   window.homeSessionChanged = resetSession;
+  /* The same sample lists, for the start of "Ask in bulk". */
+  window.homeSample = {
+    ready: async id => { if (!home.available.length) await loadSamples(); return home.available.includes(WORK_SAMPLES.find(x => x.id === id).sample); },
+    open: openWorkSample
+  };
   window.homeReviewsChanged = () => { if (state.view === 'home') loadRecent(); };
   if (state.view === 'home') window.openHomeView();
 })();

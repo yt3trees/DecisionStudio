@@ -16,6 +16,7 @@
 .ask-lead { margin: 0; color: var(--fg-muted); }
 .ask-drop { display: grid; justify-items: center; gap: 10px; padding: 34px 16px; text-align: center; border: 2px dashed var(--border-strong); border-radius: 12px; background: var(--bg-inset); }
 .ask-drop p { margin: 0; }
+.ask-drop-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .ask-paste { display: grid; gap: 6px; justify-items: start; }
 .ask-paste textarea { width: 100%; resize: vertical; }
 .ask-paste small { color: var(--fg-muted); }

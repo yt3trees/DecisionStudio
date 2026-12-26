@@ -865,11 +865,12 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <h2>Home: put files down and ask, or build with the AI</h2>
         </div>
         <p>Home is the first screen when you open the app without an address. From other screens, choose Home under Workspace in the Sidebar.</p>
+        <p>The first time you open it, a picture in three steps shows what this screen is for. Once you press "Close" it stays away. To see it again, press "? What is this?" at the top right. "Ask in bulk", "From past decisions" and "AI watch" have the same picture and button.</p>
         <h3 id="home-ask">Put files down and ask</h3>
         <ol>
           <li><strong>Put them down.</strong> Drop Excel, CSV or documents on the dashed box, or use "Choose files". Several files are fine, up to 50 MB in total. "Paste text" or Ctrl+V gives text instead.</li>
           <li><strong>Write what you want to know</strong>, one question per line. Pressing an example adds it. You can leave it empty.</li>
-          <li><strong>Press "Get the answers".</strong> <a href="#ask">Ask in bulk</a> opens. Nothing is sent to an AI until you have seen what goes.</li>
+          <li><strong>Press "Get the answers".</strong> <a href="#ask">Ask in bulk</a> opens. What is in the list or documents is not sent to an AI until you have seen what goes. Only the words of your questions are, to tidy them, to the AI chosen in the chat.</li>
         </ol>
         <ul>
           <li>Putting files down starts nothing. Press "✕" or "Remove everything" to take them out.</li>
@@ -877,7 +878,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>A folder cannot be dropped. Open it and choose the files inside.</li>
         </ul>
         <h3 id="home-try">Try with sample data</h3>
-        <p>The data is made up. Pressing a card opens Ask in bulk with its questions filled in. Opening one does not start the AI.</p>
+        <p>The data is made up. Pressing a card opens Ask in bulk with its questions filled in. Opening one does not start the check (only the words of the questions go to an AI, to tidy them).</p>
         <ul>
           <li><strong>1,000 customer comments</strong>: find the kinds of complaints, and who may leave.</li>
           <li><strong>600 inquiries</strong>: see which are urgent and who should handle them.</li>
@@ -1003,6 +1004,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <ul>
           <li>Drop an Excel, CSV or document file, or pick it with "Choose files". In a table each row is one item; each document is one item.</li>
           <li>You can also paste a table copied from a spreadsheet, or plain text, and press "Start with this text".</li>
+          <li>If you have no file at hand, "Try with a sample" opens 1,000 made-up customer comments. Pressing it does not start the check.</li>
           <li>For Excel you can change the sheet and the heading row. Doing so removes the answers.</li>
           <li>Up to 5,000 items are read. The screen says when there were more.</li>
           <li>"Recent" reopens earlier work with its answers.</li>

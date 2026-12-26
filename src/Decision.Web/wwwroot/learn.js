@@ -378,6 +378,7 @@
       next?.focus({ preventScroll: true });
       if (next && sel) try { next.setSelectionRange(...sel); } catch { /* not a text field */ }
     }
+    explainBox.sync('learn', !S.id);
     $('learnActions').innerHTML = S.work ? `<button type="button" class="btn btn-default" data-learn="new">${esc(t('learn.other'))}</button>` : '';
     window.renderChatContext?.();
   }

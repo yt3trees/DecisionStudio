@@ -229,6 +229,7 @@
   function render() {
     if (state.view !== 'guard') return;
     build();
+    explainBox.sync('guard', !!gd.status && !gd.status.watching);
     renderStatus();
     renderPlan();
     renderTried();

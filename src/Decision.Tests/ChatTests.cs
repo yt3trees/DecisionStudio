@@ -587,6 +587,7 @@ public sealed class ChatTests : IDisposable
         Assert.DoesNotContain("No profile is selected", prompt);
 
         Assert.Contains("# Starting from a goal", ChatService.BuildSystemPrompt());
+        Assert.Contains("これは何?", ChatService.BuildSystemPrompt());
     }
 
     [Fact]

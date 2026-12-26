@@ -79,6 +79,10 @@
     leaveWork();
     renderAll();
     const seq = S.seq;
+    homeSample.ready('voice').then(there => {
+      S.sample = there;
+      document.querySelector('#askBody [data-act=sample]')?.classList.toggle('hidden', !there);
+    });
     call('/api/ask').then(r => {
       if (seq !== S.seq) return;
       S.recent = r.items || [];
@@ -104,7 +108,7 @@
       if (state.view === 'ask') syncHash();
       // A checklist of a sample is put in as written: no AI is asked to reword the items.
       if (what.asWritten && what.questions?.length) await addChecklist(what.questions.join('\n'));
-      else for (const q of what.questions || []) addQuestion(q);
+      else for (const q of what.questions || []) addQuestion(q, false);
     } catch (e) {
       if (seq !== S.seq) return;
       showToast(e.message, true);
@@ -121,12 +125,14 @@
     const host = $('askBody');
     renderActions();
     window.renderChatContext?.();
+    explainBox.sync('ask', !S.work && !S.loading);
     if (S.loading) { host.innerHTML = `<div class="ask-empty" role="status">${esc(t('ask.loading'))}</div>`; host.dataset.work = ''; return; }
     if (!S.work) {
       host.dataset.work = '';
       host.innerHTML = `<div class="ask-start">
         <p class="ask-lead">${esc(t('ask.start.lead'))}</p>
-        <div class="ask-drop"><p>${esc(t('ask.start.drop'))}</p><button type="button" class="btn btn-primary" data-act="pick">${esc(t('ask.start.pick'))}</button></div>
+        <div class="ask-drop"><p>${esc(t('ask.start.drop'))}</p><div class="ask-drop-actions"><button type="button" class="btn btn-primary" data-act="pick">${esc(t('ask.start.pick'))}</button>
+          <button type="button" class="btn btn-default${S.sample ? '' : ' hidden'}" data-act="sample">${esc(t('ask.start.sample'))}</button></div></div>
         <form class="ask-paste" data-form="paste">
           <label for="askPaste">${esc(t('ask.start.paste'))}</label>
           <textarea id="askPaste" rows="5"></textarea>
@@ -547,7 +553,8 @@
     return 'q' + n;
   }
 
-  function addQuestion(text) {
+  /** withRows: the first rows go to the writing AI too. The field on this screen says so; a question handed over from Home was promised that no row leaves before the user has seen what is sent. */
+  function addQuestion(text, withRows = true) {
     if (!S.work || S.run || !text.trim()) return;
     const pending = { text: text.trim() };
     S.pending.push(pending);
@@ -555,7 +562,7 @@
     return queue(async work => {
       try {
         const ai = await handOver.writingAi();
-        const draft = await post('/api/ask/draft', { id: work.id, text: pending.text, ...(ai || {}) });
+        const draft = await post('/api/ask/draft', { id: withRows ? work.id : null, text: pending.text, ...(ai || {}) });
         if (S.work !== work) return;
         const question = { ...draft.question, name: newName(work.questions) };
         S.pending = S.pending.filter(p => p !== pending);
@@ -1229,6 +1236,7 @@
   /* ---------- events ---------- */
 
   const ACTIONS = {
+    sample: () => homeSample.open('voice'),
     cell: el => openCell(+el.dataset.row, el.dataset.q),
     doc: el => openCell(+el.dataset.row, (S.work.questions.find(q => ['no', 'unsure'].includes(cellState(+el.dataset.row, q).cls)) || S.work.questions[0])?.name),
     addList: () => { const text = $('askList').value; if (text.trim()) addChecklist(text, true); else $('askList').focus(); },

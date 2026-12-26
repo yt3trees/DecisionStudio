@@ -6,7 +6,7 @@
 @media (max-width: 960px) { .learn-workspace .page-sidebar-btn { display: inline-flex; } }
 .learn-body { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 860px; margin: 0 auto; font-size: 13px; line-height: 1.6; }
 .learn-body p { margin: 0; overflow-wrap: anywhere; }
-.learn-lead { margin-bottom: 14px; font-size: 14px; }
+.learn-body .learn-lead { margin-bottom: 14px; font-size: 14px; }
 .learn-note { color: var(--fg-muted); font-size: 12.5px; }
 .learn-warn { color: var(--warn-fg); font-size: 12.5px; }
 .learn-error { padding: 9px 12px; border-radius: 9px; background: var(--danger-subtle); color: var(--danger-fg); }
