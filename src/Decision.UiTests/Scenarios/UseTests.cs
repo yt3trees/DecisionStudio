@@ -392,7 +392,17 @@ public sealed class UseTests(BrowserFixture fixture)
         await s.Page.Locator("[data-use=judgement]").ClickAsync();
         await Expect(s.Page.Locator("#recordDetailModal")).ToBeVisibleAsync();
         await Expect(s.Page.Locator("#recordDetailPos")).ToHaveTextAsync($"{ids.Length} / {ids.Length}");
-        await s.Page.Locator("#recordDetailModal .modal-footer .btn").Last.ClickAsync();
+        // Over the Use side, which stays where it is. The list follows the dialog.
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToHaveClassAsync(new Regex("is-use"));
+        await Expect(s.Page.Locator("#recordDetailModal .modal-footer .btn")).ToHaveCountAsync(1);
+        await s.Page.Keyboard.PressAsync("ArrowLeft");
+        await Expect(s.Page.Locator("#recordDetailPos")).ToHaveTextAsync($"{ids.Length - 1} / {ids.Length}");
+        await s.Page.Keyboard.PressAsync("Escape");
+        await Expect(s.Page.Locator("#recordDetailModal")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("#pipelineWorkspace")).ToHaveClassAsync(new Regex("is-use"));
+        await Expect(s.Page.Locator(".use-item.is-open .use-line")).ToHaveAttributeAsync("data-id", ids[^2]);
+
+        await s.Page.Locator("[data-use=table]").ClickAsync();
         await Expect(s.Page.Locator("#batchResultsTbody tr")).ToHaveCountAsync(ids.Length);
         await s.Page.Locator("#pipeHandedFilter").ClickAsync();
         await Expect(s.Page.Locator("#batchResultsTbody tr")).ToHaveCountAsync(24);

@@ -2757,20 +2757,16 @@ output_records = rows`
     });
   }
 
-  /* What the Use side listed, looked at here: the same records, and the same one open. */
+  /* What the Use side listed, looked at here: the same records. */
   const isHanded = r => !pState.handedRecords || pState.handedRecords.ids.has(r.recordId);
 
-  function showRecords({ ids, label, open }) {
+  function showRecords({ ids, label }) {
     pState.handedRecords = label ? { ids: new Set(ids), label } : null;
     Object.assign(pState, { resultBranchFilter: '', columnFilters: {}, tableSort: null });
     for (const id of ['pipeRouteFilterSelect', 'pipeResultSearchInput']) document.getElementById(id).value = '';
     renderPipelineResultsTable();
     switchPipelineSubTab('results');
     toggleResultsSize(true); // Who comes for the table has no use for the diagram.
-    const at = new Map((pState.runResult?.records || []).map((r, i) => [r.recordId, i]));
-    if (!at.has(open)) return;
-    selectPipelineRecord(at.get(open));
-    openPipelineRecordDetail(at.get(open), ids.map(id => at.get(id)));
   }
 
   function clearHandedRecords() {
@@ -3162,13 +3158,15 @@ output_records = rows`
   }
 
   /* Record detail: the full input, every answer against its criteria, and where the record went,
-     so a reviewer can check the judgment before approving post-actions. ←/→ walk the same lane. */
-  function openPipelineRecordDetail(idx, laneIdx) {
+     so a reviewer can check the judgment before approving post-actions. ←/→ walk the same lane.
+     onStep replaces selecting the record on the Edit side, for a list that keeps its own place. */
+  function openPipelineRecordDetail(idx, laneIdx, onStep) {
     const recs = pState.runResult?.records || [];
     if (!recs[idx]) return;
     const route = recs[idx].execution?.route;
     pState.recordDetail = {
       idx,
+      onStep,
       list: Array.isArray(laneIdx) && laneIdx.includes(idx)
         ? laneIdx
         : recs.map((r, i) => (r.execution?.route === route ? i : -1)).filter(i => i >= 0)
@@ -3192,7 +3190,8 @@ output_records = rows`
     const next = d.list[pos + delta];
     if (next == null) return;
     d.idx = next;
-    selectPipelineRecord(next);
+    if (d.onStep) d.onStep(pState.runResult.records[next].recordId);
+    else selectPipelineRecord(next);
     renderPipelineRecordDetail();
   }
 
@@ -3442,7 +3441,7 @@ output_records = rows`
       </div>
       <div class="modal-footer">
         <span class="muted small">${esc(t('pipe.detailKeys'))}</span>
-        ${state?.doc && ex ? `<button class="btn btn-default btn-sm" type="button" onclick="addPipelineRecordAsTest(${d.idx})">${esc(t('pipe.detailAddTest'))}</button>` : ''}
+        ${state?.doc && ex && !window.isUseSide?.() ? `<button class="btn btn-default btn-sm" type="button" onclick="addPipelineRecordAsTest(${d.idx})">${esc(t('pipe.detailAddTest'))}</button>` : ''}
         <button class="btn btn-default btn-sm" type="button" onclick="closeModal('recordDetailModal')">${esc(t('common.close'))}</button>
       </div>`;
   }

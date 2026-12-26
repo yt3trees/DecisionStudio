@@ -705,7 +705,7 @@
         return `<li><span>${esc(answerText(q, a))}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span></li>`;
       }).join('')}</ul></details>` : ''}
       <details><summary>${esc(t('use.input'))}</summary>${inputHtml(r, profile)}</details>
-      <div class="home-actions">${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}${btn('judgement', t('use.judgement'), 'home-link', `title="${esc(t('use.inEditHint'))}"`)}</div></div>`;
+      <div class="home-actions">${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}${btn('judgement', t('use.judgement'), 'home-link')}</div></div>`;
   }
 
   function rowHtml({ r, g, sure }, groups, at, total) {
@@ -726,13 +726,17 @@
       <label>${esc(t('use.sort'))}<select id="useSort" class="input">${['group', 'order', 'unsure'].map(s => `<option value="${s}" ${s === use.sort ? 'selected' : ''}>${esc(t('use.sort.' + s))}</option>`).join('')}</select></label></div>`;
   }
 
+  function openAt(list, at) {
+    Object.assign(use, { open: list[at].r.recordId, picking: '', why: '', limit: Math.max(use.limit, Math.ceil((at + 1) / PAGE) * PAGE) });
+    render();
+  }
+
   /** Opens the result before or after. The button stays under the pointer, so that it can be pressed again and again. */
   function walk(b, by) {
     const list = records(currentRun()), at = list.findIndex(x => x.r.recordId === use.open) + by;
     if (!list[at]) return;
     const { top } = b.getBoundingClientRect(), other = by > 0 ? 'prev' : 'next';
-    Object.assign(use, { open: list[at].r.recordId, picking: '', why: '', limit: Math.max(use.limit, Math.ceil((at + 1) / PAGE) * PAGE) });
-    render();
+    openAt(list, at);
     const now = box.querySelector(`[data-use="${by > 0 ? 'next' : 'prev'}"]`);
     if (now.disabled) box.querySelector(`[data-use="${other}"]`).focus({ preventScroll: true });
     document.querySelector('.workspace').scrollTop += now.getBoundingClientRect().top - top;
@@ -740,12 +744,25 @@
 
   const filterLabel = run => [use.filter && resultGroups(run).find(g => g.id === use.filter)?.label, use.query.trim() && `"${use.query.trim()}"`].filter(Boolean).join(' · ');
 
-  /** The same results in the editor's table, or one of them with everything about its judgement. Only a look: this side stays the one that opens next time. */
+  /** Everything about how the open result was judged, in a dialog over this side. The list follows it, so closing it leaves the same result open. */
+  function showJudgement() {
+    const run = currentRun(), list = records(run), at = list.findIndex(x => x.r.recordId === use.open);
+    if (!list[at]) return;
+    const lane = list.map(x => run.records.indexOf(x.r));
+    K().openPipelineRecordDetail(lane[at], lane, id => {
+      const now = records(run), to = now.findIndex(x => x.r.recordId === id);
+      if (!now[to]) return;
+      openAt(now, to);
+      box.querySelector('.use-item.is-open')?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  /** The same results in the editor's table. Only a look: this side stays the one that opens next time. */
   let lookedIn = ''; // The pipeline whose table was opened large from here.
-  function showInEdit(open = '') {
+  function showInEdit() {
     const run = currentRun(), ids = records(run).map(x => x.r.recordId), label = filterLabel(run);
     choose('edit', false);
-    K().showRecords({ ids, label, open });
+    K().showRecords({ ids, label });
     lookedIn = ps().currentKey;
   }
 
@@ -1309,7 +1326,7 @@
       case 'prev': return walk(b, -1);
       case 'next': return walk(b, 1);
       case 'table': return showInEdit();
-      case 'judgement': return showInEdit(use.open);
+      case 'judgement': return showJudgement();
       case 'excel': return saveExcel();
       case 'approve': setMode('live', true); return window.openBulkApproveModal();
       case 'reviews': return void navigateTo('reviews');

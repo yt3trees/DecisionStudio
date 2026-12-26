@@ -799,7 +799,7 @@ public sealed class ChatService
           - The user can search the results, order them (by result, as read, AI least sure first), go to the next one, read
             what later AI steps wrote, and save exactly the listed ones as Excel with their reasons. "View as a table"
             (「表で見る」) opens the same results with every field on the Edit side, and "See how it was judged"
-            (「判定の詳細を見る」) in an opened result shows its probabilities and thresholds there. Mention these when they ask how to find or save results.
+            (「判定の詳細を見る」) in an opened result shows its probabilities and thresholds in a dialog, without leaving Use. Mention these when they ask how to find or save results.
           You cannot run the check, approve steps, hand over files or save.
 
         - Reviews screen (active screen "reviews"; named 「確認待ち」 in the Japanese UI, and Versions is 「版の履歴」 - use the names of the user's language): the inbox of records whose route asks for a person and of post-actions
