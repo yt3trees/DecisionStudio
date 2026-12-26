@@ -762,6 +762,7 @@ function editorContext() {
     pipeline: !noPipeline && pCtx?.pipeline && (pCtx.dirty || !pCtx.pipelineKey || (direct && state.view === 'pipeline')) ? pCtx.pipeline : undefined,
     pipelineSelection: noPipeline ? null : pCtx?.selection || null,
     pipelineScriptDependencies: pCtx?.scriptDependencies || null,
+    pipelineInputCheck: noPipeline ? null : pCtx?.inputCheck || null,
     portableExportOpen: !!portableDialogContext(),
     portableExportOptions: portableDialogContext() || undefined,
     reviewContext: window.reviewChatContext?.() || undefined,

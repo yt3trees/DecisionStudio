@@ -47,17 +47,27 @@ public sealed class ReadableResultsTests(BrowserFixture fixture)
             })()
             """);
         var reason = page.Locator("#recordDetailReason");
-        await Expect(reason.Locator(".rec-reasons > li")).ToHaveCountAsync(2);
+        await Expect(reason.Locator(".rec-reasons > li")).ToHaveCountAsync(3);
         await Expect(reason.Locator(".rec-reasons > li").First).ToContainTextAsync("区分ごとの上限額を超えている: はい");
-        await Expect(reason.Locator(".rec-reasons > li").Nth(1).Locator(".rec-ans-value")).ToHaveTextAsync("はい 95%");
+        await Expect(reason.Locator(".rec-reasons > li").Nth(2).Locator(".rec-ans-value")).ToHaveTextAsync("はい 95%");
         await Expect(reason).ToContainTextAsync("「はい」の確率 95.0% (注意 60%、しきい値 75%)");
         // Each answer once, with the probability its list of choices shows.
         await Expect(page.Locator(".rec-answers .rec-ans")).ToHaveCountAsync(2);
         await Expect(page.Locator(".rec-answers .rec-ans-value").First).ToHaveTextAsync("60%");
 
         var tree = page.Locator(".rec-json-tree");
-        await Expect(tree.Locator(".rec-json-row").Nth(1)).ToContainTextAsync("区分ごとの上限額を超えている");
-        await Expect(tree.Locator(".rec-json-bool").First).ToHaveTextAsync("はい");
+        // The conclusion and its reasons first, then what it was judged on: the claim, and what a script calculated.
+        await Expect(page.Locator(".rec-detail-verdict + .rec-detail-material")).ToHaveCountAsync(1);
+        await Expect(page.Locator("#recordDetailVerdict")).ToContainTextAsync("REVIEW (要確認)");
+        await Expect(page.Locator(".rec-material-head")).ToHaveTextAsync(["経費申請の内容", "機械チェックの結果計算した結果 (AI は不使用)"]);
+        await Expect(tree.First).ToContainTextAsync("接待交際費");
+        var check = tree.Nth(1).Locator(".rec-json-row").First;
+        await Expect(check).ToContainTextAsync("区分ごとの上限額を超えている");
+        await Expect(check.Locator(".rec-json-bool")).ToHaveTextAsync("はい");
+        // The names of scripts and conditions are only in the tooltip.
+        await Expect(check).ToHaveAttributeAsync("title", "checks.overLimit");
+        var shown = await page.Locator("#recordDetailBody").InnerTextAsync();
+        Assert.All(new[] { "overLimit", "hasConcern", "concernType", "amountYen" }, x => Assert.DoesNotContain(x, shown));
         await Expect(page.Locator(".rec-detail-fields")).ToBeHiddenAsync();
         await ShotAsync(s, "detail");
         await s.EvalAsync<bool>("document.documentElement.setAttribute('data-color-mode', 'dark') ?? true");
@@ -74,7 +84,12 @@ public sealed class ReadableResultsTests(BrowserFixture fixture)
         await s.EvalAsync<bool>($"openPipelineRecordDetail({Records}.findIndex(r => r.source === 'REQ-002')) ?? true");
         await Expect(reason).ToContainTextAsync("この分岐になった理由");
         await Expect(reason).ToContainTextAsync("同じ内容の申請が過去にある: はい");
+        await Expect(page.Locator("#recordDetailVerdict")).ToContainTextAsync("AI は使わず");
         await ShotAsync(s, "detail-no-ai");
+
+        // Checks that an LLM step wrote are not presented as a calculation.
+        await s.EvalAsync<bool>($"(kitPipeline.state.pipeline.preprocess.llm = {{ enabled: true, outputSchema: {{ properties: {{ checks: {{}} }} }} }}, openPipelineRecordDetail({at}), true)");
+        await Expect(page.Locator(".rec-material-head")).ToHaveCountAsync(0);
         await s.AssertNoProblemsAsync();
     }
 

@@ -145,6 +145,7 @@ output_records = rows`
     sessionRun: null,
     sessionRunIds: new Set(),
     previewResult: null,
+    inputCheck: null, // the records of the last preview or run, for input-match.js
     runResult: null,
     inlineFiles: [],
     selectedRecordIds: new Set(),
@@ -1198,6 +1199,7 @@ output_records = rows`
     pState.savedSecretNames = new Set();
     pState.pendingSecrets = {};
     pState.previewResult = null;
+    pState.inputCheck = null;
     pState.runResult = null;
     resetPipelineRuns();
     pState.selectedRecordIds.clear();
@@ -1270,6 +1272,7 @@ output_records = rows`
     pState.columnFilters = {};
     pState.tableSort = null;
     pState.previewResult = null;
+    pState.inputCheck = null;
     pState.runResult = null;
     resetPipelineRuns();
     pState.selectedRecordIds.clear();
@@ -2105,6 +2108,7 @@ output_records = rows`
       renderPipelineLogs({ logs: [] });
       const preMode = state?.mode || 'mock';
       const fingerprint = previewFingerprint();
+      const matchSig = window.inputMatch.signature();
       const res = await api('/api/pipelines/preprocess', {
         method: 'POST',
         signal: pState.abortController.signal,
@@ -2112,12 +2116,15 @@ output_records = rows`
           pipeline: pState.pipeline,
           pipelineKey: pState.currentKey || pipelineSaveKey(),
           inlineFiles: inlineFilesToSend(),
-          mode: preMode
+          mode: preMode,
+          profileKey: state.doc?.profileKey,
+          profile: state.doc?.profile
         })
       });
       pState.previewResult = res;
       pState.previewFingerprint = fingerprint;
       pState.previewMode = preMode;
+      window.inputMatch.remember(res.records, matchSig);
       pState.previewBranchesStale = false;
       if (!res.success) {
         showToast(t('pipe.toastPreErr', { msg: res.errorMessage || 'Error' }), true);
@@ -2173,6 +2180,8 @@ output_records = rows`
         && !(branched && pState.previewBranchesStale)
         && !(pState.pipeline?.preprocess?.llm?.enabled && (pState.previewMode || 'mock') !== (state?.mode || 'mock'));
       pState.handedRecords = null;
+      // A run with branches judges with the saved profiles: with unsaved edits in one, its answer says nothing about what is on screen.
+      const matchSig = branched && state?.dirty ? '' : window.inputMatch.signature();
       const runBody = {
           pipelineKey: pState.currentKey || pState.pipeline.id,
           pipeline: pState.pipeline,
@@ -2193,6 +2202,7 @@ output_records = rows`
         : await api('/api/pipelines/run', { method: 'POST', signal: pState.abortController.signal, body: JSON.stringify(runBody) });
 
       pState.runResult = res;
+      window.inputMatch.remember(res.records, matchSig);
       pState.trail = null;
       pState.currentRunId = res.runId || '';
       pState.sessionRun = res;
@@ -2356,6 +2366,7 @@ output_records = rows`
   /* kit.js adds the progress strip, the board view and the histogram after the table renders. */
   function renderPipelineResultsTable() {
     renderPipelineResultsTableCore();
+    window.inputMatch.banner();
     window.renderUse?.();
     try { window.kitAfterPipelineResults?.(); } catch (e) { console.warn('[kit] results', e); }
   }
@@ -2593,7 +2604,7 @@ output_records = rows`
           ? renderFieldCellHtml(r.fields, id.slice(3), aiOutputFields.has(id.slice(3).toLowerCase()))
           : `<td class="mono">${esc(formatQuestionCell(exec, id.slice(2)))}</td>`).join('')}
         ${branchCell}
-        <td>${routeHtml}</td>
+        <td>${routeHtml}${exec?.inputProblems?.length ? ` <span class="match-mark" title="${esc(t('match.record'))}">⚠</span>` : ''}</td>
         ${showChained ? `<td>${chainedHtml || '-'}</td>` : ''}
         <td><span class="badge ${statusBadge}">${esc(r.status.toUpperCase())}</span></td>
         <td class="mono" title="${esc(r.source)}">${esc(r.source)}</td>
@@ -2688,7 +2699,7 @@ output_records = rows`
     const boolEntries = entries.filter(([, v]) => typeof v === 'boolean');
     if (entries.length > 0 && boolEntries.length >= Math.ceil(entries.length / 2)) {
       const profiles = describedBy();
-      const yes = boolEntries.filter(([, v]) => v).map(([k]) => window.plainWords.told(profiles, `${key}.${k}`) || k);
+      const yes = boolEntries.filter(([, v]) => v).map(([k]) => window.plainWords.lead(window.plainWords.told(profiles, `${key}.${k}`)) || k);
       const label = yes.length ? t('pipe.checksYes', { list: yes.join(' / ') }) : t('pipe.checksAllNo');
       return { title: `${label}\n\n${title}`, label, full: label, cls: '' };
     }
@@ -3259,7 +3270,7 @@ output_records = rows`
   /* One answer: what it means and how likely it is. The question and the other choices are behind it. */
   function recordAnswerHtml(q, a, ex, primary, tag = '') {
     const share = v => v == null || Number.isNaN(Number(v)) ? '' : `${Math.round(Number(v) * 100)}%`;
-    const notes = [`<span class="mono">${esc(a.name)}</span>`];
+    const notes = [], picked = a.value ?? a.level;
     let value = '', gauge = '';
     if (a.kind === 'boolean' && a.probability != null) {
       const p = Number(a.probability);
@@ -3271,13 +3282,12 @@ output_records = rows`
       }
     } else if (a.kind === 'choice') {
       value = share(a.probabilities?.[a.value] ?? a.confidence);
-      notes.push(`<span class="mono">${esc(a.value)}</span>`);
     } else if (a.kind === 'score') {
       value = share(a.probabilities?.[a.level] ?? a.confidence);
       if (a.score != null) notes.push(esc(t('pipe.detailScore', { n: Number(a.score).toFixed(2) })));
     } else if (a.kind === 'refused') value = 'refused';
-    const line = `${tag}<span class="rec-ans-text">${esc(window.plainWords.answerText(q, a))}</span><b class="rec-ans-value">${esc(value)}</b>`;
-    const under = `${gauge}<div class="rec-ans-notes">${notes.join('<i>·</i>')}</div>`;
+    const line = `${tag}<span class="rec-ans-text" title="${esc(picked != null ? `${a.name} = ${picked}` : a.name)}">${esc(window.plainWords.answerText(q, a))}</span><b class="rec-ans-value">${esc(value)}</b>`;
+    const under = gauge + (notes.length ? `<div class="rec-ans-notes">${notes.join('<i>·</i>')}</div>` : '');
     const crit = recordCriteriaHtml(q, a);
     return crit
       ? `<details class="rec-ans" ${keepAttrs('q:' + a.name)}><summary title="${esc(t('pipe.detailCriteria'))}">${line}${under}</summary><div class="rec-detail-criteria">${crit}</div></details>`
@@ -3317,7 +3327,7 @@ output_records = rows`
     return out;
   }
 
-  const reasonHtml = x => `<li><div class="rec-reason">${x.by ? reasonTag(x.by) : ''}<span>${esc(x.text)}${x.input || x.question ? `<small class="mono">${esc(x.input || x.question)}</small>` : ''}</span></div></li>`;
+  const reasonHtml = x => `<li><div class="rec-reason">${x.by ? reasonTag(x.by) : ''}<span${x.input || x.question ? ` title="${esc(x.input || x.question)}"` : ''}>${esc(x.text)}</span></div></li>`;
 
   function renderPipelineRecordDetail() {
     const d = pState.recordDetail;
@@ -3331,21 +3341,18 @@ output_records = rows`
     const profile = judgedBy || getProfileByKey(ex?.profileKey || rec.profileKey) || getProfileByKey(pState.pipeline.profileKey);
     if (posEl) posEl.textContent = `${d.list.indexOf(d.idx) + 1} / ${d.list.length}`;
 
-    const branchBadge = rec.branchId
-      ? `<span class="badge badge-${esc(rec.branchColor || 'info')}">${esc(rec.branchLabel || rec.branchId)}</span>`
-      : '';
-    const statusHeadBadge = ex
+    // The conclusion comes first in the body: the title only says which record this is.
+    const verdictBadge = ex
       ? `<span class="badge badge-${esc(ex.routeColor || 'info')}">${esc(ex.routeLabel || ex.route)}</span>`
       : rec.skippedAi
-        ? `<span class="badge">${esc(t('pipe.branchSkipBadge'))}</span>`
+        ? `<span class="badge badge-${esc(rec.branchColor || 'info')}">${esc(rec.branchLabel || rec.branchId || t('pipe.branchSkipBadge'))}</span>`
         : rec.status === 'unmatched'
           ? `<span class="badge badge-warn">${esc(t('pipe.branchUnmatched'))}</span>`
           : `<span class="badge badge-fail">${esc(rec.status)}</span>`;
+    const ruleName = rec.skippedAi ? '' : (rec.branchId && (rec.branchLabel || rec.branchId)) || profile?.name;
+    const verdictNote = rec.skippedAi ? (pState.pipeline.preprocess?.llm?.enabled ? '' : t('pipe.detailNoAi')) : ex && ruleName ? t('pipe.detailRuleUsed', { name: ruleName }) : '';
 
-    head.innerHTML = `
-      <h3 class="mono">${esc(rec.source || rec.recordId)}</h3>
-      ${branchBadge}
-      ${statusHeadBadge}`;
+    head.innerHTML = `<h3 class="mono">${esc(rec.source || rec.recordId)}</h3>`;
 
     const formatPrettyJson = raw => {
       if (raw == null) return { text: '', isJson: false, parsed: null };
@@ -3392,38 +3399,61 @@ output_records = rows`
     };
 
     const renderJsonPrimitive = v => {
-      if (v === null) return '<span class="rec-json-val is-null">null</span>';
+      if (v === null) return `<span class="rec-json-val is-null">${esc(t('pipe.detailUnknown'))}</span>`;
       // Not colored as good or bad: only the pipeline knows which one is good.
       if (typeof v === 'boolean') return `<span class="rec-json-bool ${v ? 'is-true' : 'is-false'}">${esc(t(v ? 'use.yes' : 'use.no'))}</span>`;
       if (typeof v === 'number') return `<span class="rec-json-val is-num">${esc(String(v))}</span>`;
       if (typeof v === 'string') {
-        if (v === '') return '<span class="rec-json-val is-empty">""</span>';
+        if (v === '') return `<span class="rec-json-val is-empty">${esc(t('pipe.detailEmpty'))}</span>`;
         return `<span class="rec-json-val is-str">${esc(v)}</span>`;
       }
       return `<span class="rec-json-val">${esc(String(v))}</span>`;
     };
 
     const keyHtml = (key, schema) => schema?.description
-      ? `<span class="rec-json-key is-told">${esc(schema.description)}</span>`
+      ? `<span class="rec-json-key is-told">${esc(window.plainWords.lead(schema.description))}</span>`
       : `<span class="rec-json-key">${esc(key)}</span>`;
-    const itemsHtml = (list, schema, depth) => list.map((item, idx) => item !== null && typeof item === 'object'
-      ? renderJsonNode(item, `[${idx}]`, schema?.items, depth)
+    const itemsHtml = (list, schema, depth, path) => list.map((item, idx) => item !== null && typeof item === 'object'
+      ? renderJsonNode(item, `[${idx}]`, schema?.items, depth, `${path}[${idx}]`)
       : `<div class="rec-json-arr-item"><span class="rec-json-arr-idx">${idx + 1}.</span>${renderJsonPrimitive(item)}</div>`).join('');
 
-    const renderJsonNode = (val, key, schema, depth = 0) => {
-      const name = schema?.description ? `<small class="rec-json-name">${esc(key)}</small>` : '';
-      const row = html => `<div class="rec-json-row">${keyHtml(key, schema)}${html}${name}</div>`;
+    // The name used in conditions and scripts is in the tooltip: it says nothing to a person who reads the result.
+    const childrenHtml = (val, schema, depth, path) => Object.entries(val).map(([k, v]) => renderJsonNode(v, k, schema?.properties?.[k], depth, path ? `${path}.${k}` : k)).join('');
+    const renderJsonNode = (val, key, schema, depth, path) => {
+      const lead = window.plainWords.lead(schema?.description), hint = schema?.description?.replace(/。\s*$/, '') === lead || !lead ? path : `${path}: ${schema.description}`;
+      const row = html => `<div class="rec-json-row" title="${esc(hint)}">${keyHtml(key, schema)}${html}</div>`;
       if (val === null || typeof val !== 'object') return row(renderJsonPrimitive(val));
       const isList = Array.isArray(val), entries = isList ? val : Object.entries(val);
       if (!entries.length) return row(`<span class="rec-json-val is-empty">${esc(t('pipe.detailEmpty'))}</span>`);
       return `<details class="rec-json-group" ${depth < 2 ? 'open' : ''}>
-        <summary>${keyHtml(key, schema)}<span class="rec-json-count">${isList ? `[${val.length}]` : entries.length}</span>${name}</summary>
-        <div class="rec-json-children">${isList ? itemsHtml(val, schema, depth + 1) : entries.map(([k, v]) => renderJsonNode(v, k, schema?.properties?.[k], depth + 1)).join('')}</div>
+        <summary title="${esc(hint)}">${keyHtml(key, schema)}<span class="rec-json-count">${isList ? `[${val.length}]` : entries.length}</span></summary>
+        <div class="rec-json-children">${isList ? itemsHtml(val, schema, depth + 1, path) : childrenHtml(val, schema, depth + 1, path)}</div>
       </details>`;
     };
 
-    const renderJsonTreeHtml = (parsed, schema) => Array.isArray(parsed) ? itemsHtml(parsed, schema, 0)
-      : Object.entries(parsed).map(([k, v]) => renderJsonNode(v, k, schema?.properties?.[k], 0)).join('');
+    const isGroup = v => !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0;
+    const treeHtml = html => `<div class="rec-json-tree">${html}</div>`;
+    const materialHead = (text, title = '', note = '') => `<h4 class="rec-material-head"${title ? ` title="${esc(title)}"` : ''}>${esc(text)}${note}</h4>`;
+
+    /* What was looked at, and what a script found out about it ("checks" by convention), apart from each other.
+       Checks that the LLM step of the preprocessing wrote are not a calculation and stay with the rest. */
+    const materialHtml = (parsed, schema) => {
+      if (Array.isArray(parsed)) return treeHtml(itemsHtml(parsed, schema, 0, ''));
+      const llm = pState.pipeline.preprocess?.llm;
+      const byAi = k => llm?.enabled && [llm.outputField, ...Object.keys(llm.outputSchema?.properties || {})].some(x => window.plainWords.same(x, k));
+      const checks = Object.keys(parsed).find(k => window.plainWords.same(k, 'checks') && isGroup(parsed[k]) && !byAi(k));
+      if (!checks) return treeHtml(childrenHtml(parsed, schema, 0, ''));
+      const rest = Object.fromEntries(Object.entries(parsed).filter(([k]) => k !== checks));
+      const groups = Object.keys(rest).filter(k => isGroup(rest[k]));
+      // The only group inside gives its name to the whole part instead of adding a level.
+      const only = groups.length === 1 && window.plainWords.shortTold(schema?.properties?.[groups[0]]?.description);
+      const content = Object.entries(rest).map(([k, v]) => only && k === groups[0]
+        ? childrenHtml(v, schema.properties[k], 1, k)
+        : renderJsonNode(v, k, schema?.properties?.[k], 0, k)).join('');
+      return `${content ? materialHead(only || t('pipe.detailContent'), only ? groups[0] : '') + treeHtml(content) : ''}
+        ${materialHead(t('pipe.detailChecks'), [checks, schema?.properties?.[checks]?.description].filter(Boolean).join(': '), `<small>${esc(t('pipe.detailChecksNoAi'))}</small>`)}
+        ${treeHtml(childrenHtml(parsed[checks], schema?.properties?.[checks], 1, checks))}`;
+    };
 
     const fieldEntries = Object.entries(rec.fields || {}).filter(([k]) => !/^(content|text|body|contextText)$/i.test(k));
     const fieldsTable = list => `<table class="rec-detail-fields">${list.map(([k, v]) => {
@@ -3448,7 +3478,7 @@ output_records = rows`
 
     const inputBodyHtml = inputFormatted.isJson
       ? (jsonView === 'tree'
-        ? `<div class="rec-json-tree">${renderJsonTreeHtml(inputFormatted.parsed, profile?.inputSchema)}</div>`
+        ? materialHtml(inputFormatted.parsed, profile?.inputSchema)
         : `<pre class="code-pre rec-detail-text">${highlightJsonHtml(inputFormatted.text)}</pre>`)
       : `<pre class="code-pre rec-detail-text">${esc(inputFormatted.text)}</pre>`;
 
@@ -3462,20 +3492,22 @@ output_records = rows`
 
     body.innerHTML = `
       <div class="rec-detail-grid">
-        <div class="rec-detail-col">
-          <div class="rec-detail-label-row">
-            <div class="rec-detail-label">${esc(t('pipe.detailInput'))}${inputFormatted.isJson ? ' <span class="badge">JSON</span>' : ''}${rec.truncated ? ` <span class="badge badge-warn">truncated</span>` : ''}</div>
-            ${inputToolsHtml}
-          </div>
-          ${inputBodyHtml}
-        </div>
-        <div class="rec-detail-col">
+        <div class="rec-detail-col rec-detail-verdict">
+          <div class="rec-detail-section" id="recordDetailVerdict"><div class="rec-detail-label">${esc(t('pipe.detailVerdict'))}</div>${verdictBadge}${verdictNote ? `<p class="rec-detail-reason">${esc(verdictNote)}</p>` : ''}</div>
+          ${window.inputMatch.recordHtml(ex, profile?.inputSchema)}
           ${ex?.errorMessage || rec.note ? `<div class="small" style="color:var(--danger-fg);">${esc(ex?.errorMessage || rec.note)}</div>` : ''}
           ${recordJudgementHtml(rec, judgedBy, profile)}
           ${wrote.length ? `<div class="rec-detail-section"><div class="rec-detail-label">${esc(t('use.wrote'))}</div>${fieldsTable(wrote)}</div>` : ''}
           ${after ? `<div class="rec-detail-section"><div class="rec-detail-label">${esc(t('pipe.detailAfter'))}</div><ul class="rec-detail-after">${after}</ul></div>` : ''}
-          ${raw.length ? `<details class="rec-detail-more" ${keepAttrs('fields')}><summary>${esc(t('pipe.detailFields'))}</summary>${fieldsTable(raw)}</details>` : ''}
           ${ex ? `<div class="rec-ans-notes">${[ex.mode, ex.model, `${ex.latencyMs} ms`].filter(Boolean).map(esc).join('<i>·</i>')}</div>` : ''}
+        </div>
+        <div class="rec-detail-col rec-detail-material">
+          <div class="rec-detail-label-row">
+            <div class="rec-detail-label">${esc(t('pipe.detailInput'))}${rec.truncated ? ` <span class="badge badge-warn">truncated</span>` : ''}</div>
+            ${inputToolsHtml}
+          </div>
+          ${inputBodyHtml}
+          ${raw.length ? `<details class="rec-detail-more" ${keepAttrs('fields')}><summary>${esc(t('pipe.detailFields'))}</summary>${fieldsTable(raw)}</details>` : ''}
         </div>
       </div>
       <div class="modal-footer">
@@ -6847,6 +6879,7 @@ output_records = rows`
                 <textarea class="input input-sm mono" rows="3" data-tpl-field="" placeholder="{{_json}} / {{body}}" oninput="updatePipelineBranchField(${idx}, 'contextTemplate', this.value)">${esc(b.contextTemplate || '')}</textarea>
               </label>
             </details>
+            <div class="input-match" data-input-match="${idx}"></div>
           `}
         </div>
 
@@ -7293,6 +7326,7 @@ output_records = rows`
       const metas = [];
       if (b.enabled === false) metas.push(`<span class="pc-tag">${esc(t('pipe.disabledBadge'))}</span>`);
       if (b.contextTemplate) metas.push(`<span class="pc-tag">template</span>`);
+      if (!isSkip && b.enabled !== false) metas.push(window.inputMatch.tag(bi));
       const uses = !isSkip && b.profileKey ? (ctx.uses.get(b.profileKey) || 0) : 0;
       if (uses > 1) metas.push(`<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>`);
 
@@ -7459,6 +7493,7 @@ output_records = rows`
         const decSub = p.profileKey ? `${p.profileKey}${qs ? ` · ${t('pipe.cvQuestions', { n: qs })}` : ''}` : t('pipe.pickProfileSub');
         const uses = ctx.uses.get(p.profileKey) || 0;
         const decMeta = uses > 1 ? `<span class="pc-tag is-reuse" title="${esc(t('pipe.cvReuseTitle'))}">${esc(t('pipe.cvReuse', { n: uses }))}</span>` : '';
+        const matchMeta = p.profileKey ? window.inputMatch.tag(null) : '';
         const ancestors = new Set();
         if (p.profileKey) ancestors.add(p.profileKey);
         html += `<div class="pc-trunk">
@@ -7466,7 +7501,7 @@ output_records = rows`
           ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
           ${stepNodeHtml('preprocess', preSub, preActive ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `${preLlmOn ? '✦ ' : ''}2 · ${t('pipe.cvPre')}`, { ai: preLlmOn, issue: ctx.issues.get('step:preprocess') })}
           ${wireHtml()}
-          ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || t('pipe.pickProfile'), `✦ 3 · ${t('pipe.cvDecision')}`, { ai: true, warn: !p.profileKey, meta: decMeta, issue: ctx.issues.get('step:decision') })}
+          ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || t('pipe.pickProfile'), `✦ 3 · ${t('pipe.cvDecision')}`, { ai: true, warn: !p.profileKey, meta: matchMeta + decMeta, issue: ctx.issues.get('step:decision') })}
           ${wireHtml('', 'is-fan-in')}
         </div>`;
         html += fanHtml(p.postActions || [], p.profileKey, '', { ...ctx, ancestors });
@@ -7489,6 +7524,7 @@ output_records = rows`
 
     host.innerHTML = html;
     if (previewHost) return;
+    window.inputMatch.refresh();
     host.style.zoom = String(pState.zoom);
     const enabled = {
       script: p.preprocess?.enabled || p.input?.sourceType === 'script',
@@ -7969,6 +8005,7 @@ output_records = rows`
   }
 
   function renderPrecheck(issues = collectPipelineIssues()) {
+    issues = [...issues, ...window.inputMatch.issues().map(i => ({ level: 'warn', ...i }))];
     const btn = document.getElementById('pipePrecheckBtn');
     const pop = document.getElementById('pipePrecheckPopover');
     if (!btn || !pop) return;
@@ -8514,6 +8551,7 @@ output_records = rows`
     renderPipelineCanvas();
     renderTemplateSample();
   }
+
 
   /* Exports */
   function exportPipelineCsv() {
@@ -11874,7 +11912,8 @@ output_records = rows`
           : document.getElementById('pipelineScheduleModal')?.classList.contains('hidden') === false
           ? 'schedule / Windows: ' + taskSummary(winTask) : formatPipelineSelection(pState.sel)
             + (inlineFilesToSend() ? ` (the next run reads ${pState.inlineFiles.length} files the user picked in the browser ${pState.pipeline.input?.sourceType === 'files' ? 'as well as input.filePaths' : 'instead of input.folderPath'})` : ''),
-        scriptDependencies: scriptDependenciesForChat()
+        scriptDependencies: scriptDependenciesForChat(),
+        inputCheck: window.inputMatch.context()
       };
     },
     exists(key) {

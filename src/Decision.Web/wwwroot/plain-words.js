@@ -76,7 +76,7 @@ window.plainWords = (() => {
     const route = profile?.routes?.find(x => x.id === ex.route);
     const out = (matched(route?.condition, ex) || []).map(c => {
       if (c.input) {
-        return { rank: 0, by: 'calc', input: c.input, text: `${schemaAt(profile.inputSchema, c.input)?.description || c.input}: ${plainValue(ex.inputValues?.[c.input])}` };
+        return { rank: 0, by: 'calc', input: c.input, text: `${lead(schemaAt(profile.inputSchema, c.input)?.description) || c.input}: ${plainValue(ex.inputValues?.[c.input])}` };
       }
       if (conditionMetric(c)) return { rank: 3, by: 'ai', question: c.question, unsure: true, text: t('use.unsure') };
       const q = profile.questions?.find(x => same(x.name, c.question));
@@ -96,6 +96,9 @@ window.plainWords = (() => {
     return all.length === 1 ? all[0] : '';
   }
 
+  /** The name a description gives: its first sentence. The rest is for the AI that judges, and for the tooltip. */
+  const lead = text => String(text || '').split(/。|\n|\.\s+(?=[A-Z])/)[0].trim();
+
   /** The first words of a description when they are short enough for a column heading. */
   function shortTold(text) {
     const head = String(text || '').split(/[。．:：;(（]|\. /)[0].trim();
@@ -109,10 +112,10 @@ window.plainWords = (() => {
     if (!branch) return [];
     const inputValues = {};
     forEachLeafCondition(branch.condition, c => { if (c.input) inputValues[c.input] = fieldAt(fields, c.input); });
-    const out = (matched(branch.condition, { inputValues }) || []).map(c => ({ by: 'calc', input: c.input, name: told(profiles, c.input), text: '' }));
+    const out = (matched(branch.condition, { inputValues }) || []).map(c => ({ by: 'calc', input: c.input, name: lead(told(profiles, c.input)), text: '' }));
     if (out.length && out.every(x => x.name)) return out.map(x => ({ ...x, text: `${x.name}: ${plainValue(inputValues[x.input])}` }));
     return branch.description ? [{ by: 'calc', text: branch.description }] : [];
   }
 
-  return { same, matched, schemaAt, plainValue, answerText, routeReasons, branchReasons, told, shortTold };
+  return { same, matched, schemaAt, plainValue, answerText, routeReasons, branchReasons, told, lead, shortTold };
 })();

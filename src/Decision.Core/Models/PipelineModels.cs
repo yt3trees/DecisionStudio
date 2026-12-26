@@ -679,6 +679,11 @@ public sealed class PipelineRecord
     [JsonPropertyName("branchSkippedAi")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? BranchSkippedAi { get; set; }
+
+    /// <summary>What of the prepared input does not match the inputSchema of the profile that will judge it. Null when it matches or no AI judges it.</summary>
+    [JsonPropertyName("inputProblems")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<InputProblem>? InputProblems { get; set; }
 }
 
 public sealed class PipelineLogEntry
@@ -800,6 +805,11 @@ public sealed class PipelineRecordResult
     [JsonPropertyName("skippedAi")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? SkippedAi { get; set; }
+
+    /// <summary>For a dry run, which has no execution: see <see cref="PipelineRecord.InputProblems"/>.</summary>
+    [JsonPropertyName("inputProblems")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<InputProblem>? InputProblems { get; set; }
 
     [JsonPropertyName("execution")]
     public DecisionExecutionResult? Execution { get; set; }
@@ -1266,6 +1276,13 @@ public sealed class PipelinePreprocessRequest
 
     [JsonPropertyName("mode")]
     public string? Mode { get; set; }
+
+    /// <summary>The profile open in the editor with its unsaved edits, used for the input check instead of the saved one.</summary>
+    [JsonPropertyName("profile")]
+    public DecisionProfile? Profile { get; set; }
+
+    [JsonPropertyName("profileKey")]
+    public string? ProfileKey { get; set; }
 }
 
 public sealed class PipelineXlsxExportRequest

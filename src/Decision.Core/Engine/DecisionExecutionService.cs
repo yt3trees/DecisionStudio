@@ -54,6 +54,9 @@ public sealed class DecisionExecutionService
         var resolvedInput = InputSchemaValidator.Resolve(profile, request.ContextKind, request.ContextText);
         var contextKind = resolvedInput.ContextKind;
         var inputWarnings = resolvedInput.Warnings.Count > 0 ? resolvedInput.Warnings : null;
+        var inputProblems = resolvedInput.Problems.Count > 0 ? resolvedInput.Problems : null;
+        // The mock answers by looking for words in the input, so it gets the input alone.
+        var sentText = mode == "mock" ? request.ContextText : InputDescriber.Describe(profile, contextKind, request.ContextText);
         var timeoutMs = Math.Clamp(profile.TimeoutMs <= 0 ? 5000 : profile.TimeoutMs, 250, 30000);
 
         IReadOnlyList<DecisionAnswerDto> answers;
@@ -75,7 +78,7 @@ public sealed class DecisionExecutionService
             {
                 var askResult = await backend.AskAsync(
                     contextKind: contextKind,
-                    contextText: request.ContextText,
+                    contextText: sentText,
                     questions: profile.Questions,
                     model: model,
                     timeoutMs: timeoutMs,
@@ -110,7 +113,8 @@ public sealed class DecisionExecutionService
                     ErrorMessage = ex.Message,
                     RetryAfterMs = ex.RetryAfterMs,
                     ContextKind = contextKind,
-                    InputWarnings = inputWarnings
+                    InputWarnings = inputWarnings,
+                    InputProblems = inputProblems
                 };
             }
         }
@@ -152,7 +156,7 @@ public sealed class DecisionExecutionService
                     var backend = mode == "mock" ? _mockBackend : _liveBackend;
                     var second = await backend.AskAsync(
                         contextKind: contextKind,
-                        contextText: request.ContextText,
+                        contextText: sentText,
                         questions: profile.Questions,
                         model: escalationModel,
                         timeoutMs: timeoutMs,
@@ -198,7 +202,8 @@ public sealed class DecisionExecutionService
             InputValues = inputValues,
             Escalation = escalation,
             ContextKind = contextKind,
-            InputWarnings = inputWarnings
+            InputWarnings = inputWarnings,
+            InputProblems = inputProblems
         };
     }
 

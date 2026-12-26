@@ -122,7 +122,9 @@ function chatChangeTarget(kind, path, preview) {
   if (key === 'escalation') return find('escalationCard');
   if (['inputSchema','contextKind','onErrorAction'].includes(key)) {
     const card = find('inputContractCard');
-    const field = { inputSchema: 'textarea', contextKind: 'select[onchange*="setProfileContextKind"]',
+    const row = key === 'inputSchema' && window.schemaTable.rowFor(card, path.slice(2));
+    if (row) return row;
+    const field = { inputSchema: '#inputSchemaText, [data-preview-id="inputSchemaText"], .schema-table-wrap', contextKind: 'select[onchange*="setProfileContextKind"]',
       onErrorAction: 'select[onchange*="setProfileOnErrorAction"]' }[key];
     return card.querySelector(field) || card;
   }

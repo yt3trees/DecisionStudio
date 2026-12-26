@@ -81,6 +81,49 @@ public sealed class InputSchemaTests : IDisposable
     }
 
     [Fact]
+    public void Resolve_TellsEachProblemByFieldAndKind()
+    {
+        var resolved = InputSchemaValidator.Resolve(JsonProfile(), "json", """
+            { "checks": { "totalMatches": "no", "status": "maybe", "count": 1 }, "lines": [ { "amount": 1 }, { "amount": "12" } ] }
+            """);
+
+        Assert.Equal(["body:missing", "checks.status:enum", "checks.totalMatches:type", "lines[1].amount:type"],
+            resolved.Problems.Select(p => $"{p.Path}:{p.Code}").Order(StringComparer.Ordinal));
+        var type = resolved.Problems.Single(p => p.Path == "checks.totalMatches");
+        Assert.Equal(["boolean", "null"], type.Expected);
+        Assert.Equal("string", type.Actual);
+        Assert.Empty(InputSchemaValidator.Resolve(JsonProfile(), "json", GoodInput).Problems);
+        Assert.Equal("not_json", Assert.Single(InputSchemaValidator.Resolve(JsonProfile(), null, "plain words").Problems).Code);
+        // Sent as text, but it was JSON: nothing to repair in the data.
+        Assert.Empty(InputSchemaValidator.Resolve(JsonProfile(), "text", GoodInput).Problems);
+    }
+
+    [Fact]
+    public void Describe_AddsTheDescriptionsOfWhatArrived()
+    {
+        var profile = JsonProfile();
+        profile.InputSchema = JsonNode.Parse("""
+            { "type": "object", "properties": {
+                "body": { "type": "string", "description": "請求書の本文。空は未記入" },
+                "absent": { "type": "string", "description": "not sent" },
+                "lines": { "type": "array", "items": { "type": "object", "properties": { "amount": { "type": "number", "description": "金額" } } } } } }
+            """)!.AsObject();
+
+        var sent = JsonNode.Parse(InputDescriber.Describe(profile, "json", """{ "body": "x", "lines": [ { "amount": 1 }, { "amount": 2 } ], "other": null }"""))!.AsObject();
+        Assert.Equal(["_fieldDescriptions", "body", "lines", "other"], sent.Select(p => p.Key));
+        var told = sent["_fieldDescriptions"]!.AsObject();
+        Assert.Equal(["body", "lines[].amount"], told.Select(p => p.Key));
+        Assert.Equal("請求書の本文。空は未記入", told["body"]!.GetValue<string>());
+
+        // Nothing to add, or nothing that can be added to: the input stays as it came.
+        foreach (var input in new[] { "[1]", "{broken", """{ "other": 1 }""", """{ "_fieldDescriptions": 1, "body": "x" }""", """{ "body": "a", "body": "b" }""" })
+        {
+            Assert.Equal(input, InputDescriber.Describe(profile, "json", input));
+        }
+        Assert.Equal("""{ "body": "x" }""", InputDescriber.Describe(profile, "text", """{ "body": "x" }"""));
+    }
+
+    [Fact]
     public void Validate_AdditionalPropertiesFalseFlagsUnknownKeys()
     {
         var schema = JsonNode.Parse("""{ "type": "object", "additionalProperties": false, "properties": { "a": { "type": "string" } } }""")!.AsObject();
@@ -154,6 +197,39 @@ public sealed class InputSchemaTests : IDisposable
     }
 
     [Fact]
+    public async Task Execute_SendsDescriptionsToTheLiveModelOnly()
+    {
+        var live = new SpyBackend();
+        var mock = new SpyBackend();
+        var service = new DecisionExecutionService(new DecisionProfileStore(_tempDirectory), live, mock);
+        var profile = JsonProfile();
+        profile.InputSchema!["properties"]!["body"]!["description"] = "Invoice text. Empty means not filled in";
+
+        await service.ExecuteLoadedProfileAsync("p", profile, new DecisionExecutionRequest { Mode = "live", ContextText = GoodInput });
+        await service.ExecuteLoadedProfileAsync("p", profile, new DecisionExecutionRequest { Mode = "mock", ContextText = GoodInput });
+
+        Assert.Equal("Invoice text. Empty means not filled in", JsonNode.Parse(live.Sent!)![InputDescriber.Key]!["body"]!.GetValue<string>());
+        Assert.Equal(GoodInput, mock.Sent);
+    }
+
+    private sealed class SpyBackend : IDecisionBackend
+    {
+        public string? Sent { get; private set; }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        public Task<IReadOnlyList<DecisionModelSummary>> ListModelsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<DecisionModelSummary>>([]);
+
+        public Task<DecisionBackendAskResult> AskAsync(string contextKind, string contextText, IReadOnlyList<DecisionQuestionDef> questions,
+            string? model = null, int timeoutMs = 5000, string? purpose = null, CancellationToken cancellationToken = default)
+        {
+            Sent = contextText;
+            return Task.FromResult(new DecisionBackendAskResult([new DecisionAnswerDto { Kind = "boolean", Name = "hasRisk", Probability = 0.1 }], "spy", 1));
+        }
+    }
+
+    [Fact]
     public async Task Execute_SchemaMismatchIsReportedButStillJudged()
     {
         var store = new DecisionProfileStore(_tempDirectory);
@@ -170,6 +246,7 @@ public sealed class InputSchemaTests : IDisposable
         Assert.Equal("approve", result.Route);
         Assert.Contains(result.InputWarnings!, w => w.Contains("body is required"));
         Assert.Contains(result.InputWarnings!, w => w.Contains("checks.totalMatches is required"));
+        Assert.Equal(["body", "checks.totalMatches"], result.InputProblems!.Select(p => p.Path));
     }
 
     [Fact]

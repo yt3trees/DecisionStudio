@@ -2545,7 +2545,12 @@ input[data-pick] {
 .rec-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; height: min(66vh, 760px); }
 @media (max-width: 860px) { .rec-detail-grid { grid-template-columns: 1fr; height: auto; } }
 .rec-detail-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow-y: auto; padding-right: 4px; }
-.rec-detail-col:first-child { overflow: hidden; }
+.rec-detail-verdict > .rec-detail-section + .rec-detail-section { padding-top: 12px; border-top: 1px solid var(--border-muted); }
+#recordDetailVerdict > .badge { font-size: 14px; padding: 4px 12px; }
+.rec-detail-material > * { flex: none; }
+.rec-detail-material > .rec-detail-label-row { margin: 0; }
+.rec-material-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0 0 -6px; font-size: 13px; }
+.rec-material-head > small { font-size: 12px; font-weight: 400; color: var(--fg-subtle); }
 .rec-detail-reason { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .rec-detail-label { font-size: 12px; font-weight: 600; color: var(--fg-muted); margin-bottom: 6px; }
 .rec-detail-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
@@ -2558,28 +2563,46 @@ input[data-pick] {
 }
 .rec-detail-view-seg button:hover { color: var(--fg-default); }
 .rec-detail-view-seg button.is-on { background: var(--bg-elevated); color: var(--fg-default); box-shadow: var(--shadow-soft); }
-.rec-detail-text { white-space: pre-wrap; word-break: break-word; flex: 1; min-height: 0; max-height: none; overflow: auto; margin: 0; }
+.rec-detail-view-seg button:disabled { opacity: .45; cursor: default; }
+/* STEP 5: the fields of the input as a table (schema-table.js). */
+.schema-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 6px; font-size: 12.5px; color: var(--fg-muted); }
+.schema-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.schema-table-wrap { overflow-x: auto; }
+.schema-table-wrap > p { margin: 4px 0; }
+.schema-table { width: 100%; min-width: 660px; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; }
+.schema-table th { padding: 4px 6px; text-align: left; vertical-align: bottom; font-weight: 600; color: var(--fg-muted); }
+.schema-table th:nth-child(1) { width: 24%; }
+.schema-table th:nth-child(3) { width: 126px; }
+.schema-table th:nth-child(4) { width: 54px; }
+.schema-table th:nth-child(5) { width: 44px; }
+.schema-table th:nth-child(6) { width: 62px; }
+.schema-table th small { display: block; font-weight: 400; color: var(--fg-subtle); font-size: 12px; }
+.schema-table td { padding: 3px 6px; vertical-align: top; border-top: 1px solid var(--border-muted); }
+.schema-table tr.is-group > td { background: var(--bg-inset); }
+.schema-table :is(input.input, textarea, select) { width: 100%; min-width: 0; min-height: 30px; margin: 0; padding: 4px 8px; font-size: 12.5px; }
+.schema-table textarea { display: block; resize: none; line-height: 1.6; field-sizing: content; }
+.schema-table td > small { display: block; padding: 2px 8px; color: var(--fg-subtle); font-size: 12px; }
+.schema-table :is(th, td):is(:nth-child(4), :nth-child(5)) { text-align: center; }
+.schema-table input[type="checkbox"] { margin-top: 8px; }
+.schema-acts { text-align: right; white-space: nowrap; }
+.rec-detail-text { white-space: pre-wrap; word-break: break-word; max-height: none; margin: 0; }
 .rec-json-tree {
-  flex: 1; min-height: 0; overflow: auto;
   background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: 6px;
   padding: 8px 10px; font-size: 12px; line-height: 1.5;
   display: flex; flex-direction: column; gap: 2px;
 }
 .rec-json-row {
-  display: grid; grid-template-columns: minmax(100px, 42%) minmax(0, 1fr) auto; gap: 12px;
+  display: grid; grid-template-columns: minmax(100px, 46%) minmax(0, 1fr); gap: 12px;
   align-items: baseline; padding: 3px 6px; border-radius: 5px;
 }
 .rec-json-row:hover { background: var(--row-hover); }
 .rec-json-key { font-family: var(--font-mono); color: #9ecbff; font-size: 12px; word-break: break-word; }
 .rec-json-tree .rec-json-key.is-told { font-family: inherit; color: var(--fg-muted); font-size: 12.5px; }
 .rec-json-tree summary > .rec-json-key.is-told { color: var(--fg-default); font-weight: 600; }
-/* The name used in conditions and scripts, out of the way at the right. */
-.rec-json-name { font-family: var(--font-mono); font-size: 12px; color: var(--fg-subtle); }
-.rec-json-group > summary > .rec-json-name { margin-left: auto; }
 .rec-json-val { min-width: 0; word-break: break-word; white-space: pre-wrap; }
 .rec-json-val.is-str { color: var(--fg-default); }
 .rec-json-val.is-num { font-family: var(--font-mono); color: #79c0ff; }
-.rec-json-val.is-null, .rec-json-val.is-empty { font-family: var(--font-mono); color: var(--fg-subtle); font-style: italic; }
+.rec-json-val.is-null, .rec-json-val.is-empty { color: var(--fg-subtle); }
 .rec-json-bool.is-true { font-weight: 650; }
 .rec-json-bool.is-false { color: var(--fg-subtle); }
 .rec-json-group { margin: 3px 0; }
@@ -2627,7 +2650,6 @@ input[data-pick] {
 .rec-reasons > li, .rec-answers > .rec-ans { padding: 8px 0; border-top: 1px solid var(--border-muted); }
 :is(.rec-reasons, .rec-answers) > :first-child { padding-top: 0; border-top: 0; }
 .rec-reason { display: flex; align-items: baseline; gap: 8px; line-height: 1.55; overflow-wrap: anywhere; }
-.rec-reason small { display: block; font-size: 12px; color: var(--fg-subtle); }
 .rec-by { flex: none; align-self: baseline; padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 5px; color: var(--fg-muted); font-size: 12px; }
 /* The mark, the answer and its probability on one line, the small print under the answer. */
 .rec-ans > :is(summary, .rec-ans-line) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; line-height: 1.55; list-style: none; }
@@ -3066,6 +3088,24 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
 .pc-act.is-disabled { opacity: .55; border-style: dashed; }
 .pc-tag { font-size: 12px; padding: 1px 7px; border-radius: 999px; background: var(--bg-elevated); color: var(--fg-muted); }
 .pc-tag.is-confirm { color: var(--warn-fg); background: var(--warn-subtle); }
+.pc-tag.is-match { color: var(--success-fg); background: var(--success-subtle); }
+/* The connection between preprocessing and a profile (input-match.js). */
+.input-match { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border-muted); }
+.input-match.hidden { display: none; }
+.match-note { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--fg-muted); }
+.match-note .home-link { margin-right: 10px; }
+:is(.match-note, .match-table b).is-ok { color: var(--success-fg); }
+:is(.match-note, .match-table b).is-bad, .match-mark { color: var(--warn-fg); }
+.match-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; }
+.match-table :is(th, td) { padding: 4px 6px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border-muted); overflow-wrap: anywhere; }
+.match-table th { color: var(--fg-muted); font-weight: 600; }
+.match-table th:first-child { width: 48%; }
+.match-table small { display: block; color: var(--fg-subtle); font-size: 12px; }
+.match-table tr.is-group > td:first-child { font-weight: 600; }
+.match-table tr.is-group small { font-weight: 400; }
+.match-table tr.is-bad > td { background: var(--warn-subtle); }
+.match-other, .match-record ul { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.6; }
+.match-record { padding: 8px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--warn-fg) 45%, transparent); background: var(--warn-subtle); font-size: 12.5px; line-height: 1.6; }
 .pc-tag.is-reuse { color: var(--purple-fg); background: var(--purple-subtle); }
 .pc-status { font-size: 12px; padding: 1px 7px; border-radius: 999px; background: var(--bg-elevated); color: var(--fg-muted); font-weight: 600; }
 .pc-status.is-ok { color: var(--success-fg); background: var(--success-subtle); }

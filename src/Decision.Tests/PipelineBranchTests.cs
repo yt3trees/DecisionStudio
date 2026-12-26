@@ -928,6 +928,17 @@ public sealed class PipelineBranchTests : IDisposable
         Assert.NotNull(doc);
         Assert.Empty(pipelineService.ValidatePipeline(doc!.Pipeline));
 
+        // What the script builds has the shape the profile declares, and a renamed key is told before any judgement.
+        var preview = await pipelineService.PreprocessAsync(doc.Pipeline);
+        Assert.True(preview.Success, preview.ErrorMessage);
+        Assert.All(preview.Records, r => Assert.Null(r.InputProblems));
+        var script = doc.Pipeline.Preprocess!.Script!;
+        doc.Pipeline.Preprocess.Script = script.Replace("overLimit = $overLimit", "limitOver = $overLimit");
+        var dry = await pipelineService.ExecutePipelineAsync(new PipelineRunRequest { Pipeline = doc.Pipeline, Mode = "mock", DryRun = true });
+        doc.Pipeline.Preprocess.Script = script;
+        var problem = Assert.Single(dry.Records.Single(r => r.InputProblems is not null).InputProblems!);
+        Assert.Equal(("checks.overLimit", "missing"), (problem.Path, problem.Code));
+
         var run = await pipelineService.ExecutePipelineAsync(new PipelineRunRequest
         {
             PipelineKey = doc.PipelineKey,

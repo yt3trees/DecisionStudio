@@ -102,6 +102,7 @@ public sealed class ProfileAgentStepsTests(BrowserFixture fixture)
         await s.SelectProfileAsync(InvoiceKey);
         await s.SwitchTabAsync("editor");
         await s.ShowEditorStepAsync(5);
+        await s.Page.Locator("[data-schema-view=json]").ClickAsync();
         var schemaText = s.Page.Locator("#inputSchemaText");
         var warnings = s.Page.Locator("#inputContractWarnings");
         await Expect(schemaText).ToContainTextAsync("bankMatchesMaster");
@@ -121,12 +122,13 @@ public sealed class ProfileAgentStepsTests(BrowserFixture fixture)
         await Expect(warnings).ToContainTextAsync("checks.bankMatchesMaster");
 
         // A schema that does not declare what the routes read.
-        await schemaText.FillAsync("{ \"type\": \"object\", \"properties\": { \"body\": { \"type\": \"string\" } } }");
+        await schemaText.FillAsync("{ \"type\": \"object\", \"properties\": { \"body\": { \"type\": \"string\", \"description\": \"kept\" } } }");
         await Expect(warnings).ToContainTextAsync(await T(s, "step5.undeclared", "{ path: 'checks.bankMatchesMaster' }"));
 
-        // Generating from the JSON test case declares every checks.* field.
+        // Taking the fields from the JSON test case declares every checks.* field and keeps what was written.
         await s.Page.Locator("#inputContractEditor button[onclick^='generateInputSchemaFromSample']").ClickAsync();
-        Assert.Contains(await T(s, "step5.generated"), await s.Page.ToastAsync());
+        Assert.Matches(@"\d", await s.Page.ToastAsync());
+        Assert.Equal("kept", await s.EvalAsync<string>("state.doc.profile.inputSchema.properties.body.description"));
         Assert.True(await s.EvalAsync<bool>("!!state.doc.profile.inputSchema.properties.checks.properties.bankMatchesMaster"));
         await Expect(warnings).Not.ToContainTextAsync("checks.bankMatchesMaster");
 

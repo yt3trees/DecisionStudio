@@ -372,7 +372,7 @@
     return judged.get(id) || K().getProfileByKey(key);
   }
 
-  const { same, schemaAt, plainValue, answerText, routeReasons, branchReasons } = window.plainWords;
+  const { same, schemaAt, plainValue, answerText, routeReasons, branchReasons, lead } = window.plainWords;
 
   /** Why a record got its result: [{ by: 'calc' | 'ai' | '', text }], the most telling one first. */
   function reasons(r) {
@@ -528,6 +528,12 @@
     return use.stopped ? `<p class="use-warn">${esc(t('use.stopped', use.stopped))}</p>` : '';
   }
 
+  /* The profile got something else than it expects, so its results may be wrong. */
+  function matchHtml(run) {
+    const text = running() ? '' : window.inputMatch.runText(run);
+    return text ? `<section class="home-card use-match" role="alert"><p>⚠ ${esc(text)}</p><div class="home-actions">${btn('fix-input', t('match.openFix'))}</div></section>` : '';
+  }
+
   function changedHtml(run) {
     const change = changedSince(run);
     if (!change || running()) return '';
@@ -581,7 +587,7 @@
       const at = path ? `${path}.${k}` : k;
       if (v == null || v === '' || (Array.isArray(v) && !v.length)) return;
       if (typeof v === 'object' && !Array.isArray(v)) return void walk(v, at);
-      out.push([schemaAt(schema, at)?.description || k, v]);
+      out.push([lead(schemaAt(schema, at)?.description) || k, v]);
     });
     walk(data, '');
     return out;
@@ -624,6 +630,7 @@
     return `<div class="use-detail">
       ${total > 1 ? `<div class="use-walk">${btn('prev', t('use.prev'), 'home-link', at ? '' : 'disabled')}<span>${at + 1} / ${total}</span>${btn('next', t('use.next1'), 'home-link', at < total - 1 ? '' : 'disabled')}</div>` : ''}
       <h3>${esc(t('use.why'))}</h3><ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${esc(x.text)}</span></li>`).join('')}</ul>
+      ${window.inputMatch.recordHtml(ex, profile?.inputSchema)}
       ${verdictHtml(r, g, groups)}
       ${wrote.length ? `<div class="use-wrote"><h3>${esc(t('use.wrote'))}</h3>${valuesHtml(wrote)}</div>` : ''}
       ${answers.length ? `<details><summary>${esc(t('use.answers'))}</summary><ul class="use-reasons">${answers.map(a => {
@@ -809,7 +816,7 @@
     return (desc ? `<section class="use-lead"><h2>${esc(t('use.about'))}</h2><p>${esc(desc)}</p></section>` : '')
       + '<div class="use-main">'
       + (K().isDirty() ? `<div class="use-dirty"><span>${esc(t('use.dirty'))}</span>${btn('save', t('use.save'), 'btn btn-default btn-sm')}${btn('discard', t('use.discard'), 'home-link')}</div>` : '')
-      + startHtml(run) + problemHtml() + changedHtml(run) + afterHtml(run) + resultsHtml(run) + restHtml(run) + (run ? '' : meanings)
+      + startHtml(run) + problemHtml() + matchHtml(run) + changedHtml(run) + afterHtml(run) + resultsHtml(run) + restHtml(run) + (run ? '' : meanings)
       + `</div><div class="use-side">${run ? meanings : ''}<section><h2>${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section></div>`;
   }
 
@@ -1067,6 +1074,8 @@
     const run = currentRun();
     if (!run?.records?.length) { out.push('No results on screen yet.'); return out.join('\n'); }
     out.push(`Results on screen${isTrial(run) ? ' (a trial of a few records)' : ''}${run.oneOff ? ' (files handed over once, not the saved input)' : ''}: ` + resultGroups(run).filter(g => g.n).map(g => `${g.label} ${g.n}`).join(', '));
+    const unfit = window.inputMatch.runText(run);
+    if (unfit) out.push('Warning on screen, the input did not match the profile: ' + unfit);
     const change = changedSince(run);
     if (change) out.push('The definition was changed after these results.');
     const describe = r => JSON.stringify({
@@ -1090,7 +1099,7 @@
   /* One condition as a sentence, taken from the descriptions the profile gives. */
   function conditionText(c, profile) {
     if (c.input) {
-      const label = schemaAt(profile?.inputSchema, c.input)?.description || c.input;
+      const label = lead(schemaAt(profile?.inputSchema, c.input)?.description) || c.input;
       return c.stringValue != null && !same(c.operator, 'neq') ? `${label}: ${plainValue(c.stringValue)}` : `${label} ${formatOperatorSymbol(c.operator || 'gte')} ${c.stringValue ?? c.value ?? 0}`;
     }
     const q = profile?.questions?.find(x => same(x.name, c.question));
@@ -1253,6 +1262,7 @@
       case 'paste-add': return void addPaste();
       case 'paste-cancel': use.paste = null; return render();
       case 'engine': return void openProviderModal();
+      case 'fix-input': choose('edit', false); return window.inputMatch.openFix();
       case 'fix': return void tell(t('use.fixText', { msg: use.issues?.length ? use.issues.join(' / ') : use.error }));
       case 'save': await window.saveCurrentPipeline(); return render();
       case 'discard': K().discard(); return render();

@@ -14,8 +14,11 @@ namespace Decision.Core.Engine;
 public static class InputSchemaValidator
 {
     private const int MaxWarnings = 20;
+    private const int MaxProblems = 50;
 
-    public sealed record ResolvedInput(string ContextKind, List<string> Warnings);
+    public sealed record ResolvedInput(string ContextKind, List<string> Warnings, List<InputProblem> Problems);
+
+    private sealed record Finding(InputProblem Problem, string Message);
 
     /// <summary>
     /// Decides how to read <paramref name="contextText"/>. A blank <paramref name="requestedKind"/>
@@ -25,6 +28,7 @@ public static class InputSchemaValidator
     public static ResolvedInput Resolve(DecisionProfile profile, string? requestedKind, string? contextText)
     {
         var warnings = new List<string>();
+        var problems = new List<InputProblem>();
         var profileKind = IsJson(profile.ContextKind) ? "json" : "text";
         var kind = string.IsNullOrWhiteSpace(requestedKind) ? profileKind : (IsJson(requestedKind) ? "json" : "text");
 
@@ -43,6 +47,7 @@ public static class InputSchemaValidator
             warnings.Add(profileKind == "json"
                 ? "This profile expects JSON input (contextKind: json), but the input is not valid JSON. It was read as text: input conditions do not match and the schema was not checked."
                 : "The input was given as JSON, but it does not parse. It was read as text.");
+            problems.Add(new InputProblem { Code = "not_json" });
         }
         else if (profileKind == "json" && kind == "text" && hasText)
         {
@@ -54,22 +59,36 @@ public static class InputSchemaValidator
             else
             {
                 warnings.Add("This profile expects JSON input (contextKind: json), but the input is not valid JSON. It was read as text: input conditions do not match and the schema was not checked.");
+                problems.Add(new InputProblem { Code = "not_json" });
             }
         }
 
         if (kind == "json" && parsedOk && profile.InputSchema is { } schema)
         {
-            warnings.AddRange(Validate(schema, parsed));
+            var found = Find(schema, parsed);
+            warnings.AddRange(Messages(found));
+            problems.AddRange(found.Take(MaxProblems).Select(f => f.Problem));
         }
 
-        return new ResolvedInput(kind, warnings);
+        return new ResolvedInput(kind, warnings, problems);
     }
 
     /// <summary>Compares <paramref name="input"/> with a JSON Schema subset: type, required, properties, additionalProperties: false, items, enum.</summary>
     public static List<string> Validate(JsonObject schema, JsonNode? input)
     {
-        var warnings = new List<string>();
-        Check(schema, input, "$", warnings);
+        return Messages(Find(schema, input));
+    }
+
+    private static List<Finding> Find(JsonObject schema, JsonNode? input)
+    {
+        var found = new List<Finding>();
+        Check(schema, input, "$", found);
+        return found;
+    }
+
+    private static List<string> Messages(List<Finding> found)
+    {
+        var warnings = found.Select(f => f.Message).ToList();
         if (warnings.Count > MaxWarnings)
         {
             var extra = warnings.Count - MaxWarnings;
@@ -184,7 +203,7 @@ public static class InputSchemaValidator
         }
     }
 
-    private static void Check(JsonObject schema, JsonNode? value, string at, List<string> warnings)
+    private static void Check(JsonObject schema, JsonNode? value, string at, List<Finding> found)
     {
         // Every problem is collected so the "...and N more" count is exact; Validate keeps the first MaxWarnings.
         if (schema["type"] is JsonNode typeNode)
@@ -192,7 +211,8 @@ public static class InputSchemaValidator
             var allowed = TypeNames(typeNode).ToList();
             if (allowed.Count > 0 && !allowed.Any(t => MatchesType(t, value)))
             {
-                warnings.Add($"{at} should be {string.Join(" or ", allowed)}, but is {Describe(value)}.");
+                found.Add(new(new InputProblem { Path = at, Code = "type", Expected = allowed, Actual = TypeOf(value) },
+                    $"{at} should be {string.Join(" or ", allowed)}, but is {Describe(value)}."));
                 return;
             }
         }
@@ -201,7 +221,8 @@ public static class InputSchemaValidator
             && !options.Any(o => JsonNode.DeepEquals(o, value)))
         {
             var list = string.Join(", ", options.Select(o => o?.ToJsonString() ?? "null"));
-            warnings.Add($"{at} should be one of {list}, but is {value?.ToJsonString() ?? "null"}.");
+            found.Add(new(new InputProblem { Path = at, Code = "enum", Expected = options.Select(o => o?.ToString() ?? "null").ToList(), Actual = TypeOf(value) },
+                $"{at} should be one of {list}, but is {value?.ToJsonString() ?? "null"}."));
         }
 
         if (value is JsonObject obj)
@@ -212,7 +233,8 @@ public static class InputSchemaValidator
                 {
                     if (r?.GetValueKind() == JsonValueKind.String && !obj.ContainsKey(r.GetValue<string>()))
                     {
-                        warnings.Add($"{Join(at, r.GetValue<string>())} is required but missing.");
+                        var path = Join(at, r.GetValue<string>());
+                        found.Add(new(new InputProblem { Path = path, Code = "missing" }, $"{path} is required but missing."));
                     }
                 }
             }
@@ -222,11 +244,11 @@ public static class InputSchemaValidator
             {
                 if (props?[name] is JsonObject childSchema)
                 {
-                    Check(childSchema, child, Join(at, name), warnings);
+                    Check(childSchema, child, Join(at, name), found);
                 }
                 else if (schema["additionalProperties"] is JsonValue ap && ap.GetValueKind() == JsonValueKind.False)
                 {
-                    warnings.Add($"{Join(at, name)} is not declared in the schema.");
+                    found.Add(new(new InputProblem { Path = Join(at, name), Code = "extra" }, $"{Join(at, name)} is not declared in the schema."));
                 }
             }
         }
@@ -234,7 +256,7 @@ public static class InputSchemaValidator
         {
             for (var i = 0; i < arr.Count; i++)
             {
-                Check(itemSchema, arr[i], $"{at}[{i}]", warnings);
+                Check(itemSchema, arr[i], $"{at}[{i}]", found);
             }
         }
     }
@@ -269,6 +291,16 @@ public static class InputSchemaValidator
         var raw = value.ToJsonString();
         return decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && d == decimal.Truncate(d);
     }
+
+    private static string TypeOf(JsonNode? value) => (value?.GetValueKind() ?? JsonValueKind.Null) switch
+    {
+        JsonValueKind.Object => "object",
+        JsonValueKind.Array => "array",
+        JsonValueKind.String => "string",
+        JsonValueKind.Number => "number",
+        JsonValueKind.True or JsonValueKind.False => "boolean",
+        _ => "null"
+    };
 
     private static string Describe(JsonNode? value) => (value?.GetValueKind() ?? JsonValueKind.Null) switch
     {

@@ -4979,13 +4979,16 @@ function generateInputSchemaFromSample() {
   const sample = inputSampleText();
   if (!sample) { showToast(t('step5.noSample')); return; }
   const p = state.doc.profile;
-  p.inputSchema = inferSchemaFromSample(JSON.parse(sample));
+  const inferred = inferSchemaFromSample(JSON.parse(sample)), had = !!p.inputSchema;
+  // What is written there stays: the descriptions are work the sample cannot give back.
+  const added = had ? window.schemaTable.addMissing(p.inputSchema, inferred) : 0;
+  if (!had) p.inputSchema = inferred;
   state.inputSchemaDraft = null;
   if (p.contextKind !== 'json') p.contextKind = 'json';
   markDirty(true);
   renderProfileHeader();
   renderRoutesEditor();
-  showToast(t('step5.generated'));
+  showToast(had ? t(added ? 'step5.addedMissing' : 'step5.nothingMissing', { n: added }) : t('step5.generated'));
 }
 
 function renderInputContractWarnings() {
@@ -5012,15 +5015,16 @@ function inputSchemaDraft() {
   return d;
 }
 
-function renderInputContractEditor() {
+function renderInputContractEditor(force = false) {
   const host = document.getElementById('inputContractEditor');
   if (!host || !state.doc) return;
   const p = state.doc.profile;
   const kind = (p.contextKind || 'text') === 'json' ? 'json' : 'text';
   const draft = inputSchemaDraft();
+  const asTable = !draft && window.schemaTable.view(p.inputSchema) === 'table';
   const schemaText = draft ? draft.text : p.inputSchema ? JSON.stringify(p.inputSchema, null, 2) : '';
-  const active = document.activeElement?.id === 'inputSchemaText';
-  if (active) { renderInputContractWarnings(); return; }
+  const active = document.activeElement?.id === 'inputSchemaText' || window.schemaTable.isEditing();
+  if (active && !force) { renderInputContractWarnings(); return; }
   host.innerHTML = `
     <div class="form-grid-2">
       <label class="field">
@@ -5038,13 +5042,14 @@ function renderInputContractEditor() {
       </label>
     </div>
     ${kind === 'json' || p.inputSchema || draft ? `
-    <label class="field full" style="margin-top:8px;">
-      <span>${esc(t('step5.schema'))} <span class="field-key">inputSchema</span></span>
-      <textarea id="inputSchemaText" class="input mono" rows="10" spellcheck="false" placeholder="${esc(t('step5.schemaPh'))}" oninput="updateInputSchemaText(this.value)">${esc(schemaText)}</textarea>
-    </label>
+    <div class="schema-head"><span>${esc(t('step5.schema'))} <span class="field-key">inputSchema</span></span>${window.schemaTable.switchHtml(p.inputSchema, !!draft)}</div>
+    <p id="inputSchemaToAi" class="muted small">${esc(t('step5.toAi'))}</p>
+    ${asTable ? window.schemaTable.html(p.inputSchema)
+      : `<textarea id="inputSchemaText" class="input mono" rows="16" spellcheck="false" aria-label="inputSchema" placeholder="${esc(t('step5.schemaPh'))}" oninput="updateInputSchemaText(this.value)">${esc(schemaText)}</textarea>`}
     <div id="inputSchemaStatus"${draft ? ` class="route-card-warning"` : ''}>${draft ? esc(`⚠ ${draft.notObject ? t('step5.notObject') : t('step5.invalidJson', { msg: draft.msg })}`) : ''}</div>
-    <div style="margin-top:6px;">
-      <button class="btn btn-default btn-sm" type="button" onclick="generateInputSchemaFromSample()">${esc(t('step5.generate'))}</button>
+    <div class="schema-foot">
+      ${asTable ? `<button class="btn btn-default btn-sm" type="button" data-schema="add-root">${esc(t('step5.add'))}</button>` : ''}
+      <button class="btn btn-default btn-sm" type="button" onclick="generateInputSchemaFromSample()">${esc(t(p.inputSchema ? 'step5.generateMissing' : 'step5.generate'))}</button>
     </div>` : ''}
     <div id="inputContractWarnings"></div>`;
   renderInputContractWarnings();

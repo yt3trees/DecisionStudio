@@ -134,10 +134,12 @@ x = "import notamodule"
             {
                 View = "pipeline",
                 PipelineKey = "Sample/excel/excel-to-excel-importexcel",
-                PipelineScriptDependencies = "preprocess script (powershell): ImportExcel (powershell-module, NOT installed)"
+                PipelineScriptDependencies = "preprocess script (powershell): ImportExcel (powershell-module, NOT installed)",
+                PipelineInputCheck = "branch expense-ai -> finance/expense: does NOT match: checks.overLimit missing"
             }
         });
         Assert.Contains("Script editor libraries: preprocess script (powershell): ImportExcel (powershell-module, NOT installed)", prompt);
+        Assert.Contains("branch expense-ai -> finance/expense: does NOT match: checks.overLimit missing", prompt);
         Assert.Contains("check_script_dependencies", ChatService.BuildSystemPrompt());
     }
 }

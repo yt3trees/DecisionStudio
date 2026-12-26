@@ -25,6 +25,8 @@ public sealed class ChatEditorContext
     [JsonPropertyName("pipelineSelection")] public string? PipelineSelection { get; set; }
     /// <summary>Libraries (PowerShell modules / Python packages) the open script editor uses and whether each is installed.</summary>
     [JsonPropertyName("pipelineScriptDependencies")] public string? PipelineScriptDependencies { get; set; }
+    /// <summary>Whether what reaches each profile has the shape of its inputSchema, as the last preprocessing test or run found.</summary>
+    [JsonPropertyName("pipelineInputCheck")] public string? PipelineInputCheck { get; set; }
     /// <summary>Settings → Decision engine: "copilot", "jev", "openai" or "foundry" (used when a profile leaves model blank).</summary>
     [JsonPropertyName("decisionProvider")] public string? DecisionProvider { get; set; }
     [JsonPropertyName("jevDefaultModel")] public string? JevDefaultModel { get; set; }
@@ -621,6 +623,11 @@ public sealed class ChatService
             {
                 sb.AppendLine($"Script editor libraries: {Truncate(editor!.PipelineScriptDependencies, 1000)}");
             }
+            if (!string.IsNullOrWhiteSpace(editor?.PipelineInputCheck))
+            {
+                sb.AppendLine("Does the input fit the inputSchema of each profile (shown on the diagram and in the branch panel):");
+                sb.AppendLine(Truncate(editor!.PipelineInputCheck, 3000));
+            }
             if (editor?.PortableExportOpen == true)
             {
                 sb.AppendLine("The \"Export portable version\" dialog is OPEN for this pipeline (the user is preparing to distribute it)."
@@ -804,6 +811,10 @@ public sealed class ChatService
             description of a branch without AI. When a reason is hard to read or shows a field name, propose a clearer
             description there. Finished steps with nothing to open are folded below the results; failed ones and those that
             left a file or a text are above them.
+          - The detail of one result has the conclusion and its reasons on the left and what it was judged on at the right.
+            There, checks (calculated by preprocessing, no AI) are apart from the content; in the reasons, 「計算」 marks a
+            calculated value and 「AI」 an answer of the AI. Field and question names appear on hover. Use this to explain
+            which part was judged by AI.
           You cannot run the check, approve steps, hand over files or save.
 
         - Reviews screen (active screen "reviews"; named 「確認待ち」 in the Japanese UI, and Versions is 「版の履歴」 - use the names of the user's language): the inbox of records whose route asks for a person and of post-actions
@@ -939,7 +950,17 @@ public sealed class ChatService
           profile.inputSchema (JSON Schema subset: type, required, properties, additionalProperties, items, enum,
           description). Agents calling the profile over MCP read it to build their input, and runs report mismatches
           as inputWarnings. Declare every path that input conditions read, with a description, and keep test case
-          inputs and propose_try_input samples valid against it.
+          inputs and propose_try_input samples valid against it. STEP 5 shows the schema as a table (field, description,
+          type, may be unknown = null, required) with a JSON view beside it. The descriptions of the fields that arrive
+          are sent to the judging AI together with the values. The first sentence is the name the results show instead of
+          the field name: keep it a short everyday phrase. After it, add what the AI should know to judge the field, such
+          as how it is meant to be filled in ("Explanation. The rule is to give the company and number of guests"). To
+          reword one, propose only that description, and leave field names alone unless asked, because scripts and
+          conditions read them. Rewording can change judgements, so suggest running the tests in live mode afterwards.
+        - Does the input fit: the schema only declares the shape and converts nothing. The preprocessing script and the
+          (branch) contextTemplate build it. The branch panel, the diagram ("Input" tag) and the results tell which fields
+          did not arrive or have the wrong type. Repair the script or template that builds the field; change the schema
+          only when the declaration itself is wrong.
         - Agent actions (Edit tab, STEP 3 route cards and STEP 5): route.agentAction (proceed | ask_human | stop)
           tells an agent calling the profile what to do next; profile.onErrorAction (default stop) applies when the
           judgement fails. For profiles used by agents, set agentAction on every route and write the route

@@ -65,7 +65,9 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 
 「使う」と、判定結果の 1 件の詳細 (`recordJudgementHtml`) は、同じ `window.plainWords` で理由を文にします。条件の評価や言い回しを片方だけに書かないでください。
 
-- 理由と入力は `inputSchema` の `description`、回答は `whenTrue` / `whenFalse` と選択肢・段階の説明から作る。項目名や設問名は小さく添える
+- 理由と入力は `inputSchema` の `description`、回答は `whenTrue` / `whenFalse` と選択肢・段階の説明から作る。詳細では、項目名・設問名・選択肢の値を `title` (マウスを重ねたとき) だけに出す
+- 詳細は、左に結論 (`#recordDetailVerdict`)・理由・AI のほかの回答、右に判定に使った材料を置く。タイトルはレコードの名前だけにする
+- 材料の JSON に `checks` があれば「対象の内容」と「機械チェックの結果」に分ける (`materialHtml`)。前処理の LLM が `checks` を書いたときは、計算とは言えないので分けない。`null` は「不明」、空の値は「なし」と出す
 - 詳細では、ルートを決めた回答を理由に、残りを「AI のほかの回答」に出し、同じ回答を 2 回出さない。設問の全文・条件式・全項目は折りたたむ
 - `true` / `false` に良し悪しの色を付けない。`true` が正常の項目 (金額が一致する) と異常の項目 (重複している) があるため
 - 表の見出しは、説明の先頭が 16 文字 (英語は 28 文字) 以内のときだけ置き換える (`shortTold`)。分岐ごとのプロファイルで説明が食い違う項目は、項目名のまま出す (`told`)
@@ -218,11 +220,14 @@ GUI のルート編集では、分岐条件の種類で「複合条件 (AND / OR
 }
 ```
 
+- STEP 5 の「受け取る項目」は `inputSchema` の表 (`schema-table.js`) で、JSON 表示と切り替えられる (`localStorage` の `ds.schemaView`)。表は定義をその場で書き換え、表に出さないキーワードは残す。項目の集まりでないスキーマと、読めない JSON は JSON 表示だけで編集する。「サンプル入力から足りない項目を追加」は、既存の項目と説明を変えない
 - 入力条件 (`input`) が参照するパスはすべて `inputSchema` で宣言し、`description` を書く。`save_decision_profile` は未宣言のパスや、スキーマに合わないテストケース入力を警告する
 - STEP 3 の「入力のパス」は、`inputSchema` とテストケースの JSON 入力から集めた項目を一覧で選ばせる。`description` はそこにそのまま出る
 - 候補を出す入力欄は `pick-list.js` にまとめ、`<input data-pick="<候補の出どころ>">` と書く (`pickSources` に足す)。`<datalist>` を `list` 属性で直接つなぐと、値が入った後にほかの候補が見えなくなるので使わず、`data-pick="list"` と `data-pick-list="<datalist の id>"` にする。パイプラインの分岐条件の候補は `pipeline.js` の `branchInputOptions`
 - 判定時、種類の指定がない入力はプロファイルの `contextKind` で読む。JSON プロファイルに text として JSON オブジェクトや配列が来たときは JSON として読む
 - スキーマと合わない入力は判定を止めず、結果の `inputWarnings` に返す。結果の `contextKind` は実際の読み方。エージェントは `inputWarnings` があれば入力を直して再実行してから、ルートに従って動く
+- `inputSchema` の `description` は、届いた項目の分だけ `_fieldDescriptions` として JSON の先頭に足し、判定 AI に渡す (`InputDescriber`。Live だけで、Mock と履歴の入力には入れない)。最初の「。」 (英語は `. ` と大文字) までを画面の名前に使う (`plainWords.lead`) ので、短い名前の後に、書き方の決まりなど判断の手がかりを続ける。書き換えたら Live でテストする
+- スキーマは形の宣言だけで変換しない。照合は `InputSchemaValidator` が 1 か所で行い、合わない項目を `inputProblems` (`path` / `code` / `expected` / `actual`) にも返す。前処理テストとドライランではレコードに付く。画面は `input-match.js` が、分岐パネル・STEP 3・フロー図の「入力 ✓ / ⚠ n / 未確認」・結果の一覧・詳細・「使う」に出す。前処理や条件やスキーマが変わったら「未確認」に戻す (`signature`)。照合の規則を JS 側に書かない
 
 ### エージェントの次の動作を決める (`agentAction` / `onErrorAction`)
 

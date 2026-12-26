@@ -334,6 +334,7 @@ public sealed class EditorTests(BrowserFixture fixture)
         await s.ShowEditorStepAsync(5);
         var original = ReadProfile(s, Key)["name"]!.GetValue<string>();
         await s.EvalAsync<bool>("(() => { setProfileContextKind('json'); return true; })()");
+        await s.Page.Locator("[data-schema-view=json]").ClickAsync();
         var schema = s.Page.Locator("#inputSchemaText");
         await schema.FillAsync("{ \"type\": ");
         await Expect(s.Page.Locator("#inputSchemaStatus")).ToContainTextAsync("JSON");

@@ -102,6 +102,7 @@ public sealed partial class McpServerHost
             note = r.Note,
             branch = r.BranchLabel ?? r.BranchId,
             preview = dryRun ? Clip(r.ContextPreview, 200) : null,
+            inputProblems = dryRun ? r.InputProblems : null,
             result = final is null ? null : CompactExecution(final),
             // A chained profile judged last; this is what the first judgement said.
             firstRoute = final is not null && !ReferenceEquals(final, r.Execution) ? r.Execution?.Route : null

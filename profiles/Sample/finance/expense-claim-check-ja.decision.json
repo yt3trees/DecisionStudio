@@ -62,7 +62,7 @@
               "boolean",
               "null"
             ],
-            "description": "申請額が領収書の金額と一致する"
+            "description": "申請額が領収書の金額と一致する。領収書の金額が分からないときは null"
           },
           "missingFields": {
             "type": "array",
@@ -94,7 +94,7 @@
           },
           "category": {
             "type": "string",
-            "description": "経費区分"
+            "description": "経費区分。交通費は移動、会議費は打合せの飲食、接待交際費は社外の人との飲食や贈答、消耗品費と備品は業務で使う物品"
           },
           "amountYen": {
             "type": "number",
@@ -102,11 +102,11 @@
           },
           "purpose": {
             "type": "string",
-            "description": "目的"
+            "description": "目的。どの業務や案件のための支出かを書く決まり。空は未記入"
           },
           "description": {
             "type": "string",
-            "description": "説明"
+            "description": "説明。接待交際費は相手の会社や立場と人数、会議費は参加者、交通費は交通手段や区間、物品は品名を書く決まり"
           }
         }
       }
@@ -130,11 +130,11 @@
       "options": [
         {
           "value": "personal-use",
-          "description": "業務と無関係な私的支出に見える"
+          "description": "業務と無関係な私的支出だと、はっきり読み取れる"
         },
         {
           "value": "vague-explanation",
-          "description": "目的や参加者の説明が曖昧・不自然で、業務との関係を確認できない"
+          "description": "目的や参加者の説明が曖昧・不自然で、業務との関係を確認できない。私的かもしれないという程度の場合も含む"
         },
         {
           "value": "excessive-entertainment",

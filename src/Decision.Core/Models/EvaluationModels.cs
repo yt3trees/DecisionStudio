@@ -173,6 +173,11 @@ public sealed class DecisionExecutionResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? InputWarnings { get; set; }
 
+    /// <summary>The fields that do not match the inputSchema, one by one, for screens that word them in their own language.</summary>
+    [JsonPropertyName("inputProblems")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<InputProblem>? InputProblems { get; set; }
+
     [JsonPropertyName("errorKind")]
     public string? ErrorKind { get; set; }
 

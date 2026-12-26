@@ -937,7 +937,7 @@ namespace Decision.Web
             {
                 try
                 {
-                    var result = await pipelineService.PreprocessAsync(req.Pipeline, req.InlineFiles, ct, req.Mode ?? "mock", req.PipelineKey);
+                    var result = await pipelineService.PreprocessAsync(req.Pipeline, req.InlineFiles, ct, req.Mode ?? "mock", req.PipelineKey, req.ProfileKey, req.Profile);
                     return Results.Ok(result);
                 }
                 catch (Exception ex)

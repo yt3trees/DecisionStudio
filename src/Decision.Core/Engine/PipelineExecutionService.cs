@@ -111,7 +111,9 @@ public sealed partial class PipelineExecutionService
         IReadOnlyList<PipelineInlineFile>? inlineFiles = null,
         CancellationToken cancellationToken = default,
         string mode = "mock",
-        string? pipelineKey = null)
+        string? pipelineKey = null,
+        string? draftProfileKey = null,
+        DecisionProfile? draftProfile = null)
     {
         var sw = Stopwatch.StartNew();
         var logs = new List<PipelineLogEntry>();
@@ -429,6 +431,8 @@ public sealed partial class PipelineExecutionService
             var contextKind = string.Equals(pre.ContextKind, "json", StringComparison.OrdinalIgnoreCase) ? "json" : "text";
             var template = pre.ContextTemplate;
             var pipelineRecords = new List<PipelineRecord>(rawRecords.Count);
+            var judges = new Dictionary<string, DecisionProfile?>(StringComparer.OrdinalIgnoreCase);
+            if (draftProfile is not null && !string.IsNullOrWhiteSpace(draftProfileKey)) judges[draftProfileKey] = draftProfile;
 
             for (var i = 0; i < rawRecords.Count; i++)
             {
@@ -484,6 +488,17 @@ public sealed partial class PipelineExecutionService
                         }
                     }
                 }
+
+                var judgeKey = pipeline.HasBranches ? pRecord.BranchProfileKey : pipeline.ProfileKey;
+                if (!string.IsNullOrWhiteSpace(judgeKey))
+                {
+                    if (!judges.TryGetValue(judgeKey, out var judge)) judges[judgeKey] = judge = _profileStore.GetProfile(judgeKey)?.Profile;
+                    if (judge is not null && InputSchemaValidator.Resolve(judge, pRecord.ContextKind, pRecord.ContextText).Problems is { Count: > 0 } problems)
+                    {
+                        pRecord.InputProblems = problems;
+                    }
+                }
+
                 pipelineRecords.Add(pRecord);
             }
 
@@ -766,6 +781,7 @@ public sealed partial class PipelineExecutionService
                     ContextText = rec.ContextText,
                     ContextPreview = rec.ContextPreview,
                     Truncated = rec.Truncated,
+                    InputProblems = rec.InputProblems,
                     Status = "ready"
                 });
             }
@@ -1175,6 +1191,7 @@ public sealed partial class PipelineExecutionService
                         BranchLabel = label,
                         BranchColor = color,
                         ProfileKey = resolvedKey,
+                        InputProblems = rec.InputProblems,
                         SkippedAi = branch.SkipsAi ? true : null
                     });
                 }

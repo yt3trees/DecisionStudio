@@ -62,7 +62,7 @@
               "boolean",
               "null"
             ],
-            "description": "Claimed amount equals the receipt amount"
+            "description": "Claimed amount equals the receipt amount. Null when the receipt amount is unknown"
           },
           "missingFields": {
             "type": "array",
@@ -94,7 +94,7 @@
           },
           "category": {
             "type": "string",
-            "description": "Expense category"
+            "description": "Expense category. Entertainment is for meals or gifts with people outside the company, meeting for refreshments at a meeting, transport for travel, supplies for things used at work"
           },
           "amountYen": {
             "type": "number",
@@ -102,11 +102,11 @@
           },
           "purpose": {
             "type": "string",
-            "description": "Business purpose"
+            "description": "Business purpose. The rule is to name the work or project it was for; empty means not filled in"
           },
           "description": {
             "type": "string",
-            "description": "Explanation"
+            "description": "Explanation. The rule is to give the company or role and number of guests for entertainment, the participants for a meeting, the means or route for transport, and the item for supplies"
           }
         }
       }
@@ -130,11 +130,11 @@
       "options": [
         {
           "value": "personal-use",
-          "description": "Looks like personal spending unrelated to business"
+          "description": "Clearly personal spending unrelated to business"
         },
         {
           "value": "vague-explanation",
-          "description": "The purpose or attendees are vague or unnatural, so the business link cannot be confirmed"
+          "description": "The purpose or attendees are vague or unnatural, so the business link cannot be confirmed. Includes spending that may only possibly be personal"
         },
         {
           "value": "excessive-entertainment",
