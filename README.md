@@ -46,7 +46,7 @@ Prebuilt Windows (win-x64) zips are on GitHub Releases: `Latest Build` is rebuil
 
 Signed builds check for updates at startup and every six hours and download them in the background. **Help → Updates** offers Stable, Latest (main), or Off (manual checks only). The default matches your installed release. Older or unsigned installations require a one-time manual upgrade to a signed ZIP.
 
-Choose **Restart to update** to restore the previous files if the new window fails to load. Optional **Apply on exit** skips startup verification and is off by default. Save edits and finish pipeline, CLI, and MCP work first. Updates leave `profiles`, `pipelines`, and `history` alone. See [release signing](docs/updates.md).
+Choose **Restart to update** to restore the previous files if the new window fails to load. Optional **Apply on exit** skips startup verification and is off by default. Save edits and finish pipeline, CLI, and MCP work first. Updates leave your own definitions, samples you edited, and `history` alone. The first start after an update adds new bundled samples and refreshes the ones you have not edited; samples you deleted stay deleted. See [release signing](docs/updates.md).
 
 To run from source you need the .NET 10 SDK. Live mode needs a GitHub Copilot account (or a Jev / OpenAI / Foundry key, see below).
 

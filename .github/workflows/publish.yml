@@ -17,6 +17,8 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Update-Release.ps1 reads every past version of the samples
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'

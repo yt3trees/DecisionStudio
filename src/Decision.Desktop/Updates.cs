@@ -78,6 +78,29 @@ internal sealed partial class MainForm
         _ = CheckForUpdates();
     }
 
+    // The updater leaves profiles, pipelines and samples alone, so the new version refreshes the samples users did not edit.
+    private async Task RefreshSamplesAsync()
+    {
+        if (!_updates.Enabled) return;
+        SampleFiles.Result result;
+        try { result = await Task.Run(() => SampleFiles.Refresh(AppContext.BaseDirectory)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { result = new(0, [ex.Message]); }
+        if (result.Errors.Count > 0)
+        {
+            try
+            {
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "DecisionStudio-updater.log"),
+                    $"{DateTimeOffset.Now:O} Samples not refreshed: {string.Join("; ", result.Errors)}{Environment.NewLine}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        // The page may have listed the old samples already. Leave it alone once the user has started something.
+        if (result.Changed > 0)
+            await _webView.CoreWebView2.ExecuteScriptAsync(
+                "(() => { const p = window.decisionPipelineUpdateState(); if (!state.dirty && !p.dirty && !p.running && " +
+                "!['homeAsk', 'chatInput'].some(id => document.getElementById(id)?.value)) location.reload(); })()");
+    }
+
     private void ShowUpdates()
     {
         using var dialog = new Form

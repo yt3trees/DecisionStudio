@@ -24,7 +24,7 @@ internal sealed partial class MainForm : Form
     private readonly WindowPlacement? _savedState;
     private WebApplication? _webApp;
     private string? _baseUrl;
-    private bool _confirmingClose, _closeConfirmed, _firstPaintDone;
+    private bool _confirmingClose, _closeConfirmed, _firstPaintDone, _startupConfirmed;
 
 
     public MainForm(string[] args)
@@ -148,22 +148,23 @@ internal sealed partial class MainForm : Form
             _webView.ZoomFactor = saved.Zoom;
         }
 
-        if (_args.Length >= 2 && _args[0] == "--update-handshake")
+        var eventName = _args.Length >= 2 && _args[0] == "--update-handshake" ? _args[1] : null;
+        core.NavigationCompleted += async (_, args) =>
         {
-            var eventName = _args[1];
-            core.NavigationCompleted += async (_, args) =>
+            if (_startupConfirmed || !args.IsSuccess || !core.Source.StartsWith(_baseUrl, StringComparison.OrdinalIgnoreCase) ||
+                eventName?.StartsWith(@"Local\DecisionStudio.Update.", StringComparison.Ordinal) == false) return;
+            try
             {
-                if (!args.IsSuccess || !core.Source.StartsWith(_baseUrl, StringComparison.OrdinalIgnoreCase) ||
-                    !eventName.StartsWith(@"Local\DecisionStudio.Update.", StringComparison.Ordinal)) return;
-                try
-                {
-                    using var ready = EventWaitHandle.OpenExisting(eventName);
-                    if (await core.ExecuteScriptAsync("typeof state === 'object' && typeof window.decisionPipelineUpdateState === 'function'") == "true")
-                        ready.Set();
-                }
-                catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or InvalidOperationException or System.Runtime.InteropServices.COMException) { }
-            };
-        }
+                using var ready = eventName is null ? null : EventWaitHandle.OpenExisting(eventName);
+                if (await core.ExecuteScriptAsync("typeof state === 'object' && typeof window.decisionPipelineUpdateState === 'function'") != "true"
+                    || _startupConfirmed) return;
+                _startupConfirmed = true;
+                ready?.Set();
+                // Only now: until the updater hears that this version works, it may put the previous one back.
+                await RefreshSamplesAsync();
+            }
+            catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        };
         // Clear only the HTTP disk cache on startup so stale cached index.html from prior versions never masks an update.
         try
         {

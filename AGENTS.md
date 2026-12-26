@@ -29,6 +29,7 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 - ガイドツアーはホームから始めると短い版 (`tour.js` の `HOME_STEPS`)、ほかの画面からは全体版になる
 - 試行は `PipelineRunRequest.trial: true` で、後続処理を動かさず「確認待ち」にも入れない
 - `input.folderPath` と `input.filePaths` の相対パスは、`pipelines/` を置いたフォルダを基準に読む (`PipelineStore.ResolveInputPath`)。同梱する見本は `samples/<名前>/inbox` のように相対パスで書き、PC 固有の絶対パスを入れない。`samples/` は配布 zip にも入る
+- 自動更新のアップデーターは `profiles` / `pipelines` / `samples` に触らない。見本は署名付きビルドの exe に埋め込み (`Update-Release.ps1` の `New-SamplePack`)、更新後の起動が成功してから `SampleFiles.Refresh` が書く。新しい見本を足し、過去の版と内容が同じ (未編集の) ものだけ新しくする。渡した見本は `history/samples.json` に残し、消されたものは戻さない。見本の改名や削除は、更新した利用者のフォルダには反映されない
 - ホームで作ったものの `samples/...` は、保存時にプロファイルフォルダの隣を基準に絶対パスにする
 
 GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ - . / :` 以外があると全体を拒否します (64 文字まで)。`CopilotDecisionBackend.SendableOptions` が送信時だけ置き換えて回答で元に戻すので、定義には日本語の値を書けます。

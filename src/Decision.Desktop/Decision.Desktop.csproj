@@ -18,6 +18,8 @@
   <ItemGroup>
     <EmbeddedResource Include="UpdateBuild.json" LogicalName="Decision.Desktop.UpdateBuild.json"
                       Condition="Exists('UpdateBuild.json')" />
+    <EmbeddedResource Include="Samples.zip" LogicalName="Decision.Desktop.Samples.zip"
+                      Condition="Exists('Samples.zip')" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
