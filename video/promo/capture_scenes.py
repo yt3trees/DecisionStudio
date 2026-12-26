@@ -16,6 +16,11 @@ def fill(rows, ans, total, first, steps, prefix, *boxes):
     ev("n => { promo.push([{ type: 'done', data: { counts: { answered: n, failed: 0 }, stopped: false, elapsedMs: 118000 } }]); promo.end(); }", total)
 
 
+def rects(selector):
+    return ev("""s => [...document.querySelectorAll(s)].map(e => { const r = e.getBoundingClientRect(), c = e.closest('td'), t = e.closest('tr');
+      return { x: r.x, y: r.y, w: r.width, h: r.height, text: e.innerText.trim(), cls: e.className, row: [...t.parentNode.children].indexOf(t), col: [...t.children].indexOf(c) }; })""", selector)
+
+
 if want('ask'):
     rows, ans = answers.voices()
     buf = io.StringIO(); w = csv.writer(buf); w.writerow(['番号', '店舗', '本文'])
@@ -25,6 +30,10 @@ if want('ask'):
     go('#/home', 900); shot('home', ('drop', '#homeDrop'))
     ev(give, [NAME, '﻿' + buf.getvalue()])
     p.locator('#homeFiles li').wait_for(); shot('home-file', ('drop', '#homeDrop'), ('q', '#homeQuestions'))
+    whole = '\n'.join(q['instructions'] for q in Q)
+    for n in range(1, len(whole) + 1):  # 1 文字ずつ
+        p.locator('#homeQuestions').fill(whole[:n])
+        if not whole[:n].endswith('\n'): shot(f'home-t{n:02d}', wait=40)
     for i in range(1, 4):
         p.locator('#homeQuestions').fill('\n'.join(q['instructions'] for q in Q[:i])); shot(f'home-q{i}', ('q', '#homeQuestions'), ('go', '[data-home=ask]'))
     p.locator('[data-home=ask]').click()
@@ -37,7 +46,7 @@ if want('ask'):
     ev(TOP)
     fill(rows, ans, 1000, 8, steps, 'ask-run', ('grid', '#askGrid'), ('bar', '#askRun'))
     p.locator('.ask-done').wait_for(); ev(TOP); shot('ask-done', ('band', '.ask-band'), ('look', '.ask-band .ask-tile'), ('sum', '#askSummary'), ('grid', '#askGrid'))
-    p.locator('.ask-band .ask-tile').click(); p.wait_for_timeout(200); ev(TOP); shot('ask-look', ('band', '.ask-band'), ('grid', '#askGrid'))
+    p.locator('.ask-band .ask-tile').click(); p.wait_for_timeout(200); ev(TOP); shot('ask-look', ('band', '.ask-band'), ('grid', '#askGrid')); BOX['ask-look.chips'] = rects('#askGrid .ask-chip.is-warn')
     p.locator('#askGrid tbody tr').nth(2).click(); shot('ask-look-open', ('detail', '#askDetail'))
 
 if want('contract'):
@@ -57,7 +66,7 @@ if want('contract'):
     p.route(re.compile('/api/ask/[^/]+/find$'), lambda r: r.fulfill(json=dict(row=row, question='q6', passages=[dict(start=at.start(), length=len(at.group(0)), text=at.group(0))], note='賠償額の上限が、委託料 1 か月分と低く定められています。')))
     p.locator('#askGrid tbody tr').nth(row).locator('.ask-cell').nth(5).click(); shot('con-cell', ('detail', '#askDetail'), ('find', '#askDetail [data-act=find]'), ('cell', '.ask-cell.is-open'))
     p.locator('#askDetail [data-act=find]').click(); p.locator('#askDetail mark').first.wait_for()
-    ev("document.querySelector('#askDetail mark').scrollIntoView({ block: 'center' })"); shot('con-found', ('detail', '#askDetail'), ('mark', '#askDetail mark'), ('cell', '.ask-cell.is-open'))
+    ev("document.querySelector('#askDetail mark').scrollIntoView({ block: 'center' })"); BOX['con-found.lines'] = ev("[...document.querySelector('#askDetail mark').getClientRects()].map(r => [r.x, r.y, r.width, r.height])"); shot('con-found', ('detail', '#askDetail'), ('mark', '#askDetail mark'), ('cell', '.ask-cell.is-open'))
 
 if want('learn'):
     go('#/learn', 900); p.locator('[data-learn=sample]').click(); p.locator('[data-learn=byHand]').click()
@@ -79,6 +88,8 @@ if want('learn'):
     for n, v in enumerate(path):
         ev("v => { const s = document.querySelector('#learnSlider'); s.value = v; s.dispatchEvent(new Event('input', { bubbles: true })); }", v)
         shot(f'learn-s{n:02d}', *([('slider', '#learnSlider'), ('card', '#learnSlider >> xpath=ancestor::section[1]')] if n in (0, 14) else []), wait=120)
+        BOX[f'learn-s{n:02d}.count'] = ev("(() => { const m = document.querySelector('#learnSlider').closest('section').innerText.match(/任せて同じ\\s*(\\d+)[^\\d]+(\\d+)[^\\d]+(\\d+)/); return m ? m.slice(1).map(Number) : null; })()")
+        BOX[f'learn-s{n:02d}.at'] = [v / top]
 
 if want('new'):
     src = list(csv.DictReader(open(D / 'samples/inquiries/inbox/inquiries.csv', encoding='utf-8-sig')))
@@ -123,3 +134,37 @@ if want('guard'):
     go('#/guard', 900); p.locator('#gdFolder').fill(str(folder)); p.locator('#gdCheck').click(); p.locator('[data-act=apply]').click(); p.wait_for_timeout(800)
     ev("document.activeElement?.blur()"); shot('guard-top')
     ev("document.querySelector('#gdLog').scrollIntoView({ block: 'start' }); document.querySelector('.workspace').scrollTop -= 110"); shot('guard-log', ('log', '#gdLog'), ('deny', '.gd-op:has-text("--force")'), ('ask', '.gd-op:has-text("left-pad")'), ('tiles', '[data-filter=pass]'))
+
+
+def tall(prefix, rows, ans, total, steps, width, chips):
+    """縦に長い画面。答えの札だけを抜いた画面も撮り、動画で札を 1 枚ずつ置けるようにする。"""
+    height = 3600
+    p.set_viewport_size(dict(width=width, height=height)); p.wait_for_timeout(400)
+    p.locator('[data-act=run]').click(); p.locator('#confirmModalOkBtn').click(); p.wait_for_function('!!promo.push'); p.wait_for_timeout(300)
+    ev("t => promo.push([{ type: 'start', data: { total: t } }])", total)
+    done = 0
+    for n, upto in enumerate(steps):
+        ev("x => promo.push(x)", [dict(type='row', data=dict(row=i, answers=ans[i])) for i in range(done, upto)]); done = upto
+        p.wait_for_timeout(330)
+        top = p.locator('#askGrid').bounding_box()['y']
+        shot(f'{prefix}-b{n:02d}', wait=60, clip=dict(x=0, y=0, width=width, height=round(top) - 2)); BOX[f'{prefix}-b{n:02d}.done'] = [upto]
+    box = p.locator('#askGrid').bounding_box(); clip = dict(x=0, y=0, width=width, height=min(height, round(box['y'] + box['height'] + 24)))
+    shot(prefix, ('grid', '#askGrid'), clip=clip); BOX[f'{prefix}.chips'] = rects(chips)
+    p.add_style_tag(content=f'{chips} {{ visibility: hidden !important; }}'); shot(f'{prefix}-bare', clip=clip)
+
+
+if want('asktall'):
+    rows, ans = answers.voices(); buf = io.StringIO(); w = csv.writer(buf); w.writerow(['番号', '店舗', '本文'])
+    for r in rows: w.writerow([r['番号'], r['店舗'], r['本文']])
+    p.route('**/api/ask/draft', lambda r: r.fulfill(json=dict(question=next(q for q in Q if q['instructions'] == r.request.post_data_json['text']), drafted=True, needsMath=False)))
+    go('#/home', 900)
+    ev("([n, t]) => { const f = new File([t], n); const d = new DataTransfer(); d.items.add(f); document.querySelector('#homeDrop').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: d })); }", [NAME, '\ufeff' + buf.getvalue()])
+    p.locator('#homeFiles li').wait_for(); p.locator('#homeQuestions').fill('\n'.join(q['instructions'] for q in Q)); p.locator('[data-home=ask]').click()
+    p.locator('#askGrid thead th.ask-q .ask-menu').nth(2).wait_for(); ev("document.activeElement?.blur()")
+    tall('askt', rows, ans, 1000, [40, 52, 70, 95, 130, 170, 220, 280, 350, 430, 510, 590, 670, 750, 820, 880, 930, 965, 985, 1000], 1040, '#askGrid :is(.ask-chip, .ask-flag)')
+
+if want('contall'):
+    names, ans = answers.contracts()
+    go('#/home', 900); p.locator('#homeWorkSampleList [data-id=contract]').click()
+    p.locator('#askGrid .ask-matrix thead th.ask-q').nth(11).wait_for(); ev("document.activeElement?.blur()")
+    tall('cont', names, ans, 30, range(1, 31), 1280, '#askGrid .ask-cell')

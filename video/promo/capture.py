@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 ap = argparse.ArgumentParser()
 ap.add_argument('--app', required=True); ap.add_argument('--data', required=True); ap.add_argument('--only', default='')
 ap.add_argument('--port', type=int, default=52190)
+ap.add_argument('--theme', choices=['light', 'dark'], default='light')
 ap.add_argument('--out', default=str(HERE / 'shots'))
 a = ap.parse_args()
 D, OUT, URL = Path(a.data).resolve(), Path(a.out), f'http://127.0.0.1:{a.port}'
@@ -37,7 +38,7 @@ ThreadingHTTPServer.request_queue_size = 256
 judge = ThreadingHTTPServer(('127.0.0.1', 0), Judge); threading.Thread(target=judge.serve_forever, daemon=True).start()
 env = {**os.environ, 'OPENAI_API_KEY': 'local', 'OPENAI_BASE_URL': f'http://127.0.0.1:{judge.server_port}/v1'}
 
-proc = subprocess.Popen([a.app, '--urls', URL, *[f'--{k}={v}' for k, v in args.items()]], cwd=HERE.parents[1] / 'src/Decision.Web',
+proc = subprocess.Popen([a.app, '--urls', URL, *[f'--{k}={v}' for k, v in args.items()]], cwd=Path(a.app).resolve().parents[3] if (Path(a.app).resolve().parents[3] / 'wwwroot').exists() else HERE.parents[1] / 'src/Decision.Web',
                         stdout=open(D / 'web.log', 'w'), stderr=subprocess.STDOUT, env=env)
 for _ in range(80):
     try: urllib.request.urlopen(URL, timeout=1); break
@@ -59,7 +60,7 @@ STREAM = """(() => {
 try:
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        ctx = b.new_context(viewport=dict(width=1280, height=720), device_scale_factor=3, locale='ja-JP', color_scheme='dark')
+        ctx = b.new_context(viewport=dict(width=1280, height=720), device_scale_factor=3, locale='ja-JP', color_scheme=a.theme)
         ctx.add_init_script("localStorage.setItem('decision.tourSeen','done');localStorage.setItem('decision.sidebarCollapsed','1');" + STREAM)
         p = ctx.new_page(); p.set_default_timeout(8000)
         p.on('pageerror', lambda e: print('pageerror', str(e)[:200]))
@@ -68,13 +69,14 @@ try:
         p.route(re.compile('/api/chat/(backends|models)'), lambda r: r.fulfill(json=[]))
         ev = p.evaluate
 
-        def shot(name, *boxes, wait=350):
+        def shot(name, *boxes, wait=350, clip=None):
             """画面を撮り、動画で寄る場所の位置も残す。"""
+            p.mouse.move(2, p.viewport_size['height'] - 2)  # 行の色が変わらないよう、カーソルを外す
             p.wait_for_timeout(wait)
             ev("""root => { document.querySelectorAll('.toast,#toast').forEach(e => e.style.visibility = 'hidden');
               const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
               while (w.nextNode()) if (w.currentNode.data.includes(root)) w.currentNode.data = w.currentNode.data.replaceAll(root, 'C:\\\\work'); }""", str(D))
-            p.screenshot(path=OUT / f'{name}.png', animations='disabled')
+            p.screenshot(path=OUT / f'{name}.png', animations='disabled', **(dict(clip=clip) if clip else {}))
             for key, sel in boxes:
                 r = p.locator(sel).first.bounding_box()
                 BOX[f'{name}.{key}'] = [round(r[k], 1) for k in ('x', 'y', 'width', 'height')] if r else None

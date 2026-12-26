@@ -51,31 +51,38 @@ python -m venv .venv
 
 ### 初めて見る人向けの紹介動画 (`promo/`)
 
-「置いて、聞くだけ。」を約 76 秒で伝える動画です。ほかの版と違い、`render.cmd` ではなく `promo/render.py` で書き出します。Python 3.10 以上、NumPy、Playwright (Chromium)、PATH の通った FFmpeg、Windows の UD デジタル教科書体・BIZ UDPGothic・Bahnschrift を使います。
+「置いて、聞くだけ。」を約 76 秒で伝える動画です。白い紙のカードと実際のアプリの画面を、明るい青の机に並べた 3D の世界で見せます。青は AI が答えた分、黄は人が見る分、赤は止めたものと違ったものです。ほかの版と違い、`render.cmd` ではなく `promo/render.py` で書き出します。
 
 ```powershell
-python promo/render.py
-python promo/render.py --uhd
-python promo/render.py --frames 5,12.3
+.\.venv\Scripts\python.exe promo\render.py
+.\.venv\Scripts\python.exe promo\render.py --uhd
+.\.venv\Scripts\python.exe promo\render.py --frames 5.8,12.3
+.\.venv\Scripts\python.exe promo\render.py --sheet 0-10 --samples .3
+ffmpeg -i output\promo\Decision-Studio-Promo.mp4 -c:v libx264 -preset slow -crf 21 -tune film -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a copy -movflags +faststart Decision-Studio-Promo.mp4
 ```
 
-出力先は `output/promo/` です。`--frames` は指定した秒の PNG だけを書きます。
+出力先は `output/promo/` です。書き出したままでは 100 MB を超え、GitHub に push できません。完成版は、上の最後のコマンドで約 47 MB にして `video` の直下に置きます。OpenGL 4.3 に対応する GPU と、PATH の通った FFmpeg が必要です。`--frames` は指定した秒の PNG、`--sheet` はその間を 0.5 秒ごとに並べた 1 枚、`--range 9-12` はその間だけの無音の動画を書きます。`--samples` を下げると、粗い代わりに速く確認できます。
 
-- `index.html` に文言、`film.css` に見た目、`film.js` に動きと効果音の合図 (`CUES`) があります。時刻は小節で書き、`0.095 + 小節 × 2.214` 秒に換算します。文言の表示時間は `data-in` / `data-out` です
-- `renderFrame(秒)` は時刻だけで絵が決まるので、どのコマからでも並列に描けます
-- `sound.py` が BGM と効果音を合成します。原曲の 0〜15 小節のあと 4 小節目に戻ってつなぎ、33 小節に延ばします。全体は一定の倍率で -16 LUFS にそろえます
-- `shots/` は実際のアプリの画面です。`boxes.json` は押す場所や枠の位置で、撮り直したら `film.js` の座標も確かめます
-- 撮り直しは `promo/capture.py --app <Decision.Web.exe> --data <作業フォルダ>` です。作業フォルダには `profiles` / `pipelines` / `samples` の写しを渡します。外部の AI は呼ばず、`answers.py` の説明用の答えを画面に流します
+- `film.py` が演出です。時刻は小節で書き、`0.095 + 小節 × 2.214` 秒に換算します。カメラの通過点は `TOUR` (6 小節から使い分けまで)、各場面の中身は `SCENES` の関数、画面に固定した文字は `words()`、効果音の合図は `score()` にあります
+- 各場面は机の上の離れた場所 (`P1`〜`P9`) にあり、カメラが移動してつなぎます。場面の移動中も前後の画面が見えるよう、`SCENES` の時間は少し重ねています
+- `engine.py` は描画です。1 コマを 64〜128 回に分け、時刻・レンズ・光の位置を少しずつ変えて平均します。影、ボケ、動きのブレはこの平均から出ます。速く動く時間は `weight()` で回数を増やします
+- 数える数字は `NOW` (コマの時刻) で決めます。コマの途中の時刻で決めると、数字が二重に写ります
+- `scene(秒)` は時刻だけで絵が決まるので、どのコマからでも並列に描けます
+- 文言は `bake.py` の `TYPE`、カードの面は同じファイルの `front` / `blue` / `yellow` です。直したら `python promo/bake.py` で `type/` と `cards/` を作り直します (Playwright と Noto Sans JP、Bahnschrift、Segoe UI を使用)。左の見出しは、画面の板に重ならないよう 1 行 8 文字以内にします
+- `sound.py` が BGM と効果音を合成します。原曲の 0〜15 小節のあと 4 小節目に戻ってつなぎ、最後の和音を 32 小節目のロゴに合わせます。効果音の高さは曲のニ長調に合わせています。全体は一定の倍率で -16 LUFS にそろえます。音だけの調整なら、`cues.json` がある状態で `sound.py` だけを実行できます
+- `shots/` は実際のアプリの画面 (ライト表示) です。`boxes.json` は押す場所や札の位置で、`film.py` が読みます。撮り直したら、座標を直接書いている `ask_home`、`ask_done`、`learn`、`arrivals`、`watch` も確かめます
+- 撮り直しは `promo/capture.py --app <Decision.Web.exe> --data <作業フォルダ>` です。作業フォルダには `profiles` / `pipelines` / `samples` の写しを渡します。外部の AI は呼ばず、`answers.py` の説明用の答えを画面に流します。`--only` で群を分け、`--port` と作業フォルダを変えれば同時に撮れます
 
 | 小節 | 見せる内容 | 確認用の秒 |
 | --- | --- | --- |
-| 0〜8 | 1 件の声が 1,000 件に増え、答えが付き、迷った 63 件だけが分かれる | 0.8、5.6、10.7、15.6 |
-| 8〜10 | タイルが集まってロゴになる | 17.8、20.5 |
-| 10〜18 | 置く、聞く、答えが付く、迷った分だけ見る | 23.8、30.4、34.4、37.3 |
-| 18〜29 | 契約書、過去の判断、新着だけ、AI の見張り番 | 44.3、47.7、53.9、58.8、63.2 |
-| 29〜33 | 使い分けと製品名 | 67.6、73.6 |
+| 0〜6 | 1 件の声が 1,000 件に増え、カードがめくれて AI の答えが付く | 1.2、5.8、8.0、11.2 |
+| 6〜8 | 迷わず答えた 937 件は積まれ、迷った 63 件だけが前に並ぶ | 15.4、16.8 |
+| 8〜10 | カードが集まってロゴになる | 18.0、20.5 |
+| 10〜18 | 置く、書く、答えが付く、迷った分だけ見る | 25.6、29.6、33.4、35.4、37.6 |
+| 18〜29 | 契約書、根拠の一文、過去の判断、新着だけ、AI の見張り番 | 42.6、47.4、53.0、58.6、63.0 |
+| 29〜34 | 使い分けと製品名 | 66.8、73.6 |
 
-1,000 件や 63 件などの件数と答えは説明用で、AI の精度を示すものではありません。動画の中にもそう表示しています。
+1,000 件や 63 件などの件数と答えは説明用で、AI の精度を示すものではありません。動画の中にもそう表示しています。`index.html`、`film.css`、`film.js`、`voices.js` は前の版 (暗い画面、HTML で描画) のもので、いまの書き出しには使いません。
 
 ### 第2弾「パイプライン編」 (`--pipeline`)
 
