@@ -188,7 +188,7 @@ public sealed class PipelinePortableExporter
         return state;
     }
 
-    public const string NoticesFileName = "THIRD-PARTY-NOTICES.txt";
+    private static readonly string[] LicenseFiles = ["LICENSE.txt", "THIRD-PARTY-NOTICES.txt"];
 
     // バンドル直下に置くと同梱物と衝突する名前
     private static readonly string[] ReservedRootFiles = ["run.cmd", "README.txt", "CLAUDE.md", "AGENTS.md", ManifestFileName, "settings.local.json"];
@@ -1052,11 +1052,12 @@ public sealed class PipelinePortableExporter
                 var binDir = Path.Combine(outDir, RuntimeFolderName);
                 Directory.CreateDirectory(binDir);
                 await copier.CopyFileAsync(state.RuntimeExe, Path.Combine(binDir, CliExeName), "bin/" + CliExeName, cancellationToken);
-                // 実行ファイルに含まれるライブラリのライセンス表記。実行ファイルと必ず一緒に配る
-                await using (var notices = typeof(PipelinePortableExporter).Assembly.GetManifestResourceStream(NoticesFileName)!)
-                await using (var target = File.Create(Path.Combine(binDir, NoticesFileName)))
+                // アプリ本体と、含まれるライブラリのライセンス。実行ファイルと必ず一緒に配る
+                foreach (var name in LicenseFiles)
                 {
-                    await notices.CopyToAsync(target, cancellationToken);
+                    await using var source = typeof(PipelinePortableExporter).Assembly.GetManifestResourceStream(name)!;
+                    await using var target = File.Create(Path.Combine(binDir, name));
+                    await source.CopyToAsync(target, cancellationToken);
                 }
                 if (state.RuntimeDir is not null)
                 {

@@ -563,7 +563,7 @@ STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定
 <name>-portable/
   run.cmd, README.txt, CLAUDE.md, AGENTS.md, portable.json
   pipelines/..., profiles/..., input/, output/
-  bin/Decision.Cli.exe, bin/runtimes/..., bin/THIRD-PARTY-NOTICES.txt   (実行ファイル同梱のときだけ)
+  bin/Decision.Cli.exe, bin/runtimes/..., bin/LICENSE.txt, bin/THIRD-PARTY-NOTICES.txt   (実行ファイル同梱のときだけ)
 ```
 
 書き出し前に直すべき警告 (警告が出ても書き出しは進む):
@@ -602,7 +602,7 @@ Decision Studio の GUI 画面・タブ・編集可能項目・データモデ�
 
 - ルートの `THIRD-PARTY-NOTICES.txt` に、名前・版・ライセンスの原文を載せる。先頭の一覧の「名前 版」は csproj と揃える (`ThirdPartyNoticesTests` が確かめる)
 - `Microsoft.Copilot.SDK` を更新したら、一緒に入る Copilot ランタイムの版とライセンス (`obj/**/copilot-cli/<版>/*/LICENSE.md`)、推移的に入るパッケージの版も直す
-- 発行 (`Publish-Desktop.ps1`) は exe の隣に、ポータブル版は `bin/` に同じファイルを置く
+- 発行 (`Publish-Desktop.ps1`) は exe の隣に、ポータブル版は `bin/` に、これとアプリ本体の `LICENSE` (MIT、`LICENSE.txt` として) を置く
 - main に push すると CI がリリース「latest」を公開するので、push の前に済ませる
 
 ### 改修チェックリスト

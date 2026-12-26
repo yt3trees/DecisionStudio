@@ -7,7 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Connectors\Scripts\*.ps1" LogicalName="connectors/%(Filename)%(Extension)" />
-    <!-- The portable export writes this next to Decision.Cli.exe. -->
+    <!-- The portable export writes these next to Decision.Cli.exe. -->
+    <EmbeddedResource Include="..\..\LICENSE" LogicalName="LICENSE.txt" />
     <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
   </ItemGroup>
   <ItemGroup>

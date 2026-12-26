@@ -85,7 +85,8 @@ try {
         }
     }
 
-    # 同梱するライブラリのライセンス表記
+    # アプリ本体と、同梱するライブラリのライセンス
+    Copy-Item (Join-Path $root 'LICENSE') (Join-Path $out 'LICENSE.txt')
     Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.txt') $out
 
     # Desktop は Decision.Web.dll をライブラリとして内包するため、参照経由で入る Web 単体起動用ファイルは除去する
