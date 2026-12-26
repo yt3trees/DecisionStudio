@@ -44,7 +44,7 @@ public sealed class ExplainTests(BrowserFixture fixture)
     }
 
     [UiFact]
-    public async Task AskInBulkStartsFromTheSample_AndOnlyTheWordsOfItsQuestionsGoToAnAi()
+    public async Task AskInBulkStartsFromTheSample_WithItsQuestionsReadyWithoutAnAi()
     {
         await using var s = await AppSession.StartAsync(fixture);
         var drafts = new List<string>();
@@ -58,9 +58,8 @@ public sealed class ExplainTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#askGrid tbody tr").First).ToBeVisibleAsync();
         Assert.Matches("^#/ask/", await s.EvalAsync<string>("location.hash"));
         await Expect(s.Page.Locator("#askGrid thead th.ask-q")).ToHaveCountAsync(3);
-        await Expect(s.Page.Locator("#askGrid thead th.ask-q").Last).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^q"));
-        Assert.Equal(3, drafts.Count);
-        Assert.All(drafts, d => Assert.Contains("\"id\":null", d));
+        await Expect(s.Page.Locator("#askGrid thead th.ask-q").Last).ToContainTextAsync("不満はどのくらい強いですか?");
+        Assert.Empty(drafts);
     }
 
     [UiFact]

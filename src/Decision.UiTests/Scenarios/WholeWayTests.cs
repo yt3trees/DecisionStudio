@@ -16,7 +16,7 @@ public sealed class WholeWayTests(BrowserFixture fixture)
     {
         await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true, liveBackend: new Judge());
         // AppSession blocks Live requests; here they only reach the fake judge.
-        await s.Page.RouteAsync(new Regex("/api/(ask/[^/]+/run-stream|pipelines/(preprocess|run-stream))$"), route => route.ContinueAsync());
+        await s.Page.RouteAsync(new Regex("/api/(ask/(draft|[^/]+/run-stream)|pipelines/(preprocess|run-stream))$"), route => route.ContinueAsync());
         await s.OpenAsync("#/home");
         await s.Page.Locator("[data-home=paste]").ClickAsync();
         await s.Page.Locator("#homeDrop textarea").First.FillAsync("番号,お客様名,本文\n" + string.Join('\n', Enumerable.Range(1, 12).Select(i => $"{i},山田{i},{(i % 4 == 0 ? "解約したいです" : "とても便利です")} {i}")));
@@ -28,7 +28,7 @@ public sealed class WholeWayTests(BrowserFixture fixture)
         await s.Page.Locator("[data-act=run]").ClickAsync();
         await Expect(s.Page.Locator("#confirmModal .send-columns li").Filter(new() { HasText = "お客様名" }).Locator("input")).Not.ToBeCheckedAsync();
         await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
-        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("12 件中 12 件に答えが付きました");
+        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("12 件中 12 件が回答済み");
 
         await s.Page.Locator("[data-act=every]").ClickAsync();
         await s.Page.Locator("#askEveryName").FillAsync("お客様の声");
@@ -66,7 +66,9 @@ public sealed class WholeWayTests(BrowserFixture fixture)
         {
             Assert.DoesNotContain("山田", contextText); // The name column was left unticked, all the way through.
             return Task.FromResult(new DecisionBackendAskResult(
-                questions.Select(q => new DecisionAnswerDto { Kind = "boolean", Name = q.Name, Probability = contextText.Contains("解約したい") ? 0.95 : 0.03 }).ToList(), model, 1));
+                questions.Select(q => q.Kind == "choice"
+                    ? new DecisionAnswerDto { Kind = "choice", Name = q.Name, Value = "boolean", Confidence = 0.95, Probabilities = new() { ["boolean"] = 0.95 } } // How to answer a new question.
+                    : new DecisionAnswerDto { Kind = "boolean", Name = q.Name, Probability = contextText.Contains("解約したい") ? 0.95 : 0.03 }).ToList(), model, 1));
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

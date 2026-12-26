@@ -43,6 +43,16 @@ public sealed class AskTests(BrowserFixture fixture)
     }
 
     /// <summary>Fixed answers, so that the signs in the table can be told apart: × in the 2nd column of every 3rd document, ？ in the 3rd.</summary>
+    private static ILocator Field(AppSession s, int row, string part) => s.Page.Locator($"#askList [data-i='{row}'] [data-part={part}]");
+
+    private static Task PasteItemsAsync(AppSession s, int row, string part, string text) => Field(s, row, part).EvaluateAsync("""
+        (el, text) => {
+          const data = new DataTransfer();
+          data.setData('text/plain', text);
+          el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+        }
+        """, text);
+
     private static Task FixedAnswersAsync(AppSession s) => s.Page.RouteAsync(new Regex("/api/ask/[^/]+/run-stream$"), async route =>
     {
         var lines = new List<string>();
@@ -105,7 +115,7 @@ public sealed class AskTests(BrowserFixture fixture)
 
         await s.Page.Locator("[data-act=run]").ClickAsync();
         await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
-        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 20 件に答えが付きました");
+        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 20 件が回答済み");
         await s.Page.Locator("[data-act=run]").ClickAsync();
         await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
         await Expect(s.Page.Locator(".ask-matrix .ask-cell.is-todo")).ToHaveCountAsync(0);
@@ -178,12 +188,15 @@ public sealed class AskTests(BrowserFixture fixture)
 
         // A pasted list of items: what does not fit under 20 columns is said before and stays in the box.
         await s.Page.Locator("#askChecklist summary").ClickAsync();
-        await s.Page.Locator("#askList").FillAsync(string.Join('\n', Enumerable.Range(1, 10).Select(i => $"追加{i}: 追加の質問 {i}?")));
+        await PasteItemsAsync(s, 0, "question", string.Join('\n', Enumerable.Range(1, 10).Select(i => $"追加{i}: 追加の質問 {i}? (はい: 条件{i}、いいえ: なし)")));
         await Expect(s.Page.Locator("[data-act=addList]")).ToHaveTextAsync("この 8 個を入れる");
         await Expect(s.Page.Locator("#askListOver")).ToContainTextAsync("あと 2 個は入りません");
         await s.Page.Locator("[data-act=addList]").ClickAsync();
         await Expect(s.Page.Locator(".ask-matrix thead th.ask-q")).ToHaveCountAsync(20);
-        await Expect(s.Page.Locator("#askList")).ToHaveValueAsync("追加9: 追加の質問 9?\n追加10: 追加の質問 10?");
+        await Expect(Field(s, 0, "question")).ToHaveValueAsync("追加の質問 9?");
+        await Expect(Field(s, 1, "label")).ToHaveValueAsync("追加10");
+        await Expect(Field(s, 1, "whenTrue")).ToHaveValueAsync("条件10");
+        Assert.Contains("not added as questions yet", await s.EvalAsync<string>("askChatContext()"));
         await s.AssertNoProblemsAsync();
     }
 
@@ -203,11 +216,11 @@ public sealed class AskTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#confirmModal")).ToContainTextAsync("個人情報かもしれません");
         Assert.Empty(sent);
         await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
-        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 20 件に答えが付きました");
-        await Expect(s.Page.Locator("[data-act=run]")).ToHaveTextAsync("残り 10 件に答えを付ける");
+        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 20 件が回答済み");
+        await Expect(s.Page.Locator("[data-act=run]")).ToHaveTextAsync("残り 10 件に質問する");
         await s.Page.Locator("[data-act=run]").ClickAsync();
         await Expect(s.Page.Locator("#confirmModal")).Not.ToBeVisibleAsync(); // Fewer rows than agreed to.
-        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 30 件に答えが付きました");
+        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 30 件が回答済み");
         Assert.All(sent, b => Assert.Contains("\"mode\":\"live\"", b));
 
         var yes = s.Page.Locator(".ask-tile").Filter(new() { HasTextRegex = new("^はい") });
@@ -238,7 +251,7 @@ public sealed class AskTests(BrowserFixture fixture)
         // Saved: the work is in the recent list and reopens with its answers.
         await s.Page.Locator("[data-act=another]").ClickAsync();
         await s.Page.Locator(".ask-recent-open").ClickAsync();
-        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 30 件に答えが付きました");
+        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 30 件が回答済み");
         await s.AssertNoProblemsAsync();
     }
 
@@ -264,7 +277,7 @@ public sealed class AskTests(BrowserFixture fixture)
         await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator("#askGrid td.ask-a .ask-none")).ToHaveCountAsync(2);
         await Expect(s.Page.Locator("#askGrid td.ask-a .ask-chip")).ToHaveCountAsync(2);
-        await Expect(s.Page.Locator("[data-act=run]")).ToHaveTextAsync("残り 2 件に答えを付ける");
+        await Expect(s.Page.Locator("[data-act=run]")).ToHaveTextAsync("残り 2 件に質問する");
 
         await s.Page.Locator("[data-act=every]").ClickAsync();
         await s.Page.Locator("#askEveryName").FillAsync("声の確認");
@@ -334,7 +347,7 @@ public sealed class AskTests(BrowserFixture fixture)
         await s.Page.Locator("[data-act=run]").ClickAsync();
         await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator("#askGrid .ask-matrix .ask-cell")).ToHaveCountAsync(2);
-        await Expect(s.Page.Locator(".ask-band b")).ToContainTextAsync("2 件に答え");
+        await Expect(s.Page.Locator(".ask-band b")).ToContainTextAsync("2 件が回答済み");
         await s.AssertNoProblemsAsync();
     }
 
@@ -354,7 +367,7 @@ public sealed class AskTests(BrowserFixture fixture)
         await AskAsync(s, "解約を考えていそうですか?", 1);
         await s.Page.Locator("[data-act=run]").ClickAsync();
         await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
-        await Expect(s.Page.Locator(".ask-band b")).ToContainTextAsync("20 件に答え");
+        await Expect(s.Page.Locator(".ask-band b")).ToContainTextAsync("20 件が回答済み");
         await s.Page.Locator("#askGrid tbody tr").First.ClickAsync();
         await Expect(s.Page.Locator("#askDetail")).ToBeVisibleAsync();
         Assert.True(await s.EvalAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('.workspace').scrollWidth <= document.querySelector('.workspace').clientWidth"));
@@ -458,7 +471,16 @@ public sealed class AskTests(BrowserFixture fixture)
         var text = string.Concat(Enumerable.Repeat(new string('あ', 99) + "\n", 580)) + "=== エラー処理 ===\n" + string.Concat(Enumerable.Repeat(new string('い', 99) + "\n", 420));
         await chooser.SetFilesAsync(new FilePayload { Name = "設計書.txt", MimeType = "text/plain", Buffer = System.Text.Encoding.UTF8.GetBytes(text) });
         await s.Page.Locator("#askChecklist summary").ClickAsync();
-        await s.Page.Locator("#askList").FillAsync("エラー処理: エラー処理が書かれていますか?\n桁数: すべての項目に桁数がありますか?");
+        await Field(s, 0, "label").FillAsync("エラー処理");
+        await Field(s, 0, "question").FillAsync("エラー処理が書かれていますか?");
+        await Field(s, 0, "whenTrue").FillAsync("条件と対処がある");
+        await Field(s, 0, "question").PressAsync("Enter"); // Down a row, as in a spreadsheet.
+        await s.Page.Keyboard.TypeAsync("すべての項目に桁数がありますか?");
+        await Field(s, 2, "label").FillAsync("質問なし");
+        await Expect(Field(s, 3, "question")).ToBeVisibleAsync(); // Always an empty row to go on with.
+        await Expect(s.Page.Locator("#askListOver")).ToContainTextAsync("質問が空の行");
+        await Field(s, 1, "label").FillAsync("桁数");
+        await Expect(s.Page.Locator("[data-act=addList]")).ToHaveTextAsync("この 2 個を入れる");
         await s.Page.Locator("[data-act=addList]").ClickAsync();
         await Expect(s.Page.Locator("#askGrid .ask-cell")).ToHaveCountAsync(2);
         await s.Page.Locator("[data-act=run]").ClickAsync();
@@ -474,7 +496,9 @@ public sealed class AskTests(BrowserFixture fixture)
         await cells.Nth(0).ClickAsync();
         var part = s.Page.Locator(".ask-parts li");
         await Expect(part).ToHaveCountAsync(2);
-        await Expect(part.Nth(0)).ToContainTextAsync("いいえ");
+        await Expect(part.Nth(0)).ToContainTextAsync("この部分にはなし");
+        await Expect(s.Page.Locator(".ask-parts .ask-hint")).ToContainTextAsync("2 番目の部分で見つかったので、書類全体の答えは「はい」です");
+        await Expect(s.Page.Locator("#askDetail .ask-standard")).ToContainTextAsync("条件と対処がある");
         await Expect(part.Nth(1)).ToContainTextAsync("この答えを採用");
         await Expect(part.Nth(1)).ToContainTextAsync("エラー処理");
         await part.Nth(1).Locator("button").ClickAsync();
@@ -504,7 +528,7 @@ public sealed class AskTests(BrowserFixture fixture)
         var chooser = await s.Page.RunAndWaitForFileChooserAsync(() => s.Page.Locator("[data-act=pick]").ClickAsync());
         await chooser.SetFilesAsync(new FilePayload { Name = "設計書.txt", MimeType = "text/plain", Buffer = System.Text.Encoding.UTF8.GetBytes(new string('あ', 650_000)) });
         await s.Page.Locator("#askChecklist summary").ClickAsync();
-        await s.Page.Locator("#askList").FillAsync("秘密保持: 秘密保持の条項がありますか?");
+        await Field(s, 0, "question").FillAsync("秘密保持の条項がありますか?");
         await s.Page.Locator("[data-act=addList]").ClickAsync();
         await s.Page.Locator("[data-act=run]").ClickAsync();
         await s.Page.Locator("#confirmModalOkBtn").ClickAsync();

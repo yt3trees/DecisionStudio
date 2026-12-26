@@ -35,11 +35,12 @@ public static partial class QuestionCheck
     [GeneratedRegex(@"[(（][^()（）]*[)）]")]
     private static partial Regex InBrackets();
 
-    [GeneratedRegex(@"すべて|全て|全部|全項目|(?:どの|いずれの).{1,12}にも|\b(?:all|every|each)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"すべて|全て|全部|全項目|(?:どの|いずれの).{1,12}にも|(?<![一-龠])各(?![種自位])|それぞれ|(?:漏れ|もれ|抜け|ぬけ)なく|網羅|一貫|統一され|\b(?:all|every|each|throughout|consistent(?:ly)?)\b", RegexOptions.IgnoreCase)]
     private static partial Regex AsksForAll();
 
     /// <summary>Whether one place that fits does not settle the question: it asks about all of them.</summary>
-    public static bool AsksAboutAll(DecisionQuestionDef q) => AsksForAll().IsMatch(InBrackets().Replace(q.Instructions ?? string.Empty, " "));
+    public static bool AsksAboutAll(DecisionQuestionDef q) =>
+        AsksForAll().IsMatch(InBrackets().Replace(q.Instructions ?? string.Empty, " ")) || AsksForAll().IsMatch(q.WhenTrue ?? string.Empty);
 
     /// <summary>Whether this yes or no says that something is not in the text, which only the whole text can show.</summary>
     public static bool SaysAbsent(DecisionQuestionDef q, bool yes) => yes == AsksForAbsence().IsMatch(InBrackets().Replace(q.Instructions ?? string.Empty, " "));

@@ -1037,15 +1037,20 @@ public sealed class ChatService
           answer the same from the row alone, and say in whenTrue / whenFalse (or each option) what must be visible in the row.
         - Kinds: boolean (yes / no), choice (2 to 20 options; always include one for "other or cannot tell"), score (levels).
         - Counting, sums, date comparison and "does every row of the table have ..." are not for the decision model. Say so and suggest a formula or a pipeline.
+        - Under the question box (and on Home, behind 「「はい」「いいえ」の条件も書く」) is a table for typing several yes / no items
+          (「複数のチェック項目をまとめて入れる」): heading, question,
+          what counts as yes, what counts as no. Pasted spreadsheet cells and files go into its fields. "typed in the item table" lists
+          rows not added yet; to help with them, propose them as questions.
         - Nothing is judged until the user presses the button. Never claim it was.
         - To change a question that is on the screen, propose it under the same name: it replaces that column, which is then
           answered again. A new name adds a column.
         - With documents the table shows ○ for yes, × for no and ？ when unsure: word each item so that yes means no problem.
-        - A long document is judged in parts of 64,000 characters and stays one row. One part that has it makes the answer "it is there".
-          When the question asks about all of something, sorts or rates, and the parts disagree, it is shown as ？ (mixed). Past 640,000
+        - A long document is judged in parts of 64,000 characters and stays one row. One part that has it makes the answer "it is there"; the
+          other parts then show 「この部分にはなし」. The app combines the parts by this fixed rule, no AI judges again.
+          When the question or its whenTrue says it is about all of something (すべて, 各, 漏れなく, all, each), or it sorts or rates, and the parts disagree, it is shown as ？ (mixed). Past 640,000
           characters the rest is not read (⚠) and "not found" is shown as ？. A flow saved with "use every time" does the same (input.splitLong) and hands such records to a person.
-        - The decision model compares numbers and weighs vague words ("sufficient", "unfavorable") poorly. Put the standard in the question,
-          naming what is yes and what is no: "(yes: no cap or 12 months of fees; no: a low cap such as 1 month, or no clause)".
+        - The decision model compares numbers and weighs vague words ("sufficient", "unfavorable") poorly. Give the standard in whenTrue and
+          whenFalse, e.g. "no cap or 12 months of fees" and "a low cap such as 1 month, or no clause".
           Without it the answers look sure and are still wrong. The screen marks such yes / no questions (「何なら「はい」ですか?」 /
           "What counts as "Yes"?"; listed as "questions without a standard"). When asked for help there, offer a standard the
           user can check, ask for their limit if you cannot know it, and propose the question under the same name with whenTrue / whenFalse.

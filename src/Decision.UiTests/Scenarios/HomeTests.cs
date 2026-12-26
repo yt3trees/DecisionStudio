@@ -70,6 +70,54 @@ public sealed class HomeTests(BrowserFixture fixture)
     private static string[] Strings(JsonElement value) => value.EnumerateArray().Select(v => v.GetString()!).ToArray();
 
     [UiFact]
+    public async Task ConditionsAreWrittenInTheirOwnFields_AndTheItemsArriveAsWritten()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var drafts = 0;
+        await s.Page.RouteAsync("**/api/ask/draft", async route => { drafts++; await route.AbortAsync(); });
+        await s.OpenAsync("#/home");
+        await DropAsync(s, "#homeDrop", "a.txt");
+        await DropAsync(s, "#homeDrop", "b.txt");
+        ILocator Field(int row, string part) => s.Page.Locator($"#homeItems [data-i='{row}'] [data-part={part}]");
+
+        // What is written moves into the fields and back.
+        await s.Page.Locator("#homeQuestions").FillAsync("賠償: 十分ですか? (はい: 上限なし、いいえ: 1 か月分)\n日本法ですか?");
+        await s.Page.Locator("#homeItemsBtn").ClickAsync();
+        await Expect(Field(0, "whenTrue")).ToHaveValueAsync("上限なし");
+        await Expect(Field(1, "question")).ToHaveValueAsync("日本法ですか?");
+        await Expect(s.Page.Locator("#homeQuestions")).ToBeHiddenAsync();
+        await s.Page.Locator("#homeItemsBtn").ClickAsync();
+        await Expect(s.Page.Locator("#homeQuestions")).ToHaveValueAsync("賠償: 十分ですか? (はい: 上限なし、いいえ: 1 か月分)\n日本法ですか?");
+
+        // A pasted list with conditions opens the table by itself.
+        await s.Page.Locator("#homeQuestions").FillAsync("");
+        await s.Page.EvaluateAsync("""
+            () => {
+              const el = document.getElementById('homeQuestions'), data = new DataTransfer();
+              const text = '賠償: 十分ですか? (はい: 上限なし、いいえ: 1 か月分)\n日本法ですか?';
+              data.setData('text/plain', text);
+              el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+              el.value = text;
+            }
+            """);
+        await Expect(s.Page.Locator("#homeItems")).ToBeVisibleAsync();
+        await Expect(Field(0, "whenFalse")).ToHaveValueAsync("1 か月分");
+        await Field(2, "whenTrue").FillAsync("条件だけ");
+        Assert.Contains("上限なし", await s.EvalAsync<string>("homeChatContext()"));
+        await s.Page.Locator("[data-home=ask]").ClickAsync();
+        await Expect(s.Page.Locator("#homeDropError")).ToContainTextAsync("質問が空の行");
+        await Field(2, "question").FillAsync("通知の期限がありますか?");
+        await s.Page.Locator("[data-home=ask]").ClickAsync();
+
+        await Expect(s.Page.Locator("#askGrid thead th.ask-q")).ToHaveCountAsync(3);
+        await Expect(s.Page.Locator("#askGrid thead th.ask-q").First).ToContainTextAsync("賠償");
+        await Expect(s.Page.Locator("#askChecklist")).Not.ToHaveAttributeAsync("open", "");
+        Assert.Contains("\"whenTrue\":\"上限なし\"", await s.EvalAsync<string>("askChatContext()"));
+        Assert.Equal(0, drafts);
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task DroppedFiles_WaitForQuestions_AndAreHandedToAskInBulk()
     {
         await using var s = await AppSession.StartAsync(fixture);

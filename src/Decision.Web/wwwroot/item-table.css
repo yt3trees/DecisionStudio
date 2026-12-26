@@ -1,0 +1,18 @@
+/* The table of yes / no items (item-table.js), on Ask in bulk and Home. */
+.item-table { display: grid; gap: 4px; container-type: inline-size; }
+.item-row, .item-head { display: grid; grid-template-columns: minmax(96px, 150px) minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1.4fr) 32px; gap: 4px; align-items: start; }
+.item-head { color: var(--fg-muted); font-size: 12.5px; }
+.item-table.is-plain .is-label { display: none; }
+.item-table.is-plain :is(.item-row, .item-head) { grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1.4fr) 32px; }
+.item-table .item-row label { min-width: 0; margin: 0; font-weight: 400; }
+.item-row label > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.item-row textarea { display: block; width: 100%; padding: 7px 10px; font: inherit; color: var(--fg-default); background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: 8px; min-height: 36px; max-height: 160px; resize: none; field-sizing: content; overflow-wrap: anywhere; }
+.item-row textarea::placeholder { color: var(--fg-subtle); opacity: 1; }
+.item-row :is(textarea, button):focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 1px; }
+@container (max-width: 640px) {
+  .item-head { display: none; }
+  .item-row, .item-table.is-plain .item-row { grid-template-columns: minmax(0, 1fr) 32px; padding-bottom: 10px; border-bottom: 1px solid var(--border-muted); }
+  .item-row label { grid-column: 1; }
+  .item-row label > span { position: static; width: auto; height: auto; clip-path: none; color: var(--fg-muted); font-size: 12.5px; }
+  .item-row button { grid-column: 2; grid-row: 1; }
+}

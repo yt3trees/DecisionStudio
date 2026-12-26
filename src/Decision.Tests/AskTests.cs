@@ -315,18 +315,35 @@ public sealed class AskTests : IDisposable
             items.Select(i => (i.Label, i.Question)));
     }
 
+    private static string Shown(IEnumerable<AskChecklistItem> items) =>
+        string.Join('\n', items.Select(i => string.Join('|', i.Label, i.Question, i.WhenTrue, i.WhenFalse)));
+
     [Fact]
-    public void AListFileGivesItsFirstColumn()
+    public void AListFileIsPutIntoTheFields()
     {
         static QuickInputFile F(string name, byte[] data) => new() { Name = name, Data = data };
-        Assert.Equal("甲: a?\n乙, b?", AskService.ReadChecklist(F("c.txt", "甲: a?\r\n\r\n乙, b?\r\n"u8.ToArray())));
-        Assert.Equal("a, b?\nc?", AskService.ReadChecklist(F("c.csv", "\"a, b?\",memo\r\nc?,x\r\n,y\r\n"u8.ToArray())));
+        Assert.Equal("甲|a?||\n|乙, b?||", Shown(AskService.ReadItems(F("c.txt", "甲: a?\r\n\r\n乙, b?\r\n"u8.ToArray()))));
+        Assert.Equal("|a, b?||\n|c?||", Shown(AskService.ReadItems(F("c.csv", "\"a, b?\",memo\r\nc?,x\r\n,y\r\n"u8.ToArray())).Where(i => i.Question != "")));
         var xlsx = SimpleXlsxExporter.ExportTable("s", ["観点", "担当"], [["支払: a?", "x"], ["b?", "y"]]);
-        Assert.Equal("観点\n支払: a?\nb?", AskService.ReadChecklist(F("c.xlsx", xlsx)));
-        Assert.Equal("badList", Assert.Throws<AskException>(() => AskService.ReadChecklist(F("c.pdf", [1]))).Code);
-        Assert.Equal("emptyList", Assert.Throws<AskException>(() => AskService.ReadChecklist(F("c.txt", "\n"u8.ToArray()))).Code);
-        Assert.Equal("unreadable", Assert.Throws<AskException>(() => AskService.ReadChecklist(F("c.xlsx", [1, 2, 3]))).Code);
+        Assert.Equal("支払|a?||\n|b?||", Shown(AskService.ReadItems(F("c.xlsx", xlsx)))); // The heading row is no item.
+        var table = SimpleXlsxExporter.ExportTable("s", ["観点", "担当", "質問", "はいの条件", "いいえの条件"], [["支払", "x", "a?", "明記", "なし"], ["検収", "y", "b?", "", ""]]);
+        Assert.Equal("支払|a?|明記|なし\n検収|b?||", Shown(AskService.ReadItems(F("t.xlsx", table))));
+        Assert.Equal("badList", Assert.Throws<AskException>(() => AskService.ReadItems(F("c.pdf", [1]))).Code);
+        Assert.Equal("emptyList", Assert.Throws<AskException>(() => AskService.ReadItems(F("c.txt", "\n"u8.ToArray()))).Code);
+        Assert.Equal("unreadable", Assert.Throws<AskException>(() => AskService.ReadItems(F("c.xlsx", [1, 2, 3]))).Code);
     }
+
+    [Theory]
+    [InlineData("賠償: 十分ですか? (はい: 上限なし、または (税込) 12 か月分、いいえ: 1 か月分)", null, "賠償|十分ですか?|上限なし、または (税込) 12 か月分|1 か月分")]
+    [InlineData("Cap: Is it enough? (Yes: no cap. No: 1 month)", null, "Cap|Is it enough?|no cap|1 month")]
+    [InlineData("十分ですか? (はい：上限なし)", null, "|十分ですか?|上限なし|")]
+    [InlineData("更新は妥当ですか? (1 年なら「はい」、3 年なら「いいえ」)", null, "|更新は妥当ですか? (1 年なら「はい」、3 年なら「いいえ」)||")] // Not in that form: left as written.
+    [InlineData("賠償\t十分ですか?\t上限なし\t1 か月分\n検収\t10 日以上?\t\t", null, "賠償|十分ですか?|上限なし|1 か月分\n検収|10 日以上?||")]
+    [InlineData("十分な賠償を受けられる内容になっていますか?\t上限なし", null, "|十分な賠償を受けられる内容になっていますか?|上限なし|")]
+    [InlineData("a?\t上限なし\t1 か月分", "question", "|a?|上限なし|1 か月分")]
+    [InlineData("質問\tはい\tいいえ\na?\t上限なし\t1 か月分", "label", "|a?|上限なし|1 か月分")]
+    [InlineData("上限なし\n\n明記", "whenTrue", "||上限なし|\n|||\n||明記|")]
+    public void PastedTextIsPutIntoTheFields(string text, string? from, string expected) => Assert.Equal(expected, Shown(AskService.ReadItems(text, from)));
 
     private async Task<string> DocumentsAsync(params string[] contents) => (await _ask.CreateAsync(new AskCreateRequest
     {
@@ -347,8 +364,12 @@ public sealed class AskTests : IDisposable
 
         var more = _ask.AddChecklist(id, "期日は明確?\n" + string.Join('\n', Enumerable.Range(1, 20).Select(i => $"観点{i}: 質問{i}?")));
         Assert.Equal((18, 2), (more.Added, more.Left.Count)); // The one already there is not added twice.
-        Assert.Equal("観点19: 質問19?", more.Left[0]);
+        Assert.Equal(("観点19", "質問19?"), (more.Left[0].Label, more.Left[0].Question));
         Assert.Equal(20, more.View.Work.Questions.Count);
+
+        // The standards of the table are part of the question; a row without a question is no item.
+        var standards = _ask.AddChecklist((await DocumentsAsync("c")), [new("賠償", " 十分? ", "上限なし", " "), new("空", "", "x")]);
+        Assert.Equal((1, "十分?", "上限なし", null), (standards.Added, standards.View.Work.Questions[0].Instructions, standards.View.Work.Questions[0].WhenTrue, standards.View.Work.Questions[0].WhenFalse));
 
         // A new heading does not ask the question again; a removed question takes its heading with it.
         var renamed = _ask.Update(id, new AskUpdateRequest { Questions = [more.View.Work.Questions[0]], Labels = new() { ["q1"] = "お金", ["q9"] = "x" } });
@@ -562,6 +583,19 @@ public sealed class AskTests : IDisposable
         Assert.All(AskService.Split(text, 40_000), p => Assert.StartsWith("=== シート", text[p.Start..]));
         Assert.Equal([(0, 5)], AskService.Split("短い本文です"[..5], 40_000));
     }
+
+    [Theory]
+    [InlineData("すべての項目に桁数がありますか?", null, true)]
+    [InlineData("各画面の権限が書かれていますか?", null, true)]
+    [InlineData("例外処理は漏れなく書かれていますか?", null, true)]
+    [InlineData("用語は一貫していますか?", null, true)]
+    [InlineData("桁数は書かれていますか?", "すべての項目にある", true)]
+    [InlineData("Does each screen name its users?", null, true)]
+    [InlineData("エラー処理が書かれていますか?", "条件と対処が書かれている", false)]
+    [InlineData("各種の手数料が書かれていますか?", null, false)]
+    [InlineData("エラー処理が書かれていますか? (すべてでなくてよい)", null, false)]
+    public void AQuestionAboutAllOfSomethingIsNotSettledByOnePart(string text, string? whenTrue, bool all) =>
+        Assert.Equal(all, QuestionCheck.AsksAboutAll(new DecisionQuestionDef { Kind = "boolean", Name = "q1", Instructions = text, WhenTrue = whenTrue }));
 
     [Theory]
     [InlineData("choice", "請求", "請求", "請求", false)]

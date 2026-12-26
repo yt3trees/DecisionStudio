@@ -869,8 +869,8 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <h3 id="home-ask">Put files down and ask</h3>
         <ol>
           <li><strong>Put them down.</strong> Drop Excel, CSV or documents on the dashed box, or use "Choose files". Several files are fine, up to 50 MB in total. "Paste text" or Ctrl+V gives text instead.</li>
-          <li><strong>Write what you want to know</strong>, one question per line. Pressing an example adds it. You can leave it empty.</li>
-          <li><strong>Press "Get the answers".</strong> <a href="#ask">Ask in bulk</a> opens. What is in the list or documents is not sent to an AI until you have seen what goes. Only the words of your questions are, to tidy them, to the AI chosen in the chat.</li>
+          <li><strong>Write what you want to know</strong>, one question per line. Pressing an example adds it. You can leave it empty. Press "Also write what counts as "Yes" and "No"" to get a table with separate fields for the heading, the question and the two conditions. Pasting a list that already has headings or conditions opens it with them filled in. The questions of the table are answered with yes or no.</li>
+          <li><strong>Press "Get the answers".</strong> <a href="#ask">Ask in bulk</a> opens. What is in the list or documents is not sent to an AI until you have seen what goes. Only the words of your questions are, to tidy them, to the AI chosen in the chat. Questions written in the table are used as they are.</li>
         </ol>
         <ul>
           <li>Putting files down starts nothing. Press "✕" or "Remove everything" to take them out.</li>
@@ -1016,7 +1016,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <h3>Write questions and get answers</h3>
         <ol>
           <li>Write in your own words under "Add a question" and press Enter (or pick Yes / No, Categories, or Levels directly). Adding "(billing, service, quality)" or "(3 levels)" turns it into categories or levels right away without waiting for an AI. Otherwise the Decision AI picks the answer type first, and only open-ended category options call the LLM at the top right (with the first 5 rows). If the LLM cannot be used, the category dialog opens so you can enter the choices yourself.</li>
-          <li>Use "…" on a column and "Edit" to change the wording or the choices. Only that column goes back to "Not yet".</li>
+          <li>Use "…" on a question and "Edit the question" to change the wording or the choices. Only the answers to that question go back to "Not yet".</li>
           <li>Press "Try 20 rows first". The first time, a confirmation shows where the data goes, how many items and which columns.</li>
           <li>Check the answers, then press "Answer the remaining n rows". "Stop" keeps what is already answered.</li>
         </ol>
@@ -1024,7 +1024,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p><strong>When "What counts as "Yes"?" appears</strong>: a yes / no question has a word that people read differently, such as "sufficient" in "Are the acceptance terms sufficient?", and no standard is written. Asked like that, the AI uses a standard of its own, and a wrong answer may not be marked "unsure". Write when the answer is yes, when it is no, or both, and press "Add the standard". It becomes part of the question, and only that column goes back to "Not yet". You can also write it in the question itself, such as "(yes: 10 days or more)". If no standard is needed, "Ask as it is" removes the notice for that question. You can start the check without writing one. The notice looks for certain words, so a question without it can still be vague.</p>
         <h3>Check the answers</h3>
         <ul>
-          <li>Answers the AI was unsure about are yellow and marked "unsure". Press a count to show only those rows, or sort by doubt from "…".</li>
+          <li>Answers the AI was unsure about are yellow and marked "unsure". Press a count to show only those rows, or choose "Put what the AI is unsure of first" from "…" on a question.</li>
           <li>Press a row to see its full text and the probabilities. "Previous" and "Next" move through the list.</li>
           <li>"Check 5 of the n rows the AI was sure about" picks five of them for you to mark right or wrong. If some are wrong, edit the question.</li>
           <li>When many rows fall under "Other or cannot tell", the screen can suggest choices to add.</li>
@@ -1032,14 +1032,16 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <h3>Checking documents item by item (the table of ○ × ？)</h3>
         <p>When you put in documents and add questions, they are shown as a table: documents down the side, items across. ○ is yes, × is no, ？ means the AI was unsure, and － means there is no answer. The "contracts" sample on Home opens with 30 made-up contracts and 12 items in place. No AI runs until you start it.</p>
         <ul>
-          <li>Open "Paste multiple yes/no items or read from a file" under the question box (or paste multiple lines directly into the question box), or load a file (.txt, .csv, or the first column of .xlsx). Press "Put in these n": each line becomes a yes / no question as written. There can be 20 columns at most; lines that do not fit stay in the box.</li>
-          <li>Write "Short name: question" (the name up to 16 characters) to use the short name as the heading. You can change it with "Edit" on the column. Word items so that yes means no problem.</li>
-          <li>When people could disagree about an item, write the standard too. "Is the client well compensated? (Yes: no cap, or a cap of 12 months of fees. No: a low cap such as 1 month, or no clause)" is answered far better than "Is it enough?" alone. The AI is poor at comparing amounts such as "2 months or more".</li>
+          <li>Open "Put in several items to check at once" under the question box. Each row is one item with its own fields: heading, question, what counts as "Yes" and what counts as "No". Only the question is needed. Enter goes down a row, Tab goes to the next field. "Put in these n" makes yes / no questions of them as written. There can be 20 columns at most; rows that do not fit stay in the table.</li>
+          <li>Cells copied from a spreadsheet go into the fields one by one when you paste them. A list with one item per line, such as "Liability: Is the client well compensated? (Yes: no cap, No: 1 month of fees)", is split into the fields too. You can also read a file (.txt, .csv, .xlsx): with headings such as "Question", "Yes" and "No" in the first row the columns are used, otherwise the first column is the question.</li>
+          <li>A heading (up to 16 characters) names the column of the table. You can change it later with "Edit the question" under "…". Word items so that yes means no problem.</li>
+          <li>When people could disagree about an item, write what counts as "Yes" and as "No" too. For "Is the client well compensated?", "no cap, or a cap of 12 months of fees" and "a low cap such as 1 month, or no clause" get far better answers than the question alone. The AI is poor at comparing amounts such as "2 months or more".</li>
           <li>The order is "As put in" or "Most × and ？ first". Press "× n" in a heading to list only the documents with × there.</li>
           <li>Press a cell to see the whole question, the answer and how sure it is, and the text of the document. "Correct" and "Wrong" leave a small sign on the cell. "Previous × ？" and "Next × ？" move on. The arrow keys move between cells.</li>
           <li>"Ask the AI to find the passage" sends the text of that one document and the question to the AI chosen in the chat. Only quotes that really are in the text are shown and marked; otherwise it says none was found. It is for reference and does not change the ○ or ×.</li>
           <li>A document longer than 64,000 characters is judged in parts, and the parts are put together into one answer. In the table it is still one row. Open a cell to see what each part answered; press a part to go to that place in the text.</li>
-          <li>For a question such as "Is it written?", one part that has it is enough for a yes. When a question asks about all of something ("Does every item have a length?"), or sorts or rates, and the parts disagree, it is shown as ？.</li>
+          <li>No AI puts the parts together: it is a fixed rule. For a yes / no question, one part that has it makes the answer for the whole document "Yes". The other parts then show "Not in this part".</li>
+          <li>A question about all of something ("Does every item have a length?") is shown as ？ when the parts disagree. It is taken as one when the question or its "Yes" condition has a word such as "all", "every", "each", "throughout" or "consistent". Questions that sort or rate are shown as ？ too when the parts disagree.</li>
           <li>At most 640,000 characters of one document are judged. A longer one has a ⚠, and an answer that means "not found" is shown as ？ even when the AI is sure. Answers about documents that an earlier version read only up to 32,000 characters go back to "Not yet".</li>
           <li>When the Decision AI refuses a document as too long, it is split further and asked again. A flow saved with "Use every time" judges in parts too. A document whose parts disagree goes to "No clear answer, please check". A flow saved by an earlier version reads only the start: turn on "Judge long items in parts" under Edit, STEP 1.</li>
           <li>Excel gets the short names (or the questions) as headings and ○ × ？ － as values. The text of the documents is left out.</li>

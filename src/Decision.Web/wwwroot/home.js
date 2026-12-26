@@ -24,6 +24,8 @@
     consult: false,        // the "build with the AI" panel is open
     files: [],             // waiting in the drop box
     pasting: false,        // the drop box holds pasted text instead
+    items: [],             // rows of the item table, when the questions are written there
+    itemMode: false,
     html: ''
   };
 
@@ -217,6 +219,43 @@
     setHtml($('homeFiles'), home.files.map((f, i) => `<li><b>${esc(f.name)}</b><span>${esc(formatBytes(f.size))}</span>`
       + `<button type="button" data-home="unfile" data-i="${i}" aria-label="${esc(t('home.drop.remove', { name: f.name }))}" title="${esc(t('home.drop.remove', { name: f.name }))}">✕</button></li>`).join(''));
     setHtml($('homeQuestionExamples'), [1, 2, 3].map(n => `<button type="button" data-home="ex-question" data-n="${n}">${esc(t('home.q.ex' + n))}</button>`).join(''));
+    const on = home.itemMode;
+    for (const id of ['homeQuestions', 'homeQuestionExamples']) $(id).classList.toggle('hidden', on);
+    $('homeItems').classList.toggle('hidden', !on);
+    $('homeItemsBtn').textContent = t(on ? 'home.q.withoutItems' : 'home.q.withItems');
+    $('homeQuestionHint').textContent = t(on ? 'home.q.itemsHint' : 'home.q.hint');
+    if (on) {
+      if (itemRows && home.itemLang !== getLang()) itemRows.render();
+      itemRows ||= itemTable.create($('homeItems'), { rows: home.items, changed: () => dropError('') });
+      home.itemLang = getLang();
+      // A heading names a column of the table of documents; a single list has none.
+      itemRows.heading(!home.pasting && !(home.files.length === 1 && /\.(xlsx|xlsm|csv)$/i.test(home.files[0].name)));
+    }
+  }
+
+  let itemRows = null;
+  const focusQuestions = () => { if (home.itemMode) itemRows.focus(0); else $('homeQuestions').focus({ preventScroll: true }); };
+
+  /** What is written moves along between the single field and the table. */
+  async function switchItems() {
+    if (!home.itemMode) {
+      const text = $('homeQuestions').value;
+      let items = [];
+      try { if (text.trim()) items = await itemTable.read({ text }); } catch (e) { showToast(e.message, true); return; }
+      home.itemMode = true;
+      home.items.splice(0, home.items.length, ...items);
+      drawIntake();
+      itemRows.render();
+    } else {
+      const ja = getLang() === 'ja';
+      $('homeQuestions').value = home.items.filter(i => i.question?.trim()).map(i => {
+        const said = [i.whenTrue?.trim() && `${ja ? 'はい' : 'Yes'}: ${i.whenTrue.trim()}`, i.whenFalse?.trim() && `${ja ? 'いいえ' : 'No'}: ${i.whenFalse.trim()}`].filter(Boolean);
+        return (i.label?.trim() ? i.label.trim() + ': ' : '') + i.question.trim() + (said.length ? ` (${said.join(ja ? '、' : '; ')})` : '');
+      }).join('\n');
+      home.itemMode = false;
+      drawIntake();
+    }
+    focusQuestions();
   }
 
   function dropError(text) { $('homeDropError').textContent = text; }
@@ -235,7 +274,7 @@
     $('homePaste').value = '';
     dropError('');
     drawIntake();
-    $('homeQuestions').focus({ preventScroll: true });
+    focusQuestions();
   }
 
   function paste(text = '') {
@@ -244,22 +283,25 @@
     if (text) $('homePaste').value = [$('homePaste').value, text].filter(Boolean).join('\n');
     dropError('');
     drawIntake();
-    $(text ? 'homeQuestions' : 'homePaste').focus({ preventScroll: true });
+    if (text) focusQuestions(); else $('homePaste').focus({ preventScroll: true });
   }
 
   function clearIntake() {
     home.files = [];
     home.pasting = false;
     $('homePaste').value = $('homeQuestions').value = '';
+    home.itemMode = false;
+    home.items.splice(0);
     dropError('');
     drawIntake();
   }
 
   async function ask() {
-    const text = pastedText(), questions = questionLines();
+    const text = pastedText(), asked = home.itemMode ? { items: itemRows.asked() } : { questions: questionLines() };
     if (!home.files.length && !text) { dropError(t('home.drop.empty')); $('homePaste').focus(); return; }
+    if (home.itemMode && itemRows.unfinished() >= 0) { const i = itemRows.unfinished(); dropError(t('items.noQuestion')); itemRows.focus(i); return; }
     // Only opens the screen with them; no row is sent to an AI until the user confirms there (the questions are, to tidy them).
-    if (await handOver.open('ask', home.files.length ? { files: home.files, questions } : { text, questions })) clearIntake();
+    if (await handOver.open('ask', home.files.length ? { files: home.files, ...asked } : { text, ...asked })) clearIntake();
   }
 
   /* ---------- Sample lists to try "Ask in bulk" with. Their questions are data of the sample, not words of the screen. ---------- */
@@ -627,7 +669,9 @@
       // Names and questions only: what is in the files stays here until the user sends it from "Ask in bulk".
       if (home.files.length) parts.push('Files waiting in the drop box: ' + home.files.map(f => f.name).join(', '));
       if (pastedText()) parts.push(`Pasted text waiting in the drop box: ${pastedText().length} characters`);
-      if (questionLines().length) parts.push('Questions typed there: ' + questionLines().join(' / '));
+      const typed = home.items.filter(i => !itemTable.blank(i));
+      if (home.itemMode && typed.length) parts.push('Yes / no items typed there (heading, question, what counts as yes and no): ' + JSON.stringify(typed));
+      else if (questionLines().length) parts.push('Questions typed there: ' + questionLines().join(' / '));
     }
     if (home.profileKey) parts.push(`Saved in this conversation: profile ${home.profileKey}`);
     if (home.pipelineKey) parts.push(`Saved in this conversation: pipeline ${home.pipelineKey}`);
@@ -654,9 +698,10 @@
     switch (b.dataset.home) {
       case 'pick': handOver.pickFiles(addFiles); break;
       case 'paste': paste(); break;
-      case 'unfile': home.files.splice(i, 1); drawIntake(); (home.files.length ? $('homeQuestions') : $('homeDrop').querySelector('button')).focus(); break;
+      case 'unfile': home.files.splice(i, 1); drawIntake(); if (home.files.length) focusQuestions(); else $('homeDrop').querySelector('button').focus(); break;
       case 'clear': clearIntake(); $('homeDrop').querySelector('button').focus(); break;
       case 'ask': ask(); break;
+      case 'items': switchItems(); break;
       case 'ex-question': {
         const q = $('homeQuestions'), line = t('home.q.ex' + b.dataset.n);
         if (!questionLines().includes(line)) q.value = [...questionLines(), line].join('\n');
@@ -736,8 +781,16 @@
     if (files.length) { e.preventDefault(); addFiles(files); }
     else if (text.trim() && !e.target.closest?.('input, textarea, select, [contenteditable]')) { e.preventDefault(); paste(text); }
   });
-  $('homeQuestions').addEventListener('keydown', e => {
+  for (const id of ['homeQuestions', 'homeItems']) $(id).addEventListener('keydown', e => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); ask(); }
+  });
+  // A pasted list that already has headings or standards opens the table with them in their fields.
+  $('homeQuestions').addEventListener('paste', async e => {
+    const text = e.clipboardData?.getData('text/plain') || '';
+    if (!/[\n\t]/.test(text.trim())) return;
+    try {
+      if ((await itemTable.read({ text })).some(i => i.label || i.whenTrue || i.whenFalse) && !home.itemMode) switchItems();
+    } catch { /* It stays in the field as pasted. */ }
   });
 
   window.openHomeView = () => { home.html = ''; dropError(''); render(); loadRecent().then(render); loadSamples(); checkAi(); }; // The list tells what is on disk.

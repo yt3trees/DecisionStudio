@@ -9,7 +9,7 @@
 .home-drop:focus-within { border-color: var(--accent-fg); }
 #homeDropEmpty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 0; text-align: center; font-size: 15px; }
 #homeDropEmpty.hidden { display: none; }
-#homeDropReady label { display: block; margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; }
+#homeDropReady > label { display: block; margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; }
 .home-drop-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 10px; }
 #homeDropReady .home-drop-actions { justify-content: flex-start; margin-top: 12px; }
 .home-files { margin: 0; padding: 0; max-height: 132px; overflow: auto; list-style: none; }
@@ -20,6 +20,8 @@
 .home-files button:hover { background: var(--bg-hover); color: var(--fg-default); }
 .home-input { display: block; width: 100%; padding: 8px 10px; resize: vertical; font: inherit; font-size: 14px; line-height: 1.6; color: var(--fg-default); background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 8px; }
 .home-input::placeholder { color: var(--fg-subtle); opacity: 1; }
+#homeItems { margin-top: 4px; }
+#homeItemsBtn { margin-top: 8px; font-size: 13px; }
 .home-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .home-chips button { padding: 3px 10px; font-size: 12.5px; color: var(--fg-default); background: var(--bg-elevated); border: 1px solid var(--border-default); border-radius: 999px; cursor: pointer; }
 .home-chips button:hover { border-color: var(--border-strong); background: var(--bg-hover); }

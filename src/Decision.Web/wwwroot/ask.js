@@ -9,7 +9,7 @@
     errors: {}, filter: null, sort: '', open: null, shown: PAGE, pending: [], math: [], note: '', sent: null,
     other: null, check: null, saved: null, mock: false, progress: null, queue: Promise.resolve(),
     // Documents against items: the open cell, the cell the keyboard is on, and passages found by the writing AI.
-    vague: [], openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 640000, shownCell: ''
+    vague: [], items: [], openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 640000, shownCell: ''
   });
   Object.assign(S, fresh());
 
@@ -110,8 +110,10 @@
       // Sample definitions and checklists go in immediately without asking an AI to reword them.
       if (what.definedQuestions?.length) {
         await saveQuestions(S.work, what.definedQuestions.map((q, i) => ({ ...q, name: 'q' + (i + 1) })));
+      } else if (what.items?.length) {
+        await addChecklist({ items: what.items });
       } else if (what.asWritten && what.questions?.length) {
-        await addChecklist(what.questions.join('\n'));
+        await addChecklist({ text: what.questions.join('\n') });
       } else {
         for (const q of what.questions || []) addQuestion(q, false);
       }
@@ -155,7 +157,6 @@
     if (host.dataset.work !== mark) {
       const typed = $('askQuestion')?.value || '';
       const kind = $('askKind')?.value || 'auto';
-      const list = $('askList')?.value || '';
       host.dataset.work = mark;
       host.innerHTML = `<div class="ask-open">
         <div id="askInfo" class="ask-info"></div>
@@ -184,7 +185,9 @@
       $('askQuestion').value = typed;
       $('askKind').value = kind;
       if ($('askList')) {
-        $('askList').value = list;
+        itemRows = null; // It reports its first count while it is being made.
+        itemRows = itemTable.create($('askList'), { rows: S.items, heading: S.work.kind === 'documents', disabled: () => S.run, changed: renderListCount });
+        renderListCount();
         handOver.dropZone($('askChecklist'), files => readList(files[0]));
       }
       renderInfo();
@@ -669,7 +672,7 @@
     const raw = text.trim();
 
     if (forcedKind === 'boolean') {
-      return addChecklist(raw);
+      return addChecklist({ text: raw });
     }
     if (forcedKind === 'choice' && !/[(\uff08].*[・/／、,|｜].*[)\uff09]/.test(raw)) {
       openQuestionModal(null, { kind: 'choice', instructions: raw, notice: t('ask.choiceNeedManual') });
@@ -1219,18 +1222,29 @@
     const text = contentOf(i);
     // A workbook says which sheet a part starts in.
     const sheet = start => { const all = [...text.slice(0, start + 200).matchAll(/^=== (.+) ===$/gm)].filter(m => m.index <= start); return all.at(-1)?.[1]; };
+    // One part that has it settles a yes / no question. The others then only say that it is not written there, which is no "no" for the whole.
+    const yesOf = p => p.probability >= 0.5, given = a.parts.filter(p => p.kind !== 'refused');
+    const settled = a.kind === 'boolean' && !a.mixed && given.some(p => yesOf(p) !== yesOf(a));
+    const found = a.parts.flatMap((p, n) => p.kind !== 'refused' && yesOf(p) === yesOf(a) ? [n + 1] : []);
+    const why = a.mixed ? t('ask.parts.mixed') : a.kind !== 'boolean' ? t('ask.parts.same')
+      : settled ? t('ask.parts.found', { n: found.join(t('ask.unread.and')), v: t(yesOf(a) ? 'ask.yes' : 'ask.no') })
+        : t(given.length < a.parts.length ? 'ask.parts.agreeSome' : 'ask.parts.agree');
     const item = (p, n) => {
+      if (settled && p.kind !== 'refused' && yesOf(p) !== yesOf(a)) return row(p, n, `<span class="ask-none">${esc(t('ask.parts.notHere'))}</span>`);
       const refused = p.kind === 'refused', yes = p.probability >= 0.5;
       const unsure = !refused && p.confidence < (p.kind === 'boolean' ? 0.8 : 0.7);
       const cls = refused ? 'failed' : unsure ? 'unsure' : p.kind !== 'boolean' ? 'value' : yes ? 'yes' : 'no';
       const sign = refused ? '－' : p.kind !== 'boolean' ? '' : unsure ? '？' : yes ? '○' : '×';
       const said = refused ? t('ask.grid.noAnswer') : t(unsure ? 'ask.grid.leaning' : 'ask.grid.sure', { v: p.kind === 'boolean' ? t(yes ? 'ask.yes' : 'ask.no') : p.value, p: percent(p.confidence) });
+      return row(p, n, `<span>${sign ? `<b class="ask-sign is-${cls}" aria-hidden="true">${sign}</b> ` : ''}${esc(said)}${!a.mixed && n === a.decidedBy ? ` <small>${esc(t('ask.parts.used'))}</small>` : ''}</span>`);
+    };
+    const row = (p, n, said) => {
       const name = sheet(p.start);
-      return `<li><button type="button" data-act="part" data-n="${n}"><span>${sign ? `<b class="ask-sign is-${cls}" aria-hidden="true">${sign}</b> ` : ''}${esc(said)}${!a.mixed && n === a.decidedBy ? ` <small>${esc(t('ask.parts.used'))}</small>` : ''}</span>
+      return `<li><button type="button" data-act="part" data-n="${n}">${said}
         <small>${esc(t('ask.parts.where', { n: n + 1, from: num(p.start + 1), to: num(p.start + p.length) }) + (name ? ' ' + t('ask.parts.sheet', { name }) : ''))}</small></button></li>`;
     };
     return `<section class="ask-parts"><h3>${esc(t('ask.parts.title', { n: a.parts.length }))}</h3>
-      <p class="${a.mixed ? 'ask-warn' : 'ask-hint'}">${esc(t(a.mixed ? 'ask.parts.mixed' : a.kind === 'boolean' ? 'ask.parts.any' : 'ask.parts.same'))}</p><ul>${a.parts.map(item).join('')}</ul></section>`;
+      <p class="${a.mixed ? 'ask-warn' : 'ask-hint'}">${esc(why)} ${esc(t('ask.parts.press'))}</p><ul>${a.parts.map(item).join('')}</ul></section>`;
   }
 
   function findHtml(i, q) {
@@ -1254,6 +1268,10 @@
         <p class="ask-hint">${esc(to)}</p>`;
   }
 
+  /** What the user said counts as yes and as no. */
+  const standardHtml = q => q.kind !== 'boolean' || !q.whenTrue && !q.whenFalse ? '' : `<dl class="ask-standard">${['whenTrue', 'whenFalse'].filter(p => q[p])
+    .map(p => `<dt>${esc(t('items.' + p))}</dt><dd>${esc(q[p])}</dd>`).join('')}</dl>`;
+
   function renderCellDetail(host, i) {
     const q = questionOf(S.openQ) || S.work.questions[0];
     if (!q) { S.open = null; renderDetail(); return; }
@@ -1276,7 +1294,7 @@
         <button type="button" class="btn btn-default btn-sm" data-act="badNext" ${neighbour(1) ? '' : 'disabled'}>${esc(t('ask.grid.next'))}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-act="close">${esc(t('ask.detail.close'))}</button></header>
       <p class="ask-doc-title">${esc(docName(i))}</p>
-      <p class="ask-full">${esc(q.instructions)}</p>
+      <p class="ask-full">${esc(q.instructions)}</p>${standardHtml(q)}
       <p class="ask-answer">${answer}</p>
       ${partlyRead(i) || a?.unread ? `<p class="ask-warn">${partlyRead(i) ? esc(partlyText(i)) + ' ' : ''}${a?.unread ? esc(unreadText(a)) : ''}</p>` : ''}
       ${a && a.kind !== 'refused' ? `<div class="ask-judge"><button type="button" class="btn btn-default btn-sm" data-act="cellRight" aria-pressed="${said?.right === true}">${esc(t('ask.spot.right'))}</button>
@@ -1385,14 +1403,13 @@
 
   /* ---------- a whole list of items ---------- */
 
-  const listLines = () => ($('askList')?.value || '').split('\n').filter(l => l.trim()).length;
+  let itemRows = null; // The table of the open work; S.items holds what is typed.
 
   function checklistHtml() {
     return `<details id="askChecklist" class="ask-checklist">
       <summary>${esc(t('ask.list.title'))}</summary>
       <div>
-        <label for="askList">${esc(t('ask.list.label'))}</label>
-        <textarea id="askList" rows="5" placeholder="${esc(t('ask.list.placeholder'))}"></textarea>
+        <div id="askList" role="group" aria-label="${esc(t('ask.list.title'))}"></div>
         <p class="ask-hint">${esc(t('ask.list.hint'))}</p>
         <p id="askListOver" class="ask-warn" role="status"></p>
         <div class="ask-list-actions"><button type="button" class="btn btn-default" data-act="addList"></button>
@@ -1402,38 +1419,44 @@
 
   function renderListCount() {
     const button = document.querySelector('[data-act=addList]');
-    if (!button) return;
-    const lines = listLines(), room = Math.max(0, 20 - S.work.questions.length);
-    button.textContent = lines && room ? t('ask.list.add', { n: num(Math.min(lines, room)) }) : t('ask.list.addNone');
-    button.disabled = !!S.run || !lines || !room;
+    if (!button || !itemRows) return;
+    const count = itemRows.asked().length, room = Math.max(0, 20 - S.work.questions.length);
+    button.textContent = count && room ? t('ask.list.add', { n: num(Math.min(count, room)) }) : t('ask.list.addNone');
+    button.disabled = !!S.run || !count || !room;
     document.querySelector('[data-act=pickList]').disabled = !!S.run;
-    $('askList').disabled = !!S.run;
-    $('askListOver').textContent = lines > room ? t('ask.list.over', { n: num(lines - room) }) : '';
+    itemRows.enable();
+    $('askListOver').textContent = count > room ? t('ask.list.over', { n: num(count - room) }) : itemRows.unfinished() >= 0 ? t('items.noQuestion') : '';
   }
 
-  async function readList(file) {
+  /** The items of a pasted text or a file go below what is typed. */
+  async function readItems(body) {
     const work = S.work;
-    if (!work || S.run || !file) return;
-    const files = await handOver.readFiles([file]);
-    if (!files) return;
     try {
-      const { text } = await post('/api/ask/checklist-file', { file: files[0] });
+      const items = await itemTable.read(body);
       if (S.work !== work || !$('askList')) return;
-      $('askList').value = text;
-      renderListCount();
-      $('askList').focus();
+      $('askChecklist').open = true;
+      itemRows.put(items);
     } catch (e) { showToast(e.message, true); }
   }
 
-  /** fromBox: the lines were typed in the box, so those that did not fit stay there. */
-  function addChecklist(text, fromBox = false) {
+  async function readList(file) {
+    if (!S.work || S.run || !file) return;
+    const files = await handOver.readFiles([file]);
+    if (files) await readItems({ file: files[0] });
+  }
+
+  /** Items become columns. What did not fit, or has no question yet, stays in the table. */
+  function addChecklist(body) {
     if (!S.work || S.run) return;
     return queue(async work => {
-      const result = await post(workUrl('/checklist'), { text });
+      const result = await post(workUrl('/checklist'), body);
       if (S.work !== work) return;
-      if (fromBox && $('askList')) $('askList').value = result.left.join('\n');
+      if (body.items) S.items.splice(0, S.items.length, ...result.left, ...S.items.filter(i => !itemTable.blank(i) && !i.question?.trim()));
       takeView({ ...result.view, work: Object.assign(work, result.view.work), rows: null });
-      if ($('askChecklist') && !result.left.length) $('askChecklist').open = false;
+      if (body.items && itemRows) {
+        itemRows.render();
+        $('askChecklist').open = !S.items.every(itemTable.blank);
+      }
       if (result.left.length) showToast(t('ask.list.left', { n: num(result.left.length) }), true);
       else if (!result.added) showToast(t('ask.list.same'));
     });
@@ -1445,7 +1468,7 @@
     sample: () => homeSample.open('voice'),
     cell: el => openCell(+el.dataset.row, el.dataset.q),
     doc: el => openCell(+el.dataset.row, (S.work.questions.find(q => ['no', 'unsure'].includes(cellState(+el.dataset.row, q).cls)) || S.work.questions[0])?.name),
-    addList: () => { const text = $('askList').value; if (text.trim()) addChecklist(text, true); else $('askList').focus(); },
+    addList: () => { const items = itemRows.asked(); if (items.length) addChecklist({ items }); },
     pickList: () => handOver.pickFiles(files => readList(files[0]), '.txt,.csv,.xlsx,.xlsm'),
     asDocument: () => { if (!S.run) readAgain({ asDocument: true }); },
     cellRight: () => markCell(true),
@@ -1515,7 +1538,6 @@
       if (e.key === 'Enter' && e.target.matches('#askGrid tr[data-row]')) { e.preventDefault(); openRow(+e.target.dataset.row); $('askDetail').querySelector('button:not(:disabled)')?.focus(); }
       if (e.key === 'Escape' && S.open != null) ACTIONS.close();
     });
-    workspace.addEventListener('input', e => { if (e.target.id === 'askList') renderListCount(); });
     workspace.addEventListener('change', e => {
       if (e.target.id === 'askReadAs') e.target.form.dataset.as = e.target.value;
       if (e.target.id !== 'askSort') return;
@@ -1525,16 +1547,11 @@
     });
     workspace.addEventListener('focusin', e => { if (e.target.matches('#askGrid .ask-cell')) setAt(e.target); });
     workspace.addEventListener('paste', e => {
-      if (e.target.id !== 'askQuestion' || S.run) return;
-      const pasted = e.clipboardData?.getData('text/plain') || '';
-      const lines = pasted.split('\n').map(l => l.trim()).filter(Boolean);
-      if (lines.length >= 2 && $('askChecklist') && $('askList')) {
-        e.preventDefault();
-        $('askChecklist').open = true;
-        $('askList').value = [$('askList').value, lines.join('\n')].filter(Boolean).join('\n');
-        renderListCount();
-        $('askList').focus();
-      }
+      if (S.run || e.target.id !== 'askQuestion' || !$('askList')) return;
+      const text = e.clipboardData?.getData('text/plain') || '';
+      if (text.split('\n').filter(l => l.trim()).length < 2) return;
+      e.preventDefault();
+      readItems({ text });
     });
     workspace.addEventListener('submit', e => {
       e.preventDefault();
@@ -1578,6 +1595,8 @@
       `questions=${JSON.stringify(w.questions)}`,
       `answered rows=${allRows().filter(answeredAll).length} worth a look=${allRows().filter(worthALook).length}`
     ];
+    const typedItems = S.items.filter(i => !itemTable.blank(i));
+    if (typedItems.length) lines.push(`typed in the item table, not added as questions yet=${JSON.stringify(typedItems)}`);
     if (S.vague.length) lines.push(`questions without a standard (the screen asks the user what counts as yes)=${JSON.stringify(S.vague)}`);
     for (const q of w.questions) {
       const counts = {};

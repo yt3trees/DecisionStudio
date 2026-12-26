@@ -49,7 +49,7 @@ Object.assign(I18N.ja, {
   'explain.ask.title': '全部の行に、同じ質問をまとめてする画面です',
   'explain.ask.s1': 'たまったものを置く',
   'explain.ask.s2': '知りたいことを書く',
-  'explain.ask.s3': '全部の行に答えが付く',
+  'explain.ask.s3': 'AI が全部の行に答える',
   'explain.ask.head': 'お客様の声|不満?|また来る?',
   'explain.ask.q1': '不満を言っていますか?',
   'explain.ask.q2': 'また来てくれそうですか?',

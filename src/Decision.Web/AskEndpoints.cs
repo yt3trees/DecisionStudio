@@ -47,10 +47,10 @@ internal static class AskEndpoints
             Run(() => Results.Ok(ask.Reread(id, request.Sheet, request.HeaderRow, ct, request.AsDocument))));
 
         api.MapPost("/ask/checklist-file", (AskChecklistRequest request) => Run(() =>
-            Results.Ok(new { text = AskService.ReadChecklist(request.File ?? new QuickInputFile()) })));
+            Results.Ok(new { items = request.File is { } file ? AskService.ReadItems(file) : AskService.ReadItems(request.Text, request.From) })));
 
         api.MapPost("/ask/{id}/checklist", (string id, AskChecklistRequest request, AskService ask) =>
-            Run(() => Results.Ok(ask.AddChecklist(id, request.Text))));
+            Run(() => Results.Ok(request.Items is { } items ? ask.AddChecklist(id, items) : ask.AddChecklist(id, request.Text))));
 
         api.MapPost("/ask/{id}/find", (string id, AskFindRequest request, AskService ask, CancellationToken ct) =>
             RunAsync(async () => Results.Ok(await ask.FindAsync(id, request, ct))));

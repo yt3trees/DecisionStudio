@@ -121,14 +121,17 @@ public sealed class AskUpdateRequest
 
 public sealed class AskChecklistRequest
 {
+    public List<AskChecklistItem>? Items { get; set; }
     public string? Text { get; set; }
     public QuickInputFile? File { get; set; }
+    /// <summary>The field the text was pasted into: label, question, whenTrue or whenFalse. Empty when it was no particular one.</summary>
+    public string? From { get; set; }
 }
 
-public sealed record AskChecklistItem(string? Label, string Question);
+public sealed record AskChecklistItem(string? Label, string Question, string? WhenTrue = null, string? WhenFalse = null);
 
-/// <summary>Left are the lines that did not fit.</summary>
-public sealed record AskChecklistResult(AskView View, int Added, List<string> Left);
+/// <summary>Left are the items that did not fit.</summary>
+public sealed record AskChecklistResult(AskView View, int Added, List<AskChecklistItem> Left);
 
 public sealed class AskFindRequest
 {
