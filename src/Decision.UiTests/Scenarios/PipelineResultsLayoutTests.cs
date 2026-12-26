@@ -113,9 +113,10 @@ public sealed class PipelineResultsLayoutTests(BrowserFixture fixture)
         await RunPipelineAsync(s);
 
         var reason = page.Locator("#recordDetailReason");
+        var how = page.Locator("#recordDetailModal .rec-how");
         await OpenFirstHoldRecordAsync(s);
-        await Expect(reason).ToContainTextAsync("このルートになった理由");
-        await Expect(reason).ToContainTextAsync("input.checks.bankMatchesMaster");
+        await Expect(reason).ToContainTextAsync("この結論の理由");
+        await Expect(how).ToContainTextAsync("input.checks.bankMatchesMaster");
 
         // Change the condition after the run, save, and reload so that nothing is cached.
         await page.EvaluateAsync("""
@@ -131,8 +132,8 @@ public sealed class PipelineResultsLayoutTests(BrowserFixture fixture)
         await OpenPipelineAsync(s);
         await LoadSavedRunAsync(s);
         await OpenFirstHoldRecordAsync(s);
-        await Expect(reason).ToContainTextAsync("input.checks.bankMatchesMaster");
-        await Expect(reason).Not.ToContainTextAsync("addedLater");
+        await Expect(how).ToContainTextAsync("input.checks.bankMatchesMaster");
+        await Expect(how).Not.ToContainTextAsync("addedLater");
         await s.AssertNoProblemsAsync();
     }
 

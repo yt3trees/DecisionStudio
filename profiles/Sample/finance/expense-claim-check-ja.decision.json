@@ -121,7 +121,8 @@
       "name": "hasConcern",
       "instructions": "入力 JSON の claim (申請内容: 目的・説明・区分) を読み、業務と無関係な私的支出の疑い、または説明が曖昧・不自然で承認できない点がありますか？金額・上限・領収書・日付・二重申請は前処理で別に判定済みなので、ここでは考えないでください。",
       "whenTrue": "目的が業務と結びつかない、私的な支出に見える、説明が曖昧・不自然",
-      "whenFalse": "目的と説明が業務として自然で、区分とも整合している"
+      "whenFalse": "目的と説明が業務として自然で、区分とも整合している",
+      "explainedBy": "concernType"
     },
     {
       "kind": "choice",
@@ -254,7 +255,7 @@
       "id": "approve",
       "label": "APPROVE (承認)",
       "color": "success",
-      "description": "checks に問題がなく、説明にも不自然さがない: 承認して精算へ進む",
+      "description": "機械チェックに問題がなく、説明にも不自然さがない: 承認して精算へ進む",
       "condition": {
         "isDefault": true
       }

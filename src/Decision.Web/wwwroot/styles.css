@@ -2551,6 +2551,7 @@ input[data-pick] {
 .rec-detail-material > .rec-detail-label-row { margin: 0; }
 .rec-material-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0 0 -6px; font-size: 13px; }
 .rec-material-head > small { font-size: 12px; font-weight: 400; color: var(--fg-subtle); }
+.rec-detail-todo { margin: 8px 0 0; font-size: 14.5px; font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; }
 .rec-detail-reason { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .rec-detail-label { font-size: 12px; font-weight: 600; color: var(--fg-muted); margin-bottom: 6px; }
 .rec-detail-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
@@ -2603,8 +2604,13 @@ input[data-pick] {
 .rec-json-val.is-str { color: var(--fg-default); }
 .rec-json-val.is-num { font-family: var(--font-mono); color: #79c0ff; }
 .rec-json-val.is-null, .rec-json-val.is-empty { color: var(--fg-subtle); }
-.rec-json-bool.is-true { font-weight: 650; }
-.rec-json-bool.is-false { color: var(--fg-subtle); }
+/* A result, apart from the text it answers. Filled or not, never red or green: whether "yes" is good depends on the item. */
+.result-tag {
+  display: inline-block; flex: none; min-width: 56px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 999px;
+  background: var(--bg-elevated); color: var(--fg-default); font-size: 12px; font-weight: 650; line-height: 20px; text-align: center; white-space: nowrap;
+}
+.result-tag.is-yes { border-color: var(--accent-fg); background: color-mix(in srgb, var(--accent-fg) 16%, var(--bg-elevated)); }
+.rec-json-row > .result-tag { justify-self: start; }
 .rec-json-group { margin: 3px 0; }
 .rec-json-group > summary {
   list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px;
@@ -2647,9 +2653,17 @@ input[data-pick] {
 .rec-detail-track .mark.warn { background: var(--warn-fg); }
 .rec-detail-track .mark.thr { background: var(--danger-fg); }
 .rec-reasons { list-style: none; margin: 0; padding: 0; }
-.rec-reasons > li, .rec-answers > .rec-ans { padding: 8px 0; border-top: 1px solid var(--border-muted); }
+.rec-reasons > li, .rec-answers > .rec-qa { padding: 8px 0; border-top: 1px solid var(--border-muted); }
 :is(.rec-reasons, .rec-answers) > :first-child { padding-top: 0; border-top: 0; }
 .rec-reason { display: flex; align-items: baseline; gap: 8px; line-height: 1.55; overflow-wrap: anywhere; }
+.rec-reason-text { flex: 1 1 0; min-width: 0; }
+.rec-reason small { flex: none; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rec-detail-folds { display: flex; flex-direction: column; gap: 10px; }
+.rec-detail-more > .rec-answers { margin-top: 10px; }
+.rec-q { margin: 0 0 4px; font-size: 12.5px; line-height: 1.6; color: var(--fg-muted); overflow-wrap: anywhere; }
+.rec-how { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 8px 0 0; font-size: 12.5px; line-height: 1.6; }
+.rec-how dt { color: var(--fg-muted); }
+.rec-how dd { margin: 0; overflow-wrap: anywhere; }
 .rec-by { flex: none; align-self: baseline; padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 5px; color: var(--fg-muted); font-size: 12px; }
 /* The mark, the answer and its probability on one line, the small print under the answer. */
 .rec-ans > :is(summary, .rec-ans-line) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; line-height: 1.55; list-style: none; }

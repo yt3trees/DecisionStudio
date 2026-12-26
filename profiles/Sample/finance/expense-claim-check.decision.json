@@ -121,7 +121,8 @@
       "name": "hasConcern",
       "instructions": "Read the claim (purpose, description, category) in the input JSON. Is there a suspicion of personal spending unrelated to business, or an explanation too vague or unnatural to approve? Amounts, limits, receipts, dates and duplicates are already checked elsewhere, so ignore them.",
       "whenTrue": "The purpose does not connect to business, looks personal, or the explanation is vague or unnatural",
-      "whenFalse": "The purpose and description are natural for business and fit the category"
+      "whenFalse": "The purpose and description are natural for business and fit the category",
+      "explainedBy": "concernType"
     },
     {
       "kind": "choice",

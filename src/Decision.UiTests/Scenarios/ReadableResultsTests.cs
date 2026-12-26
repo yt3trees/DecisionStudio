@@ -48,12 +48,26 @@ public sealed class ReadableResultsTests(BrowserFixture fixture)
             """);
         var reason = page.Locator("#recordDetailReason");
         await Expect(reason.Locator(".rec-reasons > li")).ToHaveCountAsync(3);
-        await Expect(reason.Locator(".rec-reasons > li").First).ToContainTextAsync("区分ごとの上限額を超えている: はい");
-        await Expect(reason.Locator(".rec-reasons > li").Nth(2).Locator(".rec-ans-value")).ToHaveTextAsync("はい 95%");
-        await Expect(reason).ToContainTextAsync("「はい」の確率 95.0% (注意 60%、しきい値 75%)");
-        // Each answer once, with the probability its list of choices shows.
-        await Expect(page.Locator(".rec-answers .rec-ans")).ToHaveCountAsync(2);
-        await Expect(page.Locator(".rec-answers .rec-ans-value").First).ToHaveTextAsync("60%");
+        await Expect(reason.Locator(".rec-reasons > li").First).ToHaveTextAsync("計算区分ごとの上限額を超えている");
+        await Expect(reason).ToContainTextAsync("この結論の理由 (3 つ)");
+        // The profile names the question that says what the concern is about.
+        await Expect(reason.Locator(".rec-reasons > li").Nth(2)).ToContainTextAsync("目的や参加者の説明が曖昧・不自然で、業務との関係を確認できない");
+        await Expect(reason.Locator(".rec-reasons > li").Nth(2)).ToContainTextAsync("確信度 60%");
+        // What to do next is under the conclusion.
+        await Expect(page.Locator(".rec-detail-todo")).ToHaveTextAsync("経理担当が確認する");
+
+        // Every answer with its question and its numbers, once opened. An answer no route reads says so.
+        var answers = page.Locator(".rec-answers .rec-qa");
+        await Expect(answers).ToHaveCountAsync(3);
+        await Expect(answers.First).ToBeHiddenAsync();
+        await ShotAsync(s, "detail-closed");
+        await page.Locator("summary", new() { HasText = "AI の回答をすべて見る" }).ClickAsync();
+        await Expect(answers.First).ToContainTextAsync("「はい」の確率 95.0% (注意 60%、しきい値 75%)");
+        await Expect(answers.First.Locator(".result-tag")).ToHaveTextAsync("はい");
+        await Expect(answers.Nth(1).Locator(".rec-ans-value")).ToHaveTextAsync("確信度 60%");
+        await Expect(answers.Nth(1)).Not.ToContainTextAsync("結論には使っていません");
+        await Expect(answers.Nth(2)).ToContainTextAsync("結論には使っていません");
+        await Expect(answers.Nth(2).Locator(".result-tag")).ToHaveTextAsync("High");
 
         var tree = page.Locator(".rec-json-tree");
         // The conclusion and its reasons first, then what it was judged on: the claim, and what a script calculated.
@@ -63,7 +77,7 @@ public sealed class ReadableResultsTests(BrowserFixture fixture)
         await Expect(tree.First).ToContainTextAsync("接待交際費");
         var check = tree.Nth(1).Locator(".rec-json-row").First;
         await Expect(check).ToContainTextAsync("区分ごとの上限額を超えている");
-        await Expect(check.Locator(".rec-json-bool")).ToHaveTextAsync("はい");
+        await Expect(check.Locator(".result-tag.is-yes")).ToHaveTextAsync("はい");
         // The names of scripts and conditions are only in the tooltip.
         await Expect(check).ToHaveAttributeAsync("title", "checks.overLimit");
         var shown = await page.Locator("#recordDetailBody").InnerTextAsync();
@@ -74,6 +88,8 @@ public sealed class ReadableResultsTests(BrowserFixture fixture)
         await ShotAsync(s, "detail-dark");
 
         // Opened in one record, open in the next.
+        await page.Locator("summary", new() { HasText = "判定のしくみ" }).ClickAsync();
+        await Expect(page.Locator(".rec-how")).ToContainTextAsync("経費精算チェック");
         await page.Locator(".rec-answers summary").First.ClickAsync();
         await Expect(page.Locator(".rec-answers .criteria-list").First).ToBeVisibleAsync();
         await ShotAsync(s, "detail-open");
@@ -82,14 +98,42 @@ public sealed class ReadableResultsTests(BrowserFixture fixture)
 
         // Without AI: what the calculation found.
         await s.EvalAsync<bool>($"openPipelineRecordDetail({Records}.findIndex(r => r.source === 'REQ-002')) ?? true");
-        await Expect(reason).ToContainTextAsync("この分岐になった理由");
-        await Expect(reason).ToContainTextAsync("同じ内容の申請が過去にある: はい");
+        await Expect(reason).ToContainTextAsync("この結論の理由");
+        await Expect(reason).ToContainTextAsync("同じ内容の申請が過去にある");
         await Expect(page.Locator("#recordDetailVerdict")).ToContainTextAsync("AI は使わず");
         await ShotAsync(s, "detail-no-ai");
 
         // Checks that an LLM step wrote are not presented as a calculation.
         await s.EvalAsync<bool>($"(kitPipeline.state.pipeline.preprocess.llm = {{ enabled: true, outputSchema: {{ properties: {{ checks: {{}} }} }} }}, openPipelineRecordDetail({at}), true)");
         await Expect(page.Locator(".rec-material-head")).ToHaveCountAsync(0);
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task ExplainedBy_IsPickedOnTheQuestion_AndFollowsARename()
+    {
+        await using var s = await AppSession.StartAsync(fixture, viewportWidth: 1440, viewportHeight: 1000);
+        var page = s.Page;
+        await s.OpenAsync();
+        await s.SelectProfileAsync("Sample/finance/expense-claim-check-ja");
+        await s.SwitchTabAsync("editor");
+        await s.ShowEditorStepAsync(2);
+        const string value = "state.doc.profile.questions[0].explainedBy ?? null";
+        Assert.Equal("concernType", await s.EvalAsync<string?>(value));
+        var pick = page.Locator("#q-card-0 select[onchange^=updateExplainedBy]");
+        await Expect(pick).ToHaveCountAsync(1);
+        await Expect(pick.Locator("option")).ToHaveTextAsync(["指定しない (True の基準を出す)", "concernType", "severity"]);
+        await Expect(page.Locator("#q-card-1 select[onchange^=updateExplainedBy]")).ToHaveCountAsync(0);
+
+        await s.EvalAsync<bool>("(updateQuestionName(1, 'kindOfConcern'), endQuestionRename(), true)");
+        Assert.Equal("kindOfConcern", await s.EvalAsync<string?>(value));
+        await Expect(pick).ToHaveValueAsync("kindOfConcern");
+        await pick.ScrollIntoViewIfNeededAsync();
+        await ShotAsync(s, "explained-by");
+        await s.EvalAsync<bool>("(updateExplainedBy(0, ''), 'explainedBy' in state.doc.profile.questions[0])");
+        Assert.Null(await s.EvalAsync<string?>(value));
+        await s.EvalAsync<bool>("(updateExplainedBy(0, 'kindOfConcern'), removeQuestion(1), true)");
+        Assert.Null(await s.EvalAsync<string?>(value));
         await s.AssertNoProblemsAsync();
     }
 
@@ -106,7 +150,7 @@ public sealed class ReadableResultsTests(BrowserFixture fixture)
         // Only the results that occurred, and all of them.
         Assert.Equal(7, await s.EvalAsync<int>("[...document.querySelectorAll('.use-tile b')].slice(1).reduce((n, b) => n + Number(b.textContent), 0)"));
         Assert.Equal(0, await s.EvalAsync<int>("[...document.querySelectorAll('.use-tile b')].filter(b => b.textContent === '0').length"));
-        await Expect(page.Locator(".use-line", new() { HasText = "展示会ランチ代" })).ToContainTextAsync("同じ内容の申請が過去にある: はい");
+        await Expect(page.Locator(".use-line", new() { HasText = "展示会ランチ代" })).ToContainTextAsync("同じ内容の申請が過去にある");
         // Not every field of this condition has a description, so the branch speaks for itself.
         await Expect(page.Locator(".use-line", new() { HasText = "取引先訪問の電車代" })).ToContainTextAsync("3,000円未満かつ領収書ありの経費");
 
@@ -125,6 +169,8 @@ public sealed class ReadableResultsTests(BrowserFixture fixture)
         await Expect(page.Locator(".use-done")).ToBeHiddenAsync();
         Assert.True(await s.EvalAsync<bool>("!!(document.querySelector('.use-results').compareDocumentPosition(document.querySelector('.use-rest')) & Node.DOCUMENT_POSITION_FOLLOWING)"));
         await ShotAsync(s, "use");
+        await page.Locator(".use-line", new() { HasText = "展示会ランチ代" }).ClickAsync();
+        await ShotAsync(s, "use-open");
 
         // A failure is said before the results.
         await s.EvalAsync<int>(finish.Replace("FAIL", "true"));

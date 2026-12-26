@@ -167,7 +167,7 @@
       "label": "PUSHBACK (アドオン差し戻し・標準代替へ)",
       "color": "danger",
       "agentAction": "stop",
-      "description": "理由や代わりの検討が書かれていない、めったに使わない、または今のやり方への慣れが主な理由になっている。アドオンにせず、標準機能や運用での代わりの案を示す",
+      "description": "理由や代わりの検討が書かれていない、めったに使わない、または今のやり方への慣れが主な理由になっている: アドオンにせず、標準機能や運用での代わりの案を示す",
       "condition": {
         "any": [
           {
@@ -207,7 +207,7 @@
       "label": "REVIEW (PMO・業務再ヒアリング)",
       "color": "warn",
       "agentAction": "ask_human",
-      "description": "アドオンが必要かどうかの決め手が足りない。PMO と業務部門で、効果と代わりの方法をあらためて確かめる",
+      "description": "アドオンが必要かどうかの決め手が足りない: PMO と業務部門で、効果と代わりの方法をあらためて確かめる",
       "condition": {
         "all": [
           {
@@ -228,7 +228,7 @@
       "label": "ACCEPT (審査通過)",
       "color": "success",
       "agentAction": "proceed",
-      "description": "標準機能や運用で対応できる、またはアドオンにする理由が十分にある。次の設計に進めてよい",
+      "description": "標準機能や運用で対応できる、またはアドオンにする理由が十分にある: 次の設計に進めてよい",
       "condition": {
         "isDefault": true
       }

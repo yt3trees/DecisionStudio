@@ -61,30 +61,63 @@ window.plainWords = (() => {
     : Array.isArray(v) ? v.map(x => typeof x === 'object' ? JSON.stringify(x) : x).join(', ')
     : typeof v === 'number' ? v.toLocaleString() : v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
 
+  /** One calculated value as a sentence. "Over the limit" says it already; only a name that asks, or any other value, needs the value. */
+  const asks = name => /(か|有無|可否|要否|フラグ|[?？])$|^(whether|is|has|does)\b|\bflag$/i.test(name);
+  const fact = (name, v) => (v === true || v === 'true') && !asks(name) ? name : `${name}: ${plainValue(v)}`;
+
+  /** An answer or a calculated yes / no, as a tag: it must not look like the text it answers. Without a color for good or bad, which only the profile knows. */
+  const resultTag = (text, yes) => `<span class="result-tag${yes ? ' is-yes' : ''}">${esc(text)}</span>`;
+  const yesNoTag = v => resultTag(t(v ? 'use.yes' : 'use.no'), v);
+
+  /** One reason, with the value of a "no" as a tag behind the name. */
+  const reasonText = x => x.answer == null ? esc(x.text) : `${esc(x.name)} ${yesNoTag(x.answer)}`;
+  const calculated = (name, v) => {
+    const text = fact(name, v), yes = v === true || v === 'true';
+    return text !== name && (yes || v === false || v === 'false') ? { text, name, answer: yes } : { text };
+  };
+
+  /** "Over the limit: accounting reviews" -> when a route applies, and what to do next. `when` is empty for a description that is not written in two parts. */
+  function routeParts(description) {
+    const text = String(description || '').trim(), m = /^([^:：]{4,}?)(?:：|:\s)\s*(\S[^]{2,})$/.exec(text);
+    return m ? { when: m[1], todo: m[2] } : { when: '', todo: text };
+  }
+
+  /** The answer that says what the "yes" of a question is about, when the profile names one and it says something. */
+  function explaining(q, ex, profile) {
+    const by = q?.explainedBy && profile.questions.find(x => same(x.name, q.explainedBy));
+    const a = by && ex.answers.find(x => same(x.name, by.name));
+    return a && ['choice', 'score'].includes(a.kind) && !/^(none|other|unknown|n\/a|なし|該当なし|不明|その他)$/i.test(a.value ?? a.level ?? '') ? { q: by, a } : null;
+  }
+
+  /** How sure the answer is: the probability its list of choices shows. The confidence of an API can be another number (runs saved earlier have it). */
+  const certainty = a => a.probabilities?.[a.value ?? a.level] ?? answerMetric(a, 'confidence');
+
   function answerText(q, a) {
     if (a.kind === 'boolean') return (a.probability >= 0.5 ? q?.whenTrue : q?.whenFalse) || `${q?.instructions || a.name}: ${t(a.probability >= 0.5 ? 'use.yes' : 'use.no')}`;
-    if (a.kind === 'choice') return q?.options?.find(o => o.value === a.value)?.description || a.value || '-';
+    if (a.kind === 'choice') return lead(q?.options?.find(o => o.value === a.value)?.description) || a.value || '-';
     if (a.kind === 'score') {
       const level = q?.levels?.find(l => l.label === a.level);
-      return level?.description ? `${a.level}: ${level.description}` : a.level || '-';
+      return level?.description ? `${a.level}: ${lead(level.description)}` : a.level || '-';
     }
     return a.reason || a.kind;
   }
 
-  /** What made the route of a judgement match: [{ by: 'calc' | 'ai', text, input | question }], the most telling one first. Empty for a default route. */
+  /** What made the route of a judgement match: [{ by: 'calc' | 'ai', text, input | question, sure }], the most telling one first. Empty for a default route. */
   function routeReasons(ex, profile) {
     const route = profile?.routes?.find(x => x.id === ex.route);
     const out = (matched(route?.condition, ex) || []).map(c => {
       if (c.input) {
-        return { rank: 0, by: 'calc', input: c.input, text: `${lead(schemaAt(profile.inputSchema, c.input)?.description) || c.input}: ${plainValue(ex.inputValues?.[c.input])}` };
+        return { rank: 0, by: 'calc', input: c.input, ...calculated(lead(schemaAt(profile.inputSchema, c.input)?.description) || c.input, ex.inputValues?.[c.input]) };
       }
       if (conditionMetric(c)) return { rank: 3, by: 'ai', question: c.question, unsure: true, text: t('use.unsure') };
       const q = profile.questions?.find(x => same(x.name, c.question));
       const a = ex.answers.find(x => same(x.name, c.question));
-      const why = { by: 'ai', question: c.question };
+      const why = { by: 'ai', question: c.question, sure: certainty(a) };
       if (a.kind !== 'boolean') return { ...why, rank: 1, text: answerText(q, a) };
       if (['lt', 'lte'].includes(String(c.operator).toLowerCase())) return { ...why, rank: 2, text: q?.whenFalse || answerText(q, a) };
-      const text = q?.whenTrue || answerText(q, a);
+      const told = explaining(q, ex, profile);
+      if (told) Object.assign(why, { question: told.q.name, sure: certainty(told.a) });
+      const text = told ? answerText(told.q, told.a) : q?.whenTrue || answerText(q, a);
       return { ...why, rank: 2, text: a.probability < (ex.threshold ?? 0.5) ? t('use.maybe', { text }) : text };
     }).sort((a, b) => a.rank - b.rank);
     return out.filter((x, i) => out.findIndex(y => y.text === x.text) === i);
@@ -113,9 +146,9 @@ window.plainWords = (() => {
     const inputValues = {};
     forEachLeafCondition(branch.condition, c => { if (c.input) inputValues[c.input] = fieldAt(fields, c.input); });
     const out = (matched(branch.condition, { inputValues }) || []).map(c => ({ by: 'calc', input: c.input, name: lead(told(profiles, c.input)), text: '' }));
-    if (out.length && out.every(x => x.name)) return out.map(x => ({ ...x, text: `${x.name}: ${plainValue(inputValues[x.input])}` }));
+    if (out.length && out.every(x => x.name)) return out.map(x => ({ ...x, ...calculated(x.name, inputValues[x.input]) }));
     return branch.description ? [{ by: 'calc', text: branch.description }] : [];
   }
 
-  return { same, matched, schemaAt, plainValue, answerText, routeReasons, branchReasons, told, lead, shortTold };
+  return { same, matched, schemaAt, plainValue, answerText, certainty, fact, resultTag, yesNoTag, reasonText, routeParts, routeReasons, branchReasons, told, lead, shortTold };
 })();

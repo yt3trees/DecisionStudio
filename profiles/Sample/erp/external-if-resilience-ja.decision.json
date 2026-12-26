@@ -109,7 +109,8 @@
       "name": "hasResilienceGap",
       "instructions": "入力 JSON の spec を読み、この外部IFをそのまま実装すると再送時の二重計上リスク、片系障害時の追い越し・データ欠損、マスタ未登録コード受信時の運用破綻リスクがありますか？checks の値はそのまま信頼し、再計算しないでください。",
       "whenTrue": "無条件INSERTによる二重請求や重複登録、順序逆転による上書き欠損、未登録コード受信時の処理停止、またはリトライ間隔や退避運用が曖昧",
-      "whenFalse": "取込キーによるUPSERTと処理済確認、リトライ・順序制御、隔離キュー退避と通知手順が具体的に定義されている"
+      "whenFalse": "取込キーによるUPSERTと処理済確認、リトライ・順序制御、隔離キュー退避と通知手順が具体的に定義されている",
+      "explainedBy": "weakPoint"
     },
     {
       "kind": "choice",
@@ -160,7 +161,7 @@
       "label": "BLOCK (設計差し戻し)",
       "color": "danger",
       "agentAction": "stop",
-      "description": "二重取り込みの防止やエラー時の扱いが決まっていない、必須項目が書かれていない、または障害時の影響が大きい。開発を始める前に設計を直す",
+      "description": "二重取り込みの防止やエラー時の扱いが決まっていない、必須項目が書かれていない、または障害時の影響が大きい: 開発を始める前に設計を直す",
       "condition": {
         "any": [
           {
@@ -191,7 +192,7 @@
       "label": "REVIEW (設計レビュー要確認)",
       "color": "warn",
       "agentAction": "ask_human",
-      "description": "再送の間隔や、エラーになったデータの扱いにはっきりしない点がある。設計担当と運用担当で確かめて決める",
+      "description": "再送の間隔や、エラーになったデータの扱いにはっきりしない点がある: 設計担当と運用担当で確かめて決める",
       "condition": {
         "question": "hasResilienceGap",
         "operator": "gte",
@@ -203,7 +204,7 @@
       "label": "APPROVE (設計OK)",
       "color": "success",
       "agentAction": "proceed",
-      "description": "二重取り込みの防止、再送の順番、エラー時の扱いがはっきりしている。次の工程に進めてよい",
+      "description": "二重取り込みの防止、再送の順番、エラー時の扱いがはっきりしている: 次の工程に進めてよい",
       "condition": {
         "isDefault": true
       }

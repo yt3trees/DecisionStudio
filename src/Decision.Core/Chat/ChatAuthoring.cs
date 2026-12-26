@@ -338,7 +338,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
 
     private static readonly string[] PipelineOnlyGuide = ["pipelineBranches", "pipelineSchema", "portableExport"];
     private static readonly string[] ProfileOnlyGuide =
-        ["recommendedWorkflow", "questionKinds", "escalation", "inputContract", "agentContract", "decisionEngines", "testSuiteSchema", "templates"];
+        ["recommendedWorkflow", "questionKinds", "reasons", "escalation", "inputContract", "agentContract", "decisionEngines", "testSuiteSchema", "templates"];
 
     /// <param name="templateFilter">One template name, or "all".</param>
     /// <param name="section">"profile" or "pipeline" leaves out what only the other one needs; anything else returns everything.</param>
@@ -468,6 +468,12 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                 boolean = "Returns the probability of YES (0.0-1.0). Specific whenTrue and whenFalse descriptions improve accuracy.",
                 choice = "Picks one of options[] and returns value and confidence (the probability of the picked option). Each option is { value, description }.",
                 score = "Rates on levels[] (ordered low to high) and returns level and score (1.0-N.0): the expected level number with the first level as 1, the same on every backend. A split answer lands between levels, so write 'level 2 or higher' as gte 1.5, or compare the level label with stringValue. Each level is { label, description }."
+            },
+            reasons = new
+            {
+                explainedBy = "Optional on a boolean question: the name of the choice (or score) question whose answer says what the YES is about, e.g. hasConcern with \"explainedBy\": \"concernType\". The screens then tell the description of the picked option as the reason instead of the general whenTrue. Set it whenever such a pair exists. It is not sent to the model and does not change routes. An answer none / other falls back to whenTrue.",
+                routeDescription = "Say what to do next. To say when it applies as well, write \"<when it applies>: <what to do next>\": the record detail shows only the part after the colon under the conclusion, because the reasons are listed below it.",
+                optionDescription = "The first sentence is what the results show; guidance for the model can follow it."
             },
             routeConditions = new
             {
@@ -870,6 +876,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
 
         ValidateInputSchema(profile, suite, warnings);
         ValidateAgentActions(profile, warnings);
+        ValidateExplainedBy(profile, warnings);
 
         var routeIds = new HashSet<string>(profile.Routes.Select(r => r.Id), StringComparer.OrdinalIgnoreCase);
         foreach (var tc in suite.Cases)
@@ -881,6 +888,22 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         }
 
         return warnings;
+    }
+
+    private static void ValidateExplainedBy(DecisionProfile profile, List<string> warnings)
+    {
+        foreach (var q in profile.Questions.Where(q => !string.IsNullOrWhiteSpace(q.ExplainedBy)))
+        {
+            if (!string.Equals(q.Kind, "boolean", StringComparison.OrdinalIgnoreCase))
+            {
+                warnings.Add($"Question '{q.Name}' has explainedBy, which only works on a boolean question.");
+            }
+            else if (!profile.Questions.Any(x => string.Equals(x.Name, q.ExplainedBy, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(x.Kind, "boolean", StringComparison.OrdinalIgnoreCase)))
+            {
+                warnings.Add($"Question '{q.Name}' has explainedBy '{q.ExplainedBy}', which is not a choice or score question of this profile.");
+            }
+        }
     }
 
     private static void ValidateAgentActions(DecisionProfile profile, List<string> warnings)

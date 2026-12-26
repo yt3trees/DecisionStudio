@@ -372,7 +372,7 @@
     return judged.get(id) || K().getProfileByKey(key);
   }
 
-  const { same, schemaAt, plainValue, answerText, routeReasons, branchReasons, lead } = window.plainWords;
+  const { same, schemaAt, plainValue, answerText, certainty, routeReasons, branchReasons, lead, fact, routeParts, yesNoTag, reasonText } = window.plainWords;
 
   /** Why a record got its result: [{ by: 'calc' | 'ai' | '', text }], the most telling one first. */
   function reasons(r) {
@@ -387,7 +387,8 @@
     const profile = judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey);
     const why = routeReasons(ex, profile);
     if (why.length) return why;
-    return [{ by: '', text: ex.routeDescription || profile?.routes?.find(x => x.id === ex.route)?.description || t('use.otherwise') }];
+    const about = ex.routeDescription || profile?.routes?.find(x => x.id === ex.route)?.description;
+    return [{ by: '', text: routeParts(about).when || about || t('use.otherwise') }];
   }
 
   /* How a person tells the records apart: the pinned columns, else the file and the start of its text. */
@@ -597,9 +598,9 @@
     const list = [], long = [];
     for (const [label, v] of values) {
       const shown = plainValue(v);
-      (shown.length > 120 || shown.includes('\n') ? long : list).push([label, shown]);
+      (shown.length > 120 || shown.includes('\n') ? long : list).push([label, shown, v]);
     }
-    return (list.length ? `<dl>${list.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : '')
+    return (list.length ? `<dl>${list.map(([k, v, raw]) => `<div><dt>${esc(k)}</dt><dd>${typeof raw === 'boolean' ? yesNoTag(raw) : esc(v)}</dd></div>`).join('')}</dl>` : '')
       + long.map(([k, v]) => `<h4>${esc(k)}</h4><pre>${esc(v.slice(0, 6000))}</pre>`).join('');
   }
 
@@ -629,14 +630,14 @@
     const path = filePath(r), wrote = written(r);
     return `<div class="use-detail">
       ${total > 1 ? `<div class="use-walk">${btn('prev', t('use.prev'), 'home-link', at ? '' : 'disabled')}<span>${at + 1} / ${total}</span>${btn('next', t('use.next1'), 'home-link', at < total - 1 ? '' : 'disabled')}</div>` : ''}
-      <h3>${esc(t('use.why'))}</h3><ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${esc(x.text)}</span></li>`).join('')}</ul>
+      <h3>${esc(t('use.why'))}</h3><ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${reasonText(x)}${x.sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(x.sure * 100) + '%' }))}</small>`}</span></li>`).join('')}</ul>
       ${window.inputMatch.recordHtml(ex, profile?.inputSchema)}
       ${verdictHtml(r, g, groups)}
       ${wrote.length ? `<div class="use-wrote"><h3>${esc(t('use.wrote'))}</h3>${valuesHtml(wrote)}</div>` : ''}
       ${answers.length ? `<details><summary>${esc(t('use.answers'))}</summary><ul class="use-reasons">${answers.map(a => {
         const q = profile?.questions?.find(x => same(x.name, a.name));
-        const sure = answerMetric(a, 'confidence');
-        return `<li><span>${esc(answerText(q, a))}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span></li>`;
+        const sure = certainty(a);
+        return `<li><span>${q?.instructions ? `<small>${esc(q.instructions)}</small>` : ''}${esc(answerText(q, a))}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span></li>`;
       }).join('')}</ul></details>` : ''}
       <details><summary>${esc(t('use.input'))}</summary>${inputHtml(r, profile)}</details>
       <div class="home-actions">${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}${btn('judgement', t('use.judgement'), 'home-link')}</div></div>`;
@@ -1100,7 +1101,7 @@
   function conditionText(c, profile) {
     if (c.input) {
       const label = lead(schemaAt(profile?.inputSchema, c.input)?.description) || c.input;
-      return c.stringValue != null && !same(c.operator, 'neq') ? `${label}: ${plainValue(c.stringValue)}` : `${label} ${formatOperatorSymbol(c.operator || 'gte')} ${c.stringValue ?? c.value ?? 0}`;
+      return c.stringValue != null && !same(c.operator, 'neq') ? fact(label, c.stringValue) : `${label} ${formatOperatorSymbol(c.operator || 'gte')} ${c.stringValue ?? c.value ?? 0}`;
     }
     const q = profile?.questions?.find(x => same(x.name, c.question));
     if (conditionMetric(c)) return t('use.unsure');

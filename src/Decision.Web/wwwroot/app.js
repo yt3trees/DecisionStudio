@@ -4105,7 +4105,7 @@ function renderQuestionsEditor() {
             <span>${esc(t('q.whenFalse'))}</span>
             <textarea class="input" rows="2" placeholder="${esc(t('q.whenFalsePh'))}" oninput="updateQuestion(${i},'whenFalse',this.value)">${esc(q.whenFalse)}</textarea>
           </label>
-        </div>`;
+        </div>${explainedByHtml(q, i, qs)}`;
     } else if (kind === 'choice') {
       const opts = q.options || [];
       detailHtml = `
@@ -4177,6 +4177,26 @@ function renderQuestionsEditor() {
   }).join('');
 }
 
+/* Which question says what the "yes" is about, for the reasons in the results. Nothing to pick without a choice or score question. */
+function explainedByHtml(q, i, qs) {
+  const names = qs.filter(x => (x.kind || 'boolean').toLowerCase() !== 'boolean' && x.name).map(x => x.name);
+  if (!names.length && !q.explainedBy) return '';
+  if (q.explainedBy && !names.includes(q.explainedBy)) names.push(q.explainedBy);
+  return `<label class="field" style="margin-top:10px;">
+      <span>${esc(t('q.explainedBy'))} <span class="field-key">explainedBy</span></span>
+      <select class="input" onchange="updateExplainedBy(${i}, this.value)"><option value="">${esc(t('q.explainedByNone'))}</option>${names.map(n => `<option value="${esc(n)}"${n === q.explainedBy ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <span class="muted small">${esc(t('q.explainedByHint'))}</span>
+    </label>`;
+}
+
+function updateExplainedBy(idx, name) {
+  const q = state.doc.profile.questions[idx];
+  if (name) q.explainedBy = name;
+  else delete q.explainedBy;
+  markDirty(true);
+  renderProfileHeader();
+}
+
 // While one name field is being edited, the references to rename are the ones that pointed at the
 // question when the edit began (not whatever happens to match the text after each keystroke).
 function beginQuestionRename(idx) {
@@ -4186,12 +4206,22 @@ function beginQuestionRename(idx) {
   const collect = c => forEachLeafCondition(c, leaf => { if (leaf.question === original) leaves.push(leaf); });
   for (const r of p.routes || []) collect(r.condition);
   collect(p.escalation?.condition);
-  state.qRename = { doc: state.doc, idx, primary: p.primaryQuestion === original, leaves };
+  state.qRename = { doc: state.doc, idx, primary: p.primaryQuestion === original, leaves, explained: p.questions.filter(q => original && q.explainedBy === original) };
   return state.qRename;
 }
 
 function endQuestionRename() {
   state.qRename = null;
+  refreshExplainedBy();
+}
+
+/* The lists of names, after a question got another one. The cards stay, so that no field loses the cursor. */
+function refreshExplainedBy() {
+  const qs = state.doc?.profile?.questions || [];
+  document.querySelectorAll('#questionsEditorList select[onchange^="updateExplainedBy"]').forEach(el => {
+    const i = Number(/\((\d+)/.exec(el.getAttribute('onchange'))[1]);
+    if (qs[i]) el.closest('label').outerHTML = explainedByHtml(qs[i], i, qs);
+  });
 }
 
 function updateQuestionName(idx, newName) {
@@ -4202,6 +4232,7 @@ function updateQuestionName(idx, newName) {
   document.querySelector(`#q-card-${idx} .sub-card-head .mono`).textContent = newName || t('q.unset');
   if (s.primary) state.doc.profile.primaryQuestion = newName;
   for (const leaf of s.leaves) leaf.question = newName;
+  for (const q of s.explained) q.explainedBy = newName;
   markDirty(true);
   renderEscalationEditor();
   renderPrimaryQuestionSelect();
@@ -4328,7 +4359,8 @@ function addQuestion(kind) {
 }
 
 function removeQuestion(idx) {
-  state.doc.profile.questions.splice(idx, 1);
+  const [gone] = state.doc.profile.questions.splice(idx, 1);
+  for (const q of state.doc.profile.questions) if (q.explainedBy === gone.name) delete q.explainedBy;
   if (!state.doc.profile.questions.some(q => q.name === state.doc.profile.primaryQuestion)) {
     state.doc.profile.primaryQuestion = state.doc.profile.questions[0]?.name || null;
   }

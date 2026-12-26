@@ -150,7 +150,8 @@
       "name": "hasAmbiguityOrDefect",
       "instructions": "入力 JSON の mapping を読み、機械チェック (checks) とは別に、製造着手すると認識齟齬や不具合につながる意味的な仕様不備・曖昧記述がありますか？桁数比較・必須逆転・空欄チェックは前処理で判定済みなので、checks の値はそのまま信頼し再計算しないでください。mapping.transformRule や mapping.exceptionHandling に「適宜」「原則」「よしなに」等の実装者任せな表現、消費税・外貨換算の端数処理 (切捨/四捨五入) やマイナス値・NULL・未登録コード時の具体的な振舞い不足、「エラーログを出して継続」等の危険な処置がある場合は true としてください。",
       "whenTrue": "適宜・原則・よしなに等の曖昧な変換記述、端数処理やマイナス符号・NULL・境界値の考慮漏れ、未登録コードやエラー時の具体性不足・本番停止を招く記述がある",
-      "whenFalse": "マスタ参照による1対1変換、初期値補完、切り詰め文字数、未登録コード時の隔離テーブル退避と一覧確認が具体的に明記されている"
+      "whenFalse": "マスタ参照による1対1変換、初期値補完、切り詰め文字数、未登録コード時の隔離テーブル退避と一覧確認が具体的に明記されている",
+      "explainedBy": "defectCategory"
     },
     {
       "kind": "choice",
@@ -201,7 +202,7 @@
       "label": "REWORK (設計差し戻し)",
       "color": "danger",
       "agentAction": "stop",
-      "description": "桁あふれ、必須項目の食い違いや書き漏れ、あいまいな変換ルールがある。製造に進めず、設計を直して出し直す",
+      "description": "桁あふれ、必須項目の食い違いや書き漏れ、あいまいな変換ルールがある: 製造に進めず、設計を直して出し直す",
       "condition": {
         "any": [
           {
@@ -241,7 +242,7 @@
       "label": "REVIEW (設計リーダー要確認)",
       "color": "warn",
       "agentAction": "ask_human",
-      "description": "型の変換のしかた、端数、エラー時の扱いにはっきりしない点がある。設計リーダーが確かめる",
+      "description": "型の変換のしかた、端数、エラー時の扱いにはっきりしない点がある: 設計リーダーが確かめる",
       "condition": {
         "any": [
           {
@@ -262,7 +263,7 @@
       "label": "APPROVE (設計承認)",
       "color": "success",
       "agentAction": "proceed",
-      "description": "計算でも文面でも問題がない。製造に進めてよい",
+      "description": "計算でも文面でも問題がない: 製造に進めてよい",
       "condition": {
         "isDefault": true
       }

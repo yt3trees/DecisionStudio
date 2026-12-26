@@ -111,7 +111,8 @@
       "name": "hasBatchOpsRisk",
       "instructions": "入力 JSON の spec を読み、異常終了時の途中再開不能・データ不整合リスク、夜間バッチ窓突き抜け、オンライン画面とのロック競合リスクがありますか？checks の値はそのまま信頼し、再計算しないでください。",
       "whenTrue": "途中失敗で一部テーブルのみ更新されデータ破損、夜間バッチ停止で復旧困難、手動手順やオンライン競合対策が曖昧",
-      "whenFalse": "処理済スキップによる途中再開と適切なコミット単位、排他制御方針が明確に定義されている"
+      "whenFalse": "処理済スキップによる途中再開と適切なコミット単位、排他制御方針が明確に定義されている",
+      "explainedBy": "riskArea"
     },
     {
       "kind": "choice",
@@ -162,7 +163,7 @@
       "label": "BLOCK (設計差し戻し)",
       "color": "danger",
       "agentAction": "stop",
-      "description": "失敗したときの再実行の方法が決まっていない、必須項目が書かれていない、時間内に終わらない、またはデータが壊れるおそれがある。開発を始める前に設計を直す",
+      "description": "失敗したときの再実行の方法が決まっていない、必須項目が書かれていない、時間内に終わらない、またはデータが壊れるおそれがある: 開発を始める前に設計を直す",
       "condition": {
         "any": [
           {
@@ -193,7 +194,7 @@
       "label": "REVIEW (設計レビュー要確認)",
       "color": "warn",
       "agentAction": "ask_human",
-      "description": "画面の操作との競合や、手作業での再実行の手順にはっきりしない点がある。運用担当とデータベース担当で確かめて決める",
+      "description": "画面の操作との競合や、手作業での再実行の手順にはっきりしない点がある: 運用担当とデータベース担当で確かめて決める",
       "condition": {
         "question": "hasBatchOpsRisk",
         "operator": "gte",
@@ -205,7 +206,7 @@
       "label": "APPROVE (設計OK)",
       "color": "success",
       "agentAction": "proceed",
-      "description": "再実行の方法、コミットの単位、競合への対策がはっきりしている。次の工程に進めてよい",
+      "description": "再実行の方法、コミットの単位、競合への対策がはっきりしている: 次の工程に進めてよい",
       "condition": {
         "isDefault": true
       }

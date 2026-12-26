@@ -105,6 +105,14 @@ public sealed class DecisionQuestionDef
     [JsonPropertyName("levels")]
     public List<DecisionLevelDef>? Levels { get; set; }
 
+    /// <summary>
+    /// For a boolean: the choice or score question whose answer says what the "yes" is about ("vague explanation").
+    /// The screens tell that answer as the reason instead of whenTrue. It is not sent to a model and does not change a route.
+    /// </summary>
+    [JsonPropertyName("explainedBy")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExplainedBy { get; set; }
+
     /// <summary>Free-text memo for people editing the profile. Never sent to a model or returned on results.</summary>
     [JsonPropertyName("note")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

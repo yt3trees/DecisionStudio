@@ -171,6 +171,39 @@ public sealed class ChatTests : IDisposable
         Assert.False(pipeRes.GetProperty("result").GetProperty("isError").GetBoolean());
     }
 
+    [Fact]
+    public async Task ExplainedBy_RoundTrips_IsProposed_AndWarnsWhenItPointsNowhere()
+    {
+        static DecisionProfile Profile(string? explainedBy) => new()
+        {
+            Id = "concern", Name = "Concern", PrimaryQuestion = "hasConcern",
+            Questions =
+            [
+                new DecisionQuestionDef { Kind = "boolean", Name = "hasConcern", Instructions = "Any concern?", ExplainedBy = explainedBy },
+                new DecisionQuestionDef { Kind = "choice", Name = "concernType", Instructions = "Which?", Options = [new DecisionOptionDef { Value = "vague", Description = "The purpose is vague" }, new DecisionOptionDef { Value = "none", Description = "None" }] }
+            ],
+            Routes = [new DecisionRouteDef { Id = "go", Label = "GO", Condition = new DecisionRouteCondition { IsDefault = true } }]
+        };
+        var store = new DecisionProfileStore(ProfilesDir);
+        store.SaveProfile("t/concern", Profile("concernType"));
+        Assert.Equal("concernType", store.GetProfile("t/concern")!.Profile.Questions[0].ExplainedBy);
+        Assert.DoesNotContain("explainedBy", JsonSerializer.Serialize(Profile(null)));
+
+        var host = CreateHost(chatMode: true);
+        async Task<string> ProposeAsync(string explainedBy)
+        {
+            var res = await SendAsync(host, Call("propose_decision_profile", new { profileKey = "t/new", profile = Profile(explainedBy), testSuite = new { cases = Array.Empty<object>() }, summary = "s" }));
+            Assert.False(res.GetProperty("result").GetProperty("isError").GetBoolean());
+            return res.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+        }
+        Assert.DoesNotContain("explainedBy", await ProposeAsync("concernType"));
+        Assert.Contains("not a choice or score question", await ProposeAsync("missing"));
+        Assert.Contains("not a choice or score question", await ProposeAsync("hasConcern"));
+
+        var guide = await SendAsync(host, Call("get_authoring_guide", new { section = "profile" }));
+        Assert.Contains("explainedBy", guide.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString());
+    }
+
     private static int CountOccurrences(string text, string value)
     {
         var count = 0;

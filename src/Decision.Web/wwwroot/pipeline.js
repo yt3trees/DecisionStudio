@@ -3226,7 +3226,7 @@ output_records = rows`
     } else if (q.kind === 'score') {
       items = (q.levels || []).map(l => `<li class="${hit(l.label === a.level)}"><span class="criteria-key mono">${esc(l.label)}</span>${esc(l.description || '')}${pct(probs[l.label])}</li>`).join('');
     }
-    return `${q.instructions ? `<p class="criteria-q">${esc(q.instructions)}</p>` : ''}${items ? `<ul class="criteria-list">${items}</ul>` : ''}`;
+    return items.trim() ? `<ul class="criteria-list">${items}</ul>` : '';
   }
 
   // Profile definitions as judged, by key and hash. null means that version is no longer kept.
@@ -3265,69 +3265,76 @@ output_records = rows`
     if (e.target.closest('summary')?.parentElement === el) recordDetailOpen[el.open ? 'delete' : 'add'](el.dataset.keep);
   }
 
-  const reasonTag = by => `<span class="rec-by">${esc(t(by === 'calc' ? 'use.byCalc' : 'use.byAi'))}</span>`;
+  const reasonTag = by => `<span class="rec-by" title="${esc(t(by === 'calc' ? 'pipe.detailByCalc' : 'pipe.detailByAi'))}">${esc(t(by === 'calc' ? 'use.byCalc' : 'use.byAi'))}</span>`;
+  const reasonHtml = x => `<li><div class="rec-reason">${x.by ? reasonTag(x.by) : ''}<span class="rec-reason-text"${x.input || x.question ? ` title="${esc(x.input || x.question)}"` : ''}>${window.plainWords.reasonText(x)}</span>${x.sure == null ? '' : `<small>${esc(t('pipe.detailSure', { p: `${Math.round(x.sure * 100)}%` }))}</small>`}</div></li>`;
+  const reasonsHtml = list => `<div class="rec-detail-section" id="recordDetailReason"><div class="rec-detail-label">${esc(t(list.length > 1 ? 'pipe.detailReasons' : 'pipe.detailReason', { n: list.length }))}</div><ul class="rec-reasons">${list.map(reasonHtml).join('')}</ul></div>`;
 
-  /* One answer: what it means and how likely it is. The question and the other choices are behind it. */
-  function recordAnswerHtml(q, a, ex, primary, tag = '') {
-    const share = v => v == null || Number.isNaN(Number(v)) ? '' : `${Math.round(Number(v) * 100)}%`;
+  /* One question with its answer. The other choices are behind the answer. */
+  function recordAnswerHtml(q, a, ex, primary, unused) {
+    const share = v => v == null || Number.isNaN(Number(v)) ? '' : t('pipe.detailSure', { p: `${Math.round(Number(v) * 100)}%` });
     const notes = [], picked = a.value ?? a.level;
-    let value = '', gauge = '';
+    // The answer itself is a tag; what it means stands next to it.
+    let value = '', gauge = '', tag = window.plainWords.resultTag(t('pipe.detailPicked')), text = window.plainWords.answerText(q, a);
     if (a.kind === 'boolean' && a.probability != null) {
       const p = Number(a.probability);
-      value = `${t(p >= 0.5 ? 'use.yes' : 'use.no')} ${share(Math.max(p, 1 - p))}`;
+      value = share(window.plainWords.certainty(a));
+      tag = window.plainWords.yesNoTag(p >= 0.5);
+      text = (p >= 0.5 ? q?.whenTrue : q?.whenFalse) || (q?.instructions ? '' : a.name);
       if (a.name === primary) {
         const at = v => Math.min(100, Math.max(0, v * 100));
         gauge = `<div class="rec-detail-track"><i class="fill" style="width:${at(p)}%"></i><i class="mark warn" style="left:${at(ex.warnThreshold)}%"></i><i class="mark thr" style="left:${at(ex.threshold)}%"></i></div>`;
         notes.push(esc(t('pipe.detailGate', { p: formatPercent(p), warn: shortPercent(ex.warnThreshold), thr: shortPercent(ex.threshold) })));
       }
     } else if (a.kind === 'choice') {
-      value = share(a.probabilities?.[a.value] ?? a.confidence);
+      value = share(window.plainWords.certainty(a));
     } else if (a.kind === 'score') {
-      value = share(a.probabilities?.[a.level] ?? a.confidence);
+      value = share(window.plainWords.certainty(a));
+      tag = window.plainWords.resultTag(a.level || '-');
+      text = window.plainWords.lead(q?.levels?.find(l => l.label === a.level)?.description);
       if (a.score != null) notes.push(esc(t('pipe.detailScore', { n: Number(a.score).toFixed(2) })));
     } else if (a.kind === 'refused') value = 'refused';
-    const line = `${tag}<span class="rec-ans-text" title="${esc(picked != null ? `${a.name} = ${picked}` : a.name)}">${esc(window.plainWords.answerText(q, a))}</span><b class="rec-ans-value">${esc(value)}</b>`;
+    if (unused) notes.unshift(`<b>${esc(t('pipe.detailUnused'))}</b>`);
+    const line = `${tag}<span class="rec-ans-text" title="${esc(picked != null ? `${a.name} = ${picked}` : a.name)}">${esc(text)}</span><b class="rec-ans-value">${esc(value)}</b>`;
     const under = gauge + (notes.length ? `<div class="rec-ans-notes">${notes.join('<i>·</i>')}</div>` : '');
     const crit = recordCriteriaHtml(q, a);
-    return crit
+    return `<div class="rec-qa">${q?.instructions ? `<p class="rec-q">${esc(q.instructions)}</p>` : ''}${crit
       ? `<details class="rec-ans" ${keepAttrs('q:' + a.name)}><summary title="${esc(t('pipe.detailCriteria'))}">${line}${under}</summary><div class="rec-detail-criteria">${crit}</div></details>`
-      : `<div class="rec-ans"><div class="rec-ans-line">${line}${under}</div></div>`;
+      : `<div class="rec-ans"><div class="rec-ans-line">${line}${under}</div></div>`}</div>`;
   }
 
-  /* Why the record went where it did, then the answers that did not decide it. */
+  /* Why the record went where it did; then, closed, every answer of the AI and how the rule works. */
   function recordJudgementHtml(rec, judgedBy, profile) {
-    const ex = rec.execution;
-    const section = (label, html, id = '') => `<div class="rec-detail-section"${id ? ` id="${id}"` : ''}><div class="rec-detail-label">${esc(label)}</div>${html}</div>`;
-    const rule = text => text ? `<details class="rec-detail-more" ${keepAttrs('rule')}><summary>${esc(t('pipe.detailRule'))}</summary><p class="mono">${esc(text)}</p></details>` : '';
+    const ex = rec.execution, words = window.plainWords;
+    const how = rows => {
+      const list = rows.filter(([, v]) => v);
+      return list.length ? `<details class="rec-detail-more" ${keepAttrs('how')}><summary>${esc(t('pipe.detailHow'))}</summary><dl class="rec-how">${list.map(([k, v, mono]) => `<dt>${esc(t(k))}</dt><dd${mono ? ' class="mono"' : ''}>${esc(v)}</dd>`).join('')}</dl></details>` : '';
+    };
     if (!ex) {
-      if (!rec.skippedAi) return '';
+      if (!rec.skippedAi) return { why: '', more: '' };
       const branch = (pState.pipeline.branches || []).find(b => b.id === rec.branchId);
-      const why = window.plainWords.branchReasons(branch, rec.fields, describedBy());
-      return why.length ? section(t('pipe.detailBranchReason'), `<ul class="rec-reasons">${why.map(x => reasonHtml(x)).join('')}</ul>${rule(branch.condition?.isDefault ? '' : describeCondition(branch.condition, 0, 0))}`, 'recordDetailReason') : '';
+      const why = words.branchReasons(branch, rec.fields, describedBy());
+      return { why: why.length ? reasonsHtml(why) : '',
+        more: how([['pipe.detailHowBranch', branch?.label || branch?.id], ['pipe.detailRule', branch && !branch.condition?.isDefault && describeCondition(branch.condition, 0, 0), true]]) };
     }
     const answers = ex.answers || [], primary = ex.primaryQuestion || profile?.primaryQuestion;
-    const question = name => (profile?.questions || []).find(q => q.name === name);
-    const told = new Set();
-    let out = '';
+    const question = name => (profile?.questions || []).find(q => words.same(q.name, name));
     const route = judgedBy ? explainRoute(ex, judgedBy) : null;
+    let why = [];
     if (route?.text) {
-      const why = window.plainWords.routeReasons(ex, judgedBy);
-      if (!why.length) why.push({ by: '', text: t('use.otherwise') });
-      const isDefault = judgedBy.routes?.find(r => r.id === ex.route)?.condition?.isDefault;
-      out = section(t('pipe.detailReason'), `<ul class="rec-reasons">${why.map(x => {
-        const a = !x.unsure && answers.find(y => window.plainWords.same(y.name, x.question));
-        if (!a) return reasonHtml(x);
-        if (told.has(a.name)) return '';
-        told.add(a.name);
-        return `<li>${recordAnswerHtml(question(a.name), a, ex, primary, reasonTag('ai'))}</li>`;
-      }).join('')}</ul>${isDefault && ex.routeDescription ? `<p class="rec-detail-reason">${esc(ex.routeDescription)}</p>` : ''}${rule(route.text)}`, 'recordDetailReason');
+      why = words.routeReasons(ex, judgedBy);
+      if (!why.length) why.push({ by: '', text: words.routeParts(ex.routeDescription).when || t('use.otherwise') });
     }
-    const rest = answers.filter(a => !told.has(a.name));
-    if (rest.length) out += section(t(told.size ? 'pipe.detailOtherAnswers' : 'use.answers'), `<div class="rec-answers">${rest.map(a => recordAnswerHtml(question(a.name), a, ex, primary)).join('')}</div>`);
-    return out;
+    // An answer no route reads was only asked for information: it can say something else than the conclusion.
+    const read = new Set((judgedBy?.routes || []).flatMap(r => conditionQuestions(r.condition)).concat((judgedBy?.questions || []).map(q => q.explainedBy)).filter(Boolean).map(n => n.toLowerCase()));
+    const rows = answers.map(a => recordAnswerHtml(question(a.name), a, ex, primary, !!judgedBy && !read.has(a.name.toLowerCase()))).join('');
+    return {
+      why: why.length ? reasonsHtml(why) : '',
+      // Without reasons (the version that judged is gone) the answers are all there is to read.
+      more: (rows ? `<details class="rec-detail-more" ${judgedBy === null ? 'open' : keepAttrs('answers')}><summary>${esc(t('pipe.detailAllAnswers', { n: answers.length }))}</summary><div class="rec-answers">${rows}</div></details>` : '')
+        + how([['pipe.detailHowBranch', rec.branchLabel || rec.branchId], ['pipe.detailHowProfile', profile?.name], ['pipe.detailHowRoute', words.routeParts(ex.routeDescription).when && ex.routeDescription],
+          ['pipe.detailRule', route?.text, true], ['pipe.detailHowRun', [ex.mode, ex.model, `${ex.latencyMs} ms`].filter(Boolean).join(' · ')]])
+    };
   }
-
-  const reasonHtml = x => `<li><div class="rec-reason">${x.by ? reasonTag(x.by) : ''}<span${x.input || x.question ? ` title="${esc(x.input || x.question)}"` : ''}>${esc(x.text)}</span></div></li>`;
 
   function renderPipelineRecordDetail() {
     const d = pState.recordDetail;
@@ -3349,8 +3356,10 @@ output_records = rows`
         : rec.status === 'unmatched'
           ? `<span class="badge badge-warn">${esc(t('pipe.branchUnmatched'))}</span>`
           : `<span class="badge badge-fail">${esc(rec.status)}</span>`;
-    const ruleName = rec.skippedAi ? '' : (rec.branchId && (rec.branchLabel || rec.branchId)) || profile?.name;
-    const verdictNote = rec.skippedAi ? (pState.pipeline.preprocess?.llm?.enabled ? '' : t('pipe.detailNoAi')) : ex && ruleName ? t('pipe.detailRuleUsed', { name: ruleName }) : '';
+    // What to do about it comes right under the conclusion.
+    const todo = window.plainWords.routeParts(ex?.routeDescription).todo;
+    const verdictNote = rec.skippedAi && !pState.pipeline.preprocess?.llm?.enabled ? t('pipe.detailNoAi') : '';
+    const judgement = recordJudgementHtml(rec, judgedBy, profile);
 
     head.innerHTML = `<h3 class="mono">${esc(rec.source || rec.recordId)}</h3>`;
 
@@ -3401,7 +3410,7 @@ output_records = rows`
     const renderJsonPrimitive = v => {
       if (v === null) return `<span class="rec-json-val is-null">${esc(t('pipe.detailUnknown'))}</span>`;
       // Not colored as good or bad: only the pipeline knows which one is good.
-      if (typeof v === 'boolean') return `<span class="rec-json-bool ${v ? 'is-true' : 'is-false'}">${esc(t(v ? 'use.yes' : 'use.no'))}</span>`;
+      if (typeof v === 'boolean') return window.plainWords.yesNoTag(v);
       if (typeof v === 'number') return `<span class="rec-json-val is-num">${esc(String(v))}</span>`;
       if (typeof v === 'string') {
         if (v === '') return `<span class="rec-json-val is-empty">${esc(t('pipe.detailEmpty'))}</span>`;
@@ -3493,13 +3502,13 @@ output_records = rows`
     body.innerHTML = `
       <div class="rec-detail-grid">
         <div class="rec-detail-col rec-detail-verdict">
-          <div class="rec-detail-section" id="recordDetailVerdict"><div class="rec-detail-label">${esc(t('pipe.detailVerdict'))}</div>${verdictBadge}${verdictNote ? `<p class="rec-detail-reason">${esc(verdictNote)}</p>` : ''}</div>
+          <div class="rec-detail-section" id="recordDetailVerdict"><div class="rec-detail-label">${esc(t('pipe.detailVerdict'))}</div>${verdictBadge}${todo ? `<p class="rec-detail-todo">${esc(todo)}</p>` : ''}${verdictNote ? `<p class="rec-detail-reason">${esc(verdictNote)}</p>` : ''}</div>
           ${window.inputMatch.recordHtml(ex, profile?.inputSchema)}
           ${ex?.errorMessage || rec.note ? `<div class="small" style="color:var(--danger-fg);">${esc(ex?.errorMessage || rec.note)}</div>` : ''}
-          ${recordJudgementHtml(rec, judgedBy, profile)}
+          ${judgement.why}
           ${wrote.length ? `<div class="rec-detail-section"><div class="rec-detail-label">${esc(t('use.wrote'))}</div>${fieldsTable(wrote)}</div>` : ''}
+          ${judgement.more ? `<div class="rec-detail-section rec-detail-folds">${judgement.more}</div>` : ''}
           ${after ? `<div class="rec-detail-section"><div class="rec-detail-label">${esc(t('pipe.detailAfter'))}</div><ul class="rec-detail-after">${after}</ul></div>` : ''}
-          ${ex ? `<div class="rec-ans-notes">${[ex.mode, ex.model, `${ex.latencyMs} ms`].filter(Boolean).map(esc).join('<i>·</i>')}</div>` : ''}
         </div>
         <div class="rec-detail-col rec-detail-material">
           <div class="rec-detail-label-row">

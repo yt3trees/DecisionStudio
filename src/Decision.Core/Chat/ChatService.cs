@@ -808,10 +808,14 @@ public sealed class ChatService
             (「表で見る」) opens the same results with every field on the Edit side, and "See how it was judged"
             (「判定の詳細を見る」) in an opened result shows its probabilities and thresholds in a dialog, without leaving Use. Mention these when they ask how to find or save results.
           - Reasons are built from inputSchema descriptions, whenTrue / whenFalse, option and level descriptions, and the
-            description of a branch without AI. When a reason is hard to read or shows a field name, propose a clearer
+            description of a branch without AI. When a boolean has a choice question that says what its "yes" is about, name
+            it in explainedBy on the boolean: the reason is then that answer instead of the general whenTrue. When a reason is hard to read or shows a field name, propose a clearer
             description there. Finished steps with nothing to open are folded below the results; failed ones and those that
             left a file or a text are above them.
-          - The detail of one result has the conclusion and its reasons on the left and what it was judged on at the right.
+          - The detail of one result has the conclusion, what to do next (from the route description, the part after the
+            colon) and the reasons on the left, and what it was judged on at the right. Every answer with its question,
+            probability and threshold is folded under 「AI の回答をすべて見る」 ("Every answer of the AI"), where an answer no
+            route reads is marked as not used; the rule and its condition are under 「判定のしくみ」 ("How it was decided").
             There, checks (calculated by preprocessing, no AI) are apart from the content; in the reasons, 「計算」 marks a
             calculated value and 「AI」 an answer of the AI. Field and question names appear on hover. Use this to explain
             which part was judged by AI.
