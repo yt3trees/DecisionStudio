@@ -48,7 +48,8 @@ public sealed class AppSession : IAsyncDisposable
         int viewportWidth = 1440,
         int viewportHeight = 900,
         bool showTour = false,
-        bool openOnUseSide = false)
+        bool openOnUseSide = false,
+        Decision.Core.Copilot.IDecisionBackend? liveBackend = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "decision-ui-tests", Guid.NewGuid().ToString("N"));
         var profilesDir = Path.Combine(root, "profiles");
@@ -66,6 +67,9 @@ public sealed class AppSession : IAsyncDisposable
             [
                 "--HistoryFile=" + Path.Combine(root, "history", "history.jsonl"),
                 "--ChatDir=" + Path.Combine(root, "history", "chat"),
+                // Never the real ~/.claude: the AI watch screen reads and writes settings under this folder.
+                "--GuardHome=" + Path.Combine(root, "home"),
+                "--GuardCli=" + Path.Combine(root, "Decision.Cli.exe"),
                 "--Logging:LogLevel:Default=Warning",
                 "--Logging:LogLevel:Microsoft.Hosting.Lifetime=Warning"
             ],
@@ -77,6 +81,7 @@ public sealed class AppSession : IAsyncDisposable
                 PipelinesDir = pipelinesDir,
                 PipelineRunsDir = Path.Combine(root, "history", "pipeline-runs"),
                 SettingsFilePath = Path.Combine(root, "settings.json"),
+                LiveBackend = liveBackend,
                 Urls = ["http://127.0.0.1:0"]
             });
         await app.StartAsync();

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Decision.Core.Work;
 
 namespace Decision.Core.Chat;
 
@@ -233,7 +234,7 @@ public sealed class ChatFileService
 
     public static string Sha256Hex(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
-    /// <summary>Reads a text / CSV / JSON file (decoded), an xlsx workbook (cell text per sheet) or a folder listing.</summary>
+    /// <summary>Reads a text / CSV / JSON file (decoded), an xlsx workbook (cell text per sheet), the text of a PDF or Word file, or a folder listing.</summary>
     public object Read(string path, int maxChars = 60_000, int offsetLine = 1, int maxRowsPerSheet = 200)
     {
         var full = Scope.Resolve(path);
@@ -273,13 +274,46 @@ public sealed class ChatFileService
                 return new { error = "Could not read the workbook: " + ex.Message, path = full };
             }
         }
+        if (DocumentText.CanRead(ext))
+        {
+            var document = DocumentText.Read(full);
+            if (document.Problem is not null)
+            {
+                var why = document.Problem switch { "scanned" => "It has no text inside (a scanned image?).", "locked" => "It is password-protected.", _ => "It may be damaged." };
+                return new { error = "Could not read the document. " + why, path = full, problem = document.Problem };
+            }
+            var part = Window(document.Text, offsetLine, maxChars);
+            return new
+            {
+                path = full, displayPath = Scope.Display(full), kind = ext == ".pdf" ? "pdf" : "word", size = info.Length, sha256 = sha,
+                note = "Text only, without layout. PDF and Word files cannot be edited from the chat.",
+                pages = document.Pages, totalLines = part.TotalLines, fromLine = part.From, toLine = part.To, truncated = part.To < part.TotalLines || document.Truncated,
+                nextOffsetLine = part.To < part.TotalLines ? part.To + 1 : (int?)null,
+                text = part.Text
+            };
+        }
         if (TextFileCodec.LooksBinary(bytes))
         {
             return new { path = full, displayPath = Scope.Display(full), kind = "binary", size = info.Length, sha256 = sha, note = "Binary file: its content cannot be shown. It can still be placed elsewhere with propose_file_edit copyFrom." };
         }
 
         var decoded = TextFileCodec.Decode(bytes);
-        var lines = decoded.Text.Split('\n');
+        var window = Window(decoded.Text, offsetLine, maxChars);
+        return new
+        {
+            path = full, displayPath = Scope.Display(full), kind = "text", size = info.Length, sha256 = sha,
+            encoding = decoded.Encoding, newLine = decoded.NewLine == "\r\n" ? "CRLF" : "LF",
+            totalLines = window.TotalLines, endsWithNewLine = decoded.Text.EndsWith('\n'), fromLine = window.From, toLine = window.To, truncated = window.To < window.TotalLines,
+            nextOffsetLine = window.To < window.TotalLines ? window.To + 1 : (int?)null,
+            writable = writeError is null, outsideWorkspace = outside,
+            text = window.Text
+        };
+    }
+
+    /// <summary>The lines from offsetLine that fit into maxChars (at least one). From and To are 1-based.</summary>
+    private static (string Text, int From, int To, int TotalLines) Window(string text, int offsetLine, int maxChars)
+    {
+        var lines = text.Split('\n');
         // A final line break ends the last line; it is not an extra empty line.
         if (lines.Length > 1 && lines[^1].Length == 0) lines = lines[..^1];
         var start = Math.Clamp(offsetLine, 1, Math.Max(1, lines.Length)) - 1;
@@ -291,15 +325,7 @@ public sealed class ChatFileService
             if (sb.Length + line.Length + 1 > maxChars && end > start) break;
             sb.Append(line).Append('\n');
         }
-        return new
-        {
-            path = full, displayPath = Scope.Display(full), kind = "text", size = info.Length, sha256 = sha,
-            encoding = decoded.Encoding, newLine = decoded.NewLine == "\r\n" ? "CRLF" : "LF",
-            totalLines = lines.Length, endsWithNewLine = decoded.Text.EndsWith('\n'), fromLine = start + 1, toLine = end, truncated = end < lines.Length,
-            nextOffsetLine = end < lines.Length ? end + 1 : (int?)null,
-            writable = writeError is null, outsideWorkspace = outside,
-            text = sb.ToString()
-        };
+        return (sb.ToString(), start + 1, end, lines.Length);
     }
 
     /// <summary>Works out what a proposal would write, without writing. Error is set when it cannot be applied.</summary>
@@ -448,7 +474,7 @@ public sealed class ChatFileService
     }
 
     private static bool IsZipLike(string path) =>
-        Path.GetExtension(path).ToLowerInvariant() is ".xlsx" or ".xlsm" or ".docx" or ".pptx" or ".zip" or ".pdf" or ".png" or ".jpg" or ".jpeg" or ".gif";
+        Path.GetExtension(path).ToLowerInvariant() is ".xlsx" or ".xlsm" or ".docx" or ".docm" or ".pptx" or ".zip" or ".pdf" or ".png" or ".jpg" or ".jpeg" or ".gif";
 
     private static string DefaultEncodingFor(string path) =>
         Path.GetExtension(path).ToLowerInvariant() is ".ps1" or ".psm1" or ".csv" or ".tsv" ? "utf-8-bom" : "utf-8";

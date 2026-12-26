@@ -1,0 +1,76 @@
+/* AI watch screen. Colours come from the variables in styles.css, so both themes work. */
+.guard-workspace { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.guard-workspace.hidden { display: none; }
+.guard-workspace .page-sidebar-btn { display: none; }
+.app-shell.sidebar-collapsed .guard-workspace .page-sidebar-btn { display: inline-flex; }
+@media (max-width: 900px) { .guard-workspace .page-sidebar-btn { display: inline-flex; } }
+.gd { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 860px; min-width: 0; }
+.gd-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; background: var(--bg-elevated); border: 1px solid var(--border-muted); border-radius: var(--radius-panel); }
+.gd-card h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.gd-card h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.gd-card p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.gd-card > div:empty { display: none; }
+#gdStatus, #gdPlan, #gdTried, #gdLog, #gdSettings, #gdTry { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.gd-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.gd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.gd-grow { flex: 1 1 220px; min-width: 0; }
+.gd-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; font-size: 12px; color: var(--fg-muted); }
+.gd-field select, .gd-field input { max-width: 100%; }
+.gd-add { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border-muted); }
+.gd-add .input-with-btn { align-self: stretch; }
+.gd textarea { width: 100%; resize: vertical; }
+#gdTryRun { align-self: flex-start; }
+.gd-examples .btn { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.gd-tag { display: inline-block; flex: none; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.gd-tag[data-tone="success"] { background: var(--success-subtle); color: var(--success-fg); }
+.gd-tag[data-tone="warn"] { background: var(--warn-subtle); color: var(--warn-fg); }
+.gd-tag[data-tone="danger"] { background: var(--danger-subtle); color: var(--danger-fg); }
+.gd-card p.gd-problem, .gd-problem { padding: 10px 12px; border-radius: 9px; background: var(--danger-subtle); color: var(--danger-fg); font-size: 12.5px; }
+.gd-card p.gd-done { padding: 10px 12px; border-radius: 9px; background: var(--success-subtle); color: var(--success-fg); }
+.gd-warn { color: var(--warn-fg); }
+.gd-diff { max-height: 260px; overflow: auto; }
+.gd-targets, .gd-rules, .gd-ops { margin: 0; padding: 0; list-style: none; min-width: 0; }
+.gd-targets li, .gd-rules li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 0; border-top: 1px solid var(--border-muted); }
+.gd-target { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
+.gd-rules label { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 220px; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.gd-rules input { margin-top: 3px; }
+.gd-counts { display: flex; flex-wrap: wrap; gap: 8px; }
+.gd-count { display: flex; align-items: baseline; gap: 8px; padding: 6px 12px; border: 1px solid var(--border-default); border-radius: 9px; background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.gd-count:hover { background: var(--bg-hover); }
+.gd-count strong { font-size: 16px; color: var(--fg-default); }
+.gd-count[data-tone="warn"] strong { color: var(--warn-fg); }
+.gd-count[data-tone="danger"] strong { color: var(--danger-fg); }
+.gd-count[aria-pressed="true"] { border-color: var(--accent-fg); background: var(--accent-subtle); color: var(--fg-default); }
+.gd-ops li { border-top: 1px solid var(--border-muted); }
+.gd-op { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; width: 100%; padding: 8px 4px; border: 0; background: transparent; color: var(--fg-default); font: inherit; text-align: left; cursor: pointer; }
+.gd-op:hover { background: var(--bg-hover); }
+.gd-op time { color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.gd-op code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gd-op small { grid-column: 2 / -1; color: var(--fg-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.gd-detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 10px; padding: 10px 12px; border-radius: 9px; background: var(--bg-inset); font-size: 12.5px; }
+.gd-detail dt { color: var(--fg-muted); }
+.gd-detail dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.gd-result { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border: 1px solid var(--border-default); border-left-width: 4px; border-radius: 9px; }
+.gd-result[data-tone="success"] { border-left-color: var(--success-fg); }
+.gd-result[data-tone="warn"] { border-left-color: var(--warn-fg); }
+.gd-result[data-tone="danger"] { border-left-color: var(--danger-fg); }
+.gd-card p.gd-empty { padding: 18px 12px; border: 1px dashed var(--border-default); border-radius: 9px; color: var(--fg-muted); text-align: center; }
+.gd-check { display: flex; align-items: flex-start; gap: 8px; }
+.gd-check input { margin-top: 3px; }
+.gd-check span { display: flex; flex-direction: column; gap: 2px; }
+.gd-check strong { font-weight: 550; }
+.gd-check small { color: var(--fg-muted); line-height: 1.5; }
+.gd-fieldset { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.gd-fieldset legend { margin-bottom: 6px; padding: 0; font-size: 12px; color: var(--fg-muted); }
+.gd-limits { margin: 0; padding-left: 18px; color: var(--fg-muted); font-size: 12px; line-height: 1.7; }
+.gd button:focus-visible, .gd input:focus-visible, .gd select:focus-visible, .gd textarea:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+.gd .gd-op:focus-visible { outline-offset: -2px; }
+@media (max-width: 560px) {
+  .gd-card { padding: 12px; }
+  .gd-op { grid-template-columns: auto minmax(0, 1fr); }
+  .gd-op code { grid-column: 1 / -1; grid-row: 2; white-space: normal; overflow-wrap: anywhere; }
+  .gd-op .gd-tag { justify-self: start; }
+  .gd-op small { grid-column: 1 / -1; }
+  .gd-detail { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .gd-detail dd { margin-bottom: 6px; }
+}

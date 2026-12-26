@@ -1,5 +1,6 @@
-/* Decision Studio — Home: start from a goal in plain words, answer the AI's questions, then save and try a few records.
-   What is on screen comes from the open chat: the plan in its latest question (ask_user_choice) and the newest proposals.
+/* Decision Studio — Home: put files down and write what you want to know (handed to "Ask in bulk"), or build a flow with
+   the AI: start from a goal in plain words, answer its questions, then save and try a few records.
+   What is on screen while building comes from the open chat: the plan in its latest question (ask_user_choice) and the newest proposals.
    Nothing is saved until the user presses the save button here, and definitions that were not made in this session go
    through the normal diff review instead. Loaded after chat.js. */
 (() => {
@@ -18,6 +19,11 @@
     why: '',
     reveal: true,
     recent: null,
+    asked: [],             // recent work of "Ask in bulk"
+    available: [],         // sample lists that are on this PC
+    consult: false,        // the "build with the AI" panel is open
+    files: [],             // waiting in the drop box
+    pasting: false,        // the drop box holds pasted text instead
     html: ''
   };
 
@@ -175,7 +181,7 @@
     const box = $('homeBuild');
     box.classList.toggle('hidden', !active);
     $('homeAttachments').innerHTML = active ? '' : chat.attachments.map((a, i) => attachmentChip(a, i)).join('');
-    if (!active) { home.html = ''; box.innerHTML = ''; renderRecent(); return; }
+    if (!active) { home.html = ''; box.innerHTML = ''; drawStart(); return; }
     const html = `<div class="home-build-head"><div><h1>${esc(s.plan.name || s.goal.split('\n')[0].slice(0, 80))}</h1><p class="home-lead">${esc(t('home.building'))}</p></div>`
       + `<div class="home-actions">${chat.open ? '' : `<button type="button" class="btn btn-default" data-home="chat">${esc(t('home.openChat'))}</button>`}<button type="button" class="btn btn-default" data-home="new">${esc(t('home.new'))}</button></div></div>`
       + flowHtml(s.plan) + readyHtml(s) + trialHtml(s);
@@ -196,12 +202,147 @@
     }
   }
 
+  /* ---------- The drop box: files or pasted text and the questions, kept here until "Ask in bulk" takes them ---------- */
+  const MAX_BYTES = 50 * 1024 * 1024; // The same limit as handOver.readFiles, said before the questions are written.
+  function setHtml(el, html) { // Drawn often; an unchanged list keeps its focus.
+    if (el._html !== html) { el._html = html; el.innerHTML = html; }
+  }
+
+  function drawIntake() {
+    const ready = home.files.length > 0 || home.pasting;
+    $('homeDropEmpty').classList.toggle('hidden', ready);
+    $('homeDropReady').classList.toggle('hidden', !ready);
+    $('homePaste').classList.toggle('hidden', !home.pasting);
+    setHtml($('homeFiles'), home.files.map((f, i) => `<li><b>${esc(f.name)}</b><span>${esc(formatBytes(f.size))}</span>`
+      + `<button type="button" data-home="unfile" data-i="${i}" aria-label="${esc(t('home.drop.remove', { name: f.name }))}" title="${esc(t('home.drop.remove', { name: f.name }))}">✕</button></li>`).join(''));
+    setHtml($('homeQuestionExamples'), [1, 2, 3].map(n => `<button type="button" data-home="ex-question" data-n="${n}">${esc(t('home.q.ex' + n))}</button>`).join(''));
+  }
+
+  function dropError(text) { $('homeDropError').textContent = text; }
+
+  const pastedText = () => home.pasting ? $('homePaste').value.trim() : '';
+  const questionLines = () => $('homeQuestions').value.split('\n').map(x => x.trim()).filter(Boolean);
+
+  function addFiles(list) {
+    const added = [...list];
+    if (!added.length) return;
+    if (pastedText()) { dropError(t('home.drop.both')); return; }
+    const files = [...home.files.filter(f => !added.some(a => a.name === f.name && a.size === f.size)), ...added];
+    if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) { dropError(t('hand.tooBig', { name: added[added.length - 1].name })); return; }
+    home.files = files;
+    home.pasting = false;
+    $('homePaste').value = '';
+    dropError('');
+    drawIntake();
+    $('homeQuestions').focus({ preventScroll: true });
+  }
+
+  function paste(text = '') {
+    if (home.files.length) { dropError(t('home.drop.both')); return; }
+    home.pasting = true;
+    if (text) $('homePaste').value = [$('homePaste').value, text].filter(Boolean).join('\n');
+    dropError('');
+    drawIntake();
+    $(text ? 'homeQuestions' : 'homePaste').focus({ preventScroll: true });
+  }
+
+  function clearIntake() {
+    home.files = [];
+    home.pasting = false;
+    $('homePaste').value = $('homeQuestions').value = '';
+    dropError('');
+    drawIntake();
+  }
+
+  async function ask() {
+    const text = pastedText(), questions = questionLines();
+    if (!home.files.length && !text) { dropError(t('home.drop.empty')); $('homePaste').focus(); return; }
+    // Only opens the screen with them; nothing is sent to an AI until the user confirms there.
+    if (await handOver.open('ask', home.files.length ? { files: home.files, questions } : { text, questions })) clearIntake();
+  }
+
+  /* ---------- Sample lists to try "Ask in bulk" with. Their questions are data of the sample, not words of the screen. ---------- */
+  const WORK_SAMPLES = [
+    {
+      id: 'voice', sample: 'samples/customer-voice/inbox/customer-voices.csv',
+      questions: {
+        ja: ['解約や、もう利用しないことをほのめかしていますか?', '何についての声ですか? (商品・接客・価格・店舗や設備・アプリや予約・その他)', '不満はどのくらい強いですか?'],
+        en: ['Does the customer hint at cancelling or not coming back?', 'What is it about? (products, service, price, the shop, app or booking, other)', 'How strong is the complaint?']
+      }
+    },
+    {
+      id: 'inquiry', sample: 'samples/inquiries/inbox/inquiries.csv',
+      questions: {
+        ja: ['今日中に返信が必要ですか?', 'どの担当に回しますか? (配送・請求と支払い・定期便の契約・商品の不具合・アカウントと個人情報・その他)', '個人情報の漏えいや、けが・体調不良などの事故に関わりますか?'],
+        en: ['Does it need a reply today?', 'Who should handle it? (delivery, billing, subscription, faulty goods, account and personal data, other)', 'Does it involve leaked personal data, or an injury or illness?']
+      }
+    },
+    {
+      id: 'contract', sample: 'samples/contracts/inbox',
+      // The same items as samples/contracts/checklist.txt, so that "yes" is the good answer. "short name: question".
+      asWritten: true,
+      questions: {
+        ja: ['支払条件: 支払期日がはっきり定められ、締め日の翌月末日以降の後払いになっていますか?', '契約期間: 契約の開始日と終了日が定められていますか?',
+          '自動更新: 契約の更新の決まりが書かれていて、甲にとって無理のない内容ですか? (自動では更新しない、または1年ごとの更新なら「はい」。3年などの長い更新や、更新の条項がない場合は「いいえ」)', '秘密保持: 甲と乙の両方が秘密保持の義務を負っていますか?',
+          '再委託: 乙が再委託するには、甲の事前の書面による承諾が必要になっていますか?', '賠償の上限: 乙が甲に損害を与えたとき、甲は十分な賠償を受けられますか? (上限の定めがない、または12か月分の委託料が上限なら「はい」。1か月分などの低い上限や、賠償の条項がない場合は「いいえ」)',
+          '解約の予告: 乙が途中で解約するには、数か月前の予告が必要ですか?', '準拠法: 準拠法が日本法と定められていますか?',
+          '管轄: 裁判の管轄が、東京地方裁判所など甲の所在地の裁判所になっていますか?', '反社条項: 反社会的勢力を排除し、違反した相手との契約をすぐに解除できる定めがありますか?',
+          '成果物の権利: 成果物の著作権などの権利が甲に移る定めになっていますか?', '検収: 検収の期間が納品から10日以上あり、不合格のときの直し方が定められていますか?'],
+        en: ['Payment terms: Is the payment date clear, and no earlier than the end of the month after closing?', 'Contract period: Are the start and end dates of the contract set?',
+          'Auto renewal: Are the renewal terms written down and reasonable for the client? (Yes: no automatic renewal, or renewal one year at a time. No: a long renewal such as 3 years, or no renewal clause)', 'Confidentiality: Do both parties have to keep information secret?',
+          'Subcontracting: Does the contractor need prior written consent to subcontract?', 'Liability cap: If the contractor causes damage, is the client well compensated? (Yes: no cap, or a cap of 12 months of fees. No: a low cap such as 1 month of fees, or no damages clause)',
+          'Notice to end: Must the contractor give notice several months ahead to end the contract early?', 'Governing law: Is Japanese law the governing law?',
+          'Court: Is the court the one where the client is, such as the Tokyo District Court?', 'Anti-social: Are anti-social forces excluded, with immediate termination if breached?',
+          'Copyrights: Do the copyrights in the deliverables pass to the client?', 'Acceptance: Is acceptance at least 10 days from delivery, with a way to fix what fails?']
+      }
+    }
+  ];
+
+  function drawWorkSamples() {
+    const there = WORK_SAMPLES.filter(x => home.available.includes(x.sample));
+    $('homeWorkSamples').classList.toggle('hidden', !there.length);
+    setHtml($('homeWorkSampleList'), there.map(x => `<button class="home-example" type="button" data-home="work" data-id="${x.id}"><b>${esc(t(`home.work.${x.id}.title`))}</b><span>${esc(t(`home.work.${x.id}.body`))}</span></button>`).join(''));
+  }
+
+  function openWorkSample(id) {
+    const x = WORK_SAMPLES.find(v => v.id === id);
+    handOver.open('ask', { sample: x.sample, asWritten: x.asWritten, questions: [...x.questions[getLang() === 'ja' ? 'ja' : 'en']] });
+  }
+
+  function drawStart() {
+    $('homeConsult').classList.toggle('hidden', !home.consult);
+    $('homeConsultBtn').setAttribute('aria-expanded', String(home.consult));
+    drawIntake();
+    drawWorkSamples();
+    renderRecent();
+  }
+
+  function openConsult(open) {
+    home.consult = open;
+    drawStart();
+    if (open) { $('homeAsk').focus({ preventScroll: true }); $('homeAsk').scrollIntoView({ block: 'nearest' }); }
+  }
+
+  /* Read in one place; anything else shows nothing. */
+  async function loadAsked() {
+    try {
+      return ((await api('/api/ask')).items || []).map(x => ({ id: x.id, name: x.name, rows: x.count, questions: x.questions, at: x.updatedAt }));
+    } catch { return []; }
+  }
+
+  async function loadSamples() {
+    try { home.available = (await api('/api/home/samples'))?.available || []; } catch { home.available = []; }
+    drawWorkSamples();
+  }
+
   async function loadRecent() {
+    const asked = loadAsked();
     try {
       const [runs] = await Promise.all([api('/api/pipeline-runs?limit=50'), window.ensurePipelineList?.()]);
       const seen = new Set();
       home.recent = (runs || []).filter(r => window.chatPipelineBridge?.exists?.(r.pipelineKey) && !seen.has(r.pipelineKey) && seen.add(r.pipelineKey));
     } catch { home.recent = []; }
+    home.asked = await asked;
     renderRecent();
   }
 
@@ -224,14 +365,21 @@
       <button type="button" class="home-pin" data-home="pin" data-key="${esc(key)}" aria-pressed="${pinned}" aria-label="${esc(label)}" title="${esc(label)}"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5.5 1.8h5l-.7 4.4 2.4 2.6H3.8l2.4-2.6zM8 8.8v5.4" fill="${pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg></button></div>`;
   }
 
+  function askRowHtml(x) {
+    return `<div class="home-row"><button type="button" data-home="ask-recent" data-id="${esc(x.id)}"><b>${esc(x.name)}</b><span>${esc(t('home.askRun', { at: x.at ? formatHistoryTime(x.at).slice(0, 16) : '', n: x.rows.toLocaleString(), q: x.questions }))}</span></button></div>`;
+  }
+
   function renderRecent() {
     if (!home.recent) return;
     const kept = pins().filter(k => window.chatPipelineBridge?.exists?.(k));
-    const rows = [...kept.map(k => rowHtml(k, home.recent.find(r => r.pipelineKey === k), true)),
-      ...home.recent.filter(r => !kept.includes(r.pipelineKey)).slice(0, 3).map(r => rowHtml(r.pipelineKey, r, false))];
+    const latest = [
+      ...home.recent.filter(r => !kept.includes(r.pipelineKey)).map(r => ({ at: Date.parse(r.timestamp) || 0, html: () => rowHtml(r.pipelineKey, r, false) })),
+      ...home.asked.map(x => ({ at: Date.parse(x.at) || 0, html: () => askRowHtml(x) }))
+    ].sort((a, b) => b.at - a.at).slice(0, 3);
+    const rows = [...kept.map(k => rowHtml(k, home.recent.find(r => r.pipelineKey === k), true)), ...latest.map(x => x.html())];
     const waiting = Number($('reviewNavCount')?.textContent) || 0;
     $('homeRecent').classList.toggle('hidden', !rows.length && !waiting);
-    $('homeRecentHint').classList.toggle('hidden', !rows.length);
+    $('homeRecentHint').classList.toggle('hidden', !rows.some(r => r.includes('data-key=')));
     $('homeRecentList').innerHTML = (waiting ? `<button type="button" data-home="reviews"><b>${esc(t('home.waiting', { n: waiting }))}</b></button>` : '')
       + rows.join('');
     renderSamples();
@@ -471,6 +619,13 @@
   window.homeChatContext = () => {
     if (state.view !== 'home') return '';
     const parts = [];
+    if (!isActive(session())) {
+      parts.push('Open on Home: ' + (home.consult ? 'the panel for building a flow with the AI' : 'the drop box, where files are put down and questions are asked about every row'));
+      // Names and questions only: what is in the files stays here until the user sends it from "Ask in bulk".
+      if (home.files.length) parts.push('Files waiting in the drop box: ' + home.files.map(f => f.name).join(', '));
+      if (pastedText()) parts.push(`Pasted text waiting in the drop box: ${pastedText().length} characters`);
+      if (questionLines().length) parts.push('Questions typed there: ' + questionLines().join(' / '));
+    }
     if (home.profileKey) parts.push(`Saved in this conversation: profile ${home.profileKey}`);
     if (home.pipelineKey) parts.push(`Saved in this conversation: pipeline ${home.pipelineKey}`);
     for (const kind of ['profile', 'pipeline']) {
@@ -494,6 +649,21 @@
     if (!b || b.disabled) return;
     const i = Number(b.dataset.i);
     switch (b.dataset.home) {
+      case 'pick': handOver.pickFiles(addFiles); break;
+      case 'paste': paste(); break;
+      case 'unfile': home.files.splice(i, 1); drawIntake(); (home.files.length ? $('homeQuestions') : $('homeDrop').querySelector('button')).focus(); break;
+      case 'clear': clearIntake(); $('homeDrop').querySelector('button').focus(); break;
+      case 'ask': ask(); break;
+      case 'ex-question': {
+        const q = $('homeQuestions'), line = t('home.q.ex' + b.dataset.n);
+        if (!questionLines().includes(line)) q.value = [...questionLines(), line].join('\n');
+        q.focus();
+        break;
+      }
+      case 'work': openWorkSample(b.dataset.id); break;
+      case 'consult': openConsult(!home.consult); break;
+      case 'learn': navigateTo('learn'); break;
+      case 'ask-recent': navigateTo('ask', b.dataset.id); break;
       case 'start': start($('homeAsk').value.trim()); break;
       case 'example': start(t(`home.ex${b.dataset.n}.prompt`)); break;
       case 'attach': $('homeFile').click(); break;
@@ -503,7 +673,7 @@
       case 'recent': navigateTo('pipeline', b.dataset.key); break;
       case 'reviews': navigateTo('reviews'); break;
       case 'chat': toggleChat(true); render(); break;
-      case 'new': if (chat.running) { showToast(t('chat.busy'), true); break; } newChat(); render(); loadRecent(); $('homeAsk').focus(); break;
+      case 'new': if (chat.running) { showToast(t('chat.busy'), true); break; } newChat(); render(); loadRecent(); openConsult(true); break;
       case 'change': askChat(t('home.changeText', { step: b.dataset.step })); break;
       case 'review': reviewChatProposal(b.dataset.id); break;
       case 'save-live': save('live'); break;
@@ -534,7 +704,7 @@
   const area = $('homeWorkspace');
   let over = null;
   const mark = el => { if (el !== over) { over?.classList.remove('is-dragover'); el?.classList.add('is-dragover'); over = el; } };
-  const place = e => e.target.closest?.('.home-row, .home-ask') || null;
+  const place = e => e.target.closest?.('.home-row[data-key], .home-ask, #homeDrop') || null;
   const dragged = e => Array.from(e.dataTransfer?.types || []).includes('Files');
   area.addEventListener('dragover', e => {
     if (!dragged(e)) return;
@@ -549,10 +719,25 @@
     const at = place(e), files = [...e.dataTransfer.files]; // The list is emptied once this handler returns.
     mark(null);
     if (at?.dataset.key) window.handOverToPipeline(at.dataset.key, files);
-    else if (at) addChatFiles(files);
+    else if (at?.id === 'homeDrop') {
+      // A folder arrives as one entry that cannot be read.
+      if ([...e.dataTransfer.items].some(x => x.webkitGetAsEntry?.()?.isDirectory)) dropError(t('home.drop.folder'));
+      else addFiles(files);
+    } else if (at) addChatFiles(files);
   });
 
-  window.openHomeView = () => { home.html = ''; render(); loadRecent().then(render); checkAi(); }; // The list tells what is on disk.
+  /* Ctrl+V anywhere on the start screen; inside a text box only copied files are taken, the text goes where it was typed. */
+  document.addEventListener('paste', e => {
+    if (state.view !== 'home' || e.defaultPrevented || $('homeStart').classList.contains('hidden') || getTopOpenModal() || e.target.closest?.('#chatDrawer, .home-ask')) return;
+    const files = [...(e.clipboardData?.files || [])], text = e.clipboardData?.getData('text/plain') || '';
+    if (files.length) { e.preventDefault(); addFiles(files); }
+    else if (text.trim() && !e.target.closest?.('input, textarea, select, [contenteditable]')) { e.preventDefault(); paste(text); }
+  });
+  $('homeQuestions').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); ask(); }
+  });
+
+  window.openHomeView = () => { home.html = ''; dropError(''); render(); loadRecent().then(render); loadSamples(); checkAi(); }; // The list tells what is on disk.
   window.renderHome = render;
   window.homeSessionChanged = resetSession;
   window.homeReviewsChanged = () => { if (state.view === 'home') loadRecent(); };

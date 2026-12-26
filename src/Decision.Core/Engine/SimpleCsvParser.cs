@@ -4,9 +4,9 @@ namespace Decision.Core.Engine;
 
 public static class SimpleCsvParser
 {
-    public static List<Dictionary<string, object?>> ParseToRecords(string csvText, string? sourceName = null)
+    public static List<Dictionary<string, object?>> ParseToRecords(string csvText, string? sourceName = null, char delimiter = ',')
     {
-        var rows = ParseRows(csvText);
+        var rows = ParseRows(csvText, delimiter);
         if (rows.Count == 0)
         {
             return [];
@@ -60,7 +60,7 @@ public static class SimpleCsvParser
         return records;
     }
 
-    public static List<List<string>> ParseRows(string csvText)
+    public static List<List<string>> ParseRows(string csvText, char delimiter = ',')
     {
         var rows = new List<List<string>>();
         if (string.IsNullOrEmpty(csvText))
@@ -106,7 +106,7 @@ public static class SimpleCsvParser
                 {
                     inQuotes = true;
                 }
-                else if (ch == ',')
+                else if (ch == delimiter)
                 {
                     currentRow.Add(field.ToString());
                     field.Clear();

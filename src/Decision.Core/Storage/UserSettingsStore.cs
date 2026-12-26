@@ -38,6 +38,9 @@ public sealed class UserSettings
 
     /// <summary>Foundry deployment name (without "foundry:") used when the provider is "foundry" and no model is given.</summary>
     public string? FoundryDefaultDeployment { get; set; }
+
+    /// <summary>The AI watch hook. Null until it is first set up.</summary>
+    public Decision.Core.Guard.GuardSettings? Guard { get; set; }
 }
 
 public sealed class UserSettingsStore

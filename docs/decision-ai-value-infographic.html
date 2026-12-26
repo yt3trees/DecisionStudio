@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>判定 AI をもっと便利に: 改善案と画面イメージ (Decision Studio)</title>
+<style>
+/* 黄色は、このページのどこでも「人が見る分」を表す。青は「AI が答えを付けた分」 */
+:root {
+  color-scheme: light;
+  --ground: #e6ebee; --sheet: #f8fafb; --ink: #14222d; --soft: #4b5b67; --rule: #c3ced5;
+  --done: #2c69ad; --done-pale: #d5e3f2; --you: #ffc42e; --you-pale: #fff0c2; --bad: #b9352d;
+  --display: "UD デジタル 教科書体 NP-B", "UD Digi Kyokasho NP-B", "UD Digi Kyokasho NP", "Klee One", "BIZ UDPGothic", "Hiragino Maru Gothic ProN", sans-serif;
+  --body: "BIZ UDPGothic", "BIZ UDPゴシック", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  --fig: "Bahnschrift", "DIN Alternate", "BIZ UDPGothic", sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 15.5px/1.8 var(--body); font-feature-settings: "palt" 1; }
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--done); text-underline-offset: 3px; }
+:is(a, button, input):focus-visible { outline: 3px solid var(--done); outline-offset: 2px; }
+.wrap { width: min(1180px, 100% - 40px); margin-inline: auto; }
+.fig { font-family: var(--fig); font-variant-numeric: tabular-nums; }
+
+/* ---------- 冒頭: 1,000 件の山 ---------- */
+.hero { padding: 52px 0 60px; }
+.hero h1 { font: 700 clamp(33px, 5.4vw, 62px)/1.28 var(--display); letter-spacing: .01em; text-wrap: balance; }
+.hero .lead { max-width: 42em; margin-top: 16px; font-size: 17px; }
+.pile { position: relative; margin-top: 34px; overflow: hidden; }
+.pile i { position: absolute; left: 0; top: 0; border-radius: 22%; background: #a9b7c1; }
+.pile.moving i { transition: transform .9s cubic-bezier(.6,0,.2,1); }
+.pile i.done { background: var(--done); }
+.pile i.you { background: var(--you); }
+.pile-key { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-top: 14px; }
+.pile-key b { display: block; white-space: nowrap; font: 700 clamp(26px, 3.6vw, 42px)/1.1 var(--fig); }
+.pile-key div > span { font-size: 14px; color: var(--soft); }
+.pile-key div:last-child { text-align: right; }
+.pile-key div:last-child b { display: inline-block; padding: 3px 10px 1px; background: var(--you); border-radius: 5px; }
+.pile-key div:last-child > span { display: block; margin-top: 4px; }
+.hero-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 18px; color: var(--soft); font-size: 13.5px; }
+.again { padding: 5px 15px; border: 1.5px solid var(--ink); border-radius: 99px; background: none; color: var(--ink); }
+.again:hover { background: var(--ink); color: #fff; }
+
+/* ---------- 節 ---------- */
+.band { padding: 60px 0; }
+.band.sheet { background: var(--sheet); }
+.band > .wrap > h2 { font: 700 clamp(25px, 3.1vw, 36px)/1.4 var(--display); text-wrap: balance; }
+.band > .wrap > h2 + p { max-width: 46em; margin-top: 8px; color: var(--soft); }
+
+/* 使い分け */
+.who { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 14px; margin-top: 26px; }
+.who li { padding: 20px 22px; border: 1.5px solid var(--rule); border-radius: 12px; }
+.who li:last-child { background: var(--done); border-color: var(--done); color: #fff; }
+.who h3 { font: 700 21px/1.4 var(--display); }
+.who p { margin-top: 4px; font-size: 14.5px; }
+.who small { display: block; margin-top: 10px; font-size: 13px; opacity: .84; }
+
+/* 道のり */
+.path { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 16px 18px; align-items: center; margin-top: 26px; }
+.path h3 { font: 700 18px/1.4 var(--display); }
+.path ol { display: flex; flex-wrap: wrap; gap: 8px; }
+.path li { position: relative; padding: 8px 15px; border-radius: 8px; background: #fff; border: 1.5px solid var(--rule); font-size: 14.5px; }
+.path li.first { border-color: var(--ink); background: var(--ink); color: #fff; }
+.path li.wow { border-color: var(--done); background: var(--done); color: #fff; }
+.path-note { margin-top: 16px; font-size: 13.5px; color: var(--soft); }
+
+/* 案 */
+.jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.jump a { padding: 6px 14px; border: 1.5px solid var(--rule); border-radius: 99px; background: var(--sheet); color: var(--ink); font-size: 14px; text-decoration: none; }
+.jump a:hover { border-color: var(--ink); }
+.idea { padding-top: 58px; }
+.idea-head { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 18px; align-items: baseline; }
+.idea-head > span { font: 700 44px/1 var(--fig); color: var(--done); }
+.idea-head h3 { font: 700 clamp(22px, 2.7vw, 30px)/1.4 var(--display); text-wrap: balance; }
+.idea-head p { grid-column: 2; max-width: 46em; margin-top: 4px; }
+.idea-body { display: grid; grid-template-columns: minmax(0, 1fr) 282px; gap: 26px; margin-top: 20px; align-items: start; }
+.notes { font-size: 14px; line-height: 1.75; }
+.notes dt { font-weight: 700; }
+.notes dd { margin-bottom: 14px; color: var(--soft); }
+.notes dd:last-child { margin-bottom: 0; }
+
+/* ---------- 画面イメージ (アプリの styles.css に合わせた色) ---------- */
+.shot {
+  --canvas: #141414; --inset: #1a1a1a; --subtle: #222; --elevated: #2b2b2b; --hover: #343434;
+  --line: rgba(255,255,255,.11); --strong: rgba(255,255,255,.2);
+  --fg: #f3f3f3; --muted: #bababa; --accent: #e5e5e5;
+  --danger: #fa8787; --danger-bg: rgba(248,113,113,.14); --warn: #fbbf24; --warn-bg: rgba(251,191,36,.14);
+  --success: #34d399; --success-bg: rgba(52,211,153,.13); --purple: #b79cf5; --purple-bg: rgba(167,139,250,.15);
+  overflow: hidden; border-radius: 13px; background: var(--canvas); color: var(--fg); box-shadow: 0 18px 40px -18px rgba(20,34,45,.55);
+  font: 13.5px/1.65 "Inter", "BIZ UDPGothic", "BIZ UDPゴシック", "Noto Sans JP", "Segoe UI", system-ui, sans-serif;
+}
+.shot :focus-visible { outline-color: var(--accent); }
+.shot-top { display: flex; align-items: center; gap: 10px; padding: 9px 16px; background: var(--inset); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.shot-top b { color: var(--fg); font-weight: 600; }
+.shot-in { padding: 20px 22px 24px; }
+.shot h4 { font-size: 18px; line-height: 1.45; }
+.shot h5 { margin: 0; font-size: 13.5px; }
+.shot .sub { color: var(--muted); font-size: 12.5px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.row.sb { justify-content: space-between; }
+.btn { display: inline-block; padding: 6px 13px; border: 1px solid var(--strong); border-radius: 8px; background: var(--subtle); white-space: nowrap; }
+.btn.go { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 600; }
+.box { padding: 13px 15px; border: 1px solid var(--strong); border-radius: 11px; background: var(--subtle); }
+.tag { display: inline-block; padding: 1px 9px; border-radius: 6px; font-size: 12.5px; font-weight: 600; white-space: nowrap; background: rgba(255,255,255,.1); }
+.tag.g { background: var(--success-bg); color: var(--success); } .tag.y { background: var(--warn-bg); color: var(--warn); }
+.tag.r { background: var(--danger-bg); color: var(--danger); } .tag.p { background: var(--purple-bg); color: var(--purple); }
+.scroll { overflow-x: auto; }
+.shot table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.shot th { padding: 8px 10px; text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--strong); white-space: nowrap; }
+.shot td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.shot tr.look td { background: rgba(251,191,36,.07); }
+
+/* ホーム */
+.home { display: grid; grid-template-columns: 176px minmax(0, 1fr); }
+.home nav { padding: 16px 10px; background: var(--inset); border-right: 1px solid var(--line); font-size: 13px; }
+.home nav p { padding: 6px 10px; border-radius: 8px; color: var(--muted); }
+.home nav p.on { background: var(--elevated); color: var(--fg); font-weight: 600; }
+.home-main { max-width: 720px; margin: 0 auto; padding: 34px 26px 32px; }
+.home-main h4 { font-size: 25px; text-align: center; text-wrap: balance; }
+.home-main > .sub { text-align: center; margin-top: 4px; }
+.drop { margin-top: 20px; padding: 26px 18px; border: 2px dashed var(--strong); border-radius: 13px; background: var(--subtle); text-align: center; }
+.drop b { font-size: 15.5px; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.cards b { display: block; }
+.home-main h5 { margin-top: 24px; color: var(--muted); font-weight: 500; font-size: 13px; }
+
+/* 案 1 */
+.asks { margin-top: 14px; }
+.asks button { padding: 5px 12px; border: 1px solid var(--strong); border-radius: 99px; background: none; }
+.asks button:hover { background: var(--hover); }
+.asks button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 600; }
+.score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin-top: 16px; font-size: 16.5px; font-weight: 600; }
+.score em { font-style: normal; color: var(--warn); }
+.q-new { animation: col .45s ease-out; }
+@keyframes col { from { background: rgba(255,255,255,.2); } }
+
+/* 案 2 */
+.trust { display: flex; height: 46px; margin-top: 14px; border-radius: 9px; overflow: hidden; font-weight: 600; }
+.trust span { display: flex; align-items: center; padding: 0 13px; white-space: nowrap; overflow: hidden; transition: flex-basis .25s; }
+.trust .a { background: var(--success); color: #06291d; } .trust .b { flex: 1; min-width: 92px; background: var(--warn); color: #2e2100; }
+.shot input[type="range"] { width: 100%; margin: 14px 0 0; accent-color: var(--accent); }
+.twin { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+
+/* 案 3 */
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 9px; align-items: end; height: 122px; margin-top: 14px; }
+.days div { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center; font-size: 12px; color: var(--muted); }
+.days i { display: block; background: #55768f; } .days i:first-of-type { border-radius: 5px 5px 0 0; }
+.days i.w { background: var(--warn); margin-bottom: 2px; }
+.days .now { color: var(--fg); font-weight: 600; } .days .now i:not(.w) { background: #8fc1e8; }
+
+/* 案 4 */
+.grid td, .grid th { text-align: center; }
+.grid td:first-child, .grid th:first-child { text-align: left; white-space: nowrap; }
+.grid td { padding: 4px; vertical-align: middle; } .grid td:first-child { padding: 4px 10px; }
+.grid button { width: 100%; min-width: 40px; height: 32px; border: 0; border-radius: 7px; font-weight: 600; background: var(--success-bg); color: var(--success); }
+.grid button.r { background: var(--danger-bg); color: var(--danger); } .grid button.y { background: var(--warn-bg); color: var(--warn); }
+.grid button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+
+/* 案 5 */
+.ops { margin-top: 14px; border-top: 1px solid var(--line); }
+.ops li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; padding: 10px 2px; border-bottom: 1px solid var(--line); align-items: center; }
+.ops code { font: 13px/1.5 "JetBrains Mono", Consolas, monospace; overflow-wrap: anywhere; }
+.ops small { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; }
+
+/* 安全策・根拠・順番 */
+.safe { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 26px; }
+.safe h3 { margin: 16px 0 2px; font: 700 19px/1.45 var(--display); }
+.safe p { font-size: 14.5px; }
+.safe .shot { min-height: 186px; } .safe .shot-in { padding: 17px 18px; }
+.proof { width: 100%; margin-top: 24px; border-collapse: collapse; font-size: 14.5px; }
+.proof th { padding: 8px 14px 8px 0; text-align: left; font-size: 13px; color: var(--soft); border-bottom: 2px solid var(--ink); }
+.proof td { padding: 13px 14px 13px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.proof td:first-child { font-weight: 700; width: 25%; } .proof td:last-child { width: 27%; font-size: 13.5px; color: var(--soft); }
+.proof tr.con td:first-child { color: var(--bad); }
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 26px; }
+.steps li { padding: 18px 20px; border-radius: 12px; background: var(--sheet); border: 1.5px solid var(--rule); font-size: 14px; }
+.steps li:first-child { background: var(--done-pale); border-color: var(--done); }
+.steps h3 { font: 700 19px/1.45 var(--display); }
+.steps p { margin-top: 6px; }
+.steps .get { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule); color: var(--soft); }
+.aside { margin-top: 16px; padding: 15px 20px; border: 1.5px dashed var(--rule); border-radius: 12px; font-size: 14.5px; }
+footer { padding: 26px 0 50px; color: var(--soft); font-size: 13px; }
+
+@media (max-width: 960px) {
+  .idea-body { grid-template-columns: minmax(0, 1fr); }
+  .notes { display: grid; grid-template-columns: 8em minmax(0, 1fr); gap: 8px 14px; } .notes dd { margin: 0; }
+  .safe, .who { grid-template-columns: minmax(0, 1fr); } .safe .shot { min-height: 0; }
+  .steps { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 620px) {
+  .hero { padding-top: 32px; } .band { padding: 42px 0; }
+  .path { grid-template-columns: minmax(0, 1fr); gap: 8px; } .path h3:not(:first-child) { margin-top: 12px; }
+  .home { grid-template-columns: minmax(0, 1fr); } .home nav { display: none; }
+  .home-main { padding: 26px 16px; } .home-main h4 { font-size: 21px; }
+  .cards, .twin, .steps { grid-template-columns: minmax(0, 1fr); }
+  .shot-in { padding: 16px 14px 18px; } .trust { font-size: 12.5px; } .trust span { padding: 0 8px; }
+  .notes { grid-template-columns: minmax(0, 1fr); gap: 0; } .notes dd { margin-bottom: 12px; }
+  .idea-head { column-gap: 12px; } .idea-head p { grid-column: 1 / -1; }
+  .proof thead { display: none; } .proof tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .proof td, .proof td:first-child, .proof td:last-child { display: block; width: auto; padding: 0 0 3px; border: 0; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <h1>全部は読みきれない。<br>その山の 1 件ずつに、答えを付ける。</h1>
+    <p class="lead">判定 AI が得意なのは、同じ質問に何千回でも同じ基準で答えることです。人は、AI が迷った分だけを見ます。Decision Studio を、詳しくない人でもこの良さが最初の数分で分かるアプリにする案をまとめました。</p>
+    <div class="pile" id="pile" role="img" aria-label="1,000 件のうち 937 件に AI が答えを付け、63 件を人が見る図"></div>
+    <div class="pile-key">
+      <div><b><span class="fig" id="nDone">937</span> 件</b><span>AI が答えを付けた</span></div>
+      <div><b><span class="fig" id="nYou">63</span> 件</b><span>あなたが見る</span></div>
+    </div>
+    <div class="hero-foot">
+      <button class="again" type="button" id="again">もう一度動かす</button>
+      <span>1 マスが 1 件です。937 と 63 は例の数字です。1,000 件の判定は約 2 分の計算です (手元の Live 実行の中央値 0.41 秒、同時に 4 件)。</span>
+    </div>
+  </div>
+</header>
+
+<section class="band sheet">
+  <div class="wrap">
+    <h2>判定 AI の説明は、この使い分けだけで足りる</h2>
+    <p>「確率付きで選択肢から答える」という仕組みの話は、画面の表に出さなくても使えます。</p>
+    <ul class="who">
+      <li><h3>計算はプログラム</h3><p>合計、日付、重複、入力漏れ。</p><small>正解が決まるものは AI に聞かない</small></li>
+      <li><h3>文章はチャット AI</h3><p>返信文、要約、報告書、理由の説明。</p><small>じっくり書く。1 件ごとの費用は高め</small></li>
+      <li><h3>大量の○×と仕分けは判定 AI</h3><p>怒っている? どの部署向け? この条項はある? 急ぎ?</p><small>1 件の判断がとても安く速いので、抜き取りで済ませていた確認を全件にできる</small></li>
+    </ul>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>いまは「すごい」と感じるまでが遠い</h2>
+    <p>しっかり作れる道具だからこそ、最初の結果を見るまでに決めることが多くなっています。</p>
+    <div class="path">
+      <h3>いま</h3>
+      <ol><li class="first">目的を書く</li><li>AI の質問に答える (最大 6 問)</li><li>できた流れを保存</li><li>3 件で試す</li><li>画面を移って全件</li><li class="wow">結果が並ぶ</li></ol>
+      <h3>提案</h3>
+      <ol><li class="first">ファイルを置いて質問を書く</li><li class="wow">20 件に答えが付く</li><li class="wow">全件に答えが付く</li><li>気に入ったら「毎回使う」</li></ol>
+    </div>
+    <p class="path-note">このフォルダに残っている実行履歴 70 回は、すべて見本のデータでした。1 回の最大は 30 件です。人が読んでも終わる件数では、判定 AI の良さは見えません。</p>
+  </div>
+</section>
+
+<section class="band sheet">
+  <div class="wrap">
+    <h2>ホームの入口を「困りごと」に変える</h2>
+    <p>何を作るかではなく、手元の山を置いてもらうところから始めます。先頭の見本も、請求書 24 件から大量の声に替えます。</p>
+    <div class="shot" style="margin-top:24px" role="group" aria-label="新しいホームの画面イメージ">
+      <div class="shot-top"><b>Decision Studio</b></div>
+      <div class="home">
+        <nav aria-hidden="true"><p class="on">ホーム</p><p>パイプライン</p><p>プロファイル</p><p>確認待ち</p><p>実行履歴</p></nav>
+        <div class="home-main">
+          <h4>読みきれずに、たまっているものはありませんか?</h4>
+          <p class="sub">置いて、聞きたいことを書くだけ。1 件ずつ全部に答えが付きます。</p>
+          <div class="drop"><b>Excel、CSV、フォルダをここにドロップ</b><p class="sub">または <span class="btn" style="padding:2px 10px">ファイルを選ぶ</span>　貼り付けもできます</p></div>
+          <h5>見本のデータで試す (準備はいりません)</h5>
+          <div class="cards">
+            <div class="box"><b>お客様の声 1,000 件</b><span class="sub">不満の種類と、急ぐものを見つける</span></div>
+            <div class="box"><b>問い合わせ 600 件</b><span class="sub">担当の窓口に分ける</span></div>
+            <div class="box"><b>契約書 30 件 × 12 項目</b><span class="sub">抜けている条項を見つける</span></div>
+          </div>
+          <h5>じっくり作る</h5>
+          <div class="row" style="margin-top:8px"><span class="btn">AI と相談しながら自動の流れを作る</span><span class="btn">過去の判断から作る</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>5 つの案</h2>
+    <p>番号は、作ることを勧める順番です。画面の中の名前と数字は、すべて例です。</p>
+    <nav class="jump" aria-label="案の一覧"><a href="#i1">1 まとめて質問</a><a href="#i2">2 過去の判断から作る</a><a href="#i3">3 新着だけ判定</a><a href="#i4">4 チェックリスト点検</a><a href="#i5">5 AI の見張り番</a></nav>
+
+    <article class="idea" id="i1">
+      <div class="idea-head"><span>1</span><h3>まとめて質問: 質問を書くと、列が増える</h3><p>Excel に列を足す感覚で使えます。設問、ルート、しきい値という言葉は出しません。下の質問を押すと、表に列が増えます。</p></div>
+      <div class="idea-body">
+        <div class="shot" role="group" aria-label="まとめて質問の画面イメージ">
+          <div class="shot-top"><b>まとめて質問</b><span>お客様の声.xlsx　1,000 行</span></div>
+          <div class="shot-in">
+            <h5>何を知りたいですか?</h5>
+            <div class="row asks" id="asks">
+              <button type="button" data-q="0" aria-pressed="true">解約しそう?</button>
+              <button type="button" data-q="1" aria-pressed="true">何についての声?</button>
+              <button type="button" data-q="2" aria-pressed="false">急いで返事が必要?</button>
+              <button type="button" data-q="3" aria-pressed="false">どのくらい怒っている?</button>
+            </div>
+            <p class="score" id="askScore" aria-live="polite"></p>
+            <div class="scroll" style="margin-top:8px"><table><thead id="askHead"></thead><tbody id="askBody"></tbody></table></div>
+            <div class="row sb" style="margin-top:16px"><span class="sub">黄色の行は、AI が迷ったもの</span><span class="row"><span class="btn">Excel に保存</span><span class="btn go">毎回使う</span></span></div>
+          </div>
+        </div>
+        <dl class="notes">
+          <dt>だれに効く</dt><dd>アンケート、問い合わせ、日報、商談メモを持て余している人。準備なしで使えます。</dd>
+          <dt>いまある部品</dt><dd>今回だけのファイルを読む仕組み、Excel の読み書き、全件の判定、結果の一覧。</dd>
+          <dt>新しく作る</dt><dd>質問文から○×・分類・段階を選び、選択肢を下書きする部分。後から列を足したとき、その列だけを判定する動き。</dd>
+          <dt>「毎回使う」を押すと</dt><dd>同じ内容がパイプラインとして保存され、いまの編集やテストにつながります。</dd>
+        </dl>
+      </div>
+    </article>
+
+    <article class="idea" id="i2">
+      <div class="idea-head"><span>2</span><h3>過去の判断から作る: どこまで任せられるかを件数で見せる</h3><p>人が判断済みの一覧を渡すと、AI が基準を書き起こし、過去の答えと照らし合わせます。つまみを動かすと、任せる量が変わります。</p></div>
+      <div class="idea-body">
+        <div class="shot" role="group" aria-label="過去の判断から作る画面イメージ">
+          <div class="shot-top"><b>過去の判断から作る</b><span>昨年度の申請一覧.xlsx　1,200 件 (判断の列: 結果)</span></div>
+          <div class="shot-in">
+            <h4>どこまで AI に任せますか?</h4>
+            <div class="trust"><span class="a" id="tAuto"></span><span class="b" id="tYou"></span></div>
+            <input type="range" min="0" max="4" value="2" id="trust" aria-label="AI に任せる量">
+            <div class="row sb sub"><span>慎重に</span><span>たくさん任せる</span></div>
+            <p style="margin-top:12px" id="tText" aria-live="polite"></p>
+            <div class="twin">
+              <div class="box"><h5>AI が読み取った基準</h5><p class="sub">- 目的が業務と結び付いていれば承認<br>- 参加者の名前がない会食は差し戻し<br>- 前例のない用途は確認に回す</p></div>
+              <div class="box"><h5>人と AI が食い違ったもの</h5><p style="margin-top:3px">「懇親会費 (社外 2 名)」</p><p class="sub">過去の判断: 承認　AI: 差し戻し</p><div class="row" style="margin-top:8px"><span class="btn">過去が正しい</span><span class="btn">AI が正しい</span></div></div>
+            </div>
+          </div>
+        </div>
+        <dl class="notes">
+          <dt>だれに効く</dt><dd>担当者の頭の中に基準があり、言葉にできていない仕事。引き継ぎにも使えます。</dd>
+          <dt>いまある部品</dt><dd>自動化率と正答率の計算、迷った件を人に回す仕組み。いまはテスト画面の奥にあります。</dd>
+          <dt>新しく作る</dt><dd>Excel の判断の列をテストに取り込む部分と、確信度を件数に言い換える画面。</dd>
+          <dt>気を付けること</dt><dd>基準を作る分と答え合わせの分を分けます。同じ件で測ると、実際より良く見えます。</dd>
+        </dl>
+      </div>
+    </article>
+
+    <article class="idea" id="i3">
+      <div class="idea-head"><span>3</span><h3>新着だけ判定: 朝には仕分けが終わっている</h3><p>一度見たものは読まず、増えた分と変わった分だけを判定します。一度きりの道具が、毎日使う道具になります。</p></div>
+      <div class="idea-body">
+        <div class="shot" role="group" aria-label="新着だけ判定の画面イメージ">
+          <div class="shot-top"><b>問い合わせの振り分け</b><span>毎朝 8:00 に自動</span></div>
+          <div class="shot-in">
+            <div class="row sb"><h4>けさ 41 件届き、あなたが見るのは 3 件です</h4><span class="btn go">3 件を見る</span></div>
+            <p class="sub">前に判定した 1,240 件は読み直していません</p>
+            <div class="days" id="days" role="img" aria-label="1 週間の件数の棒グラフ。黄色が人の確認した件数"></div>
+            <div class="scroll" style="margin-top:16px"><table>
+              <thead><tr><th>届いたもの</th><th>行き先</th><th>状態</th></tr></thead>
+              <tbody>
+                <tr class="look"><td>先日の件、やはり納得できません</td><td><span class="tag y">確認</span></td><td>苦情か返品か迷いました</td></tr>
+                <tr><td>請求書の宛名を変えたい</td><td><span class="tag p">経理</span></td><td>新着</td></tr>
+                <tr><td>ログインできなくなりました</td><td><span class="tag g">サポート</span></td><td>内容が変わったので判定し直しました</td></tr>
+              </tbody></table></div>
+          </div>
+        </div>
+        <dl class="notes">
+          <dt>だれに効く</dt><dd>毎日届くメール、問い合わせ、日報、障害報告を見ている人。</dd>
+          <dt>いまある部品</dt><dd>定期実行、Outlook や GitHub からの読み込み、確認待ちの一覧、Teams と Slack への通知。</dd>
+          <dt>新しく作る</dt><dd>判定済みの印と、中身が変わったかを見分ける仕組み。基準を変えたときに、過去の分をやり直すかを聞く画面。</dd>
+          <dt>おまけの効果</dt><dd>毎回全件を判定しないので、利用枠も減ります。</dd>
+        </dl>
+      </div>
+    </article>
+
+    <article class="idea" id="i4">
+      <div class="idea-head"><span>4</span><h3>チェックリスト点検: 書類 × 項目を全部見る</h3><p>規程や観点表を渡すと質問に分け、すべての書類に当てます。30 件 × 12 項目なら 360 回の確認です。マスを押すと中身が出ます。</p></div>
+      <div class="idea-body">
+        <div class="shot" role="group" aria-label="チェックリスト点検の画面イメージ">
+          <div class="shot-top"><b>契約書の点検</b><span>観点表.xlsx から 12 項目　書類 30 件</span></div>
+          <div class="shot-in">
+            <h4>抜けが 5 か所、確かめたい所が 3 か所あります</h4>
+            <p class="sub">気になる書類から順に、先頭の 5 件と 6 項目を表示</p>
+            <div class="scroll" style="margin-top:12px"><table class="grid"><thead id="gHead"></thead><tbody id="gBody"></tbody></table></div>
+            <div class="box" style="margin-top:14px" id="gInfo" aria-live="polite"></div>
+          </div>
+        </div>
+        <dl class="notes">
+          <dt>だれに効く</dt><dd>法務、品質、監査、設計レビュー。いまある ERP 設計チェックの見本も、この見せ方が合います。</dd>
+          <dt>いまある部品</dt><dd>1 件に複数の質問をまとめて聞く仕組み、Excel への色付き書き出し。</dd>
+          <dt>新しく作る</dt><dd>観点表から質問を作る部分、○×の表、PDF と Word の読み込み (いまのフォルダ入力では対象外です)。</dd>
+          <dt>気を付けること</dt><dd>判定 AI は理由を書きません。根拠の箇所は、押したときだけチャット AI に探させます。</dd>
+        </dl>
+      </div>
+    </article>
+
+    <article class="idea" id="i5">
+      <div class="idea-head"><span>5</span><h3>AI の見張り番: 危ない操作だけ止める</h3><p>Claude Code などが操作する直前に、毎回判定を挟みます。安全な操作は聞かずに通すので、「許可しますか?」を押し続ける手間も減ります。</p></div>
+      <div class="idea-body">
+        <div class="shot" role="group" aria-label="AI の見張り番の画面イメージ">
+          <div class="shot-top"><b>AI の見張り番</b><span>Claude Code　C:\work\shop-app</span></div>
+          <div class="shot-in">
+            <div class="row sb"><h4>今日は 214 回の操作を見て、4 回だけ聞きました</h4><span class="tag g">見張り中</span></div>
+            <ul class="ops">
+              <li><code>git diff --stat</code><span class="tag g">そのまま</span></li>
+              <li><code>npm test -- cart</code><span class="tag g">そのまま</span></li>
+              <li><code>git push --force origin main</code><span class="tag y">あなたに聞く</span><small>共有の履歴を書き換える操作です</small></li>
+              <li><code>Remove-Item -Recurse D:\backup</code><span class="tag r">止めた</span><small>作業フォルダの外を消す操作は、AI に聞かず必ず止める決まりです</small></li>
+            </ul>
+            <div class="row" style="margin-top:16px"><span class="btn">決まりを変える</span><span class="btn">止めた操作を見る</span><span class="btn">見張りを外す</span></div>
+          </div>
+        </div>
+        <dl class="notes">
+          <dt>だれに効く</dt><dd>AI に開発を任せている人。ほかの案とは使う人が違うので、別の柱として出します。</dd>
+          <dt>いまある部品</dt><dd>コマンド安全ゲートの見本、「続ける・聞く・止める」の返し方、MCP の登録画面。</dd>
+          <dt>新しく作る</dt><dd>操作前フックの登録と、すぐ返すための常駐の受け口。いまの MCP では、呼ぶかどうかが AI 任せです。</dd>
+          <dt>気を付けること</dt><dd>絶対に止めたい操作は固定の決まりで止めます。判定できなかったときは「聞く」に倒します。</dd>
+        </dl>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section class="band sheet">
+  <div class="wrap">
+    <h2>どの案にも入れる 3 つの安全策</h2>
+    <p>判定 AI は、自信がありそうに間違えることがあります。詳しくない人が使うほど、アプリの側で防ぐ必要があります。</p>
+    <div class="safe">
+      <div><div class="shot"><div class="shot-in"><h5>何についての声?</h5><div class="row" style="margin-top:10px"><span class="tag p">料金</span><span class="tag p">使い方</span><span class="tag p">配送</span><span class="tag p">不具合</span><span class="tag y">その他・分からない</span></div><p class="sub" style="margin-top:14px">「その他・分からない」は自動で入ります。多いときは、足りない選択肢を提案します。</p></div></div>
+        <h3>逃げ道を必ず用意する</h3><p>正解が選択肢になくても、AI はどれかを選びます。受け皿がないと、間違いに気付けません。</p></div>
+      <div><div class="shot"><div class="shot-in"><h5>任せた分から 5 件だけ確かめてください</h5><p style="margin-top:8px">「届くのが思ったより早くて助かった」</p><p style="margin-top:6px"><span class="tag g">解約しなさそう</span></p><div class="row" style="margin-top:12px"><span class="btn">合っている</span><span class="btn">違う</span><span class="sub">2 / 5</span></div></div></div>
+        <h3>任せた分も抜き取って見る</h3><p>迷った件だけを見ていると、自信満々の間違いを見落とします。結果はテストにも足します。</p></div>
+      <div><div class="shot"><div class="shot-in"><h5>1,000 件を判定に送ります</h5><p class="sub" style="margin-top:6px">送り先: GitHub Copilot<br>送る列: 本文 (氏名と電話番号は送りません)<br>時間の目安: 約 2 分</p><div class="row" style="margin-top:14px"><span class="btn go">始める</span><span class="btn">送る列を変える</span></div></div></div>
+        <h3>送る前に、送り先と中身を見せる</h3><p>大量に送るからこそ、個人情報の列を外せるようにして、始める前に確かめてもらいます。</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>根拠にした数字</h2>
+    <p>小規模な検証や提供元の発表が中心で、日本語での大きな検証は見つかりませんでした。効果の大きさより、どんな使い方が向くかの手がかりとして見てください。</p>
+    <table class="proof">
+      <thead><tr><th>分かったこと</th><th>数字</th><th>だれの測定か</th></tr></thead>
+      <tbody>
+        <tr><td>大量の質問が安く速い</td><td>メール 1,000 通に 7 つの決まりを当てて 70 秒、9 セント。比べた GPT は 5 分、62 セント。</td><td>個人の実測を<a href="https://justinyjtan.substack.com/p/a-penny-for-your-judgement-a-guide">紹介した記事</a></td></tr>
+        <tr><td>項目ごとの点検に強い</td><td>8,496 項目の採点で、基準との一致は 98.0%。比べた LLM は 94.0%。費用は 0.21 ドルと 15.00 ドル。</td><td>査読前の論文 (<a href="https://aimultiple.com/decision-model-use-cases">用途の調査</a>から)</td></tr>
+        <tr><td>自信がある分は任せやすい</td><td>メール分類の 52% は確信度 0.95 以上で、基準にした別の AI の答えと 99.1% 一致。</td><td><a href="https://www.digitalsanctuary.com/posts/jev-decision-model-email-triage-bakeoff">個人の実測</a> (自分のメール)</td></tr>
+        <tr><td>AI の見張りに向く</td><td>不要な中断が 30.6% から 4.8% に減り、危険な操作の検出は 89.3% から 98.2% に増えた。</td><td>査読前の論文、合成データ 2,643 件 (同じ調査から)</td></tr>
+        <tr class="con"><td>請求書は苦手寄り</td><td>上位 LLM の答えとの一致は 61.8%。別の LLM は 79.1%。計算を前処理に任せる今の作りは正しいが、最初の見本には不利。</td><td>提供元の評価を<a href="https://hatenabase.jp/blog/jev-typesafe-ai-decision-model/">紹介した記事</a></td></tr>
+        <tr class="con"><td>正解が多いなら別の方法も</td><td>日本語の質問 164 問の分類で 76.2%。100 件で学習した専用の分類器は 84.6%。</td><td><a href="https://engineers.ntt-west.co.jp/entry/2026/11/09/093000">NTT 西日本の検証</a></td></tr>
+        <tr class="con"><td>本番の事例はまだ少ない</td><td>集められた 36 例のうち、実際の業務での利用は 9 例。</td><td><a href="https://aimultiple.com/decision-model-use-cases">用途の調査</a> (2026 年 12 月)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="band sheet">
+  <div class="wrap">
+    <h2>進める順番</h2>
+    <p>最初の段階だけでも単独で役に立ち、後の案はその上に載ります。</p>
+    <ol class="steps">
+      <li><h3>置いて、聞く</h3><p>まとめて質問、新しいホーム、大量の見本。「その他・分からない」と送る前の確認も入れます。</p><p class="get">初めての人が、数分で全件の答えを見られる</p></li>
+      <li><h3>任せる量を決める</h3><p>過去の判断から作る。任せた分の抜き取り確認。</p><p class="get">「何件減るか」を上司に説明できる</p></li>
+      <li><h3>毎日動かす</h3><p>新着だけ判定。朝の通知と確認待ちをつなぐ。</p><p class="get">一度きりで終わらず、使い続けられる</p></li>
+      <li><h3>書類に広げる</h3><p>PDF と Word の読み込み、チェックリスト点検。</p><p class="get">法務、品質、設計の仕事に入れる</p></li>
+    </ol>
+    <p class="aside">AI の見張り番は使う人が違い、ほかの段階を待たずに作れます。開発者に先に広めたいなら、並行して進められます。</p>
+  </div>
+</section>
+
+<footer><div class="wrap">2026-12-26 作成。画面イメージは提案であり、まだ実装していません。画面の中のデータはすべて架空です。</div></footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* 冒頭の 1,000 件 */
+(() => {
+  const N = 1000, YOU = 63, pile = $('pile'), you = new Set();
+  let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  while (you.size < YOU) you.add(Math.floor(rnd() * N));
+  const dots = Array.from({ length: N }, () => pile.appendChild(document.createElement('i')));
+  let a = 0, b = 0;
+  const rank = dots.map((_, i) => you.has(i) ? b++ : a++);
+  let sorted = true, run = 0;
+  function place() {
+    const w = pile.clientWidth, rows = w < 560 ? 40 : 20, left = Math.ceil((N - YOU) / rows), right = Math.ceil(YOU / rows);
+    const pitch = w / (left + right + 1), size = pitch * .78;
+    pile.style.height = rows * pitch + 'px';
+    dots.forEach((d, i) => {
+      const n = sorted ? rank[i] : i, col = Math.floor(n / rows) + (sorted && you.has(i) ? left + 1 : 0);
+      d.style.width = d.style.height = size + 'px';
+      d.style.transform = `translate(${col * pitch}px, ${n % rows * pitch}px)`;
+    });
+  }
+  const show = (x, y) => { $('nDone').textContent = x; $('nYou').textContent = y; };
+  const paint = upTo => { let y = 0; dots.forEach((d, i) => { const on = i < upTo, u = you.has(i); if (on && u) y++; d.className = on ? (u ? 'you' : 'done') : ''; }); show(upTo - y, y); };
+  function play() {
+    const me = ++run; pile.classList.remove('moving');
+    if (still) { sorted = true; place(); paint(N); return; }
+    sorted = false; place(); paint(0);
+    const t0 = performance.now() + 700;
+    const tick = now => {
+      if (me !== run) return;
+      const p = Math.max(0, Math.min(1, (now - t0) / 2200)); paint(Math.round(p * N));
+      if (p < 1) requestAnimationFrame(tick);
+      else setTimeout(() => { if (me === run) { pile.classList.add('moving'); sorted = true; place(); } }, 350);
+    };
+    requestAnimationFrame(tick);
+  }
+  place(); paint(N);
+  let was = pile.clientWidth;
+  new ResizeObserver(() => { if (pile.clientWidth !== was) { was = pile.clientWidth; pile.classList.remove('moving'); place(); } }).observe(pile);
+  $('again').addEventListener('click', play);
+  if (!still && !document.hidden) play();
+})();
+
+/* 案 1 */
+(() => {
+  const Q = [
+    { h: '解約しそう?', n: '解約しそう 84 件', y: 21 }, { h: '何についての声?', n: '料金 312 件が最多', y: 18 },
+    { h: '急いで返事が必要?', n: '急ぎ 37 件', y: 9 }, { h: 'どのくらい怒っている?', n: '強い怒り 52 件', y: 15 }];
+  const R = [
+    ['値上げの説明がなく、他社を検討しています', ['はい', 'r'], ['料金', 'p'], ['はい', 'r'], ['強い', 'r']],
+    ['初期設定の動画が分かりやすかったです', ['いいえ', 'g'], ['使い方', 'p'], ['いいえ', 'g'], ['なし', 'g']],
+    ['まあ、こんなものかなと思います', ['迷った', 'y'], ['分からない', 'y'], ['いいえ', 'g'], ['なし', 'g']],
+    ['3 日たっても届かず、連絡もありません', ['いいえ', 'g'], ['配送', 'p'], ['はい', 'r'], ['強い', 'r']],
+    ['請求が 2 回来ているようです。確認してください', ['いいえ', 'g'], ['料金', 'p'], ['はい', 'r'], ['少し', 'y']]];
+  const on = new Set([0, 1]);
+  function draw(fresh) {
+    const cols = Q.map((_, i) => i).filter(i => on.has(i));
+    $('askHead').innerHTML = `<tr><th>お客様の声</th>${cols.map(i => `<th>${Q[i].h}</th>`).join('')}</tr>`;
+    $('askBody').innerHTML = R.map(r => { const look = cols.some(i => ['迷った', '分からない'].includes(r[i + 1][0]));
+      return `<tr${look ? ' class="look"' : ''}><td>${r[0]}</td>${cols.map(i => `<td${i === fresh ? ' class="q-new"' : ''}><span class="tag ${r[i + 1][1]}">${r[i + 1][0]}</span></td>`).join('')}</tr>`; }).join('');
+    const y = cols.reduce((s, i) => s + Q[i].y, 0);
+    $('askScore').innerHTML = cols.length ? cols.map(i => `<span>${Q[i].n}</span>`).join('') + `<em>あなたが見るのは ${y} 件</em>` : '<span>質問を選ぶと、全件に答えが付きます</span>';
+  }
+  $('asks').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const i = +b.dataset.q, add = !on.has(i); add ? on.add(i) : on.delete(i);
+    b.setAttribute('aria-pressed', add); draw(add ? i : -1);
+  });
+  draw(-1);
+})();
+
+/* 案 2 */
+(() => {
+  const S = [[480, 99], [720, 98], [900, 96], [1040, 93], [1140, 89]], all = 1200;
+  const draw = () => {
+    const [auto, acc] = S[+$('trust').value];
+    $('tAuto').style.flexBasis = auto / all * 100 + '%';
+    $('tAuto').textContent = `AI に任せる ${auto.toLocaleString()} 件`; $('tYou').textContent = `見る ${all - auto} 件`;
+    $('tText').textContent = `任せた分は、過去の判断と ${acc}% 一致しました。${auto.toLocaleString()} 件のうち約 ${Math.round(auto * (100 - acc) / 100)} 件は、人の判断と違う見込みです。`;
+  };
+  $('trust').addEventListener('input', draw); draw();
+})();
+
+/* 案 3 */
+$('days').innerHTML = [['金', 36, 4], ['土', 9, 0], ['日', 7, 1], ['月', 58, 6], ['火', 44, 3], ['水', 39, 2], ['けさ', 41, 3]]
+  .map(([d, n, w], i) => `<div${i === 6 ? ' class="now"' : ''}>${n}${w ? `<i class="w" style="height:${w * 1.3}px"></i>` : ''}<i style="height:${(n - w) * 1.3}px"></i>${d}</div>`).join('');
+
+/* 案 4 */
+(() => {
+  const C = [['契約期間', '始まりと終わりの日が書かれている'], ['解約の通知', '何日前までに知らせるかが書かれている'], ['再委託', '再委託に事前の承諾が必要と書かれている'], ['秘密保持', '契約が終わった後の扱いまで書かれている'], ['賠償の上限', '損害賠償の上限額が書かれている'], ['権利の帰属', '成果物の権利がどちらのものか書かれている']];
+  const D = [['業務委託_青葉商事.docx', 'oxoo?x'], ['保守契約_みなと電機.pdf', 'oo?oxo'], ['開発委託_北斗システム.docx', 'ooxoo?'], ['業務委託_さくら印刷.pdf', 'oooxoo'], ['顧問契約_山川事務所.docx', 'oooooo']];
+  const K = { o: ['○', '', '書かれています', 97], x: ['×', 'r', '見当たりません', 94], '?': ['？', 'y', 'AI が迷いました', 58] };
+  let at = [0, 4];
+  const draw = () => {
+    $('gHead').innerHTML = `<tr><th>書類</th>${C.map(c => `<th>${c[0]}</th>`).join('')}</tr>`;
+    $('gBody').innerHTML = D.map((d, r) => `<tr><td>${d[0]}</td>${[...d[1]].map((k, c) => `<td><button type="button" class="${K[k][1]}" data-r="${r}" data-c="${c}" aria-pressed="${r === at[0] && c === at[1]}" aria-label="${d[0]} ${C[c][0]} ${K[k][2]}">${K[k][0]}</button></td>`).join('')}</tr>`).join('');
+    const [r, c] = at, k = K[D[r][1][c]];
+    $('gInfo').innerHTML = `<div class="row sb"><b>${D[r][0]} の「${C[c][0]}」</b><span class="tag ${k[1] || 'g'}">${k[2]} (確信度 ${k[3]}%)</span></div><p class="sub">確かめたこと: ${C[c][1]}</p><div class="row" style="margin-top:8px"><span class="btn">該当する箇所を AI に探してもらう</span><span class="btn">書類を開く</span></div>`;
+  };
+  $('gBody').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; at = [+b.dataset.r, +b.dataset.c]; draw(); $('gBody').querySelector('[aria-pressed="true"]').focus(); });
+  draw();
+})();
+</script>
+</body>
+</html>

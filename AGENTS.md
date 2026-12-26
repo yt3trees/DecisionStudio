@@ -14,18 +14,28 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 5. 実データ検証: 必要に応じて MCP ツール `run_decision_folder` (`dryRun: true` で対象確認 → `dryRun: false` で一括判定)
 6. GUI 確認: ユーザーは Web GUI (`http://localhost:5000`) のツリー更新 (`↻`) でフロー図と結果を即確認できる
 
-## ホーム画面 (やりたいことから AI と作る)
+## ホーム画面 (置いて聞く / AI と作る)
 
-アドレスを指定せずに開くと「ホーム」 (`#/home`、`home.js` / `home.css` / `home-i18n.js`) が出ます。利用者が目的を書くと、アプリ内チャットの AI が 1 問ずつ聞き取り、プロファイル・パイプライン・見本ファイルを提案し、利用者がボタンで保存して最大 3 件試します。
+アドレスを指定せずに開くと「ホーム」 (`#/home`、`home.js` / `home.css` / `home-i18n.js`) が出ます。上から、ドロップ欄、最近使ったもの、見本のデータ、「じっくり作る」、「どんな仕事に向いている?」の順です。
+
+- ドロップ欄 (`#homeDrop`) は、ファイル (複数、合計 50 MB まで) か貼り付けた文章と、知りたいこと (1 行 1 つ) を受け取り、「答えを付ける」で `handOver.open('ask', { files | text, questions })` に渡す。置いただけでは画面を移らず、ホームは何も判定しない。質問が空でも進める。ファイルと文章は一緒に渡せない。フォルダは受け付けない
+- 見本のデータは `home.js` の `WORK_SAMPLES` (`samples/customer-voice`、`samples/inquiries`、`samples/contracts`)。`handOver.open('ask', { sample, questions })` で渡す。質問の文は見本のデータの一部なので、i18n ではなく `WORK_SAMPLES` に ja / en で持つ。契約書の質問は `samples/contracts/checklist.txt` と揃える (「はい」が望ましい答え)
+- `GET /api/home/samples` (`HomeEndpoints.cs`) が、実際にある見本だけを返す。見本を足すときは `HomeEndpoints.Samples`、`WORK_SAMPLES`、`home.work.<id>.*` を揃える
+- 見本の CSV は各フォルダの `New-Sample*.py` が作る (標準ライブラリだけ、乱数の種は固定)。手で直さず、スクリプトを直して作り直す
+- 最近使ったものには、まとめて質問の仕事 (`GET /api/ask`、読むのは `loadAsked` だけ) もパイプラインと新しい順に混ぜる。取れなければ出さない
+- 「AI と相談しながら、自動の流れを作る」 (`#homeConsultBtn`) を押すと、同じ画面の中で `#homeConsult` が開く。目的の入力欄、AI の選択、添付、完成した見本、例はこの中にある。「過去の判断から作る」は `#/learn` に移る
+- `homeChatContext()` は、開いている面 (ドロップ欄か相談か) と、ドロップ欄で待っているファイル名・文章の文字数・質問を AI に渡す。ファイルの中身は渡さない
+
+利用者が「じっくり作る」に目的を書くと、アプリ内チャットの AI が 1 問ずつ聞き取り、プロファイル・パイプライン・見本ファイルを提案し、利用者がボタンで保存して最大 3 件試します。
 
 - 聞き取りの手順は `ChatService.GoalInterviewGuide` (MCP あり・なしで共通) に書く。変わる値は入れない
 - 質問はチャット専用の提案ツール `ask_user_choice` (`question` / `why` / `options[{label, hint, attach}]` 1〜6 個 / `plan`)。`plan` は「できあがる流れ」の表示に使うだけで、保存も実行もしない
 - ホームは開いているチャットの質問と提案から描く。`editorContext()` は、ホームでは未保存の変更がない限り、裏で選択中のプロファイルとパイプラインを送らない。このチャットで保存したキーと直近の試行結果は `homeContext` で渡る
 - 保存は利用者がボタンを押したときだけ。直接保存できるのは新規のキーと、ホームで作ってから他で変わっていないキー。それ以外は通常の差分確認に回す
-- 「最近使ったもの」にファイルをドロップすると、そのパイプラインの「使う」を開いて今回だけの入力にする (`handOverToPipeline`)。実行はしない。ピン留めは `localStorage` の `ds.homePins` に残し、最近の 3 件より上に出す。目的の入力欄へのドロップは添付にする
+- 「最近使ったもの」のパイプラインにファイルをドロップすると、そのパイプラインの「使う」を開いて今回だけの入力にする (`handOverToPipeline`)。実行はしない。ピン留めは `localStorage` の `ds.homePins` に残し、最近の 3 件より上に出す。目的の入力欄へのドロップは添付にする
 - 「完成した見本を使ってみる」は `home.js` の `SAMPLES` にある、データ付きの見本を「使う」で開く。実行はしない。最近使ったものとピン留めの合計が 3 件になると出さない。見本を足すときは `home.sample<n>.*` の文言も足す
 - 入力欄の右下のボタン (`#homeAi`、`home.js` の `drawAi`) で、一緒に作る AI・モデル・思考の深さを選ぶ。値はチャットの選択 (`#chatBackend` / `#chatModel` / `#chatEffort`) が持ち、ホームは写して表示するだけ。チャット側が変わると `syncHomeAi` で描き直す。判定エンジンとは別
-- 使える AI がないときは、開いた時点で `#homeAiOff` に案内を出す (`checkAi`)
+- 使える AI がないときは、`#homeAiOff` に案内を出す (`checkAi`。開いた時点で調べ、案内は相談の面の中にある)
 - ガイドツアーはホームから始めると短い版 (`tour.js` の `HOME_STEPS`)、ほかの画面からは全体版になる
 - 試行は `PipelineRunRequest.trial: true` で、後続処理を動かさず「確認待ち」にも入れない
 - `input.folderPath` と `input.filePaths` の相対パスは、`pipelines/` を置いたフォルダを基準に読む (`PipelineStore.ResolveInputPath`)。同梱する見本は `samples/<名前>/inbox` のように相対パスで書き、PC 固有の絶対パスを入れない。`samples/` は配布 zip にも入る
@@ -70,11 +80,83 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 - 次にすることは、ルートの `description` の「当てはまる場合: 次にすること」のコロンより後 (`routeParts`)。コロンがなければ全文を出す
 - 計算の理由は、`true` なら説明だけの言い切りにし (上限額を超えている)、それ以外は値を付ける (`fact`)。「〜か」「有無」のように尋ねる説明には `true` でも値を付ける
 - AI の理由は、設問に `explainedBy` があれば、その設問の答えの説明を出す (`explaining`)。答えが `none` などのときと、指定がないときは `whenTrue` を出す
+- 迷い具合の条件 (`field`) で「AI が答えに迷いました」と出すのは、迷いを求める条件 (`lt` / `lte`、`tied`) だけ。「80% 以上」のような逆向きの条件は、答えを理由に出す (`asksDoubt`)
 - 回答の値 (はい / いいえ、段階) は `result-tag` の札で出し、説明文と見分けられるようにする (`yesNoTag`)
 - 材料の JSON に `checks` があれば「対象の内容」と「機械チェックの結果」に分ける (`materialHtml`)。前処理の LLM が `checks` を書いたときは、計算とは言えないので分けない。`null` は「不明」、空の値は「なし」と出す
 - 「AI の回答をすべて見る」には、全部の回答を設問文・確率・しきい値と一緒に出す。どのルートも `explainedBy` も参照しない回答には「参考: 結論には使っていません」を付ける。使ったルール・条件式・実行情報は「判定のしくみ」に入れる
 - `true` / `false` に良し悪しの色を付けない。`true` が正常の項目 (金額が一致する) と異常の項目 (重複している) があるため
 - 表の見出しは、説明の先頭が 16 文字 (英語は 28 文字) 以内のときだけ置き換える (`shortTold`)。分岐ごとのプロファイルで説明が食い違う項目は、項目名のまま出す (`told`)
+
+## まとめて質問 (`#/ask/<id>`)
+
+一覧や文書を置き、質問を書くと列が増える画面です (`ask.js` / `ask.css` / `ask-i18n.js`、`src/Decision.Core/Ask/`、`AskEndpoints.cs`)。パイプラインやプロファイルを知らない人が使うので、画面にその言葉を出しません。
+
+- 保存先は `history/ask/<id>/`。`work.json` (列・送る列・質問・短い見出し・抜き取り確認)、`finds.json` (AI が探した箇所)、`rows.json` (読み込んだ行。書き換えない)、`answers.json` (約 1 秒ごとと終了時に保存) と、元のファイル。実行履歴 (`ExecutionHistoryStore`) には入れない。上限は 5,000 行、質問は 20 個
+- 回答は質問と送る列の指紋を持つ。質問を直すとその列だけが「まだ」に戻り、送る列を変えると全部戻る。抜き取り確認の「合っている / 違う」も同じ指紋で外れる
+- 名前・メール・電話・住所・生年月日らしい列は「個人情報かもしれません」と示し、最初は送らない。長い本文の列は外さない。AI に渡るのは送る列だけで、`askChatContext()` にも個人情報らしい列の値は入れない
+- 判定は `POST /api/ask/{id}/run-stream` (NDJSON)。画面は常に Live。答えのないマスだけを、1 行につき 1 回で聞く。`rateLimited` は少し待って聞き直し、同じ失敗が続いたら止めて理由を出す。接続が切れたら止めて、そこまでを保存する
+- 質問の下書き (`/api/ask/draft`) はチャットで選んだ AI が作る。使えないときは書いた文のまま「はい / いいえ」にする。分類には必ず「その他・分からない」を足す。件数や合計を尋ねる文には「計算は表計算のほうが確実」と添える
+- AI チャットの `propose_questions` は、同じ `name` ならその列を置き換え、違えば列を足す
+- 「毎回使う」は `ask/<名前>` のプロファイルとパイプラインを新しいキーで保存する (既存は上書きしない)。迷った件と、最初の「はい / いいえ」が「はい」の件と、AI が答えなかった件は `ask_human`。読み込み先の初期値は `inbox/<名前>` で、今の一覧を UTF-8 の CSV (文書はテキスト) にして 1 つ置く。コンテキストは `{{_value.<列名>}}` で組み、送る列以外は判定に渡らない。全部「合っている」にした行はテストになる
+- 後から置く一覧は Excel か CSV (UTF-8 か Shift_JIS)。列の名前は変えない
+- 個人情報らしい列の推測は `Work/PersonalData.Looks` だけで行い、「まとめて質問」と「過去の判断から作る」が同じものを使う
+
+### 書類 × 観点の表
+
+文書を置いた仕事 (`kind` が `documents`) は、質問が 1 つでもあると、縦に書類、横に観点の ○×？ の表になります (`ask.js` の `renderMatrix`。一覧の表は `renderGrid` のまま)。
+
+- マスは「はい」で確か = ○、「いいえ」で確か = ×、迷い = ？、まだ = 空、答えなし = －。分類と段階は値を出す。色だけに頼らず、記号と `aria-label` で示す。矢印キーで移動し、タブ順に入るマスは 1 つ。回答中はマスのボタンをその場で書き換える (`patchCells`)
+- 「観点の一覧をまとめて入れる」は 1 行 1 観点を、書いた文のまま「はい / いいえ」にする (`POST /api/ask/{id}/checklist`、AI は使わない)。`短い名前: 質問` (`:` か `：`、名前は 16 文字以内) の名前は `AskWork.Labels` に置き、質問の定義と指紋と判定には入れない。上限は 20 列で、入らない行は欄に残す。ファイル (.txt / .csv / .xlsx の先頭の列) は `POST /api/ask/checklist-file` が欄に読み込むだけ
+- 判定 AI は、数の大小 (「2 か月以上」に「3 か月前」)、打ち消し、基準のない言葉 (「十分ですか」) が苦手。見本の観点は「何なら「はい」で、何なら「いいえ」か」を質問の中に書く。書き換えたら Live で 30 件を判定し、`reference/answers.csv` と比べる
+- `handOver.open('ask', { sample, questions, asWritten: true })` は、質問をこの一覧として入れる (ホームの契約書の見本)
+- 「該当する箇所を AI に探してもらう」は `POST /api/ask/{id}/find`。チャットで選んだ文章を書く AI に、その 1 件の本文 (判定と同じ先頭 32,000 文字) と質問だけを送る。抜き書きは `AskService.Locate` が本文にあるものだけを残し (空白と改行の違いは無視)、表示する文字も本文から切り出す。確かめられない抜き書きが混じったときや、説明の引用が本文にないときは、AI の説明を出さない。判定は変えない。結果は質問の指紋付きで `finds.json` に残し、質問を直すと出なくなる。この照合を緩めない
+- 32,000 文字を超える本文は、行と詳細と Excel に「先頭の文字だけを見ています」と出す
+- Excel は見出しが短い名前 (なければ質問の全文)、値が ○ × ？ －。本文の列は出さない
+- `askChatContext()` は、短い名前、× と ？ の数、開いているマス (書類名・質問・答え・見つけた箇所) を渡す。本文全体は渡さない
+
+### 書類の読み込みとチェックリスト
+
+`Work/DocumentText.cs` が Word (.docx / .docm、自前で zip と XML を読む) と PDF (PdfPig、Apache-2.0) の文章を読みます。まとめて質問 (`TableReader`)、パイプラインのフォルダ / ファイル入力、AI チャットの `read_local_file` が同じものを使います。
+
+- 返すのは文章と PDF のページ数。読めないものは `Problem` が `scanned` (文字がない) / `locked` (パスワード) / `unreadable` (壊れている)。`.doc` は読まない
+- Word は段落・表 (セルはタブ)・自動番号と箇条書き・脚注・ヘッダー / フッター (同じ内容は 1 回) を読み、変更履歴の削除分は除く。展開後 50 MB、入れ子 200 段まで。DTD は禁止
+- PDF は行の位置から読み順を組み立てる。長い行が左右に並ぶページは左の段から読み、表は行のまま残す。縦書きと画像の中の文字 (OCR) は扱わない。500 ページか 60 秒で打ち切り、本文の末尾にその旨を書く (`Truncated`)
+- 見本は `samples/contracts/` (架空の業務委託契約書 30 件は `inbox/`、観点は `checklist.txt` (`短い名前: 質問`)、正解表は `reference/answers.csv`)。`New-SampleContracts.py` で作り直す
+
+## 過去の判断から作る (`#/learn/<id>`)
+
+人が判断し終えた一覧 (Excel / CSV と判断の列) から基準を作り、残りの行で答え合わせをして、任せる量を決めてから保存する画面です (`learn.js` / `learn.css` / `learn-i18n.js`、`LearnEndpoints.cs`、`src/Decision.Core/Learn/`)。画面に「プロファイル」「パイプライン」「確信度」などの内部の言葉は出しません。作業は `history/learn/<id>/` (`WorkFolder`) に残り、実行履歴 (`ExecutionHistoryStore`) には書きません。
+
+- 分け方 (`LearnTable`): 判断は NFKC と空白をそろえて同じ種類にまとめ、2〜12 種類。乱数の種は固定。基準を書く行は種類ごとに最大 8 件・合計 40 件、答え合わせは残りから最大 200 件 (割合を保つ)。同じ内容の行は両側に入れない。答え合わせが 10 件未満なら始めず、30 件未満は目安と表示する
+- 列の選び方: 判断の列と、判断が分かってしまう列 (名前が理由や担当、値がほぼ 1 対 1) は AI に渡さない。個人情報らしい列は最初は外す。送る前の確認 (`handOver.confirmSend`) で外した列は設定にも反映する
+- 基準は設問 1 つで、名前は `decision`。2 種類なら boolean (`yesLabel` が「はい」)、3 種類以上は choice (選択肢の値は判断の言葉のまま)。AI が書くときは `IPipelineAiRunner` (チャットで選んだ AI) を使い、件数の偏りは渡さない。AI がなければ利用者が自分で書ける
+- 任せる量 (`LearnMath`): 回答の確信度が線以上で、同点でないものを「任せる」に数える。保存するルール (`LearnRules.Profile`) の「迷ったら人が確認」と一致させること (片方だけ変えない)。おすすめは、任せる 10 件以上で過去と一致が 95% 以上の中で、任せる件数が最も多い線
+- 食い違いの「AI が正しい」は、一覧を書き換えずに正しい値だけを持つ。「過去が正しい」の行は、基準を直すと以後の計算とテストから外し、答え合わせをやり直す
+- 「この基準で使い始める」は新しいキーだけで保存する (上書きしない)。プロファイル、テスト (最大 30 件)、`inbox/<キー>` を読むパイプラインを作り、「使う」を開く
+- パイプラインのフォルダ入力は、`searchPattern` に `*.xlsx` / `*.xlsm` を明記して `expandStructuredFiles` を使うと、Excel の 1 枚目のシートを 1 行 1 件で読む。文章と CSV は Shift_JIS も読める
+- AI チャットには `learnChatContext()` で、ファイル名・判断の列・種類と件数・基準・答え合わせの要約・食い違いの先頭 10 件 (送る列だけ) を渡す。`propose_questions` は設問 1 つで、種類の値を変える提案は受け付けない
+- 見本は `samples/past-decisions/inquiries.csv` (`New-Inquiries.py` で作り直す)
+
+## AI の見張り番 (`#/guard`)
+
+Claude Code の `PreToolUse` フックとして、コマンド実行・ファイル変更・Web 取得の直前に確かめます (`src/Decision.Core/Guard/`、`GuardEndpoints.cs`、`guard.js` / `guard.css` / `guard-i18n.js`)。安全に関わるので、迷ったら「聞く」に倒します。
+
+- フックは `Decision.Cli.exe guard-hook --settings <settings.json>` (`GuardHook`)。標準出力は JSON 以外を出さない。何も出さない = Claude Code のいつもの確認。フックの失敗や時間切れは素通しになるので、例外・読めない入力・20 秒超過は必ず `ask` を返す
+- 順番: 固定の決まり (`GuardRules`) → 読むだけの早道 (`IsReadOnly`、許可リスト。連結・リダイレクト・置換があれば使わない) → 起動中のアプリの `POST /api/guard/check` → アプリがいなければ CLI 内の同じ `GuardService` (既定は固定の決まりだけ)
+- 判定は Live だけ。Mock・エラー・時間切れ・`inputWarnings`・答えのそろわない回答・`agentAction` のないルートは `ask`。`allow` は利用者が「確認を省く」をオンにし、内容を全部 AI が見たときだけ
+- AI に送る内容と記録は `SecretRedactor` で伏せる。記録は `history/guard/<yyyy-MM-dd>.jsonl` (30 日)
+- アプリの住所と起動ごとの合い言葉は `settings.json` の隣の `guard-endpoint.json`。見張りを登録した利用者だけに書き、終了時に消す
+- 設定は `UserSettings.Guard`。CLI は作業フォルダからプロファイルを探さない (リポジトリが自分に甘い決まりを持ち込めるため)。`ProfilesDir` / `LogDir` はアプリが書く
+- 登録 (`GuardRegistration`) は変更前後を見せ、`token` が一致するときだけ書く。`args` に `guard-hook` があるものだけを触る。テストは `GuardHome` / `GuardCli` 設定で一時フォルダを使い、本物の `~/.claude` に触らない
+- 固定の決まりを足すときは、`GuardRules` の id と既定、`GuardTexts` の理由、`guard.rule.<id>` の文言、`GuardRulesTests` のすり抜けと誤検知の例を足す
+- AI チャットには `guardChatContext()` で状態・今日の件数・開いている記録を渡すだけ。登録や決まりを変えるツールは足さない
+
+## 画面をまたぐ部品 (`hand-over.js` / `src/Decision.Core/Work/`)
+
+- ファイルの受け取り (`handOver.readFiles` / `dropZone` / `pickFiles`)、ほかの画面への受け渡し (`handOver.open(view, { files, text, sample, questions })` と、開いた側の `handOver.take(view)`)、送る前の確認 (`handOver.confirmSend`) は共通のものを使う
+- 文章を書かせる AI (質問や基準の下書き) は、チャットで選ばれているもの (`handOver.writingAi()`) を使う。判定エンジンとは別
+- 表と文書の読み込みは `TableReader.Read`、画面ごとの保存は `WorkFolder` (`history/<画面>/<id>/work.json` と `files/`)、設問の検査は `QuestionCheck`
+- AI チャットには `window.<view>ChatContext()` (`workContext`) で画面の内容を渡し、質問の提案は `propose_questions` を `window.questionTakers[view]` で受け取る
 
 ## 利用可能な MCP ツール (`decision-studio`)
 
@@ -347,6 +429,8 @@ AI チャットでは「MCP なし」(direct) と MCP モードのどちらで�
 
 「Decision Studio 起動中に定期実行する」は `schedule.enabled` に対応します。保存すると起動中に `schedule.intervalMinutes` 分ごとに `schedule.mode` で実行します。Windows タスク スケジューラ用の `pipeline-schedule` は、登録用 PowerShell を表示するだけです。CLI で `--interval-minutes`（1～10080）を省略すると毎日 9 時になります。画面では保存後に「登録用 PowerShell をコピー」を押し、PowerShell に貼り付けて 1 回実行すると指定間隔で登録できます。組み込みと Windows の二重実行に注意してください。「タスク XML を保存」は同じ設定と絶対パスを使い、作成時刻の 1 間隔後からログオン中に繰り返す Windows タスク定義を出力します。利用者が「タスクのインポート」で登録します。Windows のみで動かすなら `schedule.enabled` は false にします。
 
+フォルダ / ファイル入力は Word と PDF も読めます (`input.searchPattern` に `*.docx;*.pdf` を書く。既定には含まない)。前処理スクリプトがなければ 1 ファイル 1 件 (`content`、PDF は `pages` も) で、読めないファイルはログに理由を出して除きます。前処理スクリプトにはファイルのパスだけが渡ります (`PipelineExecutionService.Documents.cs`)。
+
 判定結果テーブルの列は、「列の表示設定」の 📌 で左端に固定できます。定義には `tableConfig.pinnedColumns` (配列。`in:<入力項目>` または `q:<設問名>`) として保存され、AI チャットの `propose_decision_pipeline` でも指定できます。
 
 パイプラインを開くと、使っているプロファイルがその下に自動で表示されます (`pState.openedPipeline`)。ほかのパイプラインも行の右端の矢印を開くと、主判定または分岐と、入れ子を含む後続処理で参照するプロファイルが表示されます。プロファイル名でも検索できます。子項目を選ぶと、パイプラインの一覧を保ったまま編集画面が開き (`openingFromPipeline` / `pipelineOrigin`)、上部の「← パイプライン名」で戻れます。複数のパイプラインで使うものには「共有 n」が付きます。「参照先なし」は保存先のキーを確認してください。
@@ -376,6 +460,21 @@ AI チャットでは「MCP なし」(direct) と MCP モードのどちらで�
 パイプライン定義の最上位に `"concurrency": 8` のように書くと、判定ステップと連鎖プロファイルで同時に判定する件数を指定できます (省略時 4、1〜64)。Jev のような速い判定モデルで大量のレコードを回すときは上げ、判定 API が `rateLimited` を返すときは下げてください。保存される結果は、終わった順ではなく入力順に並びます。
 
 STEP 2 (前処理) 直後に AI を使わず機械的に複数の STEP 3 (判定プロファイル) または AI スキップ (直接後続処理) へ振り分けたいときは、パイプライン最上位に `"branches": [ ... ]` を指定します。各ブランチは `condition` (`input` パス・数値/文字列比較・`contains`/`not_contains`・`all`/`any`・`isDefault`)、`profileKey` (空または `null` で AI スキップ)、任意の `contextKind`/`contextTemplate` 上書き、`note`、配下の `postActions` を持ちます。全体共通の `trigger: "complete"` アクションはトップレベル `postActions` に置きます (例: `pipelines/Sample/multi-branch-triage-sample.pipeline.json`)。
+
+### 新しく届いたものだけを判定する (`input.newOnly`)
+
+`input.newOnly: { "enabled": true, "keyField": "問い合わせ番号" }` を書くと、保存済みパイプラインは前の Live 実行で判定したものを飛ばし、新しく届いたものと中身が変わったものだけを判定します。省略時は無効です (GUI では STEP 1 のチェック、フロー図の入力の箱に「新着だけ」)。
+
+- 1 件の見分け方: `keyField` があればその項目の値。空なら、1 ファイル 1 件の入力はファイル (`source`)、行のある入力 (CSV / Excel / コネクタ) は中身のハッシュ。ハッシュは前処理スクリプトの後の項目から作り、`_` で始まる項目、`sizeBytes`、更新時刻は使わない
+- 照合は `preprocess.llm` の前、`maxRecords` で切る前。新しい件が `maxRecords` に達するまで読み進める
+- 覚えるのは Live で正常に判定できた件だけ。エラーの件は次回も判定する。Mock、ドライラン、試行、今回だけのファイル、選んだ件の再実行、未保存のパイプラインでは、絞り込みも記録もしない。途中で止めた実行は何も覚えない (その件は後続処理にも「確認待ち」にも渡っていないため)
+- 記憶は `history/new-only/` (`NewOnlyStore`)。パイプラインの削除・移動・改名に合わせて消す・移す。ポータブル版には同梱せず、受け取った側のフォルダの `history/` にたまる
+- 判定のしかた (参照するプロファイルの設問・ルート・しきい値・モデル・escalation と、前処理・テンプレート・分岐) が変わっても、自動ではやり直さない。`rulesChanged` を返し、「使う」で利用者が選ぶ
+- 新着がないときは後続処理を動かさない。定期実行は実行履歴にも残さない
+- `PipelineRunRequest.recheckAll` (MCP `run_decision_pipeline` の `recheckAll`、CLI `pipeline-run --recheck-all`、ポータブル版は `run.cmd --recheck-all`) で全件をやり直す。結果と実行履歴の `newOnly` に `newCount` / `changedCount` / `knownCount` / `rulesChanged` を返し、中身が変わった件には `changed: true` が付く
+- `GET /api/pipelines/new-only/{key}` は覚えている件数、最後の実行、直近 14 日の日ごとの件数を返す。`DELETE` で記憶を消し、`POST` は変わった判定のしかたを受け入れる (前の件はやり直さない)
+- 「使う」では主ボタンが「新しく届いた分をチェック」になり、「全部やり直す」は確認を挟む。新着だけでないフォルダ・コネクタのパイプラインには、2 回目の実行の後に 1 回だけ切り替えを提案する (`localStorage` の `ds.newOnlyAsked`)
+- 抜き取り確認: 結果が 10 件以上で、人が見なくてよい件が 5 件以上あるとき、5 件を選んで「合っている」「違う」で確かめる。同じ実行では同じ 5 件で、進み具合は `localStorage` の `ds.spot.<key>`
 
 ### STEP 2 (前処理) で LLM 構造化抽出を使う (`preprocess.llm`)
 

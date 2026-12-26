@@ -4,9 +4,16 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Decision.Core.Copilot;
 using Decision.Core.Engine;
+using Decision.Core.Guard;
 using Decision.Core.Models;
 using Decision.Core.Portable;
 using Decision.Core.Storage;
+
+// Before anything else: the hook reads JSON from stdin and must print nothing but JSON.
+if (args.Length > 0 && args[0].Equals(GuardRegistration.HookName, StringComparison.OrdinalIgnoreCase))
+{
+    await GuardHookCli.RunAsync(args);
+}
 
 var jsonOptions = new JsonSerializerOptions
 {
@@ -39,6 +46,7 @@ string? bundleArg = null;
 string? exportOutArg = null;
 string? approveArg = null;
 var approveAll = false;
+var recheckAll = false;
 var assumeYes = false;
 var definitionsOnly = false;
 var noTests = false;
@@ -75,6 +83,9 @@ for (var i = 1; i < args.Length; i++)
             break;
         case "--approve-all":
             approveAll = true;
+            break;
+        case "--recheck-all":
+            recheckAll = true;
             break;
         case "--yes" or "-y":
             assumeYes = true;
@@ -142,7 +153,7 @@ for (var i = 1; i < args.Length; i++)
 // そのため、設定ストアなどを作る前に、bundle 基準の別構成で処理する
 if (command == "portable-run")
 {
-    return await PortableCli.RunAsync(bundleArg, positionals, inputArg, aiEngineArg, assumeYes, modeArg ?? "live");
+    return await PortableCli.RunAsync(bundleArg, positionals, inputArg, aiEngineArg, assumeYes, modeArg ?? "live", recheckAll);
 }
 
 var profilesDir = ProfilesPathResolver.Resolve(profilesDirArg);
@@ -283,6 +294,9 @@ switch (command)
             DryRun = dryRun,
             AutoRunPostActions = !dryRun,
             AllowAutoScripts = allowScripts,
+            RecheckAll = recheckAll,
+            // Registered tasks always pass --exact-key; a person typing the command does not.
+            Scheduled = exactKey,
             AiEngineOverride = string.IsNullOrWhiteSpace(aiEngineArg) ? null : aiEngineArg.Trim().ToLowerInvariant()
         };
 
@@ -481,7 +495,7 @@ Usage:
   decision-cli pipelines [--profiles <dir>] [--pipelines <dir>]
   decision-cli pipeline-preprocess <pipelineKey>
   decision-cli pipeline-run <pipelineKey> [--mode mock|live] [--dry-run] [--allow-scripts] [--output <file.json|.csv|.xlsx>]
-                           [--input <dir>] [--ai-engine claude|copilot] [--approve <id[,id...]>] [--approve-all]
+                           [--input <dir>] [--ai-engine claude|copilot] [--approve <id[,id...]>] [--approve-all] [--recheck-all]
   decision-cli pipeline-schedule <pipelineKey> [--mode mock|live] [--allow-scripts] [--interval-minutes 1..10080]
   decision-cli export-pipeline <pipelineKey> [--out <dir>] [--definitions-only] [--no-tests] [--include-input-samples] [--no-zip]
   decision-cli portable-run --bundle <dir> [<input folder|files...>] [--input <dir>] [--ai-engine claude|copilot] [--yes] [--mode live|mock]
@@ -512,6 +526,7 @@ Options:
   --input          pipeline-run / portable-run: read this folder instead of the pipeline's input folder (Excel input: a workbook)
   --ai-engine      Run every llm / agent post-action on claude or copilot (instead of each step's own engine)
   --approve        pipeline-run: approve these post-action ids (comma separated) that require confirmation
+  --recheck-all    pipeline-run / portable-run: with input.newOnly, judge the items judged before too
   --approve-all    pipeline-run: approve every post-action that requires confirmation (scripts, agents and connectors run)
   --out            export-pipeline: output folder (default: <data folder>/exports/<id>-portable-<timestamp>)
   --definitions-only  export-pipeline: do not bundle Decision.Cli.exe (the recipient needs the app or DECISION_CLI_PATH)

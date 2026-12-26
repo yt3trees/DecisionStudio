@@ -67,9 +67,11 @@ internal static class DirectChat
         - propose_file_edit: path and exactly one of content, edits [{oldText,newText}], copyFrom.
         - ask_user_choice: question, optional why, options [{label, hint, attach}] (1 to 6), optional plan. The only proposal
           without a summary. Shows one question with buttons; send it alone as the last block of the reply.
+        - propose_questions: summary, questions [{name, kind (boolean/choice/score), instructions, whenTrue, whenFalse,
+          options [{value, description}], levels [{label, description}]}] for the Ask in bulk and From past decisions screens.
         Never use file edits for definitions. Preserve unrelated fields. For questions without edits use plain text, except on Home.
 
-        """ + ChatService.GoalInterviewGuide + """
+        """ + ChatService.GoalInterviewGuide + "\n" + ChatService.WorkScreensGuide + """
 
         Schema reference:
         """ + "\n" + guide.ToJsonString(ChatJson.Prompt);

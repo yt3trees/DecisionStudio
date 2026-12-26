@@ -254,6 +254,81 @@ public sealed class PipelineInputConfig
 
     [JsonPropertyName("maxCharsPerRecord")]
     public int MaxCharsPerRecord { get; set; } = 32000;
+
+    /// <summary>Judge only what is new or changed since the last Live run.</summary>
+    [JsonPropertyName("newOnly")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PipelineNewOnlyConfig? NewOnly { get; set; }
+}
+
+public sealed class PipelineNewOnlyConfig
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    /// <summary>The field that tells one item apart. Empty: the file for one-item-per-file input, else the content itself.</summary>
+    [JsonPropertyName("keyField")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? KeyField { get; set; }
+}
+
+/// <summary>What a run that judged only the new items saw. Null on every other run.</summary>
+public sealed class PipelineNewOnlyRun
+{
+    [JsonPropertyName("newCount")]
+    public int NewCount { get; set; }
+
+    [JsonPropertyName("changedCount")]
+    public int ChangedCount { get; set; }
+
+    /// <summary>Skipped because they were judged before.</summary>
+    [JsonPropertyName("knownCount")]
+    public int KnownCount { get; set; }
+
+    /// <summary>Items are remembered that were judged in another way than now.</summary>
+    [JsonPropertyName("rulesChanged")]
+    public bool RulesChanged { get; set; }
+
+    /// <summary>Records of this run a person looks at: those that ask for one, and errors.</summary>
+    [JsonPropertyName("seenCount")]
+    public int SeenCount { get; set; }
+
+    [JsonPropertyName("recheckAll")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RecheckAll { get; set; }
+}
+
+public sealed class PipelineNewOnlyStatus
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    [JsonPropertyName("remembered")]
+    public int Remembered { get; set; }
+
+    [JsonPropertyName("lastRunAt")]
+    public DateTimeOffset? LastRunAt { get; set; }
+
+    [JsonPropertyName("rulesChanged")]
+    public bool RulesChanged { get; set; }
+
+    [JsonPropertyName("maxRecords")]
+    public int MaxRecords { get; set; }
+
+    [JsonPropertyName("days")]
+    public List<PipelineNewOnlyDay> Days { get; set; } = [];
+}
+
+public sealed class PipelineNewOnlyDay
+{
+    [JsonPropertyName("date")]
+    public string Date { get; set; } = string.Empty;
+
+    [JsonPropertyName("arrived")]
+    public int Arrived { get; set; }
+
+    [JsonPropertyName("seen")]
+    public int Seen { get; set; }
 }
 
 public sealed class PipelinePreprocessConfig
@@ -756,6 +831,11 @@ public sealed class PipelineChainedResult
 
 public sealed class PipelineRecordResult
 {
+    /// <summary>Judged again because its content changed (input.newOnly).</summary>
+    [JsonPropertyName("changed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Changed { get; set; }
+
     [JsonPropertyName("recordId")]
     public string RecordId { get; set; } = string.Empty;
 
@@ -959,6 +1039,14 @@ public sealed class PipelineRunRequest
     [JsonPropertyName("oneOff")]
     public bool OneOff { get; set; }
 
+    /// <summary>With input.newOnly: judge the remembered items again too.</summary>
+    [JsonPropertyName("recheckAll")]
+    public bool RecheckAll { get; set; }
+
+    /// <summary>Started by a schedule, not by a person. A scheduled run that finds nothing new leaves no run behind.</summary>
+    [JsonIgnore]
+    public bool Scheduled { get; set; }
+
     [JsonPropertyName("approvedActionIds")]
     public List<string>? ApprovedActionIds { get; set; }
 
@@ -1072,6 +1160,10 @@ public sealed class PipelineRunResult
     [JsonPropertyName("errorMessage")]
     public string? ErrorMessage { get; set; }
 
+    [JsonPropertyName("newOnly")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PipelineNewOnlyRun? NewOnly { get; set; }
+
     [JsonPropertyName("hasBranches")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HasBranches { get; set; }
@@ -1179,6 +1271,10 @@ public sealed class PipelineRunSummary
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HasBranches { get; set; }
 
+    [JsonPropertyName("newOnly")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PipelineNewOnlyRun? NewOnly { get; set; }
+
     [JsonPropertyName("branchCount")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int BranchCount { get; set; }
@@ -1265,6 +1361,10 @@ public sealed class PipelinePostActionExecuteRequest
 
 public sealed class PipelinePreprocessRequest
 {
+    /// <summary>Count what a new-only run would judge: known records are left out and no LLM is asked.</summary>
+    [JsonPropertyName("newOnly")]
+    public bool NewOnly { get; set; }
+
     [JsonPropertyName("pipeline")]
     public PipelineDefinition Pipeline { get; set; } = new();
 

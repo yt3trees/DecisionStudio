@@ -79,7 +79,8 @@ internal static class PortableCli
         string? inputArg,
         string? aiEngineArg,
         bool assumeYes,
-        string modeArg)
+        string modeArg,
+        bool recheckAll = false)
     {
         UseUtf8Console();
         if (string.IsNullOrWhiteSpace(bundleArg))
@@ -184,6 +185,7 @@ internal static class PortableCli
             InputPaths = inputs,
             AiEngine = aiEngine,
             ApproveAll = approveAll,
+            RecheckAll = recheckAll,
             BaseDirectory = callerDir
         });
 

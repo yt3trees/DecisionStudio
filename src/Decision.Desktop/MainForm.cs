@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Decision.Core.Storage;
+using Decision.Core.Work;
 using Decision.Web;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -499,13 +500,17 @@ internal sealed partial class MainForm : Form
         foreach (var path in dialog.FileNames)
         {
             var info = new FileInfo(path);
-            var text = info.Length > MaxFileBytes
-                ? ReadPrefix(path, MaxFileBytes)
+            // Word and PDF do not survive as text, so their bytes go along for the pipeline to read.
+            var isDocument = DocumentText.CanRead(info.Extension);
+            var text = isDocument ? DocumentText.Read(path).Text
+                : info.Length > MaxFileBytes ? ReadPrefix(path, MaxFileBytes)
                 : File.ReadAllText(path);
             results.Add(new
             {
                 name = info.Name,
                 text,
+                data = isDocument ? Convert.ToBase64String(File.ReadAllBytes(path)) : null,
+                size = info.Length,
                 lastModified = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds()
             });
         }

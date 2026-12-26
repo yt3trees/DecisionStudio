@@ -235,6 +235,12 @@ function renderChatContextBase(el) {
     el.classList.remove('is-dirty');
     return;
   }
+  if (['ask', 'learn', 'guard'].includes(state.view)) {
+    // Each screen names what is open in it, e.g. the file.
+    el.textContent = [t(state.view + '.nav'), window[state.view + 'ChatTitle']?.()].filter(Boolean).join(' · ');
+    el.classList.remove('is-dirty');
+    return;
+  }
   if (state.view === 'history') {
     el.textContent = t('chat.contextHistory');
     el.classList.remove('is-dirty');
@@ -603,9 +609,37 @@ function renderHomeProposalLine(p, kind) {
   return `<div class="chat-home-item"><span>${esc(name)}</span>${done ? `<span class="home-ok">${esc(t('home.saved'))}</span>` : `<button type="button" class="home-link" onclick="reviewChatProposal('${jsAttr(esc(p.toolId))}')">${esc(t('home.review'))}</button>`}</div>`;
 }
 
+/* propose_questions: questions to add to or change on the screen that is open (Ask in bulk, From past decisions).
+   A screen takes them with window.questionTakers[view] = async questions => true | false, as unsaved or unjudged changes. */
+window.questionTakers = window.questionTakers || {};
+function renderQuestionsProposal(p) {
+  const applied = chat.appliedProposals.has(p.toolId);
+  const items = (p.question?.questions || []).map(q => `<li>${esc(q.instructions || q.name)}<small>${esc(t('chat.questionKind.' + (q.kind || 'boolean')))}${
+    q.options?.length ? ': ' + esc(q.options.map(o => o.value).join(' / ')) : q.levels?.length ? ': ' + esc(q.levels.map(l => l.label).join(' / ')) : ''}</small></li>`).join('');
+  return `<div class="chat-proposal${applied ? ' is-applied' : ''}">
+    <div class="chat-proposal-head"><div class="chat-proposal-title">${esc(t('chat.proposalQuestions'))}</div></div>
+    <div class="chat-proposal-body">
+      ${p.text ? `<div class="chat-proposal-summary">${esc(p.text)}</div>` : ''}
+      <ul class="chat-proposal-questions">${items}</ul>
+    </div>
+    <div class="chat-proposal-actions">${applied
+      ? `<div class="chat-proposal-done">${esc(t('chat.proposalQuestionsDone'))}</div>`
+      : `<button class="chat-proposal-accept" type="button" onclick="reviewChatProposal('${jsAttr(esc(p.toolId))}')">${esc(t('chat.proposalQuestionsTake'))}</button>`}</div>
+  </div>`;
+}
+
+async function takeQuestionsProposal(p) {
+  const take = window.questionTakers[state.view];
+  if (!take) { showToast(t('chat.proposalQuestionsNoScreen'), true); return; }
+  if (!(await take(cloneJson(p.question.questions || []), p.text || ''))) return;
+  chat.appliedProposals.add(p.toolId);
+  renderChatMessages();
+}
+
 function renderProposalCard(p) {
   const kind = proposalKindOf(p);
   if (kind === 'question') return renderQuestionCard(p);
+  if (kind === 'questions') return renderQuestionsProposal(p);
   if (chat.origin === 'home' && ['file', 'pipeline', 'profile'].includes(kind)) return renderHomeProposalLine(p, kind);
   const inUse = window.useProposalCard?.(p);
   if (inUse) return inUse;
@@ -769,6 +803,7 @@ function editorContext() {
     useContext: window.useChatContext?.() || undefined,
     homeContext: window.homeChatContext?.() || undefined,
     connectorContext: window.connectorChatContext?.() || undefined,
+    workContext: window[state.view + 'ChatContext'] && ['ask', 'learn', 'guard'].includes(state.view) ? window[state.view + 'ChatContext']() || undefined : undefined,
     versionContext: window.versionChatContext?.() || undefined,
     mcpContext: window.mcpChatContext?.() || undefined,
     decisionProvider: state.providerSettings?.provider || null,
@@ -1009,6 +1044,10 @@ async function reviewChatProposal(toolId) {
     closeModal(popup.id);
   }
 
+  if (kind === 'questions') {
+    await takeQuestionsProposal(p);
+    return;
+  }
   if (kind === 'pipeline') {
     await reviewPipelineProposal(p);
     return;

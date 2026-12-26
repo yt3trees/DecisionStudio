@@ -129,10 +129,7 @@ public sealed partial class PipelineExecutionService
 
         var route = profile.Routes.FirstOrDefault(r => string.Equals(r.Id, execution.Route, StringComparison.OrdinalIgnoreCase));
         if (route is null) return null;
-        var needsPerson = profile.Routes.Any(r => AgentActions.Normalize(r.AgentAction) is not null)
-            ? AgentActions.Normalize(route.AgentAction) == AgentActions.AskHuman
-            : ReferenceEquals(profile.Routes.FirstOrDefault(r => UsesWarnBand(r.Condition)), route);
-        if (!needsPerson) return null;
+        if (!AsksPerson(profile, route)) return null;
 
         var actions = ActionsAt(batch.Pipeline, record.BranchId, chained?.ActionId);
         return new ReviewItem
@@ -160,6 +157,22 @@ public sealed partial class PipelineExecutionService
                 }).ToList()
             }).ToList()
         };
+    }
+
+    private static bool AsksPerson(DecisionProfile profile, DecisionRouteDef route) =>
+        profile.Routes.Any(r => AgentActions.Normalize(r.AgentAction) is not null)
+            ? AgentActions.Normalize(route.AgentAction) == AgentActions.AskHuman
+            : ReferenceEquals(profile.Routes.FirstOrDefault(r => UsesWarnBand(r.Condition)), route);
+
+    /// <summary>The same rule as the inbox, for counting what a person looks at.</summary>
+    private static bool WaitsForPerson(PipelineRecordResult record, IReadOnlyDictionary<string, DecisionProfile> profiles)
+    {
+        var chained = record.ChainedResults.LastOrDefault(c => string.IsNullOrEmpty(c.Execution.ErrorKind));
+        var execution = chained?.Execution ?? record.Execution;
+        if (execution is null || !string.IsNullOrEmpty(execution.ErrorKind)) return false;
+        return profiles.TryGetValue(chained?.TargetProfileKey ?? record.ProfileKey ?? execution.ProfileKey, out var profile)
+            && profile.Routes.FirstOrDefault(r => string.Equals(r.Id, execution.Route, StringComparison.OrdinalIgnoreCase)) is { } route
+            && AsksPerson(profile, route);
     }
 
     private static bool UsesWarnBand(DecisionRouteCondition? condition) => condition is not null

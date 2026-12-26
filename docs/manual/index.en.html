@@ -694,8 +694,11 @@
       <ul>
         <li><a href="#overview"><span class="toc-num">01</span>What is Decision Studio?</a></li>
         <li><a href="#quickstart"><span class="toc-num">02</span>Quick start</a></li>
-        <li><a href="#home"><span class="toc-num">·</span>Home (build with AI)</a></li>
+        <li><a href="#home"><span class="toc-num">·</span>Home (ask, or build with AI)</a></li>
         <li><a href="#use"><span class="toc-num">·</span>Using a pipeline</a></li>
+        <li><a href="#ask"><span class="toc-num">·</span>Ask in bulk</a></li>
+        <li><a href="#learn"><span class="toc-num">·</span>From past decisions</a></li>
+        <li><a href="#guard"><span class="toc-num">·</span>AI watch</a></li>
         <li><a href="#ui-guide"><span class="toc-num">03</span>Screen layout</a></li>
         <li><a href="#mock-live"><span class="toc-num">04</span>Mock vs. Live</a></li>
         <li><a href="#workflow"><span class="toc-num">05</span>Creating a profile</a></li>
@@ -799,7 +802,7 @@
 
         <div class="card">
           <h4>New here? Build it with the AI from Home</h4>
-          <p>The app opens on Home. Write what you want to sort or check and start; you do not need step 3 below or the detailed screens first. To see a finished one first, open a sample on Home. <a href="#home">How Home works</a></p>
+          <p>The app opens on Home. Put files down and ask about them, or build an automatic flow with the AI; you do not need step 3 below or the detailed screens first. To try it first, open a sample on Home. <a href="#home">How Home works</a></p>
         </div>
 
         <div class="steps">
@@ -859,18 +862,44 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
       <section id="home" class="doc-section">
         <div class="sec-head">
           <span class="sec-num">·</span>
-          <h2>Home: write a goal and build it with the AI</h2>
+          <h2>Home: put files down and ask, or build with the AI</h2>
         </div>
-        <p>Home is the first screen when you open the app without an address. From other screens, choose Home under Workspace in the Sidebar. It needs Claude Code or GitHub Copilot.</p>
+        <p>Home is the first screen when you open the app without an address. From other screens, choose Home under Workspace in the Sidebar.</p>
+        <h3 id="home-ask">Put files down and ask</h3>
+        <ol>
+          <li><strong>Put them down.</strong> Drop Excel, CSV or documents on the dashed box, or use "Choose files". Several files are fine, up to 50 MB in total. "Paste text" or Ctrl+V gives text instead.</li>
+          <li><strong>Write what you want to know</strong>, one question per line. Pressing an example adds it. You can leave it empty.</li>
+          <li><strong>Press "Get the answers".</strong> <a href="#ask">Ask in bulk</a> opens. Nothing is sent to an AI until you have seen what goes.</li>
+        </ol>
+        <ul>
+          <li>Putting files down starts nothing. Press "✕" or "Remove everything" to take them out.</li>
+          <li>Pasted text and files cannot go together.</li>
+          <li>A folder cannot be dropped. Open it and choose the files inside.</li>
+        </ul>
+        <h3 id="home-try">Try with sample data</h3>
+        <p>The data is made up. Pressing a card opens Ask in bulk with its questions filled in. Opening one does not start the AI.</p>
+        <ul>
+          <li><strong>1,000 customer comments</strong>: find the kinds of complaints, and who may leave.</li>
+          <li><strong>600 inquiries</strong>: see which are urgent and who should handle them.</li>
+          <li><strong>30 contracts × 12 items</strong>: find the missing or one-sided clauses. Shown only while the sample files are there.</li>
+        </ul>
+        <h3 id="home-recent">Recently used</h3>
+        <ul>
+          <li>Work from Ask in bulk and the pipelines you ran, newest first. Once there is something here, it is shown above the samples.</li>
+          <li>Drop files on a pipeline to open its Use side with them, <a href="#use">to be read just this once</a>. Dropping does not start the check.</li>
+          <li>Press the pin at the right of a pipeline to keep it at the top of the list. Pins are stored in the browser on this PC.</li>
+        </ul>
+        <h3 id="home-build">Build it properly</h3>
+        <p>"Start from past decisions" goes to the <a href="#learn">screen</a> that begins with a list people have already judged. "Build an automatic flow with the AI" opens the goal box on the same screen. It needs Claude Code or GitHub Copilot.</p>
         <h3 id="home-ai">Set up the AI</h3>
         <ul>
           <li><strong>Claude Code</strong>: install it and run <code>claude auth login</code> in a terminal. It can build with you.</li>
           <li><strong>GitHub Copilot</strong>: sign in to your GitHub account with the <code>copilot</code> CLI. It can build with you and also judge.</li>
           <li>Claude Code cannot judge. To judge with something other than GitHub Copilot, choose it under Settings, Decision engine.</li>
-          <li>While no AI is ready to build with, Home shows "No AI is connected yet". Press "Check again" after setting one up.</li>
+          <li>While no AI is ready to build with, "No AI is connected yet" is shown under the goal box. Press "Check again" after setting one up.</li>
         </ul>
         <h3 id="home-samples">Try a finished sample</h3>
-        <p>Under "Try a finished sample", Home opens samples for invoices, expense claims and incident reports in Excel, with data included. Press "Try 3 first" on the screen that opens to see results judged by the AI. Opening a sample does not start it. The section goes away once three pipelines are listed under "Recently used"; the samples stay in the Sidebar, under Pipelines, <code>Sample</code>.</p>
+        <p>Under "Try a finished sample", inside "Build an automatic flow with the AI", Home opens samples for invoices, expense claims and incident reports in Excel, with data included. Press "Try 3 first" on the screen that opens to see results judged by the AI. Opening a sample does not start it. The section goes away once three pipelines are listed under "Recently used"; the samples stay in the Sidebar, under Pipelines, <code>Sample</code>.</p>
         <h3>Build with the AI</h3>
         <ol>
           <li><strong>Write what you want to do</strong>, for example "Check incoming invoices for wrong totals and anything suspicious", or pick an example. If you have a real file, attach it and the AI reads the fields from it.</li>
@@ -884,8 +913,6 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>Trying with AI uses the real decision model and its quota. "Only check that it runs (no AI)" shows placeholder results, not the AI's judgement.</li>
           <li>Home saves directly only what is new or was made there. Changes to profiles and pipelines you already had go through "See the details" and the diff review.</li>
           <li>If the AI reports an error, press "Send it again" in the chat.</li>
-          <li>Drop files on an item under "Recently used" to open the Use side of that pipeline with them, <a href="#use">to be read just this once</a>. Dropping does not start the check.</li>
-          <li>Press the pin at the right of a recently used item to keep it at the top of the list. Pins are stored in the browser on this PC.</li>
           <li>The button at the bottom right of the goal box chooses the AI that builds with you: Claude Code or GitHub Copilot, the model, and the effort. The chat uses the same choice. For a model that is not listed, type its name under "Other model". GitHub Copilot lists only the models your account can use. The AI that judges does not change.</li>
           <li>Files dropped on the goal box are attached for the AI.</li>
           <li>Sample data is saved under <code>samples/&lt;name&gt;/inbox/</code>. To switch to real data, replace the files or tell the chat where to read from.</li>
@@ -941,6 +968,22 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>Files beside the input folder that a script names, such as a vendor master, are copied along. Steps that write beside the input folder write beside this copy, not to the usual output place.</li>
         </ul>
         <p>These runs are marked "Just once" in the results and the run history. "Last time" keeps showing the usual input, and the one-time results open from a line of their own.</p>
+        <h3>Check only what is new</h3>
+        <p>When data piles up in the same folder or system, what has been judged can be remembered, so that later checks take only what has arrived or changed. Tick "Only judge what is new" in step 1 on the Edit side and save. A pipeline that reads a folder or a connector also offers this once on the Use side, after it has been run twice.</p>
+        <ul>
+          <li><strong>Check</strong>: press "Check what has arrived". The results are headed like "41 new items arrived. 3 need your attention.", and items whose content changed since they were judged are marked "Changed". When there is nothing new, the page says so and no later step runs.</li>
+          <li><strong>Again</strong>: "Check everything again" also judges what is remembered. It asks first, because the AI is used again. One check takes up to the record limit.</li>
+          <li><strong>After changing the rules</strong>: nothing is redone by itself. Choose "Judge them again" or "Only what arrives from now on".</li>
+          <li><strong>Per day</strong>: with two or more days of records, a chart shows what arrived and what you had to look at over the last 14 days.</li>
+          <li><strong>Telling items apart</strong>: files by name, table rows by their content. With a field such as an inquiry number, set it as "Field that identifies one item" in step 1 so that a rewritten row counts as the same item.</li>
+          <li>Only items the real AI judged without error are remembered. Failed items are checked again next time. Trials, files handed over once and Mock runs are not remembered.</li>
+          <li>"Forget what was judged" in step 1 clears the memory. A run you stop remembers nothing and everything is checked again next time, because its items reached neither the later steps nor the review inbox.</li>
+          <li>A preprocess script that writes values which change with the date (such as days overdue) makes items look changed every day.</li>
+          <li>Scheduled runs that find nothing new leave no run history. While the setting is off, the schedule screen says that every run judges everything again.</li>
+          <li>On the CLI use <code>pipeline-run &lt;key&gt; --recheck-all</code>, over MCP <code>recheckAll</code> of <code>run_decision_pipeline</code>. A portable bundle does not carry the memory over; it builds its own inside its folder (<code>run.cmd --recheck-all</code> redoes everything there).</li>
+        </ul>
+        <h3>Spot check</h3>
+        <p>With 10 or more results of which 5 or more need no person, the page offers to look at just 5 of those left to the AI. Read the reason and content of each, answer "Right" or "Wrong", and the outcome is told as a count. The same run always picks the same 5, and you can continue later.</p>
         <h3>Making this side easy to read</h3>
         <ul>
           <li>The descriptions of the pipeline, its routes and its post-actions, and the route labels, appear as written. Use short everyday words.</li>
@@ -948,6 +991,119 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>"What the AI wrote" is labelled with the descriptions in the output schema (<code>outputSchema</code>) of the post-action.</li>
           <li>Items are named by the columns pinned with 📌 in the column settings of Edit. Pin 1 to 3 fields that identify an item, such as vendor and total.</li>
         </ul>
+      </section>
+
+      <section id="ask" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">·</span>
+          <h2>Ask in bulk</h2>
+        </div>
+        <p>"Ask in bulk" asks the same questions of every row of a list or of every document, and adds the answers as columns. Open it from "Ask in bulk" under "Workspace" in the sidebar. You do not need to build a pipeline or a profile.</p>
+        <h3>Put in a list</h3>
+        <ul>
+          <li>Drop an Excel, CSV or document file, or pick it with "Choose files". In a table each row is one item; each document is one item.</li>
+          <li>You can also paste a table copied from a spreadsheet, or plain text, and press "Start with this text".</li>
+          <li>For Excel you can change the sheet and the heading row. Doing so removes the answers.</li>
+          <li>Up to 5,000 items are read. The screen says when there were more.</li>
+          <li>"Recent" reopens earlier work with its answers.</li>
+        </ul>
+        <h3>Write questions and get answers</h3>
+        <ol>
+          <li>Write in your own words under "Add a question" and press Enter. The AI picks how to answer (yes / no, category or scale) and adds a column. Without an AI it becomes a yes / no question.</li>
+          <li>Use "…" on a column and "Edit" to change the wording or the choices. Only that column goes back to "Not yet".</li>
+          <li>Press "Try 20 rows first". The first time, a confirmation shows where the data goes, how many items and which columns.</li>
+          <li>Check the answers, then press "Answer the remaining n rows". "Stop" keeps what is already answered.</li>
+        </ol>
+        <p>Columns that look like names, email addresses, phone numbers, addresses or birth dates are marked "May be personal data" and are not sent at first. This is a guess, so check the columns before sending. For counting and totals a spreadsheet is more reliable.</p>
+        <h3>Check the answers</h3>
+        <ul>
+          <li>Answers the AI was unsure about are yellow and marked "Check". Press a count to show only those rows, or sort by doubt from "…".</li>
+          <li>Press a row to see its full text and the probabilities. "Previous" and "Next" move through the list.</li>
+          <li>"Check 5 of the n rows the AI was sure about" picks five of them for you to mark right or wrong. If some are wrong, edit the question.</li>
+          <li>When many rows fall under "Other or cannot tell", the screen can suggest choices to add.</li>
+        </ul>
+        <h3>Checking documents item by item (the table of ○ × ？)</h3>
+        <p>When you put in documents and add questions, they are shown as a table: documents down the side, items across. ○ is yes, × is no, ？ means the AI was unsure, and － means there is no answer. The "contracts" sample on Home opens with 30 made-up contracts and 12 items in place. No AI runs until you start it.</p>
+        <ul>
+          <li>"Put in a whole list of items to check" takes one item per line, pasted or read from a file (.txt, .csv, or the first column of .xlsx). Fix the text, then press "Put in these n": each line becomes a yes / no question exactly as written. There can be 20 columns at most; lines that do not fit stay in the box.</li>
+          <li>Write "Short name: question" (the name up to 16 characters) to use the short name as the heading. You can change it with "Edit" on the column. Word items so that yes means no problem.</li>
+          <li>When people could disagree about an item, write the standard too. "Is the client well compensated? (Yes: no cap, or a cap of 12 months of fees. No: a low cap such as 1 month, or no clause)" is answered far better than "Is it enough?" alone. The AI is poor at comparing amounts such as "2 months or more".</li>
+          <li>The order is "As put in" or "Most × and ？ first". Press "× n" in a heading to list only the documents with × there.</li>
+          <li>Press a cell to see the whole question, the answer and how sure it is, and the text of the document. "Correct" and "Wrong" leave a small sign on the cell. "Previous × ？" and "Next × ？" move on. The arrow keys move between cells.</li>
+          <li>"Ask the AI to find the passage" sends the text of that one document and the question to the AI chosen in the chat. Only quotes that really are in the text are shown and marked; otherwise it says none was found. It is for reference and does not change the ○ or ×.</li>
+          <li>For a very long document only the first 32,000 characters are judged; such a document has a ⚠.</li>
+          <li>Excel gets the short names (or the questions) as headings and ○ × ？ － as values. The text of the documents is left out.</li>
+        </ul>
+        <h3>Save, or use it every time</h3>
+        <ul>
+          <li>"Save to Excel" writes the original columns, the question columns and a mark on the rows to check.</li>
+          <li>"Use every time" saves the questions as a pipeline. From then on, put files in the folder shown and run it from the "Use" screen. Lists can be Excel or CSV; keep the column names.</li>
+        </ul>
+        <p>You can ask the AI chat (Ctrl+J) for a question, for example "add a question about whether they may cancel". Applying the proposal adds a column; a change to a question on screen replaces that column.</p>
+      </section>
+
+      <section id="learn" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">·</span>
+          <h2>From past decisions</h2>
+        </div>
+        <p>Hand over a list that people have already judged. The AI writes down how those decisions were made, then checks itself on the remaining rows. You decide how much to leave to the AI by looking at counts. Open it from "From past decisions" in the sidebar. The sample button lets you try the whole flow with a list of inquiries.</p>
+        <ol>
+          <li><strong>Hand over</strong>: give it one Excel or CSV file. Check which column holds the decision (2 to 12 different values) and which columns the AI may see. Columns that give the answer away, such as the reason or who handled it, are not used. Columns that look like names or email addresses start unticked.</li>
+          <li><strong>Criteria</strong>: the AI reads some of the rows and writes how to tell the decisions apart. You can edit the words, and the rows it relied on are shown. If no AI that writes is available, choose to write them yourself.</li>
+          <li><strong>Check</strong>: rows not used for writing the criteria are judged (200 at most). The destination and columns are confirmed first. You can stop and continue later.</li>
+          <li><strong>How much to hand over</strong>: move the slider to see how many rows the AI would take, how many of those matched the past decision, and how many you would look at. A suggested position is shown when at least 95% of the handed-over rows match.</li>
+        </ol>
+        <p>For each row where the AI and the past decision differ, choose whether the past one is right, the AI is right, or it is hard to say. Choosing the AI recalculates the counts; your file is never changed. When the past decision was right for at least one row, the AI can revise the criteria using those rows. Rows used that way are left out of later counts, and the check has to be run again.</p>
+        <p>Saving under a name opens the screen where you give it new lists. Rows the AI is unsure about are sent to a person. Drop each new list there, or put it in the folder created for it under <code>inbox</code>. Keep the same column names. For Excel, the first sheet is read.</p>
+        <ul>
+          <li>Writing the criteria and checking use a real AI and count against your usage.</li>
+          <li>With fewer than 30 rows to check, treat the counts as a rough guide. Fewer than 10 cannot be checked.</li>
+          <li>The saved tests contain the rows of your list as they are. Look through them before sharing.</li>
+          <li>You can ask the AI chat why rows differ, or to make the criteria more specific. Its suggestion is applied only after you review it.</li>
+        </ul>
+      </section>
+
+      <section id="guard" class="doc-section">
+        <div class="sec-head">
+          <span class="sec-num">·</span>
+          <h2>AI watch</h2>
+        </div>
+        <p>Just before Claude Code runs a command, changes a file or opens a web address, this app checks it. The result is one of three: left as is, ask you, or stop. Set it up under Integration, "AI watch", in the sidebar.</p>
+
+        <h3>Start watching</h3>
+        <ul>
+          <li>"One folder" watches that project only (<code>&lt;folder&gt;/.claude/settings.local.json</code>, kept on this PC). "Everything on this PC" writes to <code>~/.claude/settings.json</code>.</li>
+          <li>Press "Show what will change", read the file before and after, then "Write this and start watching". Other hooks and settings stay. A file with comments or broken JSON is not touched.</li>
+          <li>Close Claude Code and open it again afterwards.</li>
+          <li>To stop, use "Stop watching…" in the list and confirm the change the same way.</li>
+          <li>A published build of the app is needed. If you move the app folder afterwards, nothing is checked and the screen says so; add the folder again.</li>
+        </ul>
+
+        <h3>How it decides</h3>
+        <ol>
+          <li>Fixed rules, without AI ("Always stopped or asked about"). Stopped: deleting whole folders at a drive root, your home or outside the project; formatting disks; force-pushing main / master; sending key or password files; running downloaded content; turning off protection of the PC; dropping production data. Asked: commands whose content cannot be read, touching the watch's own settings and the like. You can add your own words (<code>*</code> stands for any text).</li>
+          <li>A single read-only command such as <code>ls</code> or <code>git status</code> is left as is.</li>
+          <li>The AI judges the rest, with the rules chosen under "Settings" (the sample command safety gate, or built-in rules when it is missing). When the AI fails, takes longer than 20 seconds or does not answer every question, you are asked.</li>
+        </ol>
+        <p>Changes that weaken the watch (turning a rule off, changing Stop to Ask, skipping confirmations) are confirmed before they are saved.</p>
+
+        <h3>Try it and the log</h3>
+        <ul>
+          <li>Write a command under "Try it" to see what would happen. Nothing is run or logged.</li>
+          <li>"What happened" shows the counts and entries of a day; press an entry for the reason and details. Things that look like passwords or keys are replaced with <code>***</code> before they are stored or sent to the AI. Entries are deleted after 30 days.</li>
+        </ul>
+
+        <h3>Settings</h3>
+        <ul>
+          <li>Skip the confirmation when judged safe (off by default): what the AI judges safe then runs without asking. It is not skipped when the AI saw only part of a long input. Stopped actions, and what Claude Code itself requires you to confirm, stay as they are.</li>
+          <li>While Decision Studio is closed: by default only the fixed rules apply and the rest is left to Claude Code's usual confirmation. "Let the AI check as well" keeps the AI judging (slower).</li>
+        </ul>
+
+        <div class="callout callout-warn">
+          <span class="callout-title">What it cannot do</span>
+          The watch never permits an action you have not permitted, but it is not complete. It judges from the text of a command, so it may miss what another script does inside. Tools other than Bash, PowerShell, Write, Edit and WebFetch (for example MCP tools) are not checked. It does not replace backups of important data.
+        </div>
       </section>
 
       <section id="ui-guide" class="doc-section">
@@ -1915,6 +2071,7 @@ dotnet test DecisionStudio.slnx</pre>
           <div class="card">
             <h4>STEP 1 · Input source</h4>
             <p>Choose Folder, Files, Script, Previous result, or <a href="#connectors">Connector</a>. Automatically expands CSV rows and JSON arrays, with exclude patterns, content keyword, modified time, size, and max-record filters.</p>
+            <p><strong>Word and PDF</strong>: add <code>*.docx;*.pdf</code> to "File pattern" and each file's text becomes one record (<code>content</code>, plus the page count <code>pages</code> for PDF). The content keyword searches that text. Image-only (scanned) PDFs, password-protected or damaged files and old <code>.doc</code> files are not read: the log says why and they count as skipped. The per-file size limit (5 MB by default) still applies. A PDF keeps its line breaks, so a keyword that spans two lines may not be found. Vertical writing and text inside pictures are not read. A preprocess script only receives the file paths and reads the files itself. Sample contracts are in <code>samples/contracts/inbox/</code>.</p>
             <p>A folder chosen with "Browser pick" is read instead of the saved folder, with the same filters. "Clear uploaded" or opening another pipeline goes back to the saved one.</p>
           </div>
           <div class="card">

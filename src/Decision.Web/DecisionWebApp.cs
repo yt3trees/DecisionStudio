@@ -20,6 +20,8 @@ namespace Decision.Web
         public string? SettingsFilePath { get; init; }
         public string? PipelineSecretsFilePath { get; init; }
         public IReadOnlyList<string>? Urls { get; init; }
+        /// <summary>Tests only: judges Live runs instead of the real engines.</summary>
+        public IDecisionBackend? LiveBackend { get; init; }
     }
 
     internal sealed class StorageLocationCoordinator
@@ -95,12 +97,13 @@ namespace Decision.Web
             builder.Services.AddSingleton<ScriptExecutionService>();
             builder.Services.AddSingleton<ScriptDependencyService>();
             builder.Services.AddSingleton(_ => RoutingDecisionBackend.CreateDefault(settingsStore));
-            builder.Services.AddSingleton<IDecisionBackend>(sp => sp.GetRequiredService<RoutingDecisionBackend>());
+            builder.Services.AddSingleton<IDecisionBackend>(sp => options?.LiveBackend ?? sp.GetRequiredService<RoutingDecisionBackend>());
             // Both constructor arguments implement IDecisionBackend. Resolve only the Live one.
             builder.Services.AddSingleton(sp => new DecisionExecutionService(
                 sp.GetRequiredService<DecisionProfileStore>(), sp.GetRequiredService<IDecisionBackend>()));
             builder.Services.AddSingleton(_ => new ExecutionHistoryStore(
                 string.IsNullOrWhiteSpace(explicitHistoryFile) ? ExecutionHistoryStore.DefaultPathFor(profilesDir) : explicitHistoryFile));
+            builder.Services.AddSingleton<IPipelineAiRunner>(_ => new PipelineAiRunner(builder.Configuration["ClaudePath"]));
             builder.Services.AddSingleton(sp => new PipelineExecutionService(
                 sp.GetRequiredService<DecisionProfileStore>(),
                 sp.GetRequiredService<DecisionExecutionService>(),
@@ -108,8 +111,11 @@ namespace Decision.Web
                 sp.GetRequiredService<PipelineRunStore>(),
                 sp.GetRequiredService<ScriptExecutionService>(),
                 sp.GetRequiredService<ExecutionHistoryStore>(),
-                new PipelineAiRunner(builder.Configuration["ClaudePath"]),
+                sp.GetRequiredService<IPipelineAiRunner>(),
                 sp.GetRequiredService<PipelineSecretStore>()));
+            AskEndpoints.AddServices(builder.Services);
+            LearnEndpoints.AddServices(builder.Services);
+            GuardEndpoints.AddServices(builder.Services);
             builder.Services.AddSingleton<AppActivity>();
             builder.Services.AddHostedService<PipelineSchedulerService>();
             builder.Services.AddSingleton<WindowsPipelineTasks>();
@@ -819,7 +825,7 @@ namespace Decision.Web
                 }
             });
 
-            api.MapPost("/pipelines/move", (PipelineTransferRequest req, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner) =>
+            api.MapPost("/pipelines/move", (PipelineTransferRequest req, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner, PipelineExecutionService pipelineService) =>
             {
                 try
                 {
@@ -828,6 +834,7 @@ namespace Decision.Web
                     if (sourceKey is not null)
                     {
                         secretStore.MovePipeline(sourceKey, moved.PipelineKey);
+                        pipelineService.NewOnly.Move(sourceKey, moved.PipelineKey);
                     }
                     // The old key's Windows task would otherwise keep running (and later hit a new pipeline saved at that key).
                     var cleanup = sourceKey is not null && !string.Equals(sourceKey, moved.PipelineKey, StringComparison.OrdinalIgnoreCase)
@@ -861,13 +868,15 @@ namespace Decision.Web
                 }
             });
 
-            api.MapPost("/pipeline-folders/rename", (FolderRenameRequest req, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner) =>
+            api.MapPost("/pipeline-folders/rename", (FolderRenameRequest req, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner, PipelineExecutionService pipelineService) =>
             {
                 try
                 {
                     var affected = PipelineKeysUnderFolder(store, req.SourcePath);
                     var target = store.RenameFolder(req.SourcePath, req.TargetPath);
                     secretStore.MoveFolder(req.SourcePath, target);
+                    var oldFolder = PipelineStore.ValidateAndNormalizeKey(req.SourcePath);
+                    foreach (var key in affected) pipelineService.NewOnly.Move(key, target + key[oldFolder.Length..]);
                     var cleanup = cleaner.RemoveForKeys(affected);
                     return Results.Ok(new
                     {
@@ -882,13 +891,14 @@ namespace Decision.Web
                 }
             });
 
-            api.MapDelete("/pipeline-folders", (string path, bool? recursive, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner) =>
+            api.MapDelete("/pipeline-folders", (string path, bool? recursive, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner, PipelineExecutionService pipelineService) =>
             {
                 try
                 {
                     var affected = PipelineKeysUnderFolder(store, path);
                     var deleted = store.DeleteFolder(path, recursive ?? false);
                     if (deleted) secretStore.DeleteFolder(path);
+                    if (deleted) foreach (var key in affected) pipelineService.NewOnly.Delete(key);
                     var cleanup = deleted ? cleaner.RemoveForKeys(affected) : PipelineTaskCleanup.None;
                     return deleted
                         ? Results.Ok(new
@@ -937,7 +947,9 @@ namespace Decision.Web
             {
                 try
                 {
-                    var result = await pipelineService.PreprocessAsync(req.Pipeline, req.InlineFiles, ct, req.Mode ?? "mock", req.PipelineKey, req.ProfileKey, req.Profile);
+                    var result = req.NewOnly && !string.IsNullOrWhiteSpace(req.PipelineKey)
+                        ? await pipelineService.PreviewNewOnlyAsync(req.Pipeline, req.PipelineKey, ct)
+                        : await pipelineService.PreprocessAsync(req.Pipeline, req.InlineFiles, ct, req.Mode ?? "mock", req.PipelineKey, req.ProfileKey, req.Profile);
                     return Results.Ok(result);
                 }
                 catch (Exception ex)
@@ -1196,6 +1208,27 @@ namespace Decision.Web
                 }
             });
 
+            // What a pipeline with input.newOnly remembers. GET reads it, DELETE forgets it, POST accepts a changed way of judging.
+            static IResult NewOnlyCall(Func<object> call)
+            {
+                try { return Results.Ok(call()); }
+                catch (FileNotFoundException ex) { return Results.NotFound(new { error = ex.Message }); }
+                catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return Results.BadRequest(new { error = ex.Message }); }
+            }
+            api.MapGet("/pipelines/new-only/{*key}", (string key, PipelineExecutionService pipelineService) =>
+                NewOnlyCall(() => pipelineService.NewOnlyStatus(Uri.UnescapeDataString(key))));
+            api.MapDelete("/pipelines/new-only/{*key}", (string key, PipelineStore store, PipelineExecutionService pipelineService) => NewOnlyCall(() =>
+            {
+                var resolved = store.ResolvePipelineKey(Uri.UnescapeDataString(key)) ?? throw new FileNotFoundException($"Pipeline not found: {key}");
+                pipelineService.NewOnly.Delete(resolved);
+                return pipelineService.NewOnlyStatus(resolved);
+            }));
+            api.MapPost("/pipelines/new-only/{*key}", (string key, PipelineExecutionService pipelineService) => NewOnlyCall(() =>
+            {
+                pipelineService.AcceptNewOnlyRules(Uri.UnescapeDataString(key));
+                return pipelineService.NewOnlyStatus(Uri.UnescapeDataString(key));
+            }));
+
             api.MapGet("/pipelines/{*key}", (string key, PipelineStore store) =>
             {
                 var doc = store.GetPipeline(Uri.UnescapeDataString(key));
@@ -1221,13 +1254,14 @@ namespace Decision.Web
                 }
             });
 
-            api.MapDelete("/pipelines/{*key}", (string key, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner) =>
+            api.MapDelete("/pipelines/{*key}", (string key, PipelineStore store, PipelineSecretStore secretStore, IPipelineTaskCleaner cleaner, PipelineExecutionService pipelineService) =>
             {
                 var idOrKey = Uri.UnescapeDataString(key);
                 var resolved = store.ResolvePipelineKey(idOrKey);
                 var deleted = store.DeletePipeline(idOrKey);
                 if (!deleted) return Results.NotFound(new { error = "Pipeline not found." });
                 if (resolved is not null) secretStore.DeletePipeline(resolved);
+                if (resolved is not null) pipelineService.NewOnly.Delete(resolved);
                 var cleanup = resolved is null ? PipelineTaskCleanup.None : cleaner.RemoveForKeys([resolved]);
                 return Results.Ok(new
                 {
@@ -1278,6 +1312,10 @@ namespace Decision.Web
             });
 
             ReviewEndpoints.Map(api);
+            HomeEndpoints.Map(api);
+            AskEndpoints.Map(api);
+            LearnEndpoints.Map(api);
+            GuardEndpoints.Map(api);
 
             api.MapPost("/local/open-path", (HttpContext http, OpenLocalPathRequest req, PipelineStore pipelineStore) =>
             {

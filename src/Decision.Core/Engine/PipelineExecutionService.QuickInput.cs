@@ -80,7 +80,7 @@ public sealed partial class PipelineExecutionService
         return (root, folder);
     }
 
-    private static string SafeFileName(string? name)
+    internal static string SafeFileName(string? name)
     {
         // Path.GetFileName keeps a client from naming a place outside the folder.
         var clean = Path.GetFileName((name ?? string.Empty).Replace('\\', '/'));
@@ -88,7 +88,7 @@ public sealed partial class PipelineExecutionService
         return clean.Length == 0 ? "input.txt" : clean;
     }
 
-    private static string FreePath(string folder, string name)
+    internal static string FreePath(string folder, string name)
     {
         var path = Path.Combine(folder, name);
         for (var n = 2; File.Exists(path); n++)

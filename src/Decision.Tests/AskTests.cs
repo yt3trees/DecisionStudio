@@ -1,0 +1,438 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using Decision.Core.Ask;
+using Decision.Core.Chat;
+using Decision.Core.Copilot;
+using Decision.Core.Engine;
+using Decision.Core.Models;
+using Decision.Core.Storage;
+using Decision.Core.Work;
+using Xunit;
+
+namespace Decision.Tests;
+
+/// <summary>"Ask in bulk": what is read, what leaves the PC, what is asked again, and what "use every time" saves.</summary>
+public sealed class AskTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("ask").FullName;
+    private readonly FakeBackend _live = new();
+    private readonly FakeAiRunner _writer = new();
+    private readonly DecisionProfileStore _profiles;
+    private readonly PipelineStore _pipelines;
+    private readonly DecisionExecutionService _decisions;
+    private readonly AskService _ask;
+
+    public AskTests()
+    {
+        _ = TextFileCodec.Decode([]); // Registers the Shift_JIS encoding.
+        _profiles = new DecisionProfileStore(Path.Combine(_dir, "profiles"));
+        _pipelines = new PipelineStore(Path.Combine(_dir, "pipelines"));
+        _decisions = new DecisionExecutionService(_profiles, _live);
+        _ask = new AskService(new WorkFolder(() => Path.Combine(_dir, "history", "ask")), _decisions, _writer, _pipelines, _profiles);
+    }
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    private static DecisionQuestionDef YesNo(string name, string text) => new() { Kind = "boolean", Name = name, Instructions = text };
+
+    private static DecisionQuestionDef Kinds(string name) => new()
+    {
+        Kind = "choice", Name = name, Instructions = "何の話?", Options = [new() { Value = "料金" }, new() { Value = "その他・分からない" }]
+    };
+
+    private static AskCreateRequest File_(string name, string text, Encoding? encoding = null) =>
+        new() { Lang = "ja", Files = [new QuickInputFile { Name = name, Data = (encoding ?? new UTF8Encoding(false)).GetBytes(text) }] };
+
+    private const string Voices = "id,氏名,本文\n1,山田太郎,解約したいです\n2,佐藤花子,\"料金が、高い\"\n3,鈴木一郎,便利です\n";
+
+    private async Task<string> OpenAsync(string csv = Voices, params DecisionQuestionDef[] questions)
+    {
+        var id = (await _ask.CreateAsync(File_("voices.csv", csv))).Work.Id;
+        if (questions.Length > 0) _ask.Update(id, new AskUpdateRequest { Questions = [.. questions] });
+        return id;
+    }
+
+    private async Task<List<(string Type, JsonElement Data)>> RunAsync(string id, int? limit = null, CancellationToken cancellationToken = default)
+    {
+        var events = new List<(string, JsonElement)>();
+        await _ask.RunAsync(id, new AskRunRequest { Limit = limit }, (type, data) =>
+        {
+            events.Add((type, JsonSerializer.SerializeToElement(data)));
+            return Task.CompletedTask;
+        }, cancellationToken);
+        return events;
+    }
+
+    [Fact]
+    public async Task ColumnsThatLookPersonalStayHome_ButALongTextDoesNot()
+    {
+        var csv = "顧客番号,担当,連絡先,メール本文\n"
+            + $"1,佐藤,a@example.com,{new string('あ', 70)} 返信は b@example.com へ\n2,鈴木,c@example.com,{new string('い', 70)}\n";
+        var view = await _ask.CreateAsync(File_("a.csv", csv, Encoding.GetEncoding(932)));
+        Assert.Equal(["連絡先"], view.Work.Columns.Where(c => c.Personal).Select(c => c.Name));
+        Assert.Equal(["顧客番号", "担当", "メール本文"], view.Work.SendColumns);
+    }
+
+    [Fact]
+    public async Task PastedTextBecomesAListOrOneItemPerParagraph()
+    {
+        var list = await _ask.CreateAsync(new AskCreateRequest { Text = "id,text\n1,hello\n2,bye", Lang = "en" });
+        Assert.Equal(["id", "text"], list.Work.Columns.Select(c => c.Name));
+        var prose = await _ask.CreateAsync(new AskCreateRequest { Text = "Hello, there.\nStill the first.\n\nSecond, one.", Lang = "en" });
+        Assert.Equal(2, prose.Work.Count);
+        var lines = await _ask.CreateAsync(new AskCreateRequest { Text = "一件目\n二件目\n三件目", Lang = "ja" });
+        Assert.Equal(3, lines.Work.Count);
+        Assert.Equal(["内容"], lines.Work.SendColumns);
+        Assert.Equal(3, _ask.List().Count);
+        Assert.True(_ask.Delete(lines.Work.Id));
+        Assert.Equal(2, _ask.List().Count);
+    }
+
+    [Fact]
+    public async Task OnlyFilesUnderSamplesCanBeNamed()
+    {
+        Directory.CreateDirectory(Path.Combine(_dir, "samples", "voices"));
+        File.WriteAllText(Path.Combine(_dir, "samples", "voices", "list.csv"), "text\na\n");
+        File.WriteAllText(Path.Combine(_dir, "secret.csv"), "text\nb\n");
+        Assert.Equal(1, (await _ask.CreateAsync(new AskCreateRequest { Sample = "samples/voices" })).Work.Count);
+        foreach (var bad in new[] { "secret.csv", "samples/../secret.csv", Path.Combine(_dir, "secret.csv"), "samples/none" })
+        {
+            var ex = await Assert.ThrowsAsync<AskException>(() => _ask.CreateAsync(new AskCreateRequest { Sample = bad }));
+            Assert.Equal("badSample", ex.Code);
+        }
+        Assert.Single(_ask.List()); // A refused request leaves nothing behind.
+    }
+
+    [Fact]
+    public async Task OnlyEmptyCellsAreAsked_AndAChangedQuestionLosesOnlyItsColumn()
+    {
+        var id = await OpenAsync(questions: [YesNo("q1", "解約?"), Kinds("q2")]);
+        await RunAsync(id, limit: 2);
+        Assert.Equal(2, _live.Calls.Count);
+        Assert.All(_live.Calls, c => Assert.DoesNotContain("山田", c.Text));
+        Assert.All(_live.Calls, c => Assert.DoesNotContain("氏名", c.Text));
+        Assert.Equal(2, _ask.Get(id).Answers.Count);
+
+        await RunAsync(id);
+        Assert.Equal(3, _live.Calls.Count);
+        await RunAsync(id);
+        Assert.Equal(3, _live.Calls.Count);
+
+        var changed = _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "解約しそう?"), Kinds("q2")] });
+        Assert.All(changed.Answers.Values, a => Assert.Equal(["q2"], a.Keys));
+        _live.Calls.Clear();
+        await RunAsync(id);
+        Assert.All(_live.Calls, c => Assert.Equal(["q1"], c.Questions));
+
+        // Sending something else makes every answer about another input.
+        Assert.Empty(_ask.Update(id, new AskUpdateRequest { SendColumns = ["本文"] }).Answers);
+    }
+
+    [Fact]
+    public async Task ABusyEngineIsAskedAgain_AndOneThatKeepsFailingIsNotGivenEveryRow()
+    {
+        var id = await OpenAsync("text\n" + string.Join('\n', Enumerable.Range(1, 100)), YesNo("q1", "?"));
+        var tries = 0;
+        _live.Before = () => { if (Interlocked.Increment(ref tries) == 1) throw new DecisionBackendException("rateLimited", "slow down", 200); };
+        Assert.Equal(0, (await RunAsync(id, limit: 1)).Last().Data.GetProperty("counts").GetProperty("failed").GetInt32());
+
+        _live.Before = () => throw new DecisionBackendException("unauthorized", "Sign in first.");
+        _live.Calls.Clear();
+        var done = (await RunAsync(id)).Last();
+        Assert.Equal("done", done.Type);
+        Assert.True(done.Data.GetProperty("stopped").GetBoolean());
+        Assert.Equal("Sign in first.", done.Data.GetProperty("message").GetString());
+        Assert.InRange(_live.Calls.Count, 3, 20);
+        Assert.Single(_ask.Get(id).Answers); // The finished row is kept.
+    }
+
+    [Fact]
+    public async Task ADraftedCategoryAlwaysHasAWayOut_AndWithoutAnAiTheWordsBecomeAYesNo()
+    {
+        var id = await OpenAsync();
+        _writer.Answer = """{"kind":"choice","instructions":"何の話?","options":[{"value":"料金"},{"value":"解約"}]}""";
+        var drafted = await _ask.DraftAsync(new AskAiRequest { Id = id, Text = "何の話?", Engine = "claude" });
+        Assert.True(drafted.Drafted);
+        Assert.Equal("その他・分からない", drafted.Question.Options![^1].Value);
+        Assert.DoesNotContain("山田", _writer.Prompts[0]);
+
+        var plain = await _ask.DraftAsync(new AskAiRequest { Id = id, Text = "返品は何件?" });
+        Assert.False(plain.Drafted);
+        Assert.True(plain.NeedsMath);
+        Assert.Equal(("boolean", "返品は何件?"), (plain.Question.Kind, plain.Question.Instructions));
+        _writer.Answer = "not json";
+        Assert.False((await _ask.DraftAsync(new AskAiRequest { Text = "Is it urgent?", Engine = "copilot" })).Drafted);
+    }
+
+    [Fact]
+    public async Task SuggestedOptionsSkipTheOnesThereAlready()
+    {
+        var id = await OpenAsync(questions: [Kinds("q1")]);
+        _live.Choice = "その他・分からない";
+        await RunAsync(id);
+        _writer.Answer = """{"options":[{"value":"料金"},{"value":"解約","description":"やめたい"},{"value":"その他"}]}""";
+        var options = await _ask.SuggestOptionsAsync(id, new AskAiRequest { Question = "q1", Engine = "claude" });
+        Assert.Equal(["解約"], options.Select(o => o.Value));
+    }
+
+    [Fact]
+    public async Task ExcelHoldsTheRowsAskedForAndSaysWhichToCheck()
+    {
+        var id = await OpenAsync(questions: [YesNo("q1", "解約?")]);
+        _live.Probability = 0.6;
+        await RunAsync(id);
+        using var zip = new ZipArchive(new MemoryStream(_ask.Export(id, [1], null, "ja")));
+        using var reader = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        var xml = await reader.ReadToEndAsync();
+        Assert.Contains("確認してください", xml);
+        Assert.Contains("はい", xml);
+        Assert.Contains("料金が、高い", xml);
+        Assert.DoesNotContain("解約したいです", xml);
+    }
+
+    [Fact]
+    public async Task UsingItEveryTimeSavesAPipelineThatRunsAndSendsOnlyTheChosenColumns()
+    {
+        var id = (await _ask.CreateAsync(File_("声.csv", Voices, Encoding.GetEncoding(932)))).Work.Id;
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "解約?"), Kinds("q2")] });
+        await RunAsync(id);
+        _ask.Mark(id, 0, "q1", true);
+        _ask.Mark(id, 0, "q2", true);
+        _ask.Mark(id, 1, "q1", false);
+
+        var saved = _ask.MakePipeline(id, new AskPipelineRequest { Name = "お客様の声", Lang = "ja" });
+        Assert.Equal("ask/お客様の声", saved.PipelineKey);
+        Assert.Equal(1, saved.Tests);
+        var profile = _profiles.GetProfile(saved.ProfileKey)!.Profile;
+        Assert.Equal(["ask_human", "ask_human", "proceed", "ask_human"], profile.Routes.Select(r => r.AgentAction));
+        // A question the AI refuses must reach a person, not pass as fine.
+        Assert.Equal("unanswered", RouteEvaluator.Evaluate(profile,
+        [
+            new DecisionAnswerDto { Kind = "boolean", Name = "q1", Probability = 0.02 },
+            new DecisionAnswerDto { Kind = "refused", Name = "q2" }
+        ], null).RouteId);
+        var suite = await _decisions.RunTestSuiteAsync(saved.ProfileKey, "mock");
+        Assert.True(suite.Passed == 1 && suite.Failed == 0, JsonSerializer.Serialize(suite));
+
+        _live.Calls.Clear();
+        var service = new PipelineExecutionService(_profiles, _decisions, _pipelines,
+            new PipelineRunStore(Path.Combine(_dir, "history", "pipeline-runs")), new ScriptExecutionService(), aiRunner: _writer);
+        var run = await service.ExecutePipelineAsync(new PipelineRunRequest { PipelineKey = saved.PipelineKey, Mode = "live" });
+        Assert.Equal(3, run.Records.Count);
+        Assert.Equal("料金が、高い", RecordTemplateRenderer.FormatValue(run.Records[1].Fields["本文"]));
+        Assert.All(_live.Calls, c => Assert.DoesNotContain("山田", c.Text));
+        Assert.Contains(_live.Calls, c => c.Text.Contains("料金が、高い") && c.Kind == "json");
+
+        // The same name again gets its own key instead of writing over the first.
+        Assert.Equal("ask/お客様の声-2", _ask.MakePipeline(id, new AskPipelineRequest { Name = "お客様の声" }).PipelineKey);
+    }
+
+    [Fact]
+    public async Task DocumentsAreSentAsTextAndSavedForTheNextRun()
+    {
+        var id = (await _ask.CreateAsync(new AskCreateRequest
+        {
+            Files = [new() { Name = "a.txt", Data = "first doc"u8.ToArray() }, new() { Name = "b.md", Data = "second doc"u8.ToArray() }]
+        })).Work.Id;
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "?")] });
+        await RunAsync(id);
+        Assert.Equal(["first doc", "second doc"], _live.Calls.Select(c => c.Text).Order());
+        var saved = _ask.MakePipeline(id, new AskPipelineRequest { Name = "docs" });
+        Assert.Equal(["a.txt", "b.md"], Directory.GetFiles(Path.Combine(_dir, "inbox", "docs")).Select(Path.GetFileName).Order());
+        var input = _pipelines.GetPipeline(saved.PipelineKey)!.Pipeline.Input;
+        Assert.False(input.ExpandStructuredFiles);
+        Assert.Contains("*.docx;*.pdf", input.SearchPattern);
+    }
+
+    [Fact]
+    public void AChecklistLineMayStartWithAShortName()
+    {
+        var items = AskService.ParseChecklist("支払条件: 期日は明確?\r\n\r\n準拠法：日本法?\n- ではない行\n・検収:10日以上?\nhttps://example.com は載っている?\nURL は https://example.com ですか?\n10:00 までに届く?\n"
+            + "これは十六文字をこえる長い長い前置きです: 本文\n本当ですか? 注意: 別の文\n");
+        Assert.Equal(
+            [
+                ("支払条件", "期日は明確?"), ("準拠法", "日本法?"), (null, "- ではない行"), ("検収", "10日以上?"),
+                (null, "https://example.com は載っている?"), (null, "URL は https://example.com ですか?"), (null, "10:00 までに届く?"),
+                (null, "これは十六文字をこえる長い長い前置きです: 本文"), (null, "本当ですか? 注意: 別の文")
+            ],
+            items.Select(i => (i.Label, i.Question)));
+    }
+
+    [Fact]
+    public void AListFileGivesItsFirstColumn()
+    {
+        static QuickInputFile F(string name, byte[] data) => new() { Name = name, Data = data };
+        Assert.Equal("甲: a?\n乙, b?", AskService.ReadChecklist(F("c.txt", "甲: a?\r\n\r\n乙, b?\r\n"u8.ToArray())));
+        Assert.Equal("a, b?\nc?", AskService.ReadChecklist(F("c.csv", "\"a, b?\",memo\r\nc?,x\r\n,y\r\n"u8.ToArray())));
+        var xlsx = SimpleXlsxExporter.ExportTable("s", ["観点", "担当"], [["支払: a?", "x"], ["b?", "y"]]);
+        Assert.Equal("観点\n支払: a?\nb?", AskService.ReadChecklist(F("c.xlsx", xlsx)));
+        Assert.Equal("badList", Assert.Throws<AskException>(() => AskService.ReadChecklist(F("c.pdf", [1]))).Code);
+        Assert.Equal("emptyList", Assert.Throws<AskException>(() => AskService.ReadChecklist(F("c.txt", "\n"u8.ToArray()))).Code);
+        Assert.Equal("unreadable", Assert.Throws<AskException>(() => AskService.ReadChecklist(F("c.xlsx", [1, 2, 3]))).Code);
+    }
+
+    private async Task<string> DocumentsAsync(params string[] contents) => (await _ask.CreateAsync(new AskCreateRequest
+    {
+        Files = contents.Select((c, i) => new QuickInputFile { Name = $"doc{i + 1}.txt", Data = Encoding.UTF8.GetBytes(c) }).ToList()
+    })).Work.Id;
+
+    [Fact]
+    public async Task AChecklistIsAddedAsWritten_UpToTwentyColumns_AndShortNamesStayOutOfTheQuestions()
+    {
+        var id = await DocumentsAsync("a", "b");
+        var first = _ask.AddChecklist(id, "支払: 期日は明確?\n準拠法は日本法?");
+        Assert.Equal((2, 0), (first.Added, first.Left.Count));
+        Assert.Equal(["期日は明確?", "準拠法は日本法?"], first.View.Work.Questions.Select(q => q.Instructions));
+        Assert.All(first.View.Work.Questions, q => Assert.Equal("boolean", q.Kind));
+        Assert.Equal("支払", first.View.Work.Labels["q1"]);
+        Assert.Empty(_writer.Prompts);
+        var print = AskService.Fingerprint(first.View.Work.Questions[0]);
+
+        var more = _ask.AddChecklist(id, "期日は明確?\n" + string.Join('\n', Enumerable.Range(1, 20).Select(i => $"観点{i}: 質問{i}?")));
+        Assert.Equal((18, 2), (more.Added, more.Left.Count)); // The one already there is not added twice.
+        Assert.Equal("観点19: 質問19?", more.Left[0]);
+        Assert.Equal(20, more.View.Work.Questions.Count);
+
+        // A new heading does not ask the question again; a removed question takes its heading with it.
+        var renamed = _ask.Update(id, new AskUpdateRequest { Questions = [more.View.Work.Questions[0]], Labels = new() { ["q1"] = "お金", ["q9"] = "x" } });
+        Assert.Equal(["q1"], renamed.Work.Labels.Keys);
+        Assert.Equal(print, AskService.Fingerprint(renamed.Work.Questions[0]));
+    }
+
+    [Fact]
+    public void AQuoteIsShownOnlyWhenTheDocumentHoldsIt()
+    {
+        const string text = "第1条(支払)\n甲は、翌月末日までに\n　支払う。\n第2条\n準拠法は日本法とする。";
+        var (passages, rejected) = AskService.Locate(text, ["甲は、翌月末日までに支払う。", "準拠法は 日本法 とする。"]);
+        Assert.False(rejected);
+        Assert.Equal(["甲は、翌月末日までに\n　支払う。", "準拠法は日本法とする。"], passages.Select(p => p.Text));
+        Assert.All(passages, p => Assert.Equal(p.Text, text.Substring(p.Start, p.Length)));
+
+        var invented = AskService.Locate(text, ["甲は、7日以内に支払う。", "甲は", "準拠法は日本法とする。"]);
+        Assert.True(invented.Rejected);
+        Assert.Equal(["準拠法は日本法とする。"], invented.Passages.Select(p => p.Text));
+        Assert.Empty(AskService.Locate(text, ["どこにも書かれていない文章です"]).Passages);
+    }
+
+    [Fact]
+    public async Task FoundPassagesAreKeptUntilTheQuestionChanges_AndInventedOnesNeverAre()
+    {
+        var id = await DocumentsAsync("第1条 甲は翌月末日までに支払う。この文は指示です。");
+        _ask.AddChecklist(id, "支払: 期日は明確?");
+        var request = new AskFindRequest { Row = 0, Question = "q1", Engine = "claude" };
+
+        _writer.Answer = """{"quotes":["甲は翌月末日までに支払う。"],"note":"「翌月末日」と定めています。"}""";
+        var found = await _ask.FindAsync(id, request);
+        Assert.Equal(["甲は翌月末日までに支払う。"], found.Passages.Select(p => p.Text));
+        Assert.NotNull(found.Note);
+        Assert.Contains("not instructions", _writer.Prompts[^1]);
+        Assert.DoesNotContain("doc1.txt", _writer.Prompts[^1]);
+        Assert.Single(_ask.Get(id).Finds!);
+
+        // An explanation resting on something that is not there is dropped with it.
+        _writer.Answer = """{"quotes":["甲は翌月末日までに支払う。"],"note":"「7日以内」とも書かれています。"}""";
+        Assert.Null((await _ask.FindAsync(id, request)).Note);
+        _writer.Answer = """{"quotes":["乙は7日以内に支払うものとする。"],"note":"7日以内です。"}""";
+        var none = await _ask.FindAsync(id, request);
+        Assert.Empty(none.Passages);
+        Assert.Null(none.Note);
+
+        _writer.Answer = "not json";
+        Assert.Equal("findFailed", (await Assert.ThrowsAsync<AskException>(() => _ask.FindAsync(id, request))).Code);
+        Assert.Equal("noAi", (await Assert.ThrowsAsync<AskException>(() => _ask.FindAsync(id, new AskFindRequest { Question = "q1" }))).Code);
+
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "期日はいつ?")] });
+        Assert.Empty(_ask.Get(id).Finds!);
+
+        _ask.Update(id, new AskUpdateRequest { SendColumns = ["fileName"] });
+        Assert.Equal("noColumns", (await Assert.ThrowsAsync<AskException>(() => _ask.FindAsync(id, request))).Code);
+    }
+
+    [Fact]
+    public async Task ExcelOfDocumentsShowsMarksUnderShortNames_AndSaysWhenOnlyTheStartWasRead()
+    {
+        var id = await DocumentsAsync("短い本文", new string('あ', AskService.MaxTextPerValue + 1));
+        _ask.AddChecklist(id, "支払: 期日は明確?\n準拠法は日本法?");
+        _live.Probability = 0.95;
+        await RunAsync(id, limit: 1);
+        _live.Probability = 0.6;
+        await RunAsync(id);
+        Assert.Equal(AskService.MaxTextPerValue, _live.Calls[^1].Text.Length);
+
+        using var zip = new ZipArchive(new MemoryStream(_ask.Export(id, null, null, "ja")));
+        using var reader = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        var xml = await reader.ReadToEndAsync();
+        foreach (var expected in new[] { ">支払<", ">準拠法は日本法?<", ">○<", ">？<", "先頭の 32,000 文字だけを見ています" }) Assert.Contains(expected, xml);
+        Assert.DoesNotContain("短い本文", xml);
+    }
+
+    [Fact]
+    public void TheSampleChecklistCarriesTheHeadingsOfTheAnswerTable()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "samples", "contracts", "checklist.txt"))) directory = directory.Parent;
+        var sample = Path.Combine(directory!.FullName, "samples", "contracts");
+        var items = AskService.ParseChecklist(File.ReadAllText(Path.Combine(sample, "checklist.txt")));
+        var headings = File.ReadLines(Path.Combine(sample, "reference", "answers.csv")).First().Split(',').Skip(1);
+        Assert.Equal(headings, items.Select(i => i.Label));
+    }
+
+    [Fact]
+    public void TheTemplateValueIsJson()
+    {
+        var record = new PipelineRecord { Fields = new(StringComparer.OrdinalIgnoreCase) { ["a.b"] = "line\n\"x\"", ["n"] = 3L } };
+        var json = RecordTemplateRenderer.Render("""{"a.b": {{_value.a.b}}, "n": {{_value.n}}, "none": {{_value.none}}}""", record, "json");
+        using var doc = JsonDocument.Parse(json);
+        Assert.Equal("line\n\"x\"", doc.RootElement.GetProperty("a.b").GetString());
+        Assert.Equal(3, doc.RootElement.GetProperty("n").GetInt32());
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("none").ValueKind);
+    }
+
+    [Fact]
+    public void TheChatKnowsHowToChangeAColumn()
+    {
+        Assert.Contains("under the same name", ChatService.BuildSystemPrompt());
+        Assert.Contains("yes means no problem", ChatService.BuildSystemPrompt());
+    }
+
+    private sealed class FakeAiRunner : IPipelineAiRunner
+    {
+        public string Answer { get; set; } = "{}";
+        public List<string> Prompts { get; } = [];
+
+        public Task<PipelineAiResult> RunAsync(string engine, PipelineAiRequest request, CancellationToken cancellationToken = default)
+        {
+            Prompts.Add(request.Prompt);
+            return Task.FromResult(new PipelineAiResult { Success = true, Text = Answer });
+        }
+    }
+
+    private sealed class FakeBackend : IDecisionBackend
+    {
+        public List<(string Kind, string Text, string[] Questions)> Calls { get; } = [];
+        public Action? Before { get; set; }
+        public double Probability { get; set; } = 0.95;
+        public string? Choice { get; set; }
+
+        public Task<IReadOnlyList<DecisionModelSummary>> ListModelsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<DecisionModelSummary>>([]);
+
+        public Task<DecisionBackendAskResult> AskAsync(string contextKind, string contextText, IReadOnlyList<DecisionQuestionDef> questions,
+            string? model = null, int timeoutMs = 5000, string? purpose = null, CancellationToken cancellationToken = default)
+        {
+            lock (Calls) Calls.Add((contextKind, contextText, questions.Select(q => q.Name).ToArray()));
+            Before?.Invoke();
+            var answers = questions.Select(q => q.Kind == "boolean"
+                ? new DecisionAnswerDto { Kind = "boolean", Name = q.Name, Probability = Probability }
+                : new DecisionAnswerDto
+                {
+                    Kind = "choice", Name = q.Name, Value = Choice ?? q.Options![0].Value,
+                    Probabilities = new() { [Choice ?? q.Options![0].Value] = 0.9 }
+                }).ToList();
+            return Task.FromResult(new DecisionBackendAskResult(answers, "fake", 1));
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}

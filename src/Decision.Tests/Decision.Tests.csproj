@@ -21,5 +21,6 @@
     <ProjectReference Include="..\Decision.Mcp\Decision.Mcp.csproj" />
     <ProjectReference Include="..\Decision.Web\Decision.Web.csproj" />
     <ProjectReference Include="..\Decision.Updater\Decision.Updater.csproj" />
+    <ProjectReference Include="..\Decision.Cli\Decision.Cli.csproj" />
   </ItemGroup>
 </Project>

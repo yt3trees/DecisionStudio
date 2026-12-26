@@ -562,6 +562,19 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public async Task ProposeQuestions_ChecksThem_AndWritesNothing()
+    {
+        var host = CreateHost(chatMode: true);
+        var ok = await ToolAsync(host, "propose_questions", new { summary = "s", questions = new object[] { new { name = "wantsToLeave", kind = "boolean", instructions = "Does the customer want to cancel?" } } });
+        Assert.False(ok.IsError);
+        Assert.Equal(1, ok.Payload.GetProperty("count").GetInt32());
+        Assert.True((await ToolAsync(host, "propose_questions", new { summary = "s", questions = Array.Empty<object>() })).IsError);
+        Assert.True((await ToolAsync(host, "propose_questions", new { summary = "s", questions = new object[] { new { name = "a", kind = "choice", instructions = "Which?" } } })).IsError);
+        Assert.True((await ToolAsync(host, "propose_questions", new { summary = "s", questions = "text" })).IsError);
+        Assert.False(Directory.Exists(ProfilesDir) && Directory.EnumerateFiles(ProfilesDir, "*", SearchOption.AllDirectories).Any());
+    }
+
+    [Fact]
     public void Home_IsDescribedToTheAi_InBothModes()
     {
         var prompt = ChatService.BuildPrompt(new ChatSendRequest
@@ -599,6 +612,22 @@ public sealed class ChatTests : IDisposable
         var text = guide.Payload.ToString();
         Assert.Contains("useSide", text);
         Assert.Contains("pinnedColumns", text);
+        Assert.Contains("input.newOnly", text);
+        Assert.Contains("keyField", text);
+        Assert.Contains("input.newOnly", system);
+    }
+
+    [Fact]
+    public async Task NewOnly_IsAcceptedInAPipelineProposal()
+    {
+        var pipeline = new
+        {
+            id = "only-new", name = "Only new", profileKey = "risk/chat-draft",
+            input = new { sourceType = "folder", folderPath = "inbox", newOnly = new { enabled = true, keyField = "ticket" } },
+            preprocess = new { enabled = false }, postActions = Array.Empty<object>()
+        };
+        var res = await SendAsync(CreateHost(chatMode: true), Call("propose_decision_pipeline", new { pipelineKey = "ops/only-new", pipeline, summary = "only new" }));
+        Assert.False(res.GetProperty("result").GetProperty("isError").GetBoolean());
     }
 
     [Fact]

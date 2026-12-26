@@ -71,6 +71,7 @@ public sealed partial class McpServerHost
             oneOff = run.OneOff ? true : (bool?)null,
             errorMessage = run.ErrorMessage,
             totalRecords = run.TotalRecords,
+            newOnly = run.NewOnly,
             processedCount = run.ProcessedCount,
             errorCount = run.ErrorCount,
             skippedCount = run.SkippedCount,

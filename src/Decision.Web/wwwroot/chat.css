@@ -428,3 +428,5 @@ html.chat-resizing, html.chat-resizing * { cursor: col-resize !important; user-s
 .chat-change-body .after { border-left:3px solid #24a36a; background:#24a36a18; }
 .chat-test-result { flex-basis:100%; color:var(--fg-muted); font-size:12px; }
 .chat-test-result.has-warning { color:var(--warn-fg); }
+.chat-proposal-questions { display:grid; gap:6px; margin:8px 0 0; padding-left:18px; }
+.chat-proposal-questions small { display:block; color:var(--fg-muted); }

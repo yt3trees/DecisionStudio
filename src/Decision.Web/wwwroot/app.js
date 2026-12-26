@@ -1265,14 +1265,15 @@ function showEmptyState(empty) {
   document.getElementById('profileWorkspace').classList.toggle('hidden', !(onProfile && !empty));
 }
 
-/* ===== Views and hash routing: #/home, #/profile/<key>, #/use/<key>, #/pipeline/<key>, #/history, #/reviews, #/connectors ===== */
+/* ===== Views and hash routing: #/home, #/profile/<key>, #/use/<key>, #/pipeline/<key>, #/history, #/reviews, #/connectors,
+   #/ask/<id>, #/learn/<id>, #/guard ===== */
 function buildHash(view, key = '') {
   const tail = key ? '/' + key.split('/').map(encodeURIComponent).join('/') : '';
   return `#/${view}${tail}`;
 }
 
 function parseHash(hash = location.hash) {
-  const m = /^#\/(home|profile|use|pipeline|history|reviews|connectors)(?:\/(.+))?$/.exec(hash || '');
+  const m = /^#\/(home|profile|use|pipeline|history|reviews|connectors|ask|learn|guard)(?:\/(.+))?$/.exec(hash || '');
   if (!m) return null;
   let key = '';
   try { key = m[2] ? m[2].split('/').map(decodeURIComponent).join('/') : ''; } catch { key = m[2] || ''; }
@@ -1283,9 +1284,17 @@ function parseHash(hash = location.hash) {
 
 function currentRouteHash() {
   if (state.view === 'pipeline') return buildHash(window.isUseSide?.() ? 'use' : 'pipeline', window.currentPipelineKey?.() || '');
-  if (['home', 'history', 'reviews', 'connectors'].includes(state.view)) return buildHash(state.view);
+  if (['home', 'history', 'reviews', 'connectors', 'guard'].includes(state.view)) return buildHash(state.view);
+  if (state.view === 'ask' || state.view === 'learn') return buildHash(state.view, WORK_VIEWS[state.view].key());
   return buildHash('profile', state.selectedKey || '');
 }
+
+/* Screens that keep one piece of work each (or none): #/ask/<id>, #/learn/<id>. Their scripts fill in open and key. */
+const WORK_VIEWS = {
+  ask: { title: 'ask.nav', open: key => window.openAskView?.(key), key: () => window.askKey?.() || '' },
+  learn: { title: 'learn.nav', open: key => window.openLearnView?.(key), key: () => window.learnKey?.() || '' },
+  guard: { title: 'guard.nav', open: () => window.openGuardView?.(), key: () => '' }
+};
 
 function syncHash(replace = false) {
   const hash = currentRouteHash();
@@ -1390,6 +1399,10 @@ function showView(view) {
   document.getElementById('reviewsNavBtn')?.classList.toggle('active', view === 'reviews');
   document.getElementById('connectorsWorkspace')?.classList.toggle('hidden', view !== 'connectors');
   document.getElementById('connectorsNavBtn')?.classList.toggle('active', view === 'connectors');
+  for (const v in WORK_VIEWS) {
+    document.getElementById(v + 'Workspace')?.classList.toggle('hidden', view !== v);
+    document.getElementById(v + 'NavBtn')?.classList.toggle('active', view === v);
+  }
   renderSidebarChrome();
   if (view === 'profile' && state.doc) {
     const p = state.doc.profile;
@@ -1402,6 +1415,8 @@ function showView(view) {
     document.title = `${t('rev.title')} — Decision Studio`;
   } else if (view === 'connectors') {
     document.title = `${t('con.title')} — Decision Studio`;
+  } else if (WORK_VIEWS[view]) {
+    document.title = `${t(WORK_VIEWS[view].title)} — Decision Studio`;
   }
   if (changed) document.querySelector('.workspace').scrollTop = 0;
   // The history panel is a single element shared by two hosts: move it to whichever one is visible.
@@ -1464,6 +1479,9 @@ async function navigateTo(view, key = '', side = '', opts = {}) {
   } else if (view === 'connectors') {
     showView('connectors');
     window.openConnectorsView?.();
+  } else if (WORK_VIEWS[view]) {
+    showView(view);
+    await WORK_VIEWS[view].open(key);
   }
   syncHash();
   return true;
@@ -1495,6 +1513,9 @@ async function applyRoute(route) {
   } else if (route.view === 'connectors') {
     showView('connectors');
     window.openConnectorsView?.();
+  } else if (WORK_VIEWS[route.view]) {
+    showView(route.view);
+    await WORK_VIEWS[route.view].open(route.key);
   } else {
     showView('history');
     mountHistory('global');
@@ -2028,6 +2049,7 @@ function openConfirmModal(title, message, callback, opts = {}) {
   okBtn.removeAttribute('data-i18n');
   okBtn.textContent = opts.okLabel || t('confirm.delete');
   okBtn.className = `btn btn-${opts.okVariant || 'danger'}`;
+  okBtn.disabled = false; // A dialog that turned it off may have been closed that way.
   const altBtn = document.getElementById('confirmModalAltBtn');
   if (altBtn) {
     altBtn.textContent = opts.altLabel || '';

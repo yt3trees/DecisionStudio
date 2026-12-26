@@ -187,3 +187,21 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
   :is(.use-meanings li > div, .use-after .home-tag + p) { margin-top: 5px; }
   .use-detail dl > div { grid-template-columns: 1fr; gap: 0; }
 }
+
+/* Only what is new */
+.use-memory { margin-top: 10px !important; color: var(--fg-muted); font-size: 12.5px; }
+.use-who em { font-style: normal; }
+.use-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 14px; border: 1px dashed var(--border-default); border-radius: 10px; }
+.use-offer > div:first-child { flex: 1 1 260px; }
+.use-offer .home-actions { margin: 0; }
+.pipe-use .use-days ol { display: flex; align-items: flex-end; gap: 4px; height: 72px; margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--border-default); }
+.use-days li { display: flex; flex: 1 1 0; align-items: flex-end; justify-content: center; gap: 1px; min-width: 0; height: 100%; }
+.use-days i { flex: 1 1 0; max-width: 8px; border-radius: 2px 2px 0 0; }
+.use-days .is-arrived { --bar: var(--border-strong); }
+.use-days .is-seen { --bar: var(--accent-fg); }
+.use-days i { background: var(--bar); }
+.use-days-axis { display: flex; justify-content: space-between; color: var(--fg-muted); font-size: 11.5px; }
+.use-days-key { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--fg-muted); font-size: 12px; }
+.use-days-key span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--bar); }
+.pipe-use .use-spot.use-detail { padding: 14px 16px; }
+.pipe-use .use-spot ul { padding-left: 0; list-style: none; }

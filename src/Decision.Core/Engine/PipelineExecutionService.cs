@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Decision.Core.Models;
 using Decision.Core.Storage;
+using Decision.Core.Work;
 
 namespace Decision.Core.Engine;
 
@@ -106,14 +107,25 @@ public sealed partial class PipelineExecutionService
         return new ResolvedScriptEnv(env, secrets);
     }
 
-    public async Task<PipelinePreprocessResult> PreprocessAsync(
+    public Task<PipelinePreprocessResult> PreprocessAsync(
         PipelineDefinition pipeline,
         IReadOnlyList<PipelineInlineFile>? inlineFiles = null,
         CancellationToken cancellationToken = default,
         string mode = "mock",
         string? pipelineKey = null,
         string? draftProfileKey = null,
-        DecisionProfile? draftProfile = null)
+        DecisionProfile? draftProfile = null) =>
+        PreprocessCoreAsync(pipeline, inlineFiles, cancellationToken, mode, pipelineKey, draftProfileKey, draftProfile, null);
+
+    private async Task<PipelinePreprocessResult> PreprocessCoreAsync(
+        PipelineDefinition pipeline,
+        IReadOnlyList<PipelineInlineFile>? inlineFiles,
+        CancellationToken cancellationToken,
+        string mode,
+        string? pipelineKey,
+        string? draftProfileKey,
+        DecisionProfile? draftProfile,
+        NewOnlyPass? newOnly)
     {
         var sw = Stopwatch.StartNew();
         var logs = new List<PipelineLogEntry>();
@@ -125,6 +137,10 @@ public sealed partial class PipelineExecutionService
         var sourceType = (input.SourceType ?? "folder").Trim().ToLowerInvariant();
         var filteredOut = 0;
         var skipped = 0;
+        // Input files a record's "source" may name, for telling items apart.
+        IReadOnlySet<string> fileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Remembered records must not use up maxRecords before the new ones are reached.
+        var readLimit = newOnly is null ? maxRecords : Math.Max(maxRecords, NewOnlyReadLimit);
 
         try
         {
@@ -160,7 +176,7 @@ public sealed partial class PipelineExecutionService
             }
             else if (sourceType == "connector")
             {
-                var (loaded, error) = await LoadConnectorRecordsAsync(input, pre, scriptEnv, maxRecords, mode, logs, cancellationToken);
+                var (loaded, error) = await LoadConnectorRecordsAsync(input, pre, scriptEnv, readLimit, mode, logs, cancellationToken);
                 if (loaded is null) return FailPreprocess(sw, logs, error ?? "The connector returned no records.");
                 rawRecords = loaded;
             }
@@ -242,6 +258,10 @@ public sealed partial class PipelineExecutionService
                     .Where(p => !string.IsNullOrWhiteSpace(p))
                     .Select(_pipelineStore.ResolveInputPath)
                     .ToList();
+                fileNames = InputFileNames(null, diskPaths);
+
+                var (inline, unreadDocuments) = await ReadInlineDocumentsAsync(inlineFiles ?? [], logs, cancellationToken);
+                skipped += unreadDocuments;
 
                 if (pre.Enabled)
                 {
@@ -252,11 +272,11 @@ public sealed partial class PipelineExecutionService
                     }
 
                     var scriptInputRecords = inlineFiles is { Count: > 0 }
-                        ? inlineFiles.Select(f => new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                        ? inline.Select(x => new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
                         {
-                            ["source"] = string.IsNullOrWhiteSpace(f.RelativePath) ? f.Name : f.RelativePath,
-                            ["name"] = f.Name,
-                            ["content"] = f.Text
+                            ["source"] = string.IsNullOrWhiteSpace(x.File.RelativePath) ? x.File.Name : x.File.RelativePath,
+                            ["name"] = x.File.Name,
+                            ["content"] = x.Document?.Text ?? x.File.Text
                         }).ToList()
                         : null;
 
@@ -281,14 +301,11 @@ public sealed partial class PipelineExecutionService
                 }
                 else
                 {
-                    if (inlineFiles is { Count: > 0 })
+                    foreach (var (f, document) in inline)
                     {
-                        foreach (var f in inlineFiles)
-                        {
-                            var rel = string.IsNullOrWhiteSpace(f.RelativePath) ? f.Name : f.RelativePath;
-                            var ext = Path.GetExtension(f.Name);
-                            AppendTextContentRecords(rawRecords, rel, f.Name, ext, f.SizeBytes, f.Text, input.ExpandStructuredFiles);
-                        }
+                        var rel = string.IsNullOrWhiteSpace(f.RelativePath) ? f.Name : f.RelativePath;
+                        if (document is not null) AddDocumentRecord(rawRecords, rel, f.Name, f.SizeBytes, document);
+                        else AppendTextContentRecords(rawRecords, rel, f.Name, Path.GetExtension(f.Name), f.SizeBytes, f.Text, input.ExpandStructuredFiles);
                     }
 
                     foreach (var filePath in diskPaths)
@@ -301,6 +318,13 @@ public sealed partial class PipelineExecutionService
                         }
 
                         var info = new FileInfo(filePath);
+                        if (DocumentText.CanRead(info.Extension))
+                        {
+                            if (ReadInputDocument(filePath, info.Name, logs, cancellationToken) is { } document) AddDocumentRecord(rawRecords, info.Name, info.Name, info.Length, document);
+                            else skipped++;
+                            continue;
+                        }
+
                         if (BinaryExtensions.Contains(info.Extension) || await HasNulByteAsync(filePath, info.Length, cancellationToken))
                         {
                             skipped++;
@@ -308,7 +332,7 @@ public sealed partial class PipelineExecutionService
                             continue;
                         }
 
-                        var text = await File.ReadAllTextAsync(filePath, cancellationToken);
+                        var text = Chat.TextFileCodec.Decode(await File.ReadAllBytesAsync(filePath, cancellationToken)).Text;
                         AppendTextContentRecords(rawRecords, info.Name, info.Name, info.Extension, info.Length, text, input.ExpandStructuredFiles);
                     }
                 }
@@ -332,6 +356,7 @@ public sealed partial class PipelineExecutionService
 
                 var matchedFiles = EnumerateFilteredFiles(fullFolder, input, cancellationToken, out filteredOut);
                 logs.Add(Log("info", "input", $"Matched {matchedFiles.Count} file(s) in {fullFolder} (filtered out: {filteredOut})."));
+                fileNames = InputFileNames(fullFolder, matchedFiles);
 
                 if (pre.Enabled)
                 {
@@ -376,7 +401,11 @@ public sealed partial class PipelineExecutionService
 
                         var relPath = Path.GetRelativePath(fullFolder, filePath).Replace('\\', '/');
                         var info = new FileInfo(filePath);
-                        if (BinaryExtensions.Contains(info.Extension))
+                        var isDocument = DocumentText.CanRead(info.Extension);
+                        // A workbook is read row by row only when the pipeline asks for workbooks by name.
+                        var workbook = input.ExpandStructuredFiles && info.Extension.ToLowerInvariant() is ".xlsx" or ".xlsm"
+                            && (input.SearchPattern ?? string.Empty).Contains("*" + info.Extension, StringComparison.OrdinalIgnoreCase);
+                        if (!isDocument && !workbook && BinaryExtensions.Contains(info.Extension))
                         {
                             skipped++;
                             logs.Add(Log("warn", "input", $"Skipped binary extension: {relPath}"));
@@ -390,23 +419,67 @@ public sealed partial class PipelineExecutionService
                             continue;
                         }
 
-                        if (await HasNulByteAsync(filePath, info.Length, cancellationToken))
+                        if (workbook)
+                        {
+                            try
+                            {
+                                var first = rawRecords.Count;
+                                foreach (var row in TableReader.Read([filePath], null, null, readLimit, cancellationToken).Rows)
+                                {
+                                    row.TryAdd("source", relPath); // As for the rows of a CSV file.
+                                    rawRecords.Add(row);
+                                }
+
+                                newOnly?.Filter(rawRecords, first, fileNames);
+                            }
+                            // Each reader has its own exception types; one damaged workbook must not stop the others.
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                            {
+                                skipped++;
+                                logs.Add(Log("warn", "input", $"Skipped workbook: {relPath}: {ex.Message}"));
+                            }
+
+                            continue;
+                        }
+
+                        if (!isDocument && await HasNulByteAsync(filePath, info.Length, cancellationToken))
                         {
                             skipped++;
                             logs.Add(Log("warn", "input", $"Skipped binary NUL bytes: {relPath}"));
                             continue;
                         }
 
-                        var rawText = await File.ReadAllTextAsync(filePath, cancellationToken);
+                        var document = isDocument ? ReadInputDocument(filePath, relPath, logs, cancellationToken) : null;
+                        if (isDocument && document is null)
+                        {
+                            skipped++;
+                            continue;
+                        }
+
+                        // Spreadsheets saved as CSV in Japan are Shift_JIS.
+                        var rawText = document?.Text ?? Chat.TextFileCodec.Decode(await File.ReadAllBytesAsync(filePath, cancellationToken)).Text;
                         if (keyword is not null && !rawText.Contains(keyword, StringComparison.OrdinalIgnoreCase))
                         {
                             filteredOut++;
                             continue;
                         }
 
-                        AppendTextContentRecords(rawRecords, relPath, info.Name, info.Extension, info.Length, rawText, input.ExpandStructuredFiles);
+                        var before = rawRecords.Count;
+                        if (document is not null) AddDocumentRecord(rawRecords, relPath, info.Name, info.Length, document);
+                        else AppendTextContentRecords(rawRecords, relPath, info.Name, info.Extension, info.Length, rawText, input.ExpandStructuredFiles);
+                        // Filtered as it is read, so that reading stops once enough new records are in.
+                        newOnly?.Filter(rawRecords, before, fileNames);
                     }
                 }
+            }
+
+            if (newOnly is not null)
+            {
+                // Before maxRecords and before the LLM, so that neither is spent on records judged already.
+                if (!newOnly.Applied) newOnly.Filter(rawRecords, 0, fileNames);
+                logs.Add(Log("info", "input", newOnly.RecheckAll
+                    ? "New-only: checking everything again, the remembered records too."
+                    : $"New-only: skipped {newOnly.KnownCount} record(s) judged before."));
             }
 
             if (rawRecords.Count > maxRecords)
@@ -417,7 +490,7 @@ public sealed partial class PipelineExecutionService
 
             double? llmCostUsd = null;
             var llmErrorCount = 0;
-            if (pre.Llm is { Enabled: true } preLlm)
+            if (pre.Llm is { Enabled: true } preLlm && newOnly is not { CountOnly: true })
             {
                 var llmOut = await RunPreprocessLlmAsync(preLlm, rawRecords, mode, logs, cancellationToken);
                 llmCostUsd = llmOut.CostUsd;
@@ -536,11 +609,12 @@ public sealed partial class PipelineExecutionService
         IReadOnlyList<PipelineInlineFile>? inlineFiles,
         CancellationToken cancellationToken,
         string mode,
-        Func<string, object, Task>? onProgress)
+        Func<string, object, Task>? onProgress,
+        NewOnlyPass? newOnly)
     {
         if (onProgress is null)
         {
-            return await PreprocessAsync(pipeline, inlineFiles, cancellationToken, mode);
+            return await PreprocessCoreAsync(pipeline, inlineFiles, cancellationToken, mode, null, null, null, newOnly);
         }
 
         var pc = pipeline.Preprocess;
@@ -604,7 +678,7 @@ public sealed partial class PipelineExecutionService
         };
         try
         {
-            var pre = await PreprocessAsync(pipeline, inlineFiles, cancellationToken, mode);
+            var pre = await PreprocessCoreAsync(pipeline, inlineFiles, cancellationToken, mode, null, null, null, newOnly);
             try { await onProgress("step", new { stage = "preprocess", state = pre.Success ? "done" : "failed", count = pre.Records?.Count ?? 0, columns = pre.Columns.Take(12).ToList(), columnCount = pre.Columns.Count, filteredOut = pre.FilteredOutCount, skipped = pre.SkippedCount, error = pre.Success ? null : pre.ErrorMessage, elapsedMs = clock.ElapsedMilliseconds }); } catch { /* client gone */ }
             return pre;
         }
@@ -660,6 +734,9 @@ public sealed partial class PipelineExecutionService
         // 実行時の AI エンジン指定は、定義の複製に反映する (保存済みの定義や呼び出し元のオブジェクトは変えない)
         pipeline = ApplyAiEngineOverride(pipeline, request.AiEngineOverride);
 
+        var newOnly = OpenNewOnlyPass(pipeline, storedPipeline, request,
+            string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock", logs);
+
         if (pipeline.HasBranches)
         {
             return await ExecuteBranchedPipelineAsync(
@@ -669,7 +746,8 @@ public sealed partial class PipelineExecutionService
                 sw,
                 logs,
                 cancellationToken,
-                onProgress);
+                onProgress,
+                newOnly);
         }
 
         StoredProfileDocument? storedProfile = null;
@@ -702,7 +780,7 @@ public sealed partial class PipelineExecutionService
         }
         else
         {
-            var preResult = await PreprocessWithProgressAsync(pipeline, request.InlineFiles, cancellationToken, mode, onProgress);
+            var preResult = await PreprocessWithProgressAsync(pipeline, request.InlineFiles, cancellationToken, mode, onProgress, newOnly);
             logs.AddRange(preResult.Logs);
             filteredOutCount = preResult.FilteredOutCount;
             skippedCount = preResult.SkippedCount;
@@ -915,7 +993,9 @@ public sealed partial class PipelineExecutionService
             logs.Add(Log("info", "decision", $"Judged up to {concurrency} record(s) at a time."));
         }
 
-        if (request.AutoRunPostActions && pipeline.PostActions is { Count: > 0 })
+        // Nothing new: no step runs, the ones that follow the whole run neither.
+        var nothingNew = newOnly is not null && inputRecords.Count == 0;
+        if (request.AutoRunPostActions && !nothingNew && pipeline.PostActions is { Count: > 0 })
         {
             if (onProgress is not null) await onProgress("step", new { stage = "post", state = "start", count = pipeline.PostActions.Count });
             var approvedSet = new HashSet<string>(request.ApprovedActionIds ?? [], StringComparer.OrdinalIgnoreCase);
@@ -942,7 +1022,15 @@ public sealed partial class PipelineExecutionService
         logs.Add(Log("info", "decision", $"Pipeline completed in {result.DurationMs} ms (processed={result.ProcessedCount}, errors={result.ErrorCount})."));
 
         AppendRecordFieldColumns(result.Columns, result.Records);
-        FinishRun(result, pipeline, request, new Dictionary<string, DecisionProfile> { [profileKey] = profile });
+        var judgedBy = new Dictionary<string, DecisionProfile> { [profileKey] = profile };
+        if (newOnly is not null) ReportNewOnly(newOnly, result, judgedBy);
+        if (nothingNew && request.Scheduled)
+        {
+            Remember(newOnly!, result);
+            return result;
+        }
+
+        FinishRun(result, pipeline, request, judgedBy);
         try
         {
             _runStore.SaveRun(result);
@@ -952,6 +1040,7 @@ public sealed partial class PipelineExecutionService
             // Run persistence is best-effort.
         }
 
+        if (newOnly is not null) Remember(newOnly, result);
         return result;
     }
 
@@ -962,7 +1051,8 @@ public sealed partial class PipelineExecutionService
         Stopwatch sw,
         List<PipelineLogEntry> logs,
         CancellationToken cancellationToken,
-        Func<string, object, Task>? onProgress)
+        Func<string, object, Task>? onProgress,
+        NewOnlyPass? newOnly)
     {
         var allBranches = pipeline.Branches ?? [];
         var enabledBranches = allBranches.Where(b => b.Enabled).ToList();
@@ -1005,7 +1095,7 @@ public sealed partial class PipelineExecutionService
         }
         else
         {
-            var preResult = await PreprocessWithProgressAsync(pipeline, request.InlineFiles, cancellationToken, mode, onProgress);
+            var preResult = await PreprocessWithProgressAsync(pipeline, request.InlineFiles, cancellationToken, mode, onProgress, newOnly);
             logs.AddRange(preResult.Logs);
             filteredOutCount = preResult.FilteredOutCount;
             skippedCount = preResult.SkippedCount;
@@ -1423,7 +1513,8 @@ public sealed partial class PipelineExecutionService
 
         result.Records.AddRange(slots.Where(r => r is not null)!);
 
-        if (request.AutoRunPostActions)
+        var nothingNew = newOnly is not null && inputRecords.Count == 0;
+        if (request.AutoRunPostActions && !nothingNew)
         {
             if (onProgress is not null) await onProgress("step", new { stage = "post", state = "start", count = enabledBranches.Sum(b => b.PostActions?.Count ?? 0) + (pipeline.PostActions?.Count ?? 0) });
             var approvedSet = new HashSet<string>(request.ApprovedActionIds ?? [], StringComparer.OrdinalIgnoreCase);
@@ -1498,8 +1589,16 @@ public sealed partial class PipelineExecutionService
         logs.Add(Log("info", "decision", $"Branched pipeline completed in {result.DurationMs} ms (processed={result.ProcessedCount}, unmatched={result.UnmatchedCount}, errors={result.ErrorCount})."));
 
         AppendRecordFieldColumns(result.Columns, result.Records);
+        var judgedBy = branchProfiles.Values.DistinctBy(p => p.ProfileKey, StringComparer.OrdinalIgnoreCase).ToDictionary(p => p.ProfileKey, p => p.Profile);
+        if (newOnly is not null) ReportNewOnly(newOnly, result, judgedBy);
+        if (nothingNew && request.Scheduled)
+        {
+            Remember(newOnly!, result);
+            return result;
+        }
+
         FinishRun(result, pipeline, request,
-            branchProfiles.Values.DistinctBy(p => p.ProfileKey, StringComparer.OrdinalIgnoreCase).ToDictionary(p => p.ProfileKey, p => p.Profile),
+            judgedBy,
             allBranches.Select(b => branchRuntimeIds[b]).ToList());
         try
         {
@@ -1510,6 +1609,7 @@ public sealed partial class PipelineExecutionService
             // Run persistence is best-effort.
         }
 
+        if (newOnly is not null) Remember(newOnly, result);
         return result;
     }
 

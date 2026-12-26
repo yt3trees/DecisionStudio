@@ -6,7 +6,9 @@ using static Microsoft.Playwright.Assertions;
 
 namespace Decision.UiTests.Scenarios;
 
-/// <summary>Home: from a goal to a saved pipeline and a small trial. The AI's replies are canned here.</summary>
+/// <summary>
+/// Home: putting files down for "Ask in bulk", and from a goal to a saved pipeline and a small trial. The AI's replies are canned here.
+/// </summary>
 [Collection(UiCollection.Name)]
 public sealed class HomeTests(BrowserFixture fixture)
 {
@@ -46,6 +48,155 @@ public sealed class HomeTests(BrowserFixture fixture)
         }
         """, new object[] { selector, name });
 
+    private static Task OpenConsultAsync(AppSession s) => s.Page.Locator("#homeConsultBtn").ClickAsync();
+
+    /// <summary>Stands in for the "Ask in bulk" screen and keeps what Home handed to it.</summary>
+    private static Task CatchHandOverAsync(AppSession s) => s.Page.EvaluateAsync(
+        """
+        () => { window.openAskView = () => {
+          const x = handOver.take('ask');
+          if (x) window.handed = JSON.stringify({ files: (x.files || []).map(f => f.name), text: x.text || '', sample: x.sample || '', questions: x.questions });
+        }; }
+        """);
+
+    private static async Task<JsonElement> HandedAsync(AppSession s)
+    {
+        await s.Page.WaitForFunctionAsync("() => window.handed");
+        var handed = JsonDocument.Parse(await s.EvalAsync<string>("window.handed")).RootElement.Clone();
+        await s.Page.EvaluateAsync("() => { window.handed = ''; }");
+        return handed;
+    }
+
+    private static string[] Strings(JsonElement value) => value.EnumerateArray().Select(v => v.GetString()!).ToArray();
+
+    [UiFact]
+    public async Task DroppedFiles_WaitForQuestions_AndAreHandedToAskInBulk()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync("#/home");
+        await CatchHandOverAsync(s);
+        await DropAsync(s, "#homeDrop", "a.csv");
+        await DropAsync(s, "#homeDrop", "b.txt");
+        await Expect(s.Page.Locator("#homeFiles li")).ToHaveCountAsync(2);
+        Assert.Equal("#/home", await s.EvalAsync<string>("location.hash"));
+
+        await s.Page.GetByRole(AriaRole.Button, new() { Name = "b.txt を外す" }).ClickAsync();
+        await Expect(s.Page.Locator("#homeFiles li")).ToHaveCountAsync(1);
+        await s.Page.Locator("#homeQuestions").FillAsync("解約しそうですか?\n\n");
+        await s.Page.Locator("[data-home=ex-question]").First.ClickAsync();
+        await s.Page.Locator("[data-home=ex-question]").First.ClickAsync();
+        await Expect(s.Page.Locator("#homeQuestions")).ToHaveValueAsync("解約しそうですか?\n急いで返事が必要ですか?");
+        var context = await s.EvalAsync<string>("homeChatContext()");
+        Assert.Contains("drop box", context);
+        Assert.Contains("a.csv", context);
+        Assert.DoesNotContain("テスト商店", context);
+
+        await s.Page.Locator("[data-home=ask]").ClickAsync();
+        var handed = await HandedAsync(s);
+        Assert.Equal(["a.csv"], Strings(handed.GetProperty("files")));
+        Assert.Equal(["解約しそうですか?", "急いで返事が必要ですか?"], Strings(handed.GetProperty("questions")));
+        Assert.Equal("#/ask", await s.EvalAsync<string>("location.hash"));
+
+        await s.Page.Locator("#homeNavBtn").ClickAsync();
+        await Expect(s.Page.Locator("#homeDropEmpty")).ToBeVisibleAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task PastedText_CanBeAskedAbout_AndMistakesAreExplained()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync("#/home");
+        await CatchHandOverAsync(s);
+        var error = s.Page.Locator("#homeDropError");
+
+        await s.Page.Locator("[data-home=paste]").ClickAsync();
+        await s.Page.Locator("[data-home=ask]").ClickAsync();
+        await Expect(error).ToHaveTextAsync("文章を貼り付けるか、ファイルを選んでください。");
+        await s.Page.Locator("#homePaste").FillAsync("返事がありません");
+        await DropAsync(s, "#homeDrop", "a.csv");
+        await Expect(error).ToContainTextAsync("一緒には渡せません");
+        await Expect(s.Page.Locator("#homeFiles li")).ToHaveCountAsync(0);
+        await s.Page.Locator("[data-home=clear]").ClickAsync();
+        await Expect(s.Page.Locator("#homeDropEmpty")).ToBeVisibleAsync();
+        await Expect(error).ToBeHiddenAsync();
+
+        // Ctrl+V with the focus nowhere in particular.
+        await s.Page.EvaluateAsync(
+            """
+            () => {
+              const data = new DataTransfer();
+              data.setData('text/plain', '1 件目\n2 件目');
+              document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+            }
+            """);
+        await Expect(s.Page.Locator("#homePaste")).ToHaveValueAsync("1 件目\n2 件目");
+        await s.Page.Locator("[data-home=ask]").ClickAsync();
+        var handed = await HandedAsync(s);
+        Assert.Equal("1 件目\n2 件目", handed.GetProperty("text").GetString());
+        Assert.Empty(Strings(handed.GetProperty("questions")));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task SampleLists_OpenAskInBulk_AndTheContractsAppearOnlyWithTheirFiles()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var contracts = Path.Combine(s.Root, "samples", "contracts");
+        if (Directory.Exists(contracts)) Directory.Delete(contracts, recursive: true);
+        var started = false;
+        s.Page.Request += (_, r) => started |= r.Url.Contains("/run") || r.Url.Contains("/chat/send");
+
+        await s.OpenAsync("#/home");
+        var cards = s.Page.Locator("#homeWorkSampleList .home-example");
+        await Expect(cards).ToHaveCountAsync(2);
+        await Expect(s.Page.Locator("#homeWorkSamples")).ToBeInViewportAsync(new() { Ratio = 1 });
+
+        await CatchHandOverAsync(s);
+        await cards.First.ClickAsync();
+        var handed = await HandedAsync(s);
+        Assert.Equal("samples/customer-voice/inbox/customer-voices.csv", handed.GetProperty("sample").GetString());
+        Assert.Equal(3, Strings(handed.GetProperty("questions")).Length);
+        Assert.Contains("解約", Strings(handed.GetProperty("questions"))[0]);
+
+        Directory.CreateDirectory(Path.Combine(contracts, "inbox"));
+        await File.WriteAllTextAsync(Path.Combine(contracts, "inbox", "c01.docx"), "x");
+        await File.WriteAllTextAsync(Path.Combine(contracts, "checklist.txt"), "x");
+        await s.Page.Locator("#homeNavBtn").ClickAsync();
+        await Expect(cards).ToHaveCountAsync(3);
+        await cards.Nth(2).ClickAsync();
+        Assert.Equal(12, Strings((await HandedAsync(s)).GetProperty("questions")).Length);
+        Assert.False(started);
+
+        // The cards and example questions are drawn by script, so they must follow a change of language.
+        await s.Page.Locator("#homeNavBtn").ClickAsync();
+        await s.Page.EvaluateAsync("() => setLanguage('en')");
+        await Expect(cards.First).ToContainTextAsync("1,000 customer comments");
+        await Expect(s.Page.Locator("[data-home=ex-question]").First).ToHaveTextAsync("Does it need a reply soon?");
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task RecentWorkOfAskInBulk_IsListedAboveTheSamples()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.Page.RouteAsync("**/api/ask", r => r.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """{"items":[{"id":"20261201-100000-abcdef","name":"<b>声</b>.csv","kind":"table","count":1000,"questions":2,"updatedAt":"2026-12-01T10:00:00+09:00"}]}"""
+        }));
+        await s.OpenAsync("#/home");
+        var row = s.Page.Locator("[data-home=ask-recent]");
+        await Expect(row).ToContainTextAsync("<b>声</b>.csv");
+        await Expect(row).ToContainTextAsync("1,000 件に 2 個の質問");
+        await Expect(s.Page.Locator("#homeRecentHint")).ToBeHiddenAsync(); // Files cannot be dropped on these.
+        await Expect(s.Page.Locator("#homeWorkSamples")).ToBeVisibleAsync(); // Loaded on its own; hidden, it has no place.
+        Assert.True(await s.EvalAsync<bool>("document.getElementById('homeRecent').getBoundingClientRect().bottom <= document.getElementById('homeWorkSamples').getBoundingClientRect().top"));
+        await s.AssertNoProblemsAsync();
+        await row.ClickAsync(); // This work exists only in the made-up list, so what opens is not looked at.
+        await s.Page.WaitForFunctionAsync("() => state.view === 'ask'");
+    }
+
     [UiFact]
     public async Task RecentPipelines_TakeDroppedFiles_AndCanBePinned()
     {
@@ -64,6 +215,7 @@ public sealed class HomeTests(BrowserFixture fixture)
         await Expect(s.Page.Locator(".home-row").First).ToHaveAttributeAsync("data-key", expense);
 
         // A near miss stays on Home; the goal box attaches.
+        await OpenConsultAsync(s);
         await DropAsync(s, ".home-start h1", "missed.txt");
         await DropAsync(s, "#homeAsk", "attached.txt");
         await Expect(s.Page.Locator("#homeAttachments")).ToContainTextAsync("attached.txt");
@@ -90,12 +242,11 @@ public sealed class HomeTests(BrowserFixture fixture)
         s.Page.Request += (_, r) => started |= r.Url.Contains("/pipelines/run") || r.Url.Contains("/pipelines/preprocess") || r.Url.Contains("/chat/send");
 
         await s.OpenAsync("#/home");
-        await Expect(s.Page.Locator("#homeSampleList .home-example")).ToHaveCountAsync(3);
-        await Expect(s.Page.Locator("#homeAiOff")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("#homeAsk")).ToBeHiddenAsync();
 
         await s.Page.Locator("#tourNavBtn").ClickAsync();
         var root = s.Page.Locator("#tourRoot");
-        await Expect(s.Page.Locator("#tourCount")).ToHaveTextAsync("1 / 5");
+        await Expect(s.Page.Locator("#tourCount")).ToHaveTextAsync("1 / 6");
         for (var i = 0; i < 10 && await root.IsVisibleAsync(); i++)
         {
             await s.Page.Keyboard.PressAsync("ArrowRight");
@@ -104,6 +255,9 @@ public sealed class HomeTests(BrowserFixture fixture)
         await Expect(root).ToBeHiddenAsync();
         Assert.Equal("home", await s.EvalAsync<string>("state.view"));
 
+        await OpenConsultAsync(s);
+        await Expect(s.Page.Locator("#homeSampleList .home-example")).ToHaveCountAsync(3);
+        await Expect(s.Page.Locator("#homeAiOff")).ToBeHiddenAsync();
         await s.Page.Locator("[data-home=sample]").First.ClickAsync();
         await Expect(s.Page.Locator(".use-path")).ToHaveTextAsync("samples/invoice-risk/inbox");
         await Expect(s.Page.Locator(".use-source")).ToContainTextAsync("24");
@@ -121,6 +275,7 @@ public sealed class HomeTests(BrowserFixture fixture)
             ContentType = "application/json", Body = $$"""[{"id":"mock","name":"Mock","available":{{available}},"allowCustomModel":true}]"""
         }));
         await s.OpenAsync("#/home");
+        await OpenConsultAsync(s);
         await Expect(s.Page.Locator("#homeAiOff")).ToBeVisibleAsync();
 
         await s.Page.Locator("#homeAsk").FillAsync("メールを確認したい");
@@ -149,6 +304,7 @@ public sealed class HomeTests(BrowserFixture fixture)
             ContentType = "application/json", Body = """[{"id":"small","name":"Small","efforts":["low","high"]},{"id":"big","name":"Big","efforts":["low","high"]}]"""
         }));
         await s.OpenAsync("#/home");
+        await OpenConsultAsync(s);
         var label = s.Page.Locator("#homeAiLabel");
         // Never chosen: the first AI that works, not the default one that does not.
         await Expect(label).ToContainTextAsync("One");
@@ -218,6 +374,7 @@ public sealed class HomeTests(BrowserFixture fixture)
         Assert.Equal("home", await s.EvalAsync<string>("state.view"));
         Assert.True(await s.EvalAsync<bool>("(() => { const c = editorContext(); return c.view === 'home' && !c.selectedKey && !c.profile && !c.pipeline && !c.pipelineKey; })()"));
 
+        await OpenConsultAsync(s);
         await s.Page.Locator("[data-home=start]").ClickAsync();
         await Expect(s.Page.Locator("#homeError")).Not.ToBeEmptyAsync();
 
@@ -237,6 +394,7 @@ public sealed class HomeTests(BrowserFixture fixture)
             [Ask("q2", "作りますか?", new { name = "メールの確認", source = "見本", outcomes = new[] { new { label = "急ぎ", color = "danger" } } }, new { label = "作る" })],
             Build());
         await s.OpenAsync("#/home");
+        await OpenConsultAsync(s);
         await s.Page.Locator("#homeAsk").FillAsync("メールを確認したい");
         await s.Page.Locator("[data-home=start]").ClickAsync();
 
@@ -284,6 +442,7 @@ public sealed class HomeTests(BrowserFixture fixture)
         var proposal = JsonSerializer.Serialize(ProfileProposal("p1"), Json).Replace("demo/mail-check", "Sample/security/agent-safety-gate");
         await CannedAiAsync(s, [JsonSerializer.Deserialize<JsonElement>(proposal)]);
         await s.OpenAsync("#/home");
+        await OpenConsultAsync(s);
         await s.Page.Locator("[data-home=example]").First.ClickAsync();
         await Expect(s.Page.Locator("#homeBuild [data-home=review]")).ToHaveCountAsync(1);
         await Expect(s.Page.Locator("[data-home^=save]")).ToHaveCountAsync(0);
@@ -296,7 +455,13 @@ public sealed class HomeTests(BrowserFixture fixture)
         await using var s = await AppSession.StartAsync(fixture, viewportWidth: 375, viewportHeight: 812);
         await s.OpenAsync("#/home");
         await Expect(s.Page.Locator("#homeStart")).ToBeVisibleAsync();
-        Assert.True(await s.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.workspace').scrollWidth <= document.querySelector('.workspace').clientWidth"));
+        const string fits = "document.documentElement.scrollWidth <= innerWidth && document.querySelector('.workspace').scrollWidth <= document.querySelector('.workspace').clientWidth";
+        await Expect(s.Page.Locator("#homeWorkSampleList .home-example").First).ToBeVisibleAsync();
+        Assert.True(await s.EvalAsync<bool>(fits), "as opened");
+        await DropAsync(s, "#homeDrop", new string('a', 80) + ".csv");
+        await OpenConsultAsync(s);
+        await s.Page.Locator(".home-fit summary").ClickAsync();
+        Assert.True(await s.EvalAsync<bool>(fits), "with everything open");
         await s.AssertNoProblemsAsync();
     }
 

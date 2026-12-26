@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Decision.Core.Engine;
 using Decision.Core.Models;
 using Decision.Core.Storage;
+using Decision.Core.Work;
 
 namespace Decision.Core.Chat;
 
@@ -333,6 +334,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             "propose_try_input" => HandleProposeTryInput(args),
             "propose_file_edit" => HandleProposeFileEdit(args, files),
             "ask_user_choice" => HandleAskUserChoice(args),
+            "propose_questions" => HandleProposeQuestions(args),
             _ => throw new ArgumentException("Unknown proposal type")
         };
 
@@ -583,12 +585,14 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                 overview = "Pipelines (.pipeline.json) separate data extraction/post-processing from decision logic (.decision.json). A single file can expand into N records via PowerShell/Python preprocessing or CSV/JSON expansion.",
                 pipelinesDirectory = _pipelineStore.RootDirectory,
                 schedule = "schedule: { enabled: boolean (while Decision Studio runs), intervalMinutes: integer 1–10080, mode: mock/live, allowAutoScripts: boolean (scripts only) }. In Schedule the user confirms Register task, Update task or Remove task for a saved local pipeline. Only directly registered tasks are managed. Proposals edit schedule, never Windows. XML and PowerShell are advanced alternatives. The standalone CLI pipeline-schedule --interval-minutes only prints a script. Alternatively download task XML in Schedule and import it into Windows Task Scheduler. Leave enabled false for Windows-only runs.",
+                newOnly = "input.newOnly { enabled: true, keyField? } makes a saved pipeline judge only what is new or has changed since earlier live runs; off (omit it) by default. keyField names the field that tells one item apart (an inquiry number, say) so that a changed row is recognised as the same item; leave it out to tell files apart by name and rows by their content. Items are compared after the preprocess script, before preprocess.llm and maxRecords. Only live runs that judged without error are remembered; mock runs, dry runs, trials and files handed over once are judged whole. When nothing is new no post-action runs. When the rules change, old items are not judged again unless the user asks (Use side, run_decision_pipeline recheckAll, CLI --recheck-all). Turn it on when input piles up in the same folder or system and the user only wants what arrived.",
                 useSide = "A saved pipeline opens on its Use side for people who only run it. It shows name and description as written, each route's label and description as the meaning of a result, postActions[].description as what happens afterwards, and one reason per result taken from the matched condition: inputSchema descriptions, whenTrue / whenFalse and option / level descriptions. A branch without AI gives the inputSchema descriptions of the fields that matched, or its own description when a field has none, so let it say why a record goes there. Write all of these as short plain sentences without internal names. Set tableConfig.pinnedColumns to the 1-3 fields a person recognises a record by (for example [\"in:vendor\", \"in:total\"]); without it the file name is shown. What an llm or agent step writes is shown there too, named by the description of its outputSchema property, so give every property a short plain description.",
                 preprocessConventions = new
                 {
+                    documents = "A folder / files input also reads Word (.docx, .docm) and PDF: add them to input.searchPattern (e.g. '*.docx;*.pdf', not in the default). Without a preprocess script each file is one record with source, fileName, sizeBytes, content (the extracted text) and, for PDF, pages; contentContains searches that text. Scanned (image only), password-protected and damaged files and old .doc are skipped with a warning. maxSizeBytes (default 5 MB) applies. A preprocess script gets only the file paths and reads them itself.",
                     variables = "$InputFolder, $InputFiles, $InputRecords (Python: InputFolder, InputFiles, InputRecords, assign output_records = [...])",
                     timeout = "preprocess.timeoutSec (script run limit in seconds, default 60, 5..3600). Script post-actions use their own timeoutSec with the same default and range. Raise it for slow cloud or API queries.",
-                    output = "Emit PSCustomObject / dict objects. Use {{fieldName}} placeholders in preprocess.contextTemplate so only minimal fields are sent to the AI.",
+                    output = "Emit PSCustomObject / dict objects. Use {{fieldName}} placeholders in preprocess.contextTemplate so only minimal fields are sent to the AI. {{_value.fieldName}} writes the field as a JSON value, for a template that builds a JSON object.",
                     preprocessLlm = new
                     {
                         rule = "Optional Step 2 per-record LLM extraction (preprocess.llm): runs after input loading (and any preprocess script) and before contextTemplate, branches[], and Step 3 decision. No tools. Ideal for turning messy unstructured text (emails, memos, varied layouts) into structured JSON fields via outputSchema without brittle regexes.",
@@ -758,7 +762,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             },
             localFiles = new
             {
-                summary = "In-app chat only: read_local_file reads text/CSV/JSON (decoded), xlsx (cell text) and folder listings; propose_file_edit proposes a file change that the user approves in a diff dialog before anything is written.",
+                summary = "In-app chat only: read_local_file reads text/CSV/JSON (decoded), xlsx (cell text), PDF and Word (.docx / .docm, text only) and folder listings; propose_file_edit proposes a file change that the user approves in a diff dialog before anything is written.",
                 readable = "The folder that holds profiles (except .git, bin, obj, node_modules), chat attachments, and absolute paths the user wrote in the chat.",
                 writable = "profiles/, pipelines/ and samples/ (relative paths start at the folder that holds profiles). Outside them only paths the user wrote in the chat, with an extra confirmation by the user.",
                 modes = new[]
@@ -1169,6 +1173,30 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
         return error is not null
             ? new ProposalCheck(JsonSerializer.Serialize(new { error }, JsonOptions), IsError: true)
             : new ProposalCheck("{\"shown\":true,\"note\":\"The question is on screen. End your reply now and wait for the user's answer.\"}", IsError: false);
+    }
+
+    private static ProposalCheck HandleProposeQuestions(JsonObject args)
+    {
+        List<DecisionQuestionDef>? questions = null;
+        string? error;
+        try
+        {
+            questions = args["questions"]?.Deserialize<List<DecisionQuestionDef>>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            error = questions is not { Count: >= 1 and <= 40 } ? "questions must have 1 to 40 items" : QuestionCheck.FirstProblem(questions);
+        }
+        catch (JsonException ex)
+        {
+            error = "questions cannot be read: " + ex.Message;
+        }
+
+        return error is not null
+            ? new ProposalCheck(JsonSerializer.Serialize(new { error }, JsonOptions), IsError: true)
+            : new ProposalCheck(JsonSerializer.Serialize(new
+            {
+                proposed = true,
+                count = questions!.Count,
+                note = "Shown to the user as a proposal. Nothing is on the screen or judged until the user takes it."
+            }, JsonOptions), IsError: false);
     }
 
     private ProposalCheck HandleProposeTryInput(JsonObject args)

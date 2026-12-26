@@ -139,6 +139,14 @@ public static partial class RecordTemplateRenderer
             return true;
         }
 
+        // "{{_value.name}}" is the field as a JSON value, for a template that builds JSON from chosen fields only.
+        if (path.StartsWith("_value.", StringComparison.OrdinalIgnoreCase))
+        {
+            TryResolveValue(record, path["_value.".Length..], out var raw);
+            value = JsonSerializer.Serialize(raw, PrettyJsonOptions);
+            return true;
+        }
+
         if (string.Equals(path, "_json", StringComparison.OrdinalIgnoreCase))
         {
             value = FieldsJson(record);

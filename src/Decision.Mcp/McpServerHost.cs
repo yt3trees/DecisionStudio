@@ -273,7 +273,7 @@ public sealed partial class McpServerHost
         tools.Add(new JsonObject
         {
             ["name"] = "read_local_file",
-            ["description"] = "Reads a local file for the chat: text / CSV / JSON (decoded, with encoding and line range), xlsx (cell text per sheet), or a folder listing. Readable: the workspace (folder that holds profiles), chat attachments, and paths the user wrote in this chat. Relative paths start at the folder that holds profiles (e.g. samples/data.csv).",
+            ["description"] = "Reads a local file for the chat: text / CSV / JSON (decoded, with encoding and line range), xlsx (cell text per sheet), PDF and Word .docx / .docm (text), or a folder listing. Readable: the workspace (folder that holds profiles), chat attachments, and paths the user wrote in this chat. Relative paths start at the folder that holds profiles (e.g. samples/data.csv).",
             ["inputSchema"] = new JsonObject
             {
                 ["type"] = "object",
@@ -317,6 +317,52 @@ public sealed partial class McpServerHost
                     },
                     ["copyFrom"] = new JsonObject { ["type"] = "string", ["description"] = "Readable file to place at path unchanged (attachments, xlsx and other binaries)" },
                     ["summary"] = new JsonObject { ["type"] = "string", ["description"] = "One or two sentences, in the user's language, on what changes and why" }
+                }
+            }
+        });
+
+        tools.Add(new JsonObject
+        {
+            ["name"] = "propose_questions",
+            ["description"] = "Proposes questions for the screen that is open: Ask in bulk (each question becomes a column answered for every row) or From past decisions (exactly one question: the criteria). The user takes them with a button; nothing is judged by this tool.",
+            ["inputSchema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["required"] = new JsonArray("questions", "summary"),
+                ["properties"] = new JsonObject
+                {
+                    ["questions"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["minItems"] = 1,
+                        ["maxItems"] = 40,
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["required"] = new JsonArray("name", "kind", "instructions"),
+                            ["properties"] = new JsonObject
+                            {
+                                ["name"] = new JsonObject { ["type"] = "string", ["description"] = "Short id: letters, digits, _ or -. The same name as a question on screen changes that question." },
+                                ["kind"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("boolean", "choice", "score") },
+                                ["instructions"] = new JsonObject { ["type"] = "string", ["description"] = "The question, in the user's language" },
+                                ["whenTrue"] = new JsonObject { ["type"] = "string", ["description"] = "boolean: what in the row makes the answer yes" },
+                                ["whenFalse"] = new JsonObject { ["type"] = "string", ["description"] = "boolean: what makes it no" },
+                                ["options"] = new JsonObject
+                                {
+                                    ["type"] = "array",
+                                    ["description"] = "choice: 2 to 20 options",
+                                    ["items"] = new JsonObject { ["type"] = "object", ["required"] = new JsonArray("value"), ["properties"] = new JsonObject { ["value"] = new JsonObject { ["type"] = "string" }, ["description"] = new JsonObject { ["type"] = "string" } } }
+                                },
+                                ["levels"] = new JsonObject
+                                {
+                                    ["type"] = "array",
+                                    ["description"] = "score: 2 to 10 levels, lowest first",
+                                    ["items"] = new JsonObject { ["type"] = "object", ["required"] = new JsonArray("label"), ["properties"] = new JsonObject { ["label"] = new JsonObject { ["type"] = "string" }, ["description"] = new JsonObject { ["type"] = "string" } } }
+                                }
+                            }
+                        }
+                    },
+                    ["summary"] = new JsonObject { ["type"] = "string", ["description"] = "One sentence, in the user's language" }
                 }
             }
         });
@@ -763,6 +809,7 @@ public sealed partial class McpServerHost
                         ["inputText"] = new JsonObject { ["type"] = "string", ["description"] = "Text to check this time instead of the saved input, read like a file. Can be combined with inputFiles." },
                         ["inputTextName"] = new JsonObject { ["type"] = "string", ["description"] = "File name for inputText when the type matters, e.g. claims.csv (default: input.json for JSON, input.txt otherwise)" },
                         ["trial"] = new JsonObject { ["type"] = "boolean", ["description"] = "Judge up to 3 records spread over the input. Post-actions do not run and nothing enters the review inbox (default: false)" },
+                        ["recheckAll"] = new JsonObject { ["type"] = "boolean", ["description"] = "For a pipeline with input.newOnly: judge the records judged before too. Only when the user asks, it spends AI calls again (default: false)" },
                         ["resultLimit"] = new JsonObject { ["type"] = "integer", ["description"] = "How many records to return in the summary (0-200, default 20). All records are processed either way" },
                         ["detail"] = DetailSchema("full returns every record with its fields, text and probabilities (long). Default: summary")
                     }
@@ -1459,7 +1506,8 @@ public sealed partial class McpServerHost
                 Mode = args["mode"]?.GetValue<string>() ?? _defaultMode,
                 AutoRunPostActions = !dryRun,
                 AllowAutoScripts = args["allowScripts"]?.GetValue<bool>() ?? false,
-                Trial = trial
+                Trial = trial,
+                RecheckAll = args["recheckAll"]?.GetValue<bool>() ?? false
             };
             var result = files is null && !trial
                 ? await _pipelineService.ExecutePipelineAsync(request, cancellationToken)

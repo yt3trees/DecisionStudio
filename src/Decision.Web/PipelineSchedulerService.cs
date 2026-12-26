@@ -32,7 +32,9 @@ public sealed class PipelineSchedulerService : BackgroundService
         activity.Begin();
         try
         {
-            report = AppActivity.ForPipeline(await service.ExecutePipelineAsync(request, ct), scheduled: true);
+            var result = await service.ExecutePipelineAsync(request, ct);
+            // Nothing new is nothing to tell.
+            report = result is { NewOnly: not null, TotalRecords: 0, ErrorMessage: null } ? null : AppActivity.ForPipeline(result, scheduled: true);
         }
         finally
         {
@@ -133,7 +135,8 @@ public sealed class PipelineSchedulerService : BackgroundService
                 Mode = string.Equals(sched.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock",
                 DryRun = false,
                 AutoRunPostActions = true,
-                AllowAutoScripts = sched.AllowAutoScripts
+                AllowAutoScripts = sched.AllowAutoScripts,
+                Scheduled = true
             };
             var registered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _running[doc.PipelineKey] = RunAsync(request, sched.Mode, registered.Task, cancellationToken);

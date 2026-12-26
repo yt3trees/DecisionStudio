@@ -1544,6 +1544,9 @@ output_records = rows`
     setChecked('pipeSchedAllowScripts', !!sched.allowAutoScripts);
     setVal('pipeSchedInterval', String(sched.intervalMinutes || 60));
     setVal('pipeSchedMode', sched.mode || 'mock');
+    setChecked('pipeNewOnly', !!inp.newOnly?.enabled);
+    setVal('pipeNewOnlyKey', inp.newOnly?.keyField || '');
+    renderNewOnlyPanel();
     updateScheduleButton();
     updateEnvButton();
 
@@ -1556,6 +1559,76 @@ output_records = rows`
     enhanceAllScriptEditors();
     if (typeof renderBatchFilterChips === 'function') renderBatchFilterChips();
     updateStepperBadges();
+  }
+
+  /* ---- Only what is new (input.newOnly) ---- */
+
+  function syncNewOnlyFromForm(input) {
+    const box = document.getElementById('pipeNewOnly');
+    if (!box) return;
+    const keyField = document.getElementById('pipeNewOnlyKey')?.value.trim() || '';
+    if (box.checked) input.newOnly = { enabled: true, ...(keyField ? { keyField } : {}) };
+    // Unchecking a saved setting keeps its field; a box that was only tried leaves no trace, so nothing looks unsaved.
+    else if (input.newOnly?.enabled) input.newOnly = keyField ? { enabled: false, keyField } : undefined;
+  }
+
+  function onNewOnlyChanged() {
+    syncPipelineFromForm();
+    renderNewOnlyPanel();
+    renderPipelineFlowDiagram();
+  }
+
+  function newOnlyPath() {
+    return `/api/pipelines/new-only/${pState.currentKey.split('/').map(encodeURIComponent).join('/')}`;
+  }
+
+  let newOnlyAsked = 0;
+
+  async function renderNewOnlyPanel() {
+    const on = !!document.getElementById('pipeNewOnly')?.checked;
+    document.getElementById('pipeNewOnlyMore')?.classList.toggle('hidden', !on);
+    document.getElementById('pipeSchedRecheck')?.classList.toggle('hidden', on);
+    const known = pState.previewResult?.columns || pState.runResult?.columns
+      || (pState.pipeline?.preprocess?.enabled ? [] : window.connectorForm?.inputFields() || []);
+    const fields = [...new Set([...preLlmFields(), ...known])].filter(c => !c.startsWith('_'));
+    const list = document.getElementById('pipeNewOnlyKeyList');
+    if (list) list.innerHTML = fields.map(c => `<option value="${esc(c)}"></option>`).join('');
+
+    const text = document.getElementById('pipeNewOnlyMemory');
+    const forget = document.getElementById('pipeNewOnlyForget');
+    if (!text || !forget) return;
+    const show = (message, canForget) => {
+      text.textContent = message;
+      forget.classList.toggle('hidden', !canForget);
+    };
+    const asked = ++newOnlyAsked;
+    if (!on) return show('', false);
+    if (!pState.currentKey) return show(t('pipe.newOnlyUnsaved'), false);
+    try {
+      const status = await api(newOnlyPath());
+      if (asked !== newOnlyAsked) return;
+      show(status.remembered ? t('pipe.newOnlyRemembered', { n: status.remembered.toLocaleString() }) : t('pipe.newOnlyEmpty'), status.remembered > 0);
+    } catch (e) {
+      if (asked === newOnlyAsked) show(t('pipe.newOnlyMemoryError', { msg: e.message }), false);
+    }
+  }
+
+  function forgetNewOnlyMemory() {
+    openConfirmModal(t('pipe.newOnlyForgetTitle'), t('pipe.newOnlyForgetConfirm'), async () => {
+      try {
+        await api(newOnlyPath(), { method: 'DELETE' });
+        showToast(t('pipe.newOnlyForgotten'));
+      } catch (e) {
+        showToast(t('pipe.newOnlyMemoryError', { msg: e.message }), true);
+      }
+      renderNewOnlyPanel();
+    }, { okLabel: t('pipe.newOnlyForget'), okVariant: 'danger' });
+  }
+
+  function enableNewOnlyFromSchedule() {
+    setChecked('pipeNewOnly', true);
+    onNewOnlyChanged();
+    showToast(t('pipe.newOnlyTurnedOn'));
   }
 
   function setVal(id, v) {
@@ -1608,6 +1681,7 @@ output_records = rows`
     p.input.filePaths = fileLines;
     p.input.previousRunId = document.getElementById('pipePrevRunId')?.value || '';
     p.input.previousRouteFilter = document.getElementById('pipePrevRouteFilter')?.value.trim() || '';
+    syncNewOnlyFromForm(p.input);
     const concEl = document.getElementById('pipeConcurrency');
     if (concEl) p.concurrency = pipelineConcurrency({ concurrency: concEl.value });
 
@@ -1981,7 +2055,8 @@ output_records = rows`
           name: it.name,
           relativePath: it.name,
           text: it.text || '',
-          sizeBytes: (it.text || '').length,
+          data: it.data ?? undefined,
+          sizeBytes: it.size ?? (it.text || '').length,
           lastModifiedMs: it.lastModified || null
         }));
         updateInlineFilesHint();
@@ -2029,7 +2104,8 @@ output_records = rows`
   function inlineFilesToSend() {
     const type = pState.pipeline.input?.sourceType || 'folder';
     if (!pState.inlineFiles.length || !['folder', 'files'].includes(type)) return null;
-    return pState.inlineFiles.map(({ data, text, ...f }) => type === 'folder' && data != null ? { ...f, data } : { ...f, text });
+    // Word and PDF files are read on the server, so they keep their bytes in the file list too.
+    return pState.inlineFiles.map(({ data, text, ...f }) => (type === 'folder' || /\.(pdf|docx|docm)$/i.test(f.name)) && data != null ? { ...f, data } : { ...f, text });
   }
 
   function updateInlineFilesHint() {
@@ -2175,7 +2251,9 @@ output_records = rows`
     try {
       /* Live runs show the estimate first (kit.js); Cancel stops here. */
       if (!use && typeof window.kitGateLiveRun === 'function' && !(await window.kitGateLiveRun(pState.abortController.signal))) return;
+      // Preview records carry no memory of what was judged, so a new-only pipeline always reads its input again.
       const canUsePreloaded = pState.previewResult?.success
+        && !pState.pipeline?.input?.newOnly?.enabled
         && pState.previewFingerprint === previewFingerprint()
         && !(branched && pState.previewBranchesStale)
         && !(pState.pipeline?.preprocess?.llm?.enabled && (pState.previewMode || 'mock') !== (state?.mode || 'mock'));
@@ -2193,6 +2271,7 @@ output_records = rows`
           allowAutoScripts: false,
           ...(use?.trial ? { trial: true } : {}),
           ...(use?.oneOff ? { oneOff: true } : {}),
+          ...(use?.recheckAll ? { recheckAll: true } : {}),
           preloadedRecords: use ? use.records : canUsePreloaded ? pState.previewResult.records : null,
           inlineFiles: inlineFilesToSend()
       };
@@ -2213,6 +2292,8 @@ output_records = rows`
         if (res.errorMessage) use.onError(new Error(res.errorMessage));
       } else if (res.errorMessage) {
         showToast(t('pipe.toastRunErr', { msg: res.errorMessage }), true);
+      } else if (res.newOnly && !res.totalRecords) {
+        showToast(t('pipe.toastNothingNew', { n: res.newOnly.knownCount }));
       } else {
         showToast(t('pipe.toastRunOk', { n: res.processedCount, e: res.errorCount, ms: res.durationMs }));
       }
@@ -2227,6 +2308,7 @@ output_records = rows`
       if (res.errorMessage && !res.logs?.length) showRunError(res.errorMessage);
       else switchPipelineSubTab(res.errorMessage || res.logs?.some(l => l.level === 'error') ? 'logs' : 'results');
       await loadPipelineRunsList();
+      renderNewOnlyPanel();
 
       const firstOk = (res.records || []).findIndex(r => r.execution || r.skippedAi);
       if (firstOk >= 0) selectPipelineRecord(firstOk);
@@ -7482,7 +7564,7 @@ output_records = rows`
         const hubKey = 'step:decision';
         const hubSel = selKey(pState.sel) === hubKey;
         html += `<div class="pc-trunk">
-          ${stepNodeHtml('input', inSub, srcName, `1 · ${t('pipe.cvInput')}`, { issue: ctx.issues.get('step:input') })}
+          ${stepNodeHtml('input', inSub, srcName, `1 · ${t('pipe.cvInput')}`, { issue: ctx.issues.get('step:input'), meta: p.input?.newOnly?.enabled ? `<span class="pc-tag">${esc(t('pipe.cvNewOnly'))}</span>` : '' })}
           ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
           ${stepNodeHtml('preprocess', preSub, preActive ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `${preLlmOn ? '✦ ' : ''}2 · ${t('pipe.cvPre')}`, { ai: preLlmOn, issue: ctx.issues.get('step:preprocess') })}
           ${wireHtml()}
@@ -7506,7 +7588,7 @@ output_records = rows`
         const ancestors = new Set();
         if (p.profileKey) ancestors.add(p.profileKey);
         html += `<div class="pc-trunk">
-          ${stepNodeHtml('input', inSub, srcName, `1 · ${t('pipe.cvInput')}`, { issue: ctx.issues.get('step:input') })}
+          ${stepNodeHtml('input', inSub, srcName, `1 · ${t('pipe.cvInput')}`, { issue: ctx.issues.get('step:input'), meta: p.input?.newOnly?.enabled ? `<span class="pc-tag">${esc(t('pipe.cvNewOnly'))}</span>` : '' })}
           ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
           ${stepNodeHtml('preprocess', preSub, preActive ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `${preLlmOn ? '✦ ' : ''}2 · ${t('pipe.cvPre')}`, { ai: preLlmOn, issue: ctx.issues.get('step:preprocess') })}
           ${wireHtml()}
@@ -11360,6 +11442,7 @@ output_records = rows`
   function openPipelineScheduleModal() {
     syncPipelineFromForm();
     openModalById('pipelineScheduleModal');
+    renderNewOnlyPanel();
     renderScheduleCommands();
     loadWindowsTask();
     window.renderChatContext?.();
@@ -12483,6 +12566,9 @@ output_records = rows`
     clearPipelineBrowserFiles,
     onPreprocessEnabledChanged,
     onPreprocessLlmEnabledChanged,
+    onNewOnlyChanged,
+    forgetNewOnlyMemory,
+    enableNewOnlyFromSchedule,
     applyPreprocessScriptTemplate,
     insertTemplateField,
     insertPreprocessVar,

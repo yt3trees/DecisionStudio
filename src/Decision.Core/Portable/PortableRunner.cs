@@ -25,6 +25,9 @@ public sealed class PortableRunOptions
     /// <summary>true で承認が要る後続処理 (スクリプト・エージェント) をすべて承認して実行する。</summary>
     public bool ApproveAll { get; set; }
 
+    /// <summary>新着だけのパイプラインで、前に判定したものもやり直す。</summary>
+    public bool RecheckAll { get; set; }
+
     /// <summary>相対パスの入力を解決する基準フォルダ (run.cmd を呼んだ側のカレントディレクトリ)。空なら現在のカレントディレクトリ。</summary>
     public string? BaseDirectory { get; set; }
 }
@@ -146,6 +149,7 @@ public sealed class PortableRunner : IAsyncDisposable
             Pipeline = pipeline,
             Mode = string.Equals(options.Mode, "mock", StringComparison.OrdinalIgnoreCase) ? "mock" : "live",
             AutoRunPostActions = true,
+            RecheckAll = options.RecheckAll,
             AiEngineOverride = string.IsNullOrWhiteSpace(options.AiEngine) ? null : options.AiEngine.Trim().ToLowerInvariant()
         };
         if (options.ApproveAll)
@@ -356,6 +360,13 @@ public sealed class PortableRunner : IAsyncDisposable
         }
 
         lines.Add($"レコード数: {r.TotalRecords}  処理済み: {r.ProcessedCount}  エラー: {r.ErrorCount}");
+        if (r.NewOnly is { } n)
+        {
+            lines.Add(n.RecheckAll ? "前に判定したものも含めてやり直しました。"
+                : r.TotalRecords == 0 ? $"新しいものはありません (前に判定した {n.KnownCount} 件は飛ばしました)。"
+                : $"新しいもの {n.NewCount} 件、中身が変わったもの {n.ChangedCount} 件 (前に判定した {n.KnownCount} 件は飛ばしました)。");
+            if (n.RulesChanged) lines.Add("判定のしかたが変わりました。前に判定したものもやり直すには --recheck-all を付けて実行してください。");
+        }
         var byRoute = r.Records
             .Where(x => x.Execution is not null && string.IsNullOrEmpty(x.Execution.ErrorKind))
             .GroupBy(x => string.IsNullOrWhiteSpace(x.Execution!.RouteLabel) ? x.Execution.Route : x.Execution.RouteLabel)

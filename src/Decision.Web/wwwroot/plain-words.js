@@ -92,6 +92,9 @@ window.plainWords = (() => {
   /** How sure the answer is: the probability its list of choices shows. The confidence of an API can be another number (runs saved earlier have it). */
   const certainty = a => a.probabilities?.[a.value ?? a.level] ?? answerMetric(a, 'confidence');
 
+  /** A condition on how sure the AI was that asks for doubt. "At least 80% sure" is the opposite. */
+  const asksDoubt = (c, a) => conditionMetric(c) === 'tied' ? answerMetric(a, 'tied') === 1 : ['lt', 'lte'].includes(String(c.operator).toLowerCase());
+
   function answerText(q, a) {
     if (a.kind === 'boolean') return (a.probability >= 0.5 ? q?.whenTrue : q?.whenFalse) || `${q?.instructions || a.name}: ${t(a.probability >= 0.5 ? 'use.yes' : 'use.no')}`;
     if (a.kind === 'choice') return lead(q?.options?.find(o => o.value === a.value)?.description) || a.value || '-';
@@ -109,10 +112,11 @@ window.plainWords = (() => {
       if (c.input) {
         return { rank: 0, by: 'calc', input: c.input, ...calculated(lead(schemaAt(profile.inputSchema, c.input)?.description) || c.input, ex.inputValues?.[c.input]) };
       }
-      if (conditionMetric(c)) return { rank: 3, by: 'ai', question: c.question, unsure: true, text: t('use.unsure') };
       const q = profile.questions?.find(x => same(x.name, c.question));
       const a = ex.answers.find(x => same(x.name, c.question));
+      if (conditionMetric(c) && asksDoubt(c, a)) return { rank: 3, by: 'ai', question: c.question, unsure: true, text: t('use.unsure') };
       const why = { by: 'ai', question: c.question, sure: certainty(a) };
+      if (conditionMetric(c)) return { ...why, rank: 2, text: answerText(q, a) };
       if (a.kind !== 'boolean') return { ...why, rank: 1, text: answerText(q, a) };
       if (['lt', 'lte'].includes(String(c.operator).toLowerCase())) return { ...why, rank: 2, text: q?.whenFalse || answerText(q, a) };
       const told = explaining(q, ex, profile);

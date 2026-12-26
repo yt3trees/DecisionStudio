@@ -39,7 +39,12 @@
       verdicts: new Map(),  // recordId -> { ok, test, key, caseId } | { to, label }; test: see right()
       trialRun: '',
       sig: null,            // the definition the results on screen were made with
-      partial: false        // some records were judged again after a change
+      partial: false,       // some records were judged again after a change
+      memory: undefined,    // what a new-only pipeline remembers: undefined = not read yet, null = could not be read
+      memorySig: '',        // the definition the memory was read for
+      memoryAsked: 0,
+      spot: false,          // the spot check is open
+      spotAt: 0
     };
   }
 
@@ -81,19 +86,208 @@
   /* What may have changed elsewhere: the profiles, and the files in the folder. */
   async function refresh() {
     const mine = use;
-    await Promise.all([K().reloadProfiles(profileKeys()), countFiles(true)]);
+    mine.memorySig = '';
+    await Promise.all([K().reloadProfiles(profileKeys()), countFiles(true), newOnly() ? loadMemory() : null]);
     mine.loaded = true;
     if (mine === use) render();
   }
 
   /** Everything the page is made of is here, or has kept us waiting long enough. */
-  const drawable = () => use.overdue || use.loaded && ps().ownRunsLoaded && (ps().pipeline.input?.sourceType !== 'connector' || !!ps().connectors);
+  const drawable = () => use.overdue || use.loaded && ps().ownRunsLoaded && (ps().pipeline.input?.sourceType !== 'connector' || !!ps().connectors)
+    && (!newOnly() || use.memory !== undefined);
 
   /** Another pipeline was opened: read what its page shows, then draw it once. */
   function open() {
     const mine = use = blank(ps().currentKey);
     setTimeout(() => { if (mine === use && !drawable()) { mine.overdue = true; render(); } }, PATIENCE);
     refresh();
+  }
+
+  /* ---------- Only what is new: what was judged before is skipped ---------- */
+  const newOnly = () => !!ps().pipeline.input?.newOnly?.enabled;
+  /** Files handed over for one check are judged whole, so the memory plays no part in them. */
+  const skipsKnown = () => newOnly() && !use.drop && !(K().inlineFilesToSend() || []).length;
+  const keyPath = () => ps().currentKey.split('/').map(encodeURIComponent).join('/');
+
+  async function loadMemory() {
+    const mine = use, asked = ++mine.memoryAsked;
+    let status = null;
+    try { status = await api(`/api/pipelines/new-only/${keyPath()}`); }
+    catch (e) { if (mine === use) showToast(t('use.memoryError', { msg: e.message }), true); }
+    if (mine !== use || asked !== mine.memoryAsked) return;
+    mine.memory = status;
+    schedule();
+  }
+
+  /** Saving or a changed rule changes what the memory says, so it is read again. */
+  function watchMemory() {
+    if (!newOnly() || running()) return;
+    const now = JSON.stringify([signature(), K().isDirty()]);
+    if (use.memorySig === now) return;
+    const first = !use.memorySig && use.memory !== undefined;
+    use.memorySig = now;
+    if (!first) loadMemory();
+  }
+
+  const num = n => Number(n || 0).toLocaleString();
+
+  function memoryHtml() {
+    const m = use.memory;
+    if (!skipsKnown() || !m || running()) return '';
+    return `<p class="use-memory">${esc(m.remembered
+      ? t('use.memory', { at: shortTime(m.lastRunAt), n: num(m.remembered) })
+      : t('use.memoryNone'))}</p>`;
+  }
+
+  function rulesHtml() {
+    const m = use.memory;
+    if (!skipsKnown() || !m?.rulesChanged || !m.remembered || running()) return '';
+    return `<section class="home-card" role="status"><p>${esc(t('use.rulesChanged', { n: num(m.remembered) }))}</p><div class="home-actions">
+      ${btn('recheck-all', t('use.rulesRedo'), 'btn btn-primary')}${btn('accept-rules', t('use.rulesKeep'))}</div></section>`;
+  }
+
+  function nothingNewHtml(run) {
+    if (!run?.newOnly || run.records.length || running()) return '';
+    return `<section class="home-card use-nothing" role="status"><h2>${esc(t('use.nothingNew'))}</h2><p>${esc(t('use.nothingNewBody', { n: num(run.newOnly.knownCount) }))}</p></section>`;
+  }
+
+  async function recheckAll() {
+    const m = use.memory;
+    if (!m || running()) return;
+    const max = ps().pipeline.input?.maxRecords || 500;
+    const ok = await new Promise(resolve => openConfirmModal(t('use.redoTitle'),
+      t('use.redoBody', { n: num(m.remembered) }) + (m.remembered > max ? ' ' + t('use.redoMax', { n: num(max) }) : ''),
+      () => resolve(true), { okLabel: t('use.redoOk'), okVariant: 'primary', onCancel: () => resolve(false) }));
+    if (ok) await run(false, true);
+  }
+
+  async function acceptRules() {
+    const mine = use;
+    try {
+      const status = await api(`/api/pipelines/new-only/${keyPath()}`, { method: 'POST' });
+      if (mine === use) mine.memory = status;
+    } catch (e) { showToast(t('use.memoryError', { msg: e.message }), true); }
+    render();
+  }
+
+  /* How many arrived each day, and how many of them a person had to look at. */
+  function daysHtml() {
+    const days = use.memory?.days || [];
+    if (!newOnly() || days.filter(d => d.arrived > 0).length < 2) return '';
+    const max = Math.max(...days.map(d => d.arrived), 1);
+    const date = d => d.date.slice(5).replace('-', '/').replace(/^0/, '');
+    const bar = (n, cls) => `<i class="${cls}" style="height:${n ? Math.max(4, Math.round(n / max * 100)) : 0}%"></i>`;
+    return `<section class="use-days"><h2>${esc(t('use.days', { n: days.length }))}</h2>
+      <ol>${days.map(d => { const told = t('use.daysOne', { date: date(d), a: d.arrived, s: d.seen }); return `<li title="${esc(told)}" aria-label="${esc(told)}">${bar(d.arrived, 'is-arrived')}${bar(d.seen, 'is-seen')}</li>`; }).join('')}</ol>
+      <p class="use-days-axis"><span>${esc(date(days[0]))}</span><span>${esc(date(days[days.length - 1]))}</span></p>
+      <p class="use-days-key"><span class="is-arrived">${esc(t('use.daysArrived'))}</span><span class="is-seen">${esc(t('use.daysSeen'))}</span></p></section>`;
+  }
+
+  /* Offered once to a pipeline that has been run again over input that grows. */
+  const OFFERED = 'ds.newOnlyAsked';
+  function offered() {
+    try { return JSON.parse(localStorage.getItem(OFFERED)) || {}; } catch { return {}; }
+  }
+  const markOffered = () => { try { localStorage.setItem(OFFERED, JSON.stringify({ ...offered(), [ps().currentKey]: true })); } catch { /* private window */ } };
+
+  function offerHtml(run) {
+    if (!run?.records?.length || running() || newOnly() || use.drop || run.oneOff || isTrial(run) || K().isDirty()) return '';
+    if (!['folder', 'connector'].includes(ps().pipeline.input?.sourceType || 'folder') || offered()[ps().currentKey]) return '';
+    if (liveRuns().filter(r => !r.oneOff).length < 2) return '';
+    return `<div class="use-offer"><div><b>${esc(t('use.offer'))}</b><p class="use-hint">${esc(t('use.offerBody'))}</p></div>
+      <div class="home-actions">${btn('offer-yes', t('use.offerYes'), 'btn btn-default btn-sm')}${btn('offer-no', t('use.offerNo'), 'home-link')}</div></div>`;
+  }
+
+  async function turnOnNewOnly() {
+    const mine = use;
+    const next = window.chatPipelineBridge.getContext().pipeline;
+    next.input = { ...next.input, newOnly: { enabled: true, ...(next.input.newOnly?.keyField ? { keyField: next.input.newOnly.keyField } : {}) } };
+    window.chatPipelineBridge.applyProposal(ps().currentKey, next, false);
+    if (!(await window.saveCurrentPipeline()) || mine !== use) return;
+    markOffered();
+    // Only what is judged next time changed, not how: the results on screen still stand.
+    const run = currentRun();
+    if (run?.runId) use.sig = { runId: run.runId, ...signature() };
+    showToast(t('use.offerDone'));
+    await loadMemory();
+    render();
+  }
+
+  /* ---------- Spot check: a few of those nobody has to look at ---------- */
+  const SPOT = 5, SPOT_FROM = 10;
+  const spotStore = () => 'ds.spot.' + ps().currentKey;
+  function spotRead(run) {
+    try {
+      const s = JSON.parse(localStorage.getItem(spotStore()));
+      return s?.runId && s.runId === run?.runId ? s : null;
+    } catch { return null; }
+  }
+  const spotWrite = s => { try { localStorage.setItem(spotStore(), JSON.stringify(s)); } catch { /* private window */ } };
+
+  function spotMark(id, value) {
+    const s = spotRead(currentRun());
+    if (!s?.ids.includes(id)) return;
+    if (value) s.marks[id] = value; else delete s.marks[id];
+    spotWrite(s);
+  }
+
+  const leftToAi = run => run.records.filter(r => !failed(r) && !r.review && verdictOf(r) && !waitsForPerson(r));
+
+  /* The same five for the same run, without keeping a seed. */
+  function hash(text) {
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+    return h >>> 0;
+  }
+
+  function spotStart() {
+    const run = currentRun();
+    let s = spotRead(run);
+    if (!s) {
+      const ids = leftToAi(run).map(r => r.recordId).sort((a, b) => hash(run.runId + a) - hash(run.runId + b)).slice(0, SPOT);
+      s = { runId: run.runId, ids, marks: {} };
+      for (const id of ids) { const v = use.verdicts.get(id); if (v) s.marks[id] = v.ok ? 'ok' : 'ng'; }
+      spotWrite(s);
+    }
+    Object.assign(use, { spot: true, spotAt: Math.max(0, s.ids.findIndex(id => !s.marks[id])), open: '', picking: '', why: '' });
+    render();
+  }
+
+  function spotNext() {
+    const s = spotRead(currentRun());
+    const later = s.ids.findIndex((id, i) => i > use.spotAt && !s.marks[id]);
+    const at = later >= 0 ? later : s.ids.findIndex(id => !s.marks[id]);
+    Object.assign(use, at >= 0 ? { spotAt: at } : { spot: false }, { picking: '', why: '' });
+    render();
+    box.querySelector('.use-spot')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function spotHtml(run) {
+    if (!run?.runId || running() || isTrial(run) || use.stopped || run.records.length < SPOT_FROM) return '';
+    const s = spotRead(run);
+    const auto = leftToAi(run);
+    if (!s) {
+      return auto.length < SPOT ? '' : `<div class="use-spot-start">${btn('spot-start', t('use.spotStart', { n: num(auto.length), k: SPOT }))}</div>`;
+    }
+    const marked = s.ids.filter(id => s.marks[id]).length;
+    const wrong = s.ids.filter(id => s.marks[id] === 'ng').length;
+    const r = use.spot ? run.records.find(x => x.recordId === s.ids[use.spotAt]) : null;
+    if (!r) {
+      if (marked < s.ids.length) return `<div class="use-spot-start">${btn('spot-start', t('use.spotMore', { done: marked, k: s.ids.length }))}</div>`;
+      return `<section class="home-card use-spot" role="status"><p><b class="${wrong ? 'use-bad' : 'home-ok'}">${esc(wrong ? t('use.spotSomeWrong', { k: s.ids.length, n: wrong }) : t('use.spotAllRight', { k: s.ids.length }))}</b></p></section>`;
+    }
+    const groups = resultGroups(run), g = groups.find(x => x.id === groupOf(r).id);
+    const ex = verdictOf(r), profile = judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey);
+    const [title, ...rest] = cells(r).map(clip);
+    const v = use.verdicts.get(r.recordId);
+    return `<section class="home-card use-spot use-detail"><div class="use-head"><h2>${esc(t('use.spotTitle', { i: use.spotAt + 1, k: s.ids.length }))}</h2>
+      <span class="use-out">${btn('spot-close', t('use.spotClose'), 'home-link')}</span></div>
+      <p>${tag(g.label, g.color)} <b>${esc(title)}</b> ${rest.map(x => `<span class="muted">${esc(x)}</span>`).join(' ')}</p>
+      <ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${reasonText(x)}</span></li>`).join('')}</ul>
+      ${inputHtml(r, profile)}
+      ${verdictHtml(r, g, groups)}
+      ${s.marks[r.recordId] && !v ? `<p class="use-hint">${esc(t(s.marks[r.recordId] === 'ok' ? 'use.spotWasRight' : 'use.spotWasWrong'))}</p>` : ''}
+      ${s.marks[r.recordId] && !v?.busy ? `<div class="home-actions">${btn('spot-next', t(marked < s.ids.length ? 'use.spotNext' : 'use.spotResult'), 'btn btn-primary')}</div>` : ''}</section>`;
   }
 
   /* ---------- The definition in plain words ---------- */
@@ -327,6 +521,7 @@
 
   /* Full-width and half-width letters find each other. */
   const folded = s => String(s ?? '').normalize('NFKC').toLowerCase();
+  const clip = text => text.length > 90 ? text.slice(0, 89) + '…' : text;
   const searchText = ({ r, g }) => folded([g.label, r.source, ...cells(r), ...reasons(r).map(x => x.text), r.contextText || r.contextPreview, ...Object.values(r.fields || {}).map(plainValue)].join('\n'));
 
   /** How sure the AI was where it mattered: its least certain answer among those the routes look at. Null without an answer of the AI. */
@@ -476,7 +671,8 @@
     const ready = use.drop || (use.counted && ps().ownRunsLoaded);
     let actions;
     if (running()) {
-      const total = use.phase === 'judge' ? use.total : 0;
+      // A new-only check learns its number from the server, once it has read the input.
+      const total = use.phase === 'judge' ? use.total || ps().runResult?.totalRecords || 0 : 0;
       const done = total ? Math.min(ps().runResult?.records?.length || 0, total) : 0;
       const text = !total ? t('use.reading') : done < total ? t('use.judging', { done, n: total }) : t('use.finishing');
       const stopping = (use.abort || ps().abortController)?.signal.aborted;
@@ -488,11 +684,14 @@
     } else {
       const off = nothing ? 'disabled' : '';
       const first = !run || trial || newInput();
-      const canTry = (!run || newInput()) && (n == null || n > TRIAL);
+      const skips = skipsKnown(), remembered = use.memory?.remembered || 0;
+      const canTry = (!run || newInput()) && (n == null || n > TRIAL) && !(skips && remembered);
       // Never checked before: start small.
       const fresh = canTry && !liveRuns().some(r => !r.oneOff);
       const tryBtn = canTry ? btn('try', t('use.tryFew', { n: TRIAL }), `btn ${fresh ? 'btn-primary' : 'btn-default'}`, off) : '';
-      const runBtn = changedSince(run) && !newInput() ? '' : btn('run', first ? all : t('use.runAgain'), `btn ${first && !fresh ? 'btn-primary' : 'btn-default'}`, off);
+      const redoBtn = skips && remembered ? btn('recheck-all', t('use.redo'), 'btn btn-default', off) : '';
+      const runBtn = skips ? btn('run', t('use.runNew'), `btn ${fresh ? 'btn-default' : 'btn-primary'}`, off) + redoBtn
+        : changedSince(run) && !newInput() ? '' : btn('run', first ? all : t('use.runAgain'), `btn ${first && !fresh ? 'btn-primary' : 'btn-default'}`, off);
       actions = (trial && !changedSince(run) ? `<div class="use-note"><b>${esc(t('use.trialDone'))}</b><p>${esc(t('use.trialDoneBody'))}</p></div>` : '')
         + `<div class="home-actions${ready ? '' : ' is-waiting'}">${fresh ? tryBtn + runBtn : runBtn + tryBtn}</div>`;
       const notes = [];
@@ -507,10 +706,10 @@
     const missing = !nothing ? '' : `<p class="use-warn">${esc(!use.count.exists ? t('use.noFolder')
       : ps().pipeline.input.searchPattern && ps().pipeline.input.searchPattern !== '*' ? t('use.noFilesPattern', { pattern: ps().pipeline.input.searchPattern }) : t('use.noFiles'))}</p>`;
     // A check of a few dropped files must not hide the last one of the usual input.
-    const runs = run || running() || !ready ? [] : liveRuns();
+    const runs = run || running() || !ready ? [] : liveRuns().filter(r => !(r.newOnly && !r.totalRecords));
     const last = runs.find(r => !r.oneOff), once = runs[0]?.oneOff ? runs[0] : null;
     const lastHtml = (r, label) => r ? `<p class="use-hint">${esc(t(label, { at: shortTime(r.timestamp), n: r.totalRecords }))} ${btn('last', t('use.lastOpen'), 'home-link', `data-run="${esc(r.runId)}"`)}</p>` : '';
-    return `<section class="use-card">${sourceHtml(src)}${missing}${actions}
+    return `<section class="use-card">${sourceHtml(src)}${missing}${memoryHtml()}${actions}
       ${lastHtml(last, 'use.last')}${lastHtml(once, 'use.lastOnce')}${dropHtml()}</section>`;
   }
 
@@ -543,7 +742,7 @@
     const text = use.partial ? t('use.checkedFixed', { ok: now, n: wrong.length }) : t('use.changed');
     return `<section class="home-card" role="status"><p>${esc(text)}</p>${K().pendingSteps().length ? `<p>${esc(t('use.nextStale'))}</p>` : ''}<div class="home-actions">
       ${change === 'profile' && wrong.length && !use.partial ? btn('recheck', t('use.checkFixed', { n: wrong.length }), 'btn btn-primary') : ''}
-      ${newInput() ? '' : btn('run', t('use.runAgain'), change === 'profile' && wrong.length && !use.partial ? 'btn btn-default' : 'btn btn-primary')}</div></section>`;
+      ${newInput() || skipsKnown() ? '' : btn('run', t('use.runAgain'), change === 'profile' && wrong.length && !use.partial ? 'btn btn-default' : 'btn btn-primary')}</div></section>`;
   }
 
   function verdictHtml(r, g, groups) {
@@ -645,10 +844,10 @@
 
   function rowHtml({ r, g, sure }, groups, at, total) {
     const open = use.open === r.recordId, why = reasons(r), v = use.verdicts.get(r.recordId);
-    const [title, ...rest] = cells(r);
+    const [title, ...rest] = cells(r).map(clip);
     const reason = why.length > 1 ? t('use.andMore', { text: why[0].text, n: why.length - 1 }) : why[0]?.text || '';
     return `<li class="use-item${open ? ' is-open' : ''}"><button type="button" class="use-line" data-use="open" data-id="${esc(r.recordId)}" aria-expanded="${open}">
-      ${tag(g.label, g.color)}<span class="use-who"><b>${esc(title)}</b>${rest.map(x => `<span>${esc(x)}</span>`).join('')}</span>
+      ${tag(g.label, g.color)}<span class="use-who"><b>${esc(title)}</b>${rest.map(x => `<span>${esc(x)}</span>`).join('')}${r.changed ? `<em class="use-by">${esc(t('use.changedItem'))}</em>` : ''}</span>
       <span class="use-why">${esc(reason)}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span>${v ? `<span class="use-mark ${v.ok ? 'home-ok' : ''}">${esc(verdictText(r, v))}</span>` : ''}</button>
       ${open ? detailHtml(r, g, groups, at, total) : ''}</li>`;
   }
@@ -717,7 +916,11 @@
     // Kinds nothing fell into are left out: how it sorts is told beside the results.
     const tile = (id, label, n, color) => `<button type="button" class="use-tile${color ? ` is-${COLORS.includes(color) ? color : 'info'}` : ''}" data-use="filter" data-id="${esc(id)}" aria-pressed="${use.filter === id}"><b>${n}</b><span>${esc(label)}</span></button>`;
     const at = run.timestamp || run.startedAt || ps().ownRuns.find(r => r.runId === run.runId)?.timestamp;
-    return `<section class="use-results"><div class="use-head"><h2>${esc(t('use.results'))}</h2>${run.oneOff ? `<span class="use-by">${esc(t('history.oneOff'))}</span>` : ''}
+    const fresh = run.newOnly && !run.newOnly.recheckAll ? run.newOnly : null;
+    const heading = fresh
+      ? t('use.newResults', { a: num(fresh.newCount + fresh.changedCount), s: num(run.records.filter(r => failed(r) || waitsForPerson(r)).length) })
+      : t('use.results');
+    return `<section class="use-results"><div class="use-head"><h2>${esc(heading)}</h2>${fresh?.changedCount ? `<span class="muted">${esc(t('use.changedCount', { n: num(fresh.changedCount) }))}</span>` : ''}${run.oneOff ? `<span class="use-by">${esc(t('history.oneOff'))}</span>` : ''}
       <span class="muted">${esc(at ? t('use.resultsLead', { n: run.records.length, at: shortTime(at) }) : '')}</span>
       <span class="use-out">${btn('table', t('use.table'), 'home-link', `title="${esc(t('use.inEditHint'))}"`)}${btn('excel', list.length < run.records.length ? t('use.excelSome', { n: list.length }) : t('use.excel'), 'btn btn-default', list.length ? '' : 'disabled')}</span></div>
       <div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.filter(g => g.n).map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>
@@ -817,8 +1020,8 @@
     return (desc ? `<section class="use-lead"><h2>${esc(t('use.about'))}</h2><p>${esc(desc)}</p></section>` : '')
       + '<div class="use-main">'
       + (K().isDirty() ? `<div class="use-dirty"><span>${esc(t('use.dirty'))}</span>${btn('save', t('use.save'), 'btn btn-default btn-sm')}${btn('discard', t('use.discard'), 'home-link')}</div>` : '')
-      + startHtml(run) + problemHtml() + matchHtml(run) + changedHtml(run) + afterHtml(run) + resultsHtml(run) + restHtml(run) + (run ? '' : meanings)
-      + `</div><div class="use-side">${run ? meanings : ''}<section><h2>${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section></div>`;
+      + startHtml(run) + problemHtml() + rulesHtml() + nothingNewHtml(run) + matchHtml(run) + changedHtml(run) + afterHtml(run) + spotHtml(run) + resultsHtml(run) + offerHtml(run) + restHtml(run) + (run ? '' : meanings)
+      + `</div><div class="use-side">${daysHtml()}${run ? meanings : ''}<section><h2>${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section></div>`;
   }
 
   function render() {
@@ -843,6 +1046,7 @@
       use.abort?.abort();
       open();
     }
+    watchMemory();
     // Until then the previous page stays, out of reach, instead of a half-filled one.
     box.inert = !drawable();
     if (box.inert) return;
@@ -885,7 +1089,7 @@
   /* The judging AI is not signed in or not set up: changing the pipeline cannot help. */
   const NOT_READY = ['unauthenticated', 'unauthorized', 'notEnabled', 'noModel', 'unavailable'];
 
-  async function run(trial) {
+  async function run(trial, recheck = false) {
     if (running()) return;
     const mine = use, ac = new AbortController();
     use.issues = K().issues().filter(i => i.level === 'error' && !(trial && i.node?.kind === 'action') && !(use.drop && i.node?.step === 'input')).map(i => i.text);
@@ -901,24 +1105,39 @@
       let pipeline = few ? { ...ps().pipeline, input: { ...ps().pipeline.input, maxRecords: TRIAL } } : ps().pipeline;
       const sig = signature(), { drop } = use;
       if (drop) pipeline = await dropPipeline(pipeline, ac.signal);
+      // What is new is decided by the server while it runs. The records of a preview would skip that.
+      const skips = !trial && skipsKnown();
+      if (skips && recheck) return await judge(null, 0, { trial, drop, ac, sig, recheck });
       const pre = await api('/api/pipelines/preprocess', {
         method: 'POST', signal: ac.signal,
-        body: JSON.stringify({ pipeline, pipelineKey: ps().currentKey, mode: 'live', inlineFiles: drop ? null : K().inlineFilesToSend() })
+        body: JSON.stringify({ pipeline, pipelineKey: ps().currentKey, mode: 'live', inlineFiles: drop ? null : K().inlineFilesToSend(), ...(skips ? { newOnly: true } : {}) })
       });
       if (!pre.success) throw new Error(pre.errorMessage || pre.logs?.filter(l => l.level === 'error').map(l => l.message).join(' ') || t('use.failed'));
-      if (!pre.records?.length) throw new Error(t('use.noRecords'));
+      if (!pre.records?.length && !skips) throw new Error(t('use.noRecords'));
       // "Open the file" has to find the copy, not a file of that name in the usual folder.
       if (drop) for (const r of pre.records) if (r.fields && !r.fields.path && drop.some(f => f.name === r.source)) r.fields.path = `${pipeline.input.folderPath}\\${r.source}`;
       const list = trial ? spread(pre.records) : pre.records;
       const toAi = list.filter(r => !r.branchSkippedAi).length;
-      // The button already named the number of files. Ask only when far more came out of them.
-      if (!trial && profileKeys().length && toAi > Math.max(ASK_ABOVE, (drop ? drop.length : use.count?.n) || 0) && !(await confirmMany(toAi))) return;
+      // The button already named the number of files. Ask only when far more came out of them; the new-only button names none.
+      const named = skips ? 0 : (drop ? drop.length : use.count?.n) || 0;
+      if (!trial && profileKeys().length && toAi > Math.max(ASK_ABOVE, named) && !(await confirmMany(toAi))) return;
       if (ac.signal.aborted || mine !== use) return;
-      Object.assign(use, { phase: 'judge', total: list.length, open: '', filter: '', query: '', limit: PAGE, partial: false, ranDrop: drop });
+      await judge(skips ? null : list, list.length, { trial, drop, ac, sig, recheck });
+    } catch (e) {
+      if (!ac.signal.aborted) mine.error = e.message;
+    } finally {
+      Object.assign(mine, { phase: '', abort: null, memorySig: '' });
+      render();
+      if (mine === use && newOnly()) loadMemory();
+      window.homeReviewsChanged?.();
+    }
+
+    async function judge(records, total, { trial, drop, ac, sig, recheck }) {
+      Object.assign(use, { phase: 'judge', total, open: '', filter: '', query: '', limit: PAGE, partial: false, ranDrop: drop, spot: false });
       use.verdicts.clear();
       ps().runResult = null;
       render();
-      const res = await window.runFullPipeline({ records: list, trial, oneOff: !!drop, abort: ac, onError: e => { mine.error = e.message; } });
+      const res = await window.runFullPipeline({ records, trial, oneOff: !!drop, recheckAll: recheck, abort: ac, onError: e => { mine.error = e.message; } });
       if (mine !== use) return;
       const shown = ps().runResult;
       if (res?.runId) {
@@ -930,13 +1149,7 @@
           use.error = bad[0].note || bad[0].execution?.errorMessage || bad[0].status;
           use.engineError = NOT_READY.includes(bad[0].execution?.errorKind);
         }
-      } else if (ac.signal.aborted && shown) use.stopped = { done: shown.records.length, n: list.length };
-    } catch (e) {
-      if (!ac.signal.aborted) mine.error = e.message;
-    } finally {
-      Object.assign(mine, { phase: '', abort: null });
-      render();
-      window.homeReviewsChanged?.();
+      } else if (ac.signal.aborted && shown) use.stopped = { done: shown.records.length, n: total || shown.totalRecords };
     }
   }
 
@@ -997,6 +1210,7 @@
     const mine = use, r = currentRun().records.find(x => x.recordId === id), key = testProfile(r);
     const v = { ok: true, test: 'none', key, busy: !!key };
     mine.verdicts.set(id, v);
+    spotMark(id, 'ok');
     render();
     if (!key) return;
     try {
@@ -1011,6 +1225,7 @@
       if (draft && v.caseId) v.test = 'draft';
     } catch (e) {
       mine.verdicts.delete(id);
+      spotMark(id, '');
       showToast(t('use.testFailed', { msg: e.message }), true);
     }
     v.busy = false;
@@ -1035,6 +1250,7 @@
       }
     }
     mine.verdicts.delete(id);
+    spotMark(id, '');
     render();
   }
 
@@ -1059,6 +1275,7 @@
     const why = use.why.trim();
     if (!(await tell(t('use.wrongText', { source: cells(r)[0], from: groupOf(r).label, to: label, why: why ? t('home.wrongWhy', { why }) : '' })))) return;
     use.verdicts.set(id, { to, label });
+    spotMark(id, 'ng');
     Object.assign(use, { picking: '', why: '' });
     render();
   }
@@ -1072,7 +1289,9 @@
     out.push('Flow shown: ' + flowSteps().map(s => `${s.label}: ${s.text}`).join(' -> '));
     if (use.issues?.length) out.push('Cannot run: ' + use.issues.join(' / '));
     if (use.error) out.push('Shown error: ' + use.error);
+    if (newOnly()) out.push('Judges only new or changed items' + (use.memory ? `; ${use.memory.remembered} remembered${use.memory.rulesChanged ? ', judged by rules that have changed since' : ''}` : '') + '.');
     const run = currentRun();
+    if (run?.newOnly) out.push(`This check: ${run.newOnly.newCount} new, ${run.newOnly.changedCount} changed, ${run.newOnly.knownCount} skipped as judged before.`);
     if (!run?.records?.length) { out.push('No results on screen yet.'); return out.join('\n'); }
     out.push(`Results on screen${isTrial(run) ? ' (a trial of a few records)' : ''}${run.oneOff ? ' (files handed over once, not the saved input)' : ''}: ` + resultGroups(run).filter(g => g.n).map(g => `${g.label} ${g.n}`).join(', '));
     const unfit = window.inputMatch.runText(run);
@@ -1240,6 +1459,13 @@
     const id = b.dataset.id;
     switch (b.dataset.use) {
       case 'run': return void run(false);
+      case 'recheck-all': return void recheckAll();
+      case 'accept-rules': return void acceptRules();
+      case 'offer-yes': return void turnOnNewOnly();
+      case 'offer-no': markOffered(); return render();
+      case 'spot-start': return spotStart();
+      case 'spot-next': return spotNext();
+      case 'spot-close': Object.assign(use, { spot: false, picking: '' }); return render();
       case 'try': return void run(true);
       case 'stop': (use.abort || ps().abortController)?.abort(); return render();
       case 'recheck': return void recheck();
@@ -1269,7 +1495,7 @@
       case 'discard': K().discard(); return render();
       case 'filter': use.filter = id; use.limit = PAGE; return render();
       case 'more': use.limit += PAGE; return render();
-      case 'open': use.open = use.open === id ? '' : id; use.picking = ''; return render();
+      case 'open': use.open = use.open === id ? '' : id; use.picking = ''; use.spot = false; return render();
       case 'right': return void right(id);
       case 'undo': return void undo(id);
       case 'tests': return void showTests(id);

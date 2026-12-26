@@ -1,0 +1,1402 @@
+/* Decision Studio — Ask in bulk screen: a list or documents, questions as columns, an answer in every row. */
+(() => {
+  const $ = id => document.getElementById(id);
+  const PAGE = 200, TRY = 20;
+  const S = { work: null, rows: [], answers: {}, seq: 0, run: null, recent: null, loading: false };
+
+  /* What belongs to the open work and is forgotten with it. */
+  const fresh = () => ({
+    errors: {}, filter: null, sort: '', open: null, shown: PAGE, pending: [], math: [], note: '', sent: null,
+    other: null, check: null, saved: null, mock: false, progress: null, queue: Promise.resolve(),
+    // Documents against items: the open cell, the cell the keyboard is on, and passages found by the writing AI.
+    openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 32000, shownCell: ''
+  });
+  Object.assign(S, fresh());
+
+  const visibleHere = work => state.view === 'ask' && S.work === work;
+  const num = n => Number(n).toLocaleString(getLang());
+  const kindName = k => t('ask.kind.' + (k || 'boolean'));
+  const columnName = c => S.work.kind === 'documents' && (c === 'fileName' || c === 'content') ? t('ask.name.' + c) : c;
+  const textOf = v => v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  const answerOf = (i, q) => S.answers[i]?.[q.name];
+  const questionOf = name => S.work.questions.find(q => q.name === name);
+
+  function problemText(data) {
+    const key = 'ask.error.' + data?.code;
+    return data?.code && key in I18N.en ? t(key, { detail: data.error }) : t('ask.error.generic', { detail: data?.error || '' });
+  }
+
+  async function call(url, options = {}) {
+    const res = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json' } });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw Object.assign(new Error(problemText(data || { error: 'HTTP ' + res.status, code: res.status === 413 ? 'tooLarge' : '' })), { status: res.status });
+    return data;
+  }
+  const post = (url, body) => call(url, { method: 'POST', body: JSON.stringify(body) });
+  const workUrl = (tail = '') => '/api/ask/' + encodeURIComponent(S.work.id) + tail;
+
+  /* ---------- opening ---------- */
+
+  async function openAskView(key = '') {
+    const handed = handOver.take('ask');
+    if (handed) { await startFrom(handed); return; }
+    if (!key && S.run) key = S.work.id; // Coming back while it is still answering.
+    if (!key) { showStart(); return; }
+    if (S.work?.id === key) { renderAll(); return; }
+    const seq = ++S.seq;
+    leaveWork();
+    S.loading = true;
+    renderAll();
+    try {
+      const view = await call('/api/ask/' + encodeURIComponent(key));
+      if (seq !== S.seq) return;
+      takeView(view);
+    } catch (e) {
+      if (seq !== S.seq) return;
+      showToast(e.message, true);
+      showStart();
+      if (state.view === 'ask') syncHash(true);
+    }
+  }
+
+  function leaveWork() {
+    S.run?.abort();
+    S.finding?.controller.abort();
+    Object.assign(S, fresh(), { work: null, rows: [], answers: {}, run: null, loading: false });
+  }
+
+  function takeView(view) {
+    S.loading = false;
+    S.work = view.work;
+    if (view.rows) S.rows = view.rows;
+    S.answers = view.answers || {};
+    takeExtras(view);
+    renderAll();
+  }
+
+  function showStart() {
+    ++S.seq;
+    leaveWork();
+    renderAll();
+    const seq = S.seq;
+    call('/api/ask').then(r => {
+      if (seq !== S.seq) return;
+      S.recent = r.items || [];
+      renderRecent();
+    }).catch(e => { if (seq === S.seq) showToast(e.message, true); });
+  }
+
+  async function startFrom(what) {
+    const seq = ++S.seq;
+    leaveWork();
+    S.loading = true;
+    renderAll();
+    try {
+      let files = null;
+      if (what.files?.length) {
+        files = await handOver.readFiles(what.files);
+        if (!files) { if (seq === S.seq) showStart(); return; }
+      }
+      if (!files && !what.text?.trim() && !what.sample) { if (seq === S.seq) showStart(); return; }
+      const view = await post('/api/ask', { files, text: files ? null : what.text, sample: what.sample, lang: getLang() });
+      if (seq !== S.seq) return;
+      takeView(view);
+      if (state.view === 'ask') syncHash();
+      // A checklist of a sample is put in as written: no AI is asked to reword the items.
+      if (what.asWritten && what.questions?.length) await addChecklist(what.questions.join('\n'));
+      else for (const q of what.questions || []) addQuestion(q);
+    } catch (e) {
+      if (seq !== S.seq) return;
+      showToast(e.message, true);
+      showStart();
+    }
+  }
+
+  const startFiles = files => startFrom({ files: [...files] });
+
+  /* ---------- drawing ---------- */
+
+  function renderAll() {
+    if (state.view !== 'ask') return;
+    const host = $('askBody');
+    renderActions();
+    window.renderChatContext?.();
+    if (S.loading) { host.innerHTML = `<div class="ask-empty" role="status">${esc(t('ask.loading'))}</div>`; host.dataset.work = ''; return; }
+    if (!S.work) {
+      host.dataset.work = '';
+      host.innerHTML = `<div class="ask-start">
+        <p class="ask-lead">${esc(t('ask.start.lead'))}</p>
+        <div class="ask-drop"><p>${esc(t('ask.start.drop'))}</p><button type="button" class="btn btn-primary" data-act="pick">${esc(t('ask.start.pick'))}</button></div>
+        <form class="ask-paste" data-form="paste">
+          <label for="askPaste">${esc(t('ask.start.paste'))}</label>
+          <textarea id="askPaste" rows="5"></textarea>
+          <small>${esc(t('ask.start.pasteHint'))}</small>
+          <button type="submit" class="btn btn-default">${esc(t('ask.start.pasteGo'))}</button>
+        </form>
+        <section id="askRecent" class="ask-recent" aria-live="polite"></section>
+      </div>`;
+      renderRecent();
+      return;
+    }
+
+    // The question field is drawn once per work, so that typing (and Japanese conversion) is never disturbed.
+    const mark = S.work.id + ':' + getLang() + ':' + S.work.sheet + ':' + S.work.headerRow;
+    if (host.dataset.work !== mark) {
+      const typed = $('askQuestion')?.value || '';
+      const list = $('askList')?.value || '';
+      host.dataset.work = mark;
+      host.innerHTML = `<div class="ask-open">
+        <div id="askInfo" class="ask-info"></div>
+        <form class="ask-add" data-form="add">
+          <label for="askQuestion">${esc(t('ask.add.label'))}</label>
+          <div class="ask-add-line">
+            <input id="askQuestion" type="text" maxlength="500" autocomplete="off" placeholder="${esc(t('ask.add.placeholder'))}">
+            <button type="submit" class="btn btn-default">${esc(t('ask.add.button'))}</button>
+          </div>
+          <div class="ask-examples"><span>${esc(t('ask.add.examples'))}</span>${[1, 2, 3].map(n => `<button type="button" data-act="example" data-n="${n}">${esc(t('ask.ex' + n))}</button>`).join('')}</div>
+          <p class="ask-hint">${esc(t('ask.add.reads'))}</p>
+          <p id="askBusy" class="ask-hint hidden">${esc(t('ask.add.busy'))}</p>
+        </form>
+        ${S.work.kind === 'documents' ? checklistHtml() : ''}
+        <div id="askRun" class="ask-run"></div>
+        <div id="askSummary" class="ask-summary"></div>
+        <div id="askNotes" class="ask-notes"></div>
+        <div id="askLegend"></div>
+        <div class="ask-main">
+          <div class="ask-grid-wrap"><div id="askGrid" class="ask-grid"></div></div>
+          <aside id="askDetail" class="ask-detail hidden" aria-label="${esc(t('ask.detail'))}"></aside>
+        </div>
+      </div>`;
+      $('askQuestion').value = typed;
+      if ($('askList')) {
+        $('askList').value = list;
+        handOver.dropZone($('askChecklist'), files => readList(files[0]));
+      }
+      renderInfo();
+    }
+    renderRun();
+    renderSummary();
+    renderNotes();
+    renderGrid();
+    renderDetail();
+  }
+
+  function renderRecent() {
+    const host = $('askRecent');
+    if (!host) return;
+    const items = S.recent;
+    if (!items) { host.innerHTML = ''; return; }
+    host.innerHTML = `<h2>${esc(t('ask.start.recent'))}</h2>` + (items.length ? '<ul>' + items.map(w => `<li>
+      <button type="button" class="ask-recent-open" data-act="open" data-id="${esc(w.id)}"><b>${esc(w.name)}</b><small>${esc(t('ask.recent.meta', { n: num(w.count), q: w.questions, date: new Date(w.updatedAt).toLocaleString(getLang(), { dateStyle: 'short', timeStyle: 'short' }) }))}</small></button>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="delete" data-id="${esc(w.id)}" aria-label="${esc(t('ask.recent.delete', { name: w.name }))}">✕</button></li>`).join('') + '</ul>'
+      : `<p class="ask-hint">${esc(t('ask.start.none'))}</p>`);
+  }
+
+  function renderActions() {
+    const host = $('askActions');
+    if (!S.work) { host.innerHTML = ''; return; }
+    host.innerHTML = `<button type="button" class="btn btn-default" data-act="excel">${esc(t('ask.excel'))}</button>
+      <button type="button" class="btn btn-default" data-act="every" ${S.work.questions.length && !S.run ? '' : 'disabled'}>${esc(t('ask.every'))}</button>
+      <button type="button" class="btn btn-default" data-act="another">${esc(t('ask.other'))}</button>`;
+  }
+
+  function renderInfo() {
+    const w = S.work;
+    const problems = (w.problems || []).map(p => `${p.file} (${t('ask.problem.' + p.code)})`);
+    $('askInfo').innerHTML = `<p class="ask-name"><b>${esc(w.name)}</b> <span>${esc(t(w.kind === 'documents' ? 'ask.count.docs' : 'ask.count.rows', { n: num(w.count) }))}</span></p>`
+      + (w.truncated ? `<p class="ask-warn">${esc(t('ask.truncated', { n: num(w.count) }))}</p>` : '')
+      + (problems.length ? `<p class="ask-warn">${esc(t('ask.unreadable', { list: problems.join(', ') }))}</p>` : '')
+      + (w.sheets?.length > 1 ? `<form class="ask-sheet" data-form="sheet">
+          <label>${esc(t('ask.sheet'))}<select id="askSheetName">${w.sheets.map(s => `<option ${s === w.sheet ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+          <label>${esc(t('ask.headerRow'))}<input id="askHeaderRow" type="number" min="1" value="${esc(w.headerRow || '')}"></label>
+          <button type="submit" class="btn btn-default btn-sm">${esc(t('ask.reread'))}</button></form>` : '');
+  }
+
+  const answeredAll = i => S.work.questions.length > 0 && S.work.questions.every(q => answerOf(i, q));
+  const markedWrong = i => S.work.marks.some(m => m.row === i && !m.right);
+  const worthALook = i => !!S.errors[i] || markedWrong(i) || S.work.questions.some(q => answerOf(i, q)?.unsure);
+  const allRows = () => S.rows.map((_, i) => i);
+  const remaining = () => S.work.questions.length ? allRows().filter(i => !answeredAll(i)) : [];
+
+  function renderRun() {
+    const host = $('askRun');
+    if (!host) return;
+    const busy = !!S.run;
+    $('askQuestion').disabled = busy;
+    document.querySelector('.ask-add button[type=submit]').disabled = busy;
+    document.querySelectorAll('[data-act=example]').forEach(b => { b.disabled = busy; });
+    $('askBusy').classList.toggle('hidden', !busy);
+    renderListCount();
+    if (busy) {
+      const p = S.progress || { done: 0, total: 0 };
+      // Kept while running so the Stop button does not lose the focus on every row.
+      if (!host.querySelector('[data-act=stop]')) {
+        host.innerHTML = `<button type="button" class="btn btn-default" data-act="stop">${esc(t('ask.run.stop'))}</button><progress></progress><span role="status"></span>`;
+      }
+      const bar = host.querySelector('progress');
+      bar.max = p.total || 1;
+      bar.value = p.done;
+      host.querySelector('[role=status]').textContent = t('ask.run.progress', { done: num(p.done), total: num(p.total) });
+      return;
+    }
+    const left = remaining().length;
+    const started = allRows().some(i => S.answers[i]);
+    let html = '';
+    if (!S.work.questions.length) html = `<button type="button" class="btn btn-primary" disabled>${esc(t('ask.run.first'))}</button>`;
+    else if (!left) html = `<span class="ask-done">${esc(t('ask.run.done'))}</span>`;
+    else {
+      const label = started ? t('ask.run.rest', { n: num(left) }) : left > TRY ? t('ask.run.try') : t('ask.run.all', { n: num(left) });
+      html = `<button type="button" class="btn btn-primary" data-act="run">${esc(label)}</button>`;
+    }
+    host.innerHTML = html + (S.note ? `<span class="ask-hint" role="status">${esc(S.note)}</span>` : '')
+      + (S.mock ? `<span class="ask-warn">${esc(t('ask.run.mock'))}</span>` : '');
+  }
+
+  function tile(filter, label, tone = '') {
+    const on = JSON.stringify(S.filter) === JSON.stringify(filter);
+    return `<button type="button" class="ask-tile ${tone}" data-act="filter" data-filter="${esc(JSON.stringify(filter))}" aria-pressed="${on}">${esc(label)}</button>`;
+  }
+
+  function renderSummary() {
+    const host = $('askSummary');
+    if (!host) return;
+    const w = S.work;
+    if (isMatrix()) { renderMatrixSummary(host); return; }
+    if (!w.questions.length || !Object.keys(S.answers).length && !Object.keys(S.errors).length) { host.innerHTML = ''; return; }
+    const rows = allRows();
+    const done = rows.filter(answeredAll).length;
+    const look = rows.filter(worthALook).length;
+    const focused = host.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
+    const groups = w.questions.map(q => {
+      const answers = rows.map(i => answerOf(i, q)).filter(Boolean);
+      if (!answers.length) return '';
+      let tiles;
+      if (q.kind === 'boolean') {
+        const yes = answers.filter(a => a.kind === 'boolean' && a.probability >= 0.5).length;
+        const no = answers.filter(a => a.kind === 'boolean' && a.probability < 0.5).length;
+        tiles = tile({ q: q.name, value: 'true' }, t('ask.sum.yes', { n: num(yes) })) + tile({ q: q.name, value: 'false' }, t('ask.sum.no', { n: num(no) }));
+      } else {
+        const values = q.kind === 'choice' ? q.options.map(o => o.value) : q.levels.map(l => l.label);
+        tiles = values.map(v => [v, answers.filter(a => a.value === v).length]).filter(x => x[1])
+          .map(([v, n]) => tile({ q: q.name, value: v }, t('ask.sum.value', { v, n: num(n) }))).join('');
+      }
+      const unsure = answers.filter(a => a.unsure).length;
+      return `<div class="ask-group"><span title="${esc(q.instructions)}">${esc(q.instructions)}</span>${tiles}${unsure ? tile({ q: q.name, unsure: true }, t('ask.sum.unsure', { n: num(unsure) }), 'is-warn') : ''}</div>`;
+    }).join('');
+    host.innerHTML = `<div class="ask-band"><b>${esc(t('ask.sum.answered', { total: num(rows.length), done: num(done) }))}</b>
+        ${look ? tile({ look: true }, t('ask.sum.look', { n: num(look) }), 'is-warn') : done ? `<span>${esc(t('ask.sum.nothing'))}</span>` : ''}
+        ${S.filter ? `<span class="ask-hint">${esc(t('ask.sum.showing', { n: num(visible().length) }))}</span><button type="button" class="btn btn-ghost btn-sm" data-act="clear">${esc(t('ask.sum.clear'))}</button>` : ''}
+      </div>${groups}`;
+    if (focused) [...host.querySelectorAll('[data-filter]')].find(b => b.dataset.filter === focused)?.focus();
+  }
+
+  function matches(i) {
+    const f = S.filter;
+    if (!f) return true;
+    if (f.look) return worthALook(i);
+    if (f.bad) return S.work.questions.some(q => cellState(i, q).cls === 'no');
+    if (f.state) { const column = questionOf(f.q); return !!column && cellState(i, column).cls === f.state; }
+    const q = questionOf(f.q);
+    const a = q && answerOf(i, q);
+    if (!a) return false;
+    if (f.unsure) return a.unsure;
+    return q.kind === 'boolean' ? a.kind === 'boolean' && String(a.probability >= 0.5) === f.value : a.value === f.value;
+  }
+
+  /** The rows listed, in order. The table, the detail's previous / next and Excel all use it. */
+  function visible() {
+    const rows = allRows().filter(matches);
+    const q = S.sort && questionOf(S.sort);
+    if (S.sort === 'bad') {
+      const score = new Map(rows.map(i => { const c = rowCounts(i); return [i, c.no + c.unsure]; }));
+      rows.sort((a, b) => score.get(b) - score.get(a) || a - b);
+    } else if (q) {
+      const sure = i => { const a = answerOf(i, q); return a ? a.confidence ?? 0 : 2; }; // Unanswered rows come last.
+      rows.sort((a, b) => sure(a) - sure(b) || a - b);
+    }
+    return rows;
+  }
+
+  function chip(a) {
+    if (a.kind === 'refused') return `<span class="ask-chip is-warn">${esc(t('ask.failed'))}</span>`;
+    const label = a.kind === 'boolean' ? t(a.probability >= 0.5 ? 'ask.yes' : 'ask.no') : a.value;
+    return `<span class="ask-chip${a.unsure ? ' is-warn' : ''}">${esc(label)}</span>${a.unsure ? `<em class="ask-flag">${esc(t('ask.check'))}</em>` : ''}`;
+  }
+
+  function answerCell(i, q) {
+    const a = answerOf(i, q);
+    const inner = a ? chip(a) : S.errors[i] ? `<span class="ask-bad">${esc(t('ask.failed'))}</span><small class="ask-reason" title="${esc(S.errors[i])}">${esc(S.errors[i])}</small>`
+      : `<span class="ask-none">${esc(t('ask.none'))}</span>`;
+    return `<td class="ask-a" data-q="${esc(q.name)}">${inner}</td>`;
+  }
+
+  function rowHtml(i) {
+    const w = S.work;
+    return `<tr data-row="${i}" tabindex="0" class="${S.open === i ? 'is-open' : ''}" aria-label="${esc(t('ask.detail.open', { n: i + 1 }))}">
+      <th scope="row" class="ask-no">${i + 1}</th>
+      ${w.columns.map(c => { const v = textOf(S.rows[i][c.name]); return `<td class="ask-v${v.length > 40 ? ' is-long' : ''}"><div>${esc(v.length > 400 ? v.slice(0, 400) + '…' : v)}</div></td>`; }).join('')}
+      ${w.questions.map(q => answerCell(i, q)).join('')}
+      ${S.pending.map(() => `<td class="ask-a"><span class="ask-none">…</span></td>`).join('')}
+    </tr>`;
+  }
+
+  /* One function draws the table, so that another view of the same work can replace it. */
+  function renderGrid() {
+    const host = $('askGrid');
+    if (!host) return;
+    const matrix = isMatrix();
+    host.classList.toggle('is-matrix', matrix);
+    renderLegend();
+    if (matrix) { renderMatrix(host); return; }
+    const w = S.work;
+    const rows = visible();
+    const focused = host.contains(document.activeElement) ? document.activeElement.closest('tr[data-row]')?.dataset.row : null;
+    const questionHead = q => `<th scope="col" class="ask-q"><div class="ask-q-head"><span>${esc(q.instructions)}</span><small>${esc(kindName(q.kind))}</small></div>
+      <details class="ask-menu"><summary aria-label="${esc(t('ask.col.menu'))}" title="${esc(t('ask.col.menu'))}">⋯</summary><div>
+        <button type="button" data-act="edit" data-q="${esc(q.name)}" ${S.run ? 'disabled' : ''}>${esc(t('ask.col.edit'))}</button>
+        <button type="button" data-act="sort" data-q="${esc(q.name)}">${esc(t(S.sort === q.name ? 'ask.col.unsort' : 'ask.col.sort'))}</button>
+        <button type="button" data-act="remove" data-q="${esc(q.name)}" ${S.run ? 'disabled' : ''}>${esc(t('ask.col.remove'))}</button>
+      </div></details></th>`;
+    host.innerHTML = `<table><thead><tr><th scope="col" class="ask-no">#</th>
+        ${w.columns.map(c => `<th scope="col" class="ask-v">${esc(columnName(c.name))}${w.sendColumns.includes(c.name) ? '' : ` <small>${esc(t('ask.col.notSent'))}</small>`}</th>`).join('')}
+        ${w.questions.map(questionHead).join('')}
+        ${S.pending.map(p => `<th scope="col" class="ask-q"><div class="ask-q-head"><span>${esc(p.text)}</span><small role="status">${esc(t('ask.thinking'))}</small></div></th>`).join('')}
+      </tr></thead><tbody>${rows.slice(0, S.shown).map(rowHtml).join('')}</tbody></table>`
+      + (rows.length ? '' : `<p class="ask-empty">${esc(t('ask.noRows'))}</p>`)
+      + (rows.length > S.shown ? `<button type="button" class="btn btn-default ask-more" data-act="more">${esc(t('ask.more', { n: num(Math.min(PAGE, rows.length - S.shown)) }))}</button>` : '');
+    if (focused != null) host.querySelector(`tr[data-row="${focused}"]`)?.focus();
+  }
+
+  /** While answering only the cells of the row change; the table is not drawn again. */
+  function patchRow(i) {
+    const tr = $('askGrid')?.querySelector(`tr[data-row="${i}"]`);
+    if (!tr) return;
+    if (isMatrix()) { patchCells(tr, i); return; }
+    const cells = [...tr.querySelectorAll('td[data-q]')];
+    for (const td of cells) {
+      const q = questionOf(td.dataset.q);
+      if (q) td.outerHTML = answerCell(i, q);
+    }
+  }
+
+  function percent(p) { return Math.round((p || 0) * 100) + '%'; }
+
+  function answerDetail(i, q) {
+    const a = answerOf(i, q);
+    let body;
+    if (!a) body = S.errors[i] ? `<p class="ask-bad">${esc(t('ask.failed'))}: ${esc(S.errors[i])}</p>` : `<p class="ask-none">${esc(t('ask.none'))}</p>`;
+    else if (a.kind === 'refused') body = `<p>${chip(a)}</p><p class="ask-hint">${esc(a.reason || t('ask.refused'))}</p>`;
+    else if (a.kind === 'boolean') {
+      body = `<p>${chip(a)} <span class="ask-pct">${esc(t(a.probability >= 0.5 ? 'ask.yes' : 'ask.no'))} ${percent(a.confidence)}</span></p>`;
+    } else {
+      body = `<p>${chip(a)} <span class="ask-pct">${percent(a.confidence)}</span></p><ul class="ask-probs">`
+        + Object.entries(a.probabilities || {}).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<li><span>${esc(k)}</span><span>${percent(v)}</span></li>`).join('') + '</ul>';
+    }
+    return `<div class="ask-detail-q"><h3>${esc(q.instructions)}</h3>${body}</div>`;
+  }
+
+  function renderDetail() {
+    const host = $('askDetail');
+    if (!host) return;
+    const i = S.open;
+    host.classList.toggle('hidden', i == null);
+    host.parentElement.classList.toggle('has-detail', i != null);
+    host.parentElement.classList.toggle('is-docs', isMatrix());
+    if (i == null) { host.innerHTML = ''; S.shownCell = ''; return; }
+    if (isMatrix()) { renderCellDetail(host, i); return; }
+    const rows = visible();
+    const at = rows.indexOf(i);
+    const focused = host.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+    host.innerHTML = `<header><h2>${esc(t('ask.row', { n: i + 1 }))}</h2>
+        <button type="button" class="btn btn-default btn-sm" data-act="prev" ${at > 0 ? '' : 'disabled'}>${esc(t('ask.detail.prev'))}</button>
+        <button type="button" class="btn btn-default btn-sm" data-act="next" ${at >= 0 && at < rows.length - 1 ? '' : 'disabled'}>${esc(t('ask.detail.next'))}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="close">${esc(t('ask.detail.close'))}</button></header>
+      ${S.work.questions.map(q => answerDetail(i, q)).join('')}
+      <dl>${S.work.columns.map(c => `<dt>${esc(columnName(c.name))}</dt><dd>${esc(textOf(S.rows[i][c.name]))}</dd>`).join('')}</dl>`;
+    if (focused) host.querySelector(`[data-act="${focused}"]:not(:disabled)`)?.focus();
+  }
+
+  function openRow(i) {
+    S.open = i;
+    if (i == null) S.openQ = null;
+    $('askGrid').querySelectorAll('tr[data-row]').forEach(tr => tr.classList.toggle('is-open', +tr.dataset.row === i));
+    renderDetail();
+    window.renderChatContext?.();
+  }
+
+  function step(by) {
+    const rows = visible();
+    const next = rows[rows.indexOf(S.open) + by];
+    if (next == null) return;
+    if (rows.indexOf(next) >= S.shown) { S.shown += PAGE; renderGrid(); }
+    openRow(next);
+    $('askGrid').querySelector(`tr[data-row="${next}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /* ---------- notes: arithmetic, "other", spot check, saved ---------- */
+
+  const isOther = v => !!v && (v.includes('その他') || v.toLowerCase().startsWith('other'));
+
+  function crowdedOther() {
+    for (const q of S.work.questions.filter(q => q.kind === 'choice')) {
+      const answers = allRows().map(i => answerOf(i, q)).filter(Boolean);
+      const others = answers.filter(a => isOther(a.value)).length;
+      if (others && others > answers.length / 10) return { q, n: others };
+    }
+    return null;
+  }
+
+  const sureRows = () => allRows().filter(i => answeredAll(i) && S.work.questions.every(q => !answerOf(i, q).unsure && answerOf(i, q).kind !== 'refused'));
+
+  function renderNotes() {
+    const host = $('askNotes');
+    if (!host) return;
+    const html = [];
+    if (S.saved) {
+      html.push(`<div class="ask-note is-ok"><p>${esc(t('ask.every.saved', { folder: S.saved.folderPath }))}${S.saved.wroteFile && S.work.kind === 'table' ? ' ' + esc(t('ask.every.savedCsv')) : ''}</p>
+        <button type="button" class="btn btn-primary btn-sm" data-act="useIt">${esc(t('ask.every.open'))}</button></div>`);
+    }
+    for (const name of S.math) {
+      const q = questionOf(name);
+      if (q) html.push(`<div class="ask-note is-warn"><p>${esc(t('ask.math', { q: q.instructions }))}</p></div>`);
+    }
+    const crowded = !S.run && crowdedOther();
+    if (crowded) {
+      const o = S.other?.q === crowded.q.name ? S.other : null;
+      html.push(`<div class="ask-note"><p>${esc(t('ask.other.ask', { q: crowded.q.instructions, n: num(crowded.n) }))}</p>`
+        + (o?.options ? o.options.map((x, i) => `<label><input type="checkbox" data-other="${i}" checked> <b>${esc(x.value)}</b> ${esc(x.description || '')}</label>`).join('')
+            + (o.options.length ? `<button type="button" class="btn btn-default btn-sm" data-act="addOptions">${esc(t('ask.other.add'))}</button>` : `<p class="ask-hint">${esc(t('ask.other.none'))}</p>`)
+          : `<button type="button" class="btn btn-default btn-sm" data-act="suggest" data-q="${esc(crowded.q.name)}" ${o?.busy ? 'disabled' : ''}>${esc(t(o?.busy ? 'ask.other.thinking' : 'ask.other.suggest'))}</button>`)
+        + '</div>');
+    }
+    if (!S.run) html.push(spotHtml());
+    const focused = host.contains(document.activeElement) ? document.activeElement.closest('[data-act]') : null;
+    host.innerHTML = html.join('');
+    if (focused) host.querySelector(`[data-act="${focused.dataset.act}"]`)?.focus();
+  }
+
+  function spotHtml() {
+    const c = S.check;
+    if (!c) {
+      const sure = sureRows().length;
+      return sure && !remaining().length || sure >= 5
+        ? `<div class="ask-spot-offer"><button type="button" class="btn btn-default btn-sm" data-act="spot">${esc(t('ask.spot.offer', { n: num(sure) }))}</button></div>` : '';
+    }
+    const i = c.rows[c.at];
+    if (i == null) {
+      const wrong = S.work.questions.filter(q => c.rows.some(r => c.said[r]?.[q.name] === false));
+      const ok = c.rows.filter(r => Object.values(c.said[r] || {}).every(Boolean)).length;
+      return `<div class="ask-note ${wrong.length ? 'is-warn' : 'is-ok'}" data-spot="result"><p><b>${esc(t('ask.spot.result', { n: c.rows.length, ok }))}</b></p>`
+        + (wrong.length ? `<p>${esc(t('ask.spot.fix'))}</p>` + wrong.map(q => `<button type="button" class="btn btn-default btn-sm" data-act="edit" data-q="${esc(q.name)}">${esc(t('ask.spot.editQ', { q: q.instructions }))}</button>`).join('') : '')
+        + `<button type="button" class="btn btn-ghost btn-sm" data-act="spotClose">${esc(t('ask.spot.close'))}</button></div>`;
+    }
+    return `<div class="ask-note ask-spot"><p><b>${esc(t('ask.spot.title', { n: c.rows.length, i: c.at + 1 }))}</b></p>
+      <dl>${S.work.columns.filter(x => S.work.sendColumns.includes(x.name)).map(x => `<dt>${esc(columnName(x.name))}</dt><dd>${esc(textOf(S.rows[i][x.name]))}</dd>`).join('')}</dl>
+      ${S.work.questions.map(q => {
+        const said = c.said[i]?.[q.name];
+        return `<div class="ask-spot-q"><span>${esc(q.instructions)}</span>${answerOf(i, q) ? chip(answerOf(i, q)) : ''}
+          <button type="button" class="btn btn-default btn-sm" data-act="right" data-q="${esc(q.name)}" aria-pressed="${said === true}">${esc(t('ask.spot.right'))}</button>
+          <button type="button" class="btn btn-default btn-sm" data-act="wrong" data-q="${esc(q.name)}" aria-pressed="${said === false}">${esc(t('ask.spot.wrong'))}</button></div>`;
+      }).join('')}</div>`;
+  }
+
+  function startSpot() {
+    const rows = sureRows();
+    for (let i = rows.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rows[i], rows[j]] = [rows[j], rows[i]];
+    }
+    S.check = { rows: rows.slice(0, 5).sort((a, b) => a - b), at: 0, said: {} };
+    renderNotes();
+  }
+
+  async function judge(name, right) {
+    const work = S.work, c = S.check, i = c.rows[c.at];
+    try {
+      await post(workUrl('/marks'), { row: i, question: name, right });
+    } catch (e) { showToast(e.message, true); return; }
+    if (S.work !== work || S.check !== c || c.rows[c.at] !== i) return;
+    work.marks = work.marks.filter(m => !(m.row === i && m.question === name)).concat({ row: i, question: name, right });
+    (c.said[i] ||= {})[name] = right;
+    if (work.questions.every(q => name === q.name || c.said[i][q.name] !== undefined)) c.at++;
+    renderNotes();
+    renderSummary();
+  }
+
+  /* ---------- questions ---------- */
+
+  /** Changes to the work go out one at a time, so that two never overwrite each other. */
+  function queue(job) {
+    const work = S.work;
+    S.queue = S.queue.then(async () => {
+      if (S.work !== work) return;
+      try { await job(work); } catch (e) { showToast(e.message, true); }
+    });
+    return S.queue;
+  }
+
+  async function saveQuestions(work, questions, sendColumns = work.sendColumns, labels) {
+    const view = await call('/api/ask/' + encodeURIComponent(work.id), { method: 'PUT', body: JSON.stringify({ questions, sendColumns, labels }) });
+    if (S.work !== work) return;
+    takeView({ ...view, work: Object.assign(work, view.work), rows: null });
+  }
+
+  function newName(questions) {
+    let n = 1;
+    while (questions.some(q => q.name.toLowerCase() === 'q' + n)) n++;
+    return 'q' + n;
+  }
+
+  function addQuestion(text) {
+    if (!S.work || S.run || !text.trim()) return;
+    const pending = { text: text.trim() };
+    S.pending.push(pending);
+    renderGrid();
+    return queue(async work => {
+      try {
+        const ai = await handOver.writingAi();
+        const draft = await post('/api/ask/draft', { id: work.id, text: pending.text, ...(ai || {}) });
+        if (S.work !== work) return;
+        const question = { ...draft.question, name: newName(work.questions) };
+        S.pending = S.pending.filter(p => p !== pending);
+        if (draft.needsMath) S.math.push(question.name);
+        if (!draft.drafted) showToast(t('ask.draftedPlain'));
+        await saveQuestions(work, [...work.questions, question]);
+      } finally {
+        if (S.work === work && S.pending.includes(pending)) {
+          S.pending = S.pending.filter(p => p !== pending);
+          renderGrid();
+        }
+      }
+    });
+  }
+
+  function removeQuestion(name) {
+    const q = questionOf(name);
+    openConfirmModal(t('ask.col.removeTitle'), t('ask.col.removeMessage', { q: q.instructions }), () => queue(work => {
+      if (S.sort === name) S.sort = '';
+      if (S.filter?.q === name) S.filter = null;
+      S.check = null;
+      if (S.openQ === name) { S.open = null; S.openQ = null; }
+      return saveQuestions(work, work.questions.filter(x => x.name !== name));
+    }), { okLabel: t('ask.col.remove') });
+  }
+
+  function editQuestion(name) {
+    if (S.run) return;
+    const original = questionOf(name);
+    const q = JSON.parse(JSON.stringify(original));
+    const documents = S.work.kind === 'documents';
+    let label = S.work.labels?.[name] || '';
+    const lines = () => q.kind === 'choice' ? (q.options ||= [{ value: '' }, { value: '' }]) : (q.levels ||= [{ label: '' }, { label: '' }, { label: '' }]);
+    const key = () => q.kind === 'choice' ? 'value' : 'label';
+    const fields = () => q.kind === 'boolean'
+      ? ['whenTrue', 'whenFalse'].map(f => `<label>${esc(t('ask.edit.' + f))}<textarea rows="2" data-field="${f}">${esc(q[f] || '')}</textarea></label>`).join('')
+      : `<fieldset><legend>${esc(t(q.kind === 'choice' ? 'ask.edit.options' : 'ask.edit.levels'))}</legend>${lines().map((o, i) => `<div class="ask-edit-line">
+          <input type="text" data-line="${i}" data-part="${key()}" value="${esc(o[key()] || '')}" aria-label="${esc(t('ask.edit.name'))}" placeholder="${esc(t('ask.edit.name'))}">
+          <input type="text" data-line="${i}" data-part="description" value="${esc(o.description || '')}" aria-label="${esc(t('ask.edit.desc'))}" placeholder="${esc(t('ask.edit.desc'))}">
+          <button type="button" class="btn btn-ghost btn-sm" data-remove="${i}" aria-label="${esc(t('ask.edit.removeRow'))}">✕</button></div>`).join('')}
+          <button type="button" class="btn btn-default btn-sm" data-add-line>${esc(t('ask.edit.addRow'))}</button></fieldset>`;
+    const result = () => {
+      const filled = q.kind === 'boolean' ? null : lines().filter(o => o[key()]?.trim());
+      return {
+        ...q, instructions: q.instructions.trim(), explainedBy: undefined,
+        whenTrue: q.kind === 'boolean' ? q.whenTrue : undefined, whenFalse: q.kind === 'boolean' ? q.whenFalse : undefined,
+        options: q.kind === 'choice' ? filled : undefined, levels: q.kind === 'score' ? filled : undefined
+      };
+    };
+    const valid = () => {
+      const r = result(), names = (r.options || r.levels || []).map(o => (o.value ?? o.label).trim().toLowerCase());
+      return !!r.instructions && (r.kind === 'boolean' || names.length >= 2 && new Set(names).size === names.length && names.length <= (r.kind === 'score' ? 10 : 20));
+    };
+    openConfirmModal(t('ask.edit.title'), '', () => {
+      const changed = result();
+      const heading = label;
+      return queue(work => {
+        S.check = null;
+        if (S.filter?.q === name) S.filter = null;
+        return saveQuestions(work, work.questions.map(x => x.name === name ? changed : x), work.sendColumns, documents ? { ...work.labels, [name]: heading } : undefined);
+      });
+    }, {
+      okLabel: t('ask.edit.ok'), okVariant: 'primary', wide: true,
+      html: `<div class="ask-edit">
+        <label>${esc(t('ask.edit.question'))}<textarea rows="2" data-field="instructions">${esc(q.instructions)}</textarea></label>
+        ${documents ? `<label>${esc(t('ask.edit.label'))}<input type="text" maxlength="16" data-label value="${esc(label)}"></label>` : ''}
+        <label>${esc(t('ask.edit.kind'))}<select data-field="kind">${['boolean', 'choice', 'score'].map(k => `<option value="${k}" ${k === q.kind ? 'selected' : ''}>${esc(kindName(k))}</option>`).join('')}</select></label>
+        <div class="ask-edit-fields">${fields()}</div>
+        <p class="ask-hint">${esc(t('ask.edit.note'))}</p><p class="ask-bad" role="alert"></p></div>`
+    });
+    const box = $('confirmModalMessage').querySelector('.ask-edit');
+    const ok = $('confirmModalOkBtn');
+    const check = () => {
+      ok.disabled = !valid();
+      box.querySelector('[role=alert]').textContent = ok.disabled ? t('ask.edit.invalid') : '';
+    };
+    const redraw = () => { box.querySelector('.ask-edit-fields').innerHTML = fields(); check(); };
+    box.addEventListener('input', e => {
+      const el = e.target;
+      if (el.dataset.label !== undefined) { label = el.value; return; }
+      if (el.dataset.field === 'kind') { q.kind = el.value; redraw(); return; }
+      if (el.dataset.field) q[el.dataset.field] = el.value;
+      else if (el.dataset.line !== undefined) lines()[+el.dataset.line][el.dataset.part] = el.value;
+      check();
+    });
+    box.addEventListener('click', e => {
+      const remove = e.target.closest('[data-remove]');
+      if (remove) { lines().splice(+remove.dataset.remove, 1); redraw(); }
+      if (e.target.closest('[data-add-line]')) { lines().push(q.kind === 'choice' ? { value: '' } : { label: '' }); redraw(); box.querySelector('.ask-edit-line:last-of-type input')?.focus(); }
+    });
+    check();
+  }
+
+  async function suggestOptions(name) {
+    const work = S.work;
+    const ai = await handOver.writingAi();
+    if (!ai) { showToast(t('ask.other.noAi'), true); return; }
+    const mine = S.other = { q: name, busy: true };
+    renderNotes();
+    try {
+      const res = await post(workUrl('/suggest-options'), { question: name, ...ai });
+      if (S.work !== work || S.other !== mine) return;
+      S.other = { q: name, options: res.options };
+    } catch (e) {
+      if (S.other === mine) S.other = null;
+      showToast(e.message, true);
+    }
+    if (S.work === work) renderNotes();
+  }
+
+  function addOptions() {
+    const chosen = [...$('askNotes').querySelectorAll('[data-other]:checked')].map(x => S.other.options[+x.dataset.other]);
+    const name = S.other.q;
+    if (!chosen.length || S.run) return;
+    S.other = null;
+    queue(work => saveQuestions(work, work.questions.map(q => {
+      if (q.name !== name) return q;
+      const options = [...q.options];
+      const other = options.findIndex(o => isOther(o.value));
+      options.splice(other < 0 ? options.length : other, 0, ...chosen);
+      return { ...q, options: options.slice(0, 20) };
+    })));
+  }
+
+  /* ---------- answering ---------- */
+
+  async function provider() {
+    if (!state.providerSettings) {
+      try { state.providerSettings = await api('/api/settings/decision-provider'); } catch { /* The dialog then names the usual one. */ }
+    }
+    return state.providerSettings?.provider;
+  }
+
+  async function start() {
+    const work = S.work;
+    if (!work || S.run) return;
+    await S.queue;
+    if (S.work !== work) return;
+    const started = allRows().some(i => S.answers[i]);
+    const trial = !started && remaining().length > TRY;
+    const count = trial ? TRY : remaining().length;
+    if (!count) return;
+    const key = JSON.stringify(work.sendColumns);
+    // Asked once, and again when more leaves this PC than was agreed to.
+    if (!S.sent || S.sent.key !== key || count > S.sent.count) {
+      const chosen = await handOver.confirmSend({
+        engine: await provider(), count, docs: work.kind === 'documents',
+        estimateMs: work.msPerRow ? work.msPerRow * count : null,
+        columns: work.columns.map(c => ({ name: c.name, sample: c.sample, personal: c.personal, on: work.sendColumns.includes(c.name) }))
+      });
+      if (!chosen || S.work !== work || S.run) return;
+      if (JSON.stringify(chosen) !== key) {
+        try { await saveQuestions(work, work.questions, chosen); } catch (e) { showToast(e.message, true); return; }
+      }
+      S.sent = { key: JSON.stringify(work.sendColumns), count };
+    }
+    await run(work, trial ? TRY : null);
+  }
+
+  async function run(work, limit) {
+    const controller = S.run = new AbortController();
+    S.errors = {};
+    S.note = '';
+    S.check = null;
+    S.progress = { done: 0, total: limit || remaining().length };
+    let dirty = false, timer = null;
+    const refresh = () => {
+      timer = null;
+      if (!visibleHere(work) || !dirty) return;
+      dirty = false;
+      renderRun();
+      renderSummary();
+    };
+    renderAll();
+    let failed = 0;
+    const take = line => {
+      const { type, data } = JSON.parse(line);
+      if (type === 'start') S.progress.total = data.total;
+      if (type === 'row') {
+        if (data.error) S.errors[data.row] = data.error;
+        else S.answers[data.row] = { ...S.answers[data.row], ...data.answers };
+        S.progress.done++;
+        if (visibleHere(work)) { patchRow(data.row); if (S.open === data.row) renderDetail(); }
+        dirty = true;
+        timer ||= setTimeout(refresh, 300);
+      }
+      if (type === 'done') {
+        failed = data.counts.failed;
+        S.note = data.stopped ? t('ask.run.gaveUp', { message: data.message }) : failed ? t('ask.run.failed', { n: num(failed) }) : '';
+        if (data.counts.answered) work.msPerRow = data.elapsedMs / data.counts.answered;
+      }
+      if (type === 'error') throw new Error(problemText(data));
+    };
+    try {
+      const res = await fetch('/api/ask/' + encodeURIComponent(work.id) + '/run-stream', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        body: JSON.stringify({ mode: 'live', limit })
+      });
+      if (!res.ok) throw new Error(problemText(await res.json().catch(() => ({ error: 'HTTP ' + res.status }))));
+      const reader = res.body.getReader(), decoder = new TextDecoder();
+      let buffered = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffered += decoder.decode(value, { stream: true });
+        const lines = buffered.split('\n');
+        buffered = lines.pop();
+        for (const line of lines) if (line.trim() && S.work === work) take(line);
+      }
+    } catch (e) {
+      if (S.work === work) {
+        if (controller.signal.aborted) S.note = t('ask.run.stopped');
+        else S.note = e.message;
+      }
+    } finally {
+      clearTimeout(timer);
+      if (S.run === controller) {
+        S.run = null;
+        S.progress = null;
+        renderAll();
+      }
+    }
+  }
+
+  /* ---------- taking it out ---------- */
+
+  async function excel() {
+    const rows = visible();
+    try {
+      const res = await fetch(workUrl('/export'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows, lang: getLang() }) });
+      if (!res.ok) throw new Error(problemText(await res.json().catch(() => ({ error: 'HTTP ' + res.status }))));
+      const url = URL.createObjectURL(await res.blob());
+      const a = Object.assign(document.createElement('a'), { href: url, download: S.work.name.replace(/\.[^.]+$/, '') + '-answers.xlsx' });
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(t('ask.export.done', { n: num(rows.length) }));
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  function everyTime() {
+    const work = S.work;
+    const choices = [['', '', t('ask.every.whenDoubt')]];
+    for (const q of work.questions) {
+      const values = q.kind === 'boolean' ? [['true', t('ask.yes')], ['false', t('ask.no')]]
+        : (q.kind === 'choice' ? q.options.map(o => o.value) : q.levels.map(l => l.label)).map(v => [v, v]);
+      for (const [value, label] of values) choices.push([q.name, value, t('ask.every.whenIs', { q: q.instructions, v: label })]);
+    }
+    const first = work.questions.find(q => q.kind === 'boolean');
+    openConfirmModal(t('ask.every.title'), '', () => queue(async () => {
+      const [question, answer] = JSON.parse(picked.value);
+      const saved = await post('/api/ask/' + encodeURIComponent(work.id) + '/pipeline', {
+        name: picked.name, folderPath: picked.folder, lang: getLang(),
+        reviewWhen: { question, answer } // Both empty: only when unsure.
+      });
+      await Promise.all([window.reloadPipelineList?.(), loadTree()]);
+      if (S.work !== work) return;
+      S.saved = saved;
+      renderNotes();
+      $('askNotes')?.scrollIntoView({ block: 'nearest' });
+    }), {
+      okLabel: t('ask.every.ok'), okVariant: 'primary', wide: true,
+      html: `<div class="ask-edit"><p>${esc(t('ask.every.lead'))}</p>
+        <label>${esc(t('ask.every.name'))}<input type="text" id="askEveryName" value="${esc(work.name.replace(/\.[^.]+$/, ''))}"></label>
+        <label>${esc(t('ask.every.folder'))}<input type="text" id="askEveryFolder"></label>
+        <label>${esc(t('ask.every.when'))}<select id="askEveryWhen">${choices.map(([q, v, label]) =>
+          `<option value="${esc(JSON.stringify([q, v]))}" ${first && q === first.name && v === 'true' ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label></div>`
+    });
+    // Read while the dialog is open: its contents are gone once OK closes it.
+    const picked = {};
+    const read = () => Object.assign(picked, { name: $('askEveryName').value, folder: $('askEveryFolder').value, value: $('askEveryWhen').value });
+    $('confirmModalMessage').querySelector('.ask-edit').addEventListener('input', read);
+    read();
+  }
+
+  /* ---------- documents against items ---------- */
+
+  const isMatrix = () => !!S.work && S.work.kind === 'documents' && (S.work.questions.length > 0 || S.pending.length > 0);
+  const cut = (text, n) => text.length > n ? text.slice(0, n - 1) + '…' : text;
+  const headingOf = q => S.work.labels?.[q.name] || cut(q.instructions, 14);
+  const docName = i => textOf(S.rows[i].fileName) || t('ask.row', { n: i + 1 });
+  const contentOf = i => textOf(S.rows[i].content);
+  // The judgement reads only the start of a very long text; a note at the end says the reader itself stopped early.
+  const partlyRead = i => contentOf(i).length > S.textLimit || contentOf(i).endsWith('/ the rest was not read)');
+  const partlyText = i => contentOf(i).length > S.textLimit ? t('ask.grid.partly', { n: num(S.textLimit) }) : t('ask.grid.partlyRead');
+
+  function takeExtras(view) {
+    if (view.textLimit) S.textLimit = view.textLimit;
+    if (view.finds) S.finds = Object.fromEntries(view.finds.map(f => [f.row + '/' + f.question, f]));
+  }
+
+  /** What one cell says: a sign, never colour alone. */
+  function cellState(i, q) {
+    const a = answerOf(i, q);
+    if (!a) return S.errors[i] ? { cls: 'failed', sign: '－', word: t('ask.failed') } : { cls: 'todo', sign: '', word: t('ask.none') };
+    if (a.kind === 'refused') return { cls: 'failed', sign: '－', word: t('ask.grid.noAnswer') };
+    if (a.kind === 'boolean') {
+      if (a.unsure) return { cls: 'unsure', sign: '？', word: t('ask.grid.unsure') };
+      return a.probability >= 0.5 ? { cls: 'yes', sign: '○', word: t('ask.yes') } : { cls: 'no', sign: '×', word: t('ask.no') };
+    }
+    return a.unsure ? { cls: 'unsure', sign: '？ ' + a.value, word: t('ask.grid.unsureValue', { v: a.value }) } : { cls: 'value', sign: a.value, word: a.value };
+  }
+
+  function rowCounts(i) {
+    const counts = { no: 0, unsure: 0 };
+    for (const q of S.work.questions) {
+      const cls = cellState(i, q).cls;
+      if (cls in counts) counts[cls]++;
+    }
+    return counts;
+  }
+
+  function tableCounts() {
+    const total = { no: 0, unsure: 0, columns: {} };
+    for (const q of S.work.questions) total.columns[q.name] = 0;
+    for (const i of allRows()) {
+      for (const q of S.work.questions) {
+        const cls = cellState(i, q).cls;
+        if (cls === 'no') { total.no++; total.columns[q.name]++; }
+        if (cls === 'unsure') total.unsure++;
+      }
+    }
+    return total;
+  }
+
+  const rowCountText = i => {
+    const c = rowCounts(i);
+    return [c.no ? '× ' + c.no : '', c.unsure ? '？ ' + c.unsure : ''].filter(Boolean).join('  ');
+  };
+
+  function cellAttributes(i, q) {
+    const s = cellState(i, q);
+    const said = S.work.marks.find(m => m.row === i && m.question === q.name);
+    const word = s.word + (said ? ' (' + t(said.right ? 'ask.grid.markedRight' : 'ask.grid.markedWrong') + ')' : '');
+    return {
+      className: `ask-cell is-${s.cls}${said ? said.right ? ' is-marked-right' : ' is-marked-wrong' : ''}${S.open === i && S.openQ === q.name ? ' is-open' : ''}`,
+      label: `${docName(i)} / ${headingOf(q)}: ${word}`,
+      sign: s.sign
+    };
+  }
+
+  function matrixCell(i, q) {
+    const a = cellAttributes(i, q);
+    return `<td class="ask-a" data-q="${esc(q.name)}"><button type="button" class="${a.className}" data-act="cell" data-row="${i}" data-q="${esc(q.name)}" tabindex="-1" aria-label="${esc(a.label)}" title="${esc(a.label)}">${esc(a.sign)}</button></td>`;
+  }
+
+  /** Changes the buttons in place, so that the focus stays where it is while rows are answered. */
+  function patchCells(tr, i) {
+    for (const button of tr.querySelectorAll('.ask-cell')) {
+      const q = questionOf(button.dataset.q);
+      if (!q) continue;
+      const a = cellAttributes(i, q);
+      button.className = a.className;
+      button.textContent = a.sign;
+      button.title = a.label;
+      button.setAttribute('aria-label', a.label);
+    }
+    tr.querySelector('.ask-row-counts').textContent = rowCountText(i);
+  }
+
+  function columnCount(q, n) {
+    const on = JSON.stringify(S.filter) === JSON.stringify({ q: q.name, state: 'no' });
+    return `<button type="button" class="ask-col-no" data-act="filter" data-column="${esc(q.name)}" data-filter="${esc(JSON.stringify({ q: q.name, state: 'no' }))}" aria-pressed="${on}" aria-label="${esc(t('ask.grid.columnNo', { q: headingOf(q), n: num(n) }))}" ${n || on ? '' : 'hidden'}>× ${num(n)}</button>`;
+  }
+
+  function renderMatrix(host) {
+    const w = S.work;
+    const rows = visible();
+    const focused = host.contains(document.activeElement) && document.activeElement.matches('.ask-cell') ? document.activeElement.dataset : null;
+    const back = focused && { row: +focused.row, q: focused.q };
+    const counts = tableCounts();
+    const head = q => `<th scope="col" class="ask-q"><div class="ask-q-head" title="${esc(q.instructions)}"><span>${esc(headingOf(q))}</span></div>
+      <div class="ask-q-tools">${columnCount(q, counts.columns[q.name])}<details class="ask-menu"><summary aria-label="${esc(t('ask.grid.menu', { q: headingOf(q) }))}" title="${esc(t('ask.col.menu'))}">⋯</summary><div>
+        <button type="button" data-act="edit" data-q="${esc(q.name)}" ${S.run ? 'disabled' : ''}>${esc(t('ask.col.edit'))}</button>
+        <button type="button" data-act="sort" data-q="${esc(q.name)}">${esc(t(S.sort === q.name ? 'ask.col.unsort' : 'ask.col.sort'))}</button>
+        <button type="button" data-act="remove" data-q="${esc(q.name)}" ${S.run ? 'disabled' : ''}>${esc(t('ask.col.remove'))}</button>
+      </div></details></div></th>`;
+    const row = i => `<tr data-row="${i}" class="${S.open === i ? 'is-open' : ''}">
+      <th scope="row" class="ask-doc"><button type="button" class="ask-doc-name" data-act="doc" data-row="${i}" title="${esc(docName(i))}">${esc(docName(i))}</button>
+        <span class="ask-row-counts">${esc(rowCountText(i))}</span>${partlyRead(i) ? `<span class="ask-partly" title="${esc(partlyText(i))}">⚠ ${esc(partlyText(i))}</span>` : ''}</th>
+      ${w.questions.map(q => matrixCell(i, q)).join('')}${S.pending.map(() => '<td class="ask-a"><span class="ask-none">…</span></td>').join('')}</tr>`;
+    host.innerHTML = `<table class="ask-matrix"><thead><tr><th scope="col" class="ask-doc">${esc(t('ask.grid.document'))}</th>
+        ${w.questions.map(head).join('')}
+        ${S.pending.map(p => `<th scope="col" class="ask-q"><div class="ask-q-head"><span>${esc(p.text)}</span><small role="status">${esc(t('ask.thinking'))}</small></div></th>`).join('')}
+      </tr></thead><tbody>${rows.slice(0, S.shown).map(row).join('')}</tbody></table>`
+      + (rows.length ? '' : `<p class="ask-empty">${esc(t('ask.noRows'))}</p>`)
+      + (rows.length > S.shown ? `<button type="button" class="btn btn-default ask-more" data-act="more">${esc(t('ask.more', { n: num(Math.min(PAGE, rows.length - S.shown)) }))}</button>` : '');
+    // One cell is in the tab order; the arrow keys move among the rest.
+    const stop = (S.at && cellButton(S.at.row, S.at.q)) || host.querySelector('.ask-cell');
+    if (stop) stop.tabIndex = 0;
+    if (back) cellButton(back.row, back.q)?.focus({ preventScroll: true });
+  }
+
+  const cellButton = (i, q) => [...($('askGrid')?.querySelectorAll(`.ask-cell[data-row="${i}"]`) || [])].find(b => b.dataset.q === q);
+
+  function setAt(button) {
+    $('askGrid').querySelectorAll('.ask-cell[tabindex="0"]').forEach(b => { b.tabIndex = -1; });
+    button.tabIndex = 0;
+    S.at = { row: +button.dataset.row, q: button.dataset.q };
+  }
+
+  function moveCell(button, key) {
+    const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1], Home: [0, -Infinity], End: [0, Infinity] }[key];
+    if (!step) return false;
+    const rows = [...$('askGrid').querySelectorAll('tbody tr')];
+    const cells = tr => [...tr.querySelectorAll('.ask-cell')];
+    const tr = button.closest('tr');
+    const y = Math.max(0, Math.min(rows.length - 1, rows.indexOf(tr) + step[0]));
+    const x = Math.max(0, Math.min(cells(tr).length - 1, cells(tr).indexOf(button) + step[1]));
+    cells(rows[y])[x]?.focus();
+    return true;
+  }
+
+  function markOpenCell() {
+    $('askGrid').querySelectorAll('.ask-cell.is-open').forEach(b => b.classList.remove('is-open'));
+    cellButton(S.open, S.openQ)?.classList.add('is-open');
+  }
+
+  async function openCell(i, q) {
+    if (!q) return;
+    S.openQ = q;
+    openRow(i);
+    markOpenCell();
+    const button = cellButton(i, q);
+    if (button) setAt(button);
+    window.renderChatContext?.();
+    const work = S.work;
+    const writer = await handOver.writingAi().catch(() => null);
+    if (S.work !== work) return;
+    S.writer = writer;
+    if (S.open != null) renderDetail();
+  }
+
+  /** Every × and ？ cell that is listed, in reading order. */
+  function badCells() {
+    const list = [];
+    visible().forEach((i, y) => S.work.questions.forEach((q, x) => {
+      if (['no', 'unsure'].includes(cellState(i, q).cls)) list.push({ i, q: q.name, at: y * S.work.questions.length + x });
+    }));
+    return list;
+  }
+
+  function neighbour(by) {
+    const at = visible().indexOf(S.open) * S.work.questions.length + S.work.questions.findIndex(q => q.name === S.openQ);
+    const list = badCells();
+    return by > 0 ? list.find(c => c.at > at) : list.reverse().find(c => c.at < at);
+  }
+
+  async function stepBad(by) {
+    const next = neighbour(by);
+    if (!next) return;
+    if (visible().indexOf(next.i) >= S.shown) { S.shown = visible().indexOf(next.i) + PAGE; renderGrid(); }
+    const opened = openCell(next.i, next.q);
+    cellButton(next.i, next.q)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    await opened;
+  }
+
+  function markedText(i, find) {
+    const text = contentOf(i);
+    let html = '', from = 0;
+    (find?.passages || []).forEach((p, n) => {
+      html += esc(text.slice(from, p.start)) + `<mark data-passage="${n}">${esc(text.slice(p.start, p.start + p.length))}</mark>`;
+      from = p.start + p.length;
+    });
+    return html + esc(text.slice(from));
+  }
+
+  function findHtml(i, q) {
+    const key = i + '/' + q.name;
+    if (!S.work.sendColumns.includes('content')) return `<p class="ask-hint">${esc(t('ask.find.noText'))}</p>`;
+    if (S.finding?.key === key) {
+      return `<p role="status">${esc(t('ask.find.busy'))}</p><button type="button" class="btn btn-default btn-sm" data-act="cancelFind">${esc(t('ask.find.stop'))}</button>`;
+    }
+    const find = S.finds[key];
+    let html = '';
+    if (find) {
+      html = find.passages.length
+        ? `<ul class="ask-passages">${find.passages.map((p, n) => `<li><button type="button" data-act="passage" data-n="${n}">${esc(cut(p.text.replace(/\s+/g, ' '), 160))}</button></li>`).join('')}</ul>`
+          + (find.note ? `<p>${esc(t('ask.find.note', { note: find.note }))}</p>` : '')
+        : `<p>${esc(t('ask.find.none'))}</p>`;
+      html += `<p class="ask-hint">${esc(t('ask.find.reference'))}</p>`;
+    }
+    const to = S.writer ? t('ask.find.sends', { ai: S.writer.engine === 'claude' ? 'Claude Code' : 'GitHub Copilot' }) : t('ask.find.sendsChosen');
+    return html + (S.findError[key] ? `<p class="ask-bad" role="alert">${esc(S.findError[key])}</p>` : '')
+      + `<button type="button" class="btn btn-default btn-sm" data-act="find">${esc(t(find ? 'ask.find.again' : 'ask.find.button'))}</button>
+        <p class="ask-hint">${esc(to)}</p>`;
+  }
+
+  function renderCellDetail(host, i) {
+    const q = questionOf(S.openQ) || S.work.questions[0];
+    if (!q) { S.open = null; renderDetail(); return; }
+    S.openQ = q.name;
+    const key = i + '/' + q.name;
+    const a = answerOf(i, q), s = cellState(i, q);
+    const said = S.work.marks.find(m => m.row === i && m.question === q.name);
+    const same = S.shownCell === key;
+    const top = same ? host.scrollTop : 0;
+    const focused = host.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+    let answer;
+    if (!a) answer = S.errors[i] ? `<span class="ask-bad">${esc(t('ask.failed'))}: ${esc(S.errors[i])}</span>` : `<span class="ask-none">${esc(t('ask.none'))}</span>`;
+    else if (a.kind === 'refused') answer = esc(a.reason || t('ask.refused'));
+    else {
+      const value = a.kind === 'boolean' ? t(a.probability >= 0.5 ? 'ask.yes' : 'ask.no') : a.value;
+      answer = `<b class="ask-sign is-${s.cls}" aria-hidden="true">${esc(s.sign)}</b> <span class="ask-pct">${esc(t(a.unsure ? 'ask.grid.leaning' : 'ask.grid.sure', { v: value, p: percent(a.confidence) }))}</span>`;
+    }
+    host.innerHTML = `<header><h2>${esc(headingOf(q))}</h2>
+        <button type="button" class="btn btn-default btn-sm" data-act="badPrev" ${neighbour(-1) ? '' : 'disabled'}>${esc(t('ask.grid.prev'))}</button>
+        <button type="button" class="btn btn-default btn-sm" data-act="badNext" ${neighbour(1) ? '' : 'disabled'}>${esc(t('ask.grid.next'))}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="close">${esc(t('ask.detail.close'))}</button></header>
+      <p class="ask-doc-title">${esc(docName(i))}</p>
+      <p class="ask-full">${esc(q.instructions)}</p>
+      <p class="ask-answer">${answer}</p>
+      ${partlyRead(i) ? `<p class="ask-warn">${esc(partlyText(i))}</p>` : ''}
+      ${a && a.kind !== 'refused' ? `<div class="ask-judge"><button type="button" class="btn btn-default btn-sm" data-act="cellRight" aria-pressed="${said?.right === true}">${esc(t('ask.spot.right'))}</button>
+        <button type="button" class="btn btn-default btn-sm" data-act="cellWrong" aria-pressed="${said?.right === false}">${esc(t('ask.spot.wrong'))}</button></div>` : ''}
+      <section class="ask-find">${findHtml(i, q)}</section>
+      <h3>${esc(t('ask.name.content'))}</h3>
+      <div class="ask-doc-text">${markedText(i, S.finds[key])}</div>`;
+    S.shownCell = key;
+    host.scrollTop = top;
+    if (!same && S.finds[key]?.passages.length) scrollToPassage(0);
+    if (focused) (host.querySelector(`[data-act="${focused}"]:not(:disabled)`) || host.querySelector('[data-act=close]'))?.focus({ preventScroll: true });
+  }
+
+  /** Scrolls the panel only; the page stays where the table is. */
+  function scrollToPassage(n) {
+    const host = $('askDetail'), mark = host.querySelector(`mark[data-passage="${n}"]`);
+    if (!mark) return;
+    host.scrollTop += mark.getBoundingClientRect().top - host.getBoundingClientRect().top - host.clientHeight / 3;
+  }
+
+  async function markCell(right) {
+    const work = S.work, i = S.open, q = S.openQ;
+    try {
+      await post(workUrl('/marks'), { row: i, question: q, right });
+    } catch (e) { showToast(e.message, true); return; }
+    if (S.work !== work) return;
+    work.marks = work.marks.filter(m => !(m.row === i && m.question === q)).concat({ row: i, question: q, right });
+    const tr = $('askGrid').querySelector(`tr[data-row="${i}"]`);
+    if (tr) patchCells(tr, i);
+    renderSummary();
+    renderDetail();
+  }
+
+  async function findPassage() {
+    const work = S.work, i = S.open, q = questionOf(S.openQ);
+    if (!q) return;
+    S.finding?.controller.abort(); // One at a time: the one left behind on another cell is given up.
+    const key = i + '/' + q.name;
+    const mine = S.finding = { key, controller: new AbortController() };
+    delete S.findError[key];
+    renderDetail();
+    try {
+      const ai = await handOver.writingAi();
+      S.writer = ai;
+      if (!ai) throw new Error(t('ask.find.noAi', { detail: currentBackend()?.detail || '' }));
+      const find = await call(workUrl('/find'), { method: 'POST', body: JSON.stringify({ row: i, question: q.name, ...ai }), signal: mine.controller.signal });
+      // The question may have been reworded while the AI was reading.
+      if (S.work !== work || JSON.stringify(questionOf(q.name)) !== JSON.stringify(q)) return;
+      S.finds[key] = find;
+      S.shownCell = '';
+    } catch (e) {
+      if (S.work === work && !mine.controller.signal.aborted) S.findError[key] = e.message;
+    } finally {
+      if (S.work === work) {
+        if (S.finding === mine) S.finding = null;
+        renderDetail();
+        window.renderChatContext?.();
+      }
+    }
+  }
+
+  function renderLegend() {
+    const host = $('askLegend');
+    if (!host) return;
+    if (!isMatrix()) { host.innerHTML = ''; host.dataset.drawn = ''; return; }
+    const q = S.sort && S.sort !== 'bad' && questionOf(S.sort);
+    const option = (value, label) => `<option value="${esc(value)}" ${S.sort === value ? 'selected' : ''}>${esc(label)}</option>`;
+    const html = `<p class="ask-legend"><span><b class="ask-sign is-yes">○</b> ${esc(t('ask.yes'))}</span><span><b class="ask-sign is-no">×</b> ${esc(t('ask.no'))}</span><span><b class="ask-sign is-unsure">？</b> ${esc(t('ask.grid.unsure'))}</span><span><b class="ask-sign is-failed">－</b> ${esc(t('ask.grid.noAnswer'))}</span></p>
+      <label class="ask-order">${esc(t('ask.grid.order'))}<select id="askSort">${option('', t('ask.grid.orderOriginal'))}${option('bad', t('ask.grid.orderBad'))}${q ? option(S.sort, t('ask.grid.orderColumn', { q: headingOf(q) })) : ''}</select></label>`;
+    if (host.dataset.drawn === html) return; // Keeps the focus of the select.
+    const had = host.contains(document.activeElement);
+    host.innerHTML = html;
+    host.dataset.drawn = html;
+    if (had) $('askSort').focus();
+  }
+
+  function renderMatrixSummary(host) {
+    const w = S.work;
+    if (!w.questions.length) { host.innerHTML = ''; return; }
+    const rows = allRows(), counts = tableCounts();
+    const done = rows.filter(answeredAll).length, look = rows.filter(worthALook).length;
+    const bad = rows.filter(i => w.questions.some(q => cellState(i, q).cls === 'no')).length;
+    const started = rows.some(i => S.answers[i]) || Object.keys(S.errors).length > 0;
+    const partly = rows.filter(partlyRead).length;
+    const focused = host.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
+    host.innerHTML = `<div class="ask-band"><b>${esc(t('ask.sum.answered', { total: num(rows.length), done: num(done) }))}</b>
+        <span class="ask-total">${esc(t('ask.grid.total', { docs: num(rows.length), items: num(w.questions.length), cells: num(rows.length * w.questions.length) }))}${started ? ' ' + esc(t('ask.grid.totalBad', { no: num(counts.no), unsure: num(counts.unsure) })) : ''}</span>
+        ${look ? tile({ look: true }, t('ask.sum.look', { n: num(look) }), 'is-warn') : done ? `<span>${esc(t('ask.sum.nothing'))}</span>` : ''}
+        ${bad ? tile({ bad: true }, t('ask.grid.badDocs', { n: num(bad) })) : ''}
+        ${S.filter ? `<span class="ask-hint">${esc(t('ask.sum.showing', { n: num(visible().length) }))}</span><button type="button" class="btn btn-ghost btn-sm" data-act="clear">${esc(t('ask.sum.clear'))}</button>` : ''}
+      </div>${partly ? `<p class="ask-warn">${esc(t('ask.grid.partlyCount', { n: num(partly), limit: num(S.textLimit) }))}</p>` : ''}`;
+    if (focused) [...host.querySelectorAll('[data-filter]')].find(b => b.dataset.filter === focused)?.focus();
+    // The counts in the headings follow the answers without the table being drawn again.
+    for (const button of $('askGrid')?.querySelectorAll('[data-column]') || []) {
+      const q = questionOf(button.dataset.column);
+      if (!q) continue;
+      const n = counts.columns[q.name];
+      button.textContent = '× ' + num(n);
+      button.hidden = !n && button.getAttribute('aria-pressed') !== 'true';
+      button.setAttribute('aria-label', t('ask.grid.columnNo', { q: headingOf(q), n: num(n) }));
+      button.setAttribute('aria-pressed', String(JSON.stringify(S.filter) === button.dataset.filter));
+    }
+  }
+
+  /* ---------- a whole list of items ---------- */
+
+  const listLines = () => ($('askList')?.value || '').split('\n').filter(l => l.trim()).length;
+
+  function checklistHtml() {
+    return `<details id="askChecklist" class="ask-checklist" ${S.work.questions.length ? '' : 'open'}>
+      <summary>${esc(t('ask.list.title'))}</summary>
+      <div>
+        <label for="askList">${esc(t('ask.list.label'))}</label>
+        <textarea id="askList" rows="6" placeholder="${esc(t('ask.list.placeholder'))}"></textarea>
+        <p class="ask-hint">${esc(t('ask.list.hint'))}</p>
+        <p id="askListOver" class="ask-warn" role="status"></p>
+        <div class="ask-list-actions"><button type="button" class="btn btn-default" data-act="addList"></button>
+          <button type="button" class="btn btn-ghost" data-act="pickList">${esc(t('ask.list.file'))}</button></div>
+      </div></details>`;
+  }
+
+  function renderListCount() {
+    const button = document.querySelector('[data-act=addList]');
+    if (!button) return;
+    const lines = listLines(), room = Math.max(0, 20 - S.work.questions.length);
+    button.textContent = lines && room ? t('ask.list.add', { n: num(Math.min(lines, room)) }) : t('ask.list.addNone');
+    button.disabled = !!S.run || !lines || !room;
+    document.querySelector('[data-act=pickList]').disabled = !!S.run;
+    $('askList').disabled = !!S.run;
+    $('askListOver').textContent = lines > room ? t('ask.list.over', { n: num(lines - room) }) : '';
+  }
+
+  async function readList(file) {
+    const work = S.work;
+    if (!work || S.run || !file) return;
+    const files = await handOver.readFiles([file]);
+    if (!files) return;
+    try {
+      const { text } = await post('/api/ask/checklist-file', { file: files[0] });
+      if (S.work !== work || !$('askList')) return;
+      $('askList').value = text;
+      renderListCount();
+      $('askList').focus();
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  /** fromBox: the lines were typed in the box, so those that did not fit stay there. */
+  function addChecklist(text, fromBox = false) {
+    if (!S.work || S.run) return;
+    return queue(async work => {
+      const result = await post(workUrl('/checklist'), { text });
+      if (S.work !== work) return;
+      if (fromBox && $('askList')) $('askList').value = result.left.join('\n');
+      takeView({ ...result.view, work: Object.assign(work, result.view.work), rows: null });
+      if ($('askChecklist') && !result.left.length) $('askChecklist').open = false;
+      if (result.left.length) showToast(t('ask.list.left', { n: num(result.left.length) }), true);
+      else if (!result.added) showToast(t('ask.list.same'));
+    });
+  }
+
+  /* ---------- events ---------- */
+
+  const ACTIONS = {
+    cell: el => openCell(+el.dataset.row, el.dataset.q),
+    doc: el => openCell(+el.dataset.row, (S.work.questions.find(q => ['no', 'unsure'].includes(cellState(+el.dataset.row, q).cls)) || S.work.questions[0])?.name),
+    addList: () => { const text = $('askList').value; if (text.trim()) addChecklist(text, true); else $('askList').focus(); },
+    pickList: () => handOver.pickFiles(files => readList(files[0]), '.txt,.csv,.xlsx,.xlsm'),
+    cellRight: () => markCell(true),
+    cellWrong: () => markCell(false),
+    find: findPassage,
+    cancelFind: () => S.finding?.controller.abort(),
+    passage: el => scrollToPassage(+el.dataset.n),
+    badPrev: () => stepBad(-1),
+    badNext: () => stepBad(1),
+    pick: () => handOver.pickFiles(startFiles),
+    open: el => navigateTo('ask', el.dataset.id),
+    delete: el => {
+      const item = S.recent.find(w => w.id === el.dataset.id);
+      openConfirmModal(t('ask.recent.deleteTitle'), t('ask.recent.deleteMessage', { name: item.name }), async () => {
+        await call('/api/ask/' + encodeURIComponent(item.id), { method: 'DELETE' });
+        S.recent = S.recent.filter(w => w !== item);
+        renderRecent();
+      });
+    },
+    another: () => navigateTo('ask'),
+    excel, every: everyTime,
+    example: el => { const input = $('askQuestion'); input.value = t('ask.ex' + el.dataset.n); input.focus(); },
+    run: start,
+    stop: () => S.run?.abort(),
+    filter: el => {
+      const filter = JSON.parse(el.dataset.filter);
+      S.filter = JSON.stringify(S.filter) === JSON.stringify(filter) ? null : filter;
+      S.shown = PAGE;
+      renderSummary(); renderGrid(); renderDetail();
+      window.renderChatContext?.();
+    },
+    clear: () => { S.filter = null; renderSummary(); renderGrid(); renderDetail(); window.renderChatContext?.(); },
+    more: () => { S.shown += PAGE; renderGrid(); },
+    edit: el => editQuestion(el.dataset.q),
+    remove: el => removeQuestion(el.dataset.q),
+    sort: el => { S.sort = S.sort === el.dataset.q ? '' : el.dataset.q; S.shown = PAGE; renderGrid(); renderDetail(); },
+    prev: () => step(-1),
+    next: () => step(1),
+    close: () => {
+      const i = S.open, q = S.openQ;
+      openRow(null);
+      if (isMatrix()) { markOpenCell(); cellButton(i, q)?.focus(); }
+      else $('askGrid').querySelector(`tr[data-row="${i}"]`)?.focus();
+    },
+    suggest: el => suggestOptions(el.dataset.q),
+    addOptions,
+    spot: startSpot,
+    spotClose: () => { S.check = null; renderNotes(); },
+    right: el => judge(el.dataset.q, true),
+    wrong: el => judge(el.dataset.q, false),
+    useIt: () => navigateTo('pipeline', S.saved.pipelineKey, 'use')
+  };
+
+  function init() {
+    const workspace = $('askWorkspace');
+    workspace.addEventListener('click', e => {
+      const el = e.target.closest('[data-act]');
+      if (el) { ACTIONS[el.dataset.act]?.(el); return; }
+      const tr = e.target.closest('#askGrid tr[data-row]');
+      if (tr && !isMatrix() && !String(window.getSelection())) openRow(+tr.dataset.row);
+    });
+    workspace.addEventListener('keydown', e => {
+      if (e.isComposing) return;
+      if (e.target.matches('#askGrid .ask-cell') && moveCell(e.target, e.key)) { e.preventDefault(); return; }
+      if (e.key === 'Enter' && e.target.matches('#askGrid tr[data-row]')) { e.preventDefault(); openRow(+e.target.dataset.row); $('askDetail').querySelector('button:not(:disabled)')?.focus(); }
+      if (e.key === 'Escape' && S.open != null) ACTIONS.close();
+    });
+    workspace.addEventListener('input', e => { if (e.target.id === 'askList') renderListCount(); });
+    workspace.addEventListener('change', e => {
+      if (e.target.id !== 'askSort') return;
+      S.sort = e.target.value;
+      S.shown = PAGE;
+      renderGrid(); renderDetail();
+    });
+    workspace.addEventListener('focusin', e => { if (e.target.matches('#askGrid .ask-cell')) setAt(e.target); });
+    workspace.addEventListener('submit', e => {
+      e.preventDefault();
+      const form = e.target.dataset.form;
+      if (form === 'add') {
+        const input = $('askQuestion');
+        if (!input.value.trim()) { input.focus(); return; }
+        addQuestion(input.value);
+        input.value = '';
+      }
+      if (form === 'paste') {
+        const text = $('askPaste').value;
+        if (text.trim()) startFrom({ text }); else $('askPaste').focus();
+      }
+      if (form === 'sheet' && !S.run) {
+        const sheet = $('askSheetName').value, headerRow = +$('askHeaderRow').value || null;
+        queue(async work => {
+          const view = await post(workUrl('/sheet'), { sheet, headerRow });
+          if (S.work !== work) return;
+          Object.assign(S, fresh(), { queue: S.queue });
+          $('askBody').dataset.work = '';
+          takeView(view);
+        });
+      }
+    });
+    handOver.dropZone($('askBody'), startFiles);
+    new MutationObserver(renderAll).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  }
+
+  /* ---------- AI chat ---------- */
+
+  window.askChatContext = () => {
+    const w = S.work;
+    if (!w) return 'Nothing is open yet: the user has not handed over a list or documents.';
+    // Columns that may hold personal data are named but their values never leave with the chat.
+    const documents = w.kind === 'documents';
+    // Whole documents stay out of the chat: only their names, the items and the found passages go.
+    const shared = w.columns.filter(c => w.sendColumns.includes(c.name) && !c.personal && !documents).map(c => c.name);
+    const lines = [
+      `file=${w.name} kind=${w.kind} rows=${w.count}`,
+      `columns=${JSON.stringify(w.columns.map(c => c.name))} sent to the decision model=${JSON.stringify(w.sendColumns)}`,
+      `questions=${JSON.stringify(w.questions)}`,
+      `answered rows=${allRows().filter(answeredAll).length} worth a look=${allRows().filter(worthALook).length}`
+    ];
+    for (const q of w.questions) {
+      const counts = {};
+      for (const i of allRows()) {
+        const a = answerOf(i, q);
+        if (!a) continue;
+        const key = a.kind === 'boolean' ? (a.probability >= 0.5 ? 'yes' : 'no') : a.kind === 'refused' ? 'refused' : a.value;
+        counts[key] = (counts[key] || 0) + 1;
+        if (a.unsure) counts.unsure = (counts.unsure || 0) + 1;
+      }
+      lines.push(`counts ${q.name}=${JSON.stringify(counts)}`);
+    }
+    if (S.filter) lines.push(`filter=${JSON.stringify(S.filter)}`);
+    if (documents && w.questions.length) {
+      const totals = tableCounts();
+      lines.push('shown as a table of documents against items (○ yes, × no, ? unsure)');
+      lines.push(`short names=${JSON.stringify(Object.fromEntries(w.questions.map(q => [q.name, headingOf(q)])))} × cells=${totals.no} ? cells=${totals.unsure}`);
+      const q = S.open != null && questionOf(S.openQ);
+      if (q) {
+        const find = S.finds[S.open + '/' + q.name];
+        lines.push(`open cell: document=${docName(S.open)} item=${headingOf(q)} question=${q.instructions} answer=${JSON.stringify(answerOf(S.open, q) ?? null)}`);
+        if (find) lines.push(`passages found for it=${JSON.stringify(find.passages.map(p => p.text.slice(0, 500)))}`);
+      }
+    } else if (S.open != null) {
+      lines.push(`open row ${S.open + 1}=${JSON.stringify(Object.fromEntries(shared.map(c => [c, textOf(S.rows[S.open][c]).slice(0, 2000)])))}`);
+      lines.push(`its answers=${JSON.stringify(w.questions.map(q => ({ name: q.name, answer: answerOf(S.open, q) ?? null })))}`);
+    }
+    return lines.join('\n');
+  };
+  window.askChatTitle = () => S.work?.name || '';
+
+  window.questionTakers = window.questionTakers || {};
+  window.questionTakers.ask = async proposed => {
+    if (!S.work) { showToast(t('ask.chat.noWork'), true); return false; }
+    if (S.run) { showToast(t('ask.add.busy'), true); return false; }
+    let taken = false;
+    await queue(async work => {
+      const questions = [...work.questions];
+      for (const p of proposed) {
+        const at = questions.findIndex(q => q.name.toLowerCase() === String(p.name).toLowerCase());
+        if (at < 0) questions.push(p); else questions[at] = { ...p, name: questions[at].name };
+      }
+      await saveQuestions(work, questions);
+      taken = true;
+    });
+    return taken;
+  };
+
+  window.openAskView = openAskView;
+  window.askKey = () => S.work?.id || '';
+  init();
+})();

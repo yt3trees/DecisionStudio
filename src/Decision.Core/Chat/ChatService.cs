@@ -46,6 +46,8 @@ public sealed class ChatEditorContext
     [JsonPropertyName("homeContext")] public string? HomeContext { get; set; }
     /// <summary>Pipelines screen, Use side: what the user sees there (input, results, the opened record, what they called wrong).</summary>
     [JsonPropertyName("useContext")] public string? UseContext { get; set; }
+    /// <summary>Ask in bulk, From past decisions and AI watch: what is open on that screen, in plain words.</summary>
+    [JsonPropertyName("workContext")] public string? WorkContext { get; set; }
     /// <summary>The version history dialog is open, e.g. "kind=profile; key=...; hash=...".</summary>
     [JsonPropertyName("versionContext")] public string? VersionContext { get; set; }
     /// <summary>The "MCP / CLI integration" dialog is open: the project folder and what registering there would do.</summary>
@@ -445,6 +447,18 @@ public sealed class ChatService
             };
         }
 
+        if (toolName == "propose_questions")
+        {
+            return new ChatEvent
+            {
+                Type = "proposal",
+                ProposalKind = "questions",
+                ToolId = toolId,
+                Text = input["summary"]?.GetValue<string>(),
+                Question = JsonDocument.Parse(input.ToJsonString()).RootElement.Clone()
+            };
+        }
+
         if (toolName == "ask_user_choice")
         {
             return new ChatEvent
@@ -589,6 +603,16 @@ public sealed class ChatService
         if (view == "connectors")
         {
             sb.AppendLine($"Connectors screen: {Truncate(string.IsNullOrWhiteSpace(editor?.ConnectorContext) ? "still loading" : editor!.ConnectorContext!, 2000)}");
+        }
+        if (view is "ask" or "learn" or "guard")
+        {
+            sb.AppendLine(view switch
+            {
+                "ask" => "The \"Ask in bulk\" screen is open (see \"Ask in bulk\").",
+                "learn" => "The \"From past decisions\" screen is open (see \"From past decisions\").",
+                _ => "The \"AI watch\" screen is open (see \"AI watch\")."
+            });
+            sb.AppendLine(Truncate(string.IsNullOrWhiteSpace(editor?.WorkContext) ? "Nothing is open there yet." : editor!.WorkContext!, 8000));
         }
         if (!string.IsNullOrWhiteSpace(editor?.VersionContext))
         {
@@ -782,7 +806,8 @@ public sealed class ChatService
           script, optional Step 2 LLM structured extraction `preprocess.llm`, {{field}} contextTemplate, target
           profileKey OR deterministic conditional branches[] after Step 2
           that route records to multiple Step 3 profiles or AI-skip direct postActions without calling any model,
-          concurrency (records judged at once), env (pipeline-scoped environment variables [{ name, value?, secret?, note? }]
+          concurrency (records judged at once), input.newOnly ({ enabled, keyField? }: judge only what is new or changed
+          since earlier live runs; see get_authoring_guide), env (pipeline-scoped environment variables [{ name, value?, secret?, note? }]
           injected only into preprocess/post-action scripts; for secret: true omit value because the user enters secrets
           in the Environment Variables modal where they are encrypted locally), postActions, tableConfig (hiddenColumns, pinnedColumns: ids like "in:<field>" / "q:<question>"
           pinned to the left of the results table), and schedule).
@@ -873,6 +898,8 @@ public sealed class ChatService
           2. To change an existing pipeline, send only the changes as edits (paths from the pipeline root, see the tool
              schema); they apply to the unsaved draft, or to the saved file when there is none. Build the complete
              PipelineDefinition JSON only for a new pipeline or when most of it changes.
+             A folder or files input reads Word (.docx) and PDF text into {{content}} when input.searchPattern lists them
+             (e.g. "*.docx;*.pdf"); see pipelineSchema.preprocessConventions.documents.
              When records should branch mechanically after Step 2 (without calling AI) into multiple Step 3 profiles or
              into AI-skip direct post-actions (profileKey: null), use pipeline.branches[] (see pipelineBranches and
              pipelineSchema.sampleBranchedPipeline in get_authoring_guide) and keep top-level profileKey empty ("") and
@@ -927,7 +954,7 @@ public sealed class ChatService
           Hand it over with propose_try_input (contextKind, contextText, summary).
         - To read or edit **local files** (attachments, a path the user wrote, sample data, scripts):
           1. Read with read_local_file (text / CSV / JSON decoded with their encoding, xlsx as cell text per sheet,
-             a folder as a listing). Relative paths start at the folder that holds profiles (e.g. samples/x.csv).
+             PDF / Word as their text, a folder as a listing). Relative paths start at the folder that holds profiles (e.g. samples/x.csv).
           2. Hand a change over with propose_file_edit once per file: "edits" (oldText -> newText, each oldText
              unique in the file) for small changes to an existing text file, "content" for a new file or a full
              rewrite, or "copyFrom" to place an attachment or another readable file (xlsx and other binaries)
@@ -985,5 +1012,37 @@ public sealed class ChatService
           rule is unclear instead of guessing.
         - Refer to questions, routes, and pipeline steps by their name / id, except with a user on Home.
 
-        """ + GoalInterviewGuide;
+        """ + GoalInterviewGuide + "\n" + WorkScreensGuide;
+
+    /// <summary>The screens that work on the user's own list or documents. Shared by both chat modes; no values that change.</summary>
+    public const string WorkScreensGuide =
+        """
+
+        # Ask in bulk (「まとめて質問」, active screen "ask")
+        The user hands over a list (Excel, CSV) or documents and writes questions; each question becomes a column answered for
+        every row by the decision model. Use plain words here; no profile, route, threshold or JSON.
+        - Put questions on the screen with propose_questions. One question asks one thing. Write it so that two people would
+          answer the same from the row alone, and say in whenTrue / whenFalse (or each option) what must be visible in the row.
+        - Kinds: boolean (yes / no), choice (2 to 20 options; always include one for "other or cannot tell"), score (levels).
+        - Counting, sums and date comparison are not for the decision model. Say so and suggest a formula or a pipeline.
+        - Nothing is judged until the user presses the button. Never claim it was.
+        - To change a question that is on the screen, propose it under the same name: it replaces that column, which is then
+          answered again. A new name adds a column.
+        - With documents the table shows ○ for yes, × for no and ？ when unsure: word each item so that yes means no problem.
+        - The decision model compares numbers and weighs vague words ("sufficient", "unfavorable") poorly. Put the standard in the question,
+          naming what is yes and what is no: "(yes: no cap or 12 months of fees; no: a low cap such as 1 month, or no clause)".
+
+        # From past decisions (「過去の判断から作る」, active screen "learn")
+        The user hands over a list that people already judged. The app writes the criteria from part of it, judges the rest and
+        compares. Change the criteria with propose_questions (exactly one question, same name and same options as on screen).
+        - The one question is named "decision". With two kinds it is boolean: whenTrue describes the kind shown as yesMeans,
+          whenFalse the other. With more it is choice: keep every option value as it is and rewrite only the descriptions.
+        - Write what can be seen in a row. Never use how common a kind is or who handled the row as a reason.
+        - A disagreement can mean the old decision was wrong. Do not bend the criteria to fit a single odd row.
+
+        # AI watch (「AI の見張り番」, active screen "guard")
+        A hook asks this app before an AI coding agent runs a command or edits a file. You may explain it and read what was
+        stopped. Only the user turns it on or off and changes what is always stopped; never offer to do it or to write the
+        settings file, and never suggest a way around a stopped action.
+        """;
 }
