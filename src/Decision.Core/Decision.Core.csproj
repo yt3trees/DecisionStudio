@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Connectors\Scripts\*.ps1" LogicalName="connectors/%(Filename)%(Extension)" />
+    <!-- The portable export writes this next to Decision.Cli.exe. -->
+    <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Copilot.SDK" Version="2.0.16-preview.2" />

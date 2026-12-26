@@ -351,19 +351,30 @@ public sealed class ConnectorSystemsTests : IDisposable
         }
     }
 
+    private static async Task LocalDb(params string[] batches)
+    {
+        var ps = "$ErrorActionPreference = 'Stop'; $c = New-Object System.Data.SqlClient.SqlConnection 'Data Source=(localdb)\\MSSQLLocalDB;Initial Catalog=master;Integrated Security=true;Connect Timeout=60'; $c.Open(); $q = $c.CreateCommand(); "
+            + string.Concat(batches.Select(b => $"$q.CommandText = '{b.Replace("'", "''")}'; [void]$q.ExecuteNonQuery(); "))
+            + "'ok'";
+        using var p = Process.Start(new ProcessStartInfo("powershell.exe", ["-NoProfile", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(ps))])
+        { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        var error = p.StandardError.ReadToEndAsync();
+        var output = await p.StandardOutput.ReadToEndAsync();
+        await p.WaitForExitAsync();
+        Assert.True(output.Trim() == "ok", await error);
+    }
+
     [LocalDbFact]
     public async Task SqlServer_ReadsNeverChangesDataOnInputAndWritesAllOrNothing()
     {
-        var table = "##ds_" + Guid.NewGuid().ToString("N");
-        // A global temp table lives as long as this connection, held open by a PowerShell process of its own.
-        var ps = $"$c = New-Object System.Data.SqlClient.SqlConnection 'Data Source=(localdb)\\MSSQLLocalDB;Initial Catalog=tempdb;Integrated Security=true'; $c.Open(); $q = $c.CreateCommand(); "
-            + $"$q.CommandText = \"CREATE TABLE {table} (Id int, Name nvarchar(50), Amount decimal(9,2), At datetime, Result nvarchar(20)); INSERT {table} VALUES (1, N'山田''s', 10.5, '2026-01-02', NULL), (2, N'x', NULL, '2026-01-02 03:04:05', NULL)\"; "
-            + "[void]$q.ExecuteNonQuery(); 'ready'; [void][Console]::In.ReadLine()";
-        using var holder = Process.Start(new ProcessStartInfo("powershell.exe", ["-NoProfile", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(ps))])
-        { RedirectStandardOutput = true, RedirectStandardInput = true })!;
+        // A database of its own. A global temp table goes away with the connection that made it, which failed now and then on CI.
+        var db = "ds_" + Guid.NewGuid().ToString("N");
+        var table = $"{db}.dbo.items";
         try
         {
-            Assert.Equal("ready", await holder.StandardOutput.ReadLineAsync());
+            await LocalDb(
+                $"CREATE DATABASE {db} ON (NAME = {db}, FILENAME = '{Path.Combine(_dir, db + ".mdf")}')",
+                $"CREATE TABLE {table} (Id int, Name nvarchar(50), Amount decimal(9,2), At datetime, Result nvarchar(20)); INSERT {table} VALUES (1, N'山田''s', 10.5, '2026-01-02', NULL), (2, N'x', NULL, '2026-01-02 03:04:05', NULL)");
             var select = $"SELECT Id, Name, Amount, At, Result FROM {table} ORDER BY Id";
             async Task<List<PipelineRecord>> Read(string query)
             {
@@ -401,8 +412,8 @@ public sealed class ConnectorSystemsTests : IDisposable
         }
         finally
         {
-            holder.StandardInput.Close();
-            if (!holder.WaitForExit(5000)) holder.Kill();
+            // Dropping the database also deletes its files.
+            await LocalDb($"IF DB_ID('{db}') IS NOT NULL BEGIN ALTER DATABASE {db} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE {db}; END");
         }
     }
 }

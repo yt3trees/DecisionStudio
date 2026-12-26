@@ -595,6 +595,7 @@ public sealed class PortableExportTests : IDisposable
         Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(Path.Combine(result.OutputDirectory, "bin", "Decision.Cli.exe")));
         Assert.Equal(2_500_000, new FileInfo(Path.Combine(result.OutputDirectory, "bin", "runtimes", "win-x64", "native", "copilot.exe")).Length);
         Assert.False(File.Exists(Path.Combine(result.OutputDirectory, "bin", "DecisionStudio.exe")));
+        Assert.Contains("PdfPig", File.ReadAllText(Path.Combine(result.OutputDirectory, "bin", "THIRD-PARTY-NOTICES.txt")));
         Assert.True(result.Plan.Runtime.Found);
         Assert.Equal(2_500_004, result.Plan.Runtime.SizeBytes);
         Assert.Contains(reports, r => r.Phase == "runtime");

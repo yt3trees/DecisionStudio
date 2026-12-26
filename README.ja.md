@@ -309,3 +309,5 @@ dotnet test DecisionStudio.slnx
 ## ライセンス
 
 未定 (公開前に追加します)
+
+同梱しているライブラリのライセンスは [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) にあります。配布する zip にも入っています。

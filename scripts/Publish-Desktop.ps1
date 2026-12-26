@@ -85,6 +85,9 @@ try {
         }
     }
 
+    # 同梱するライブラリのライセンス表記
+    Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.txt') $out
+
     # Desktop は Decision.Web.dll をライブラリとして内包するため、参照経由で入る Web 単体起動用ファイルは除去する
     Get-ChildItem $out -Filter 'Decision.Web.*' | Where-Object { $_.Name -ne 'Decision.Web.dll' } | Remove-Item -Force
 }

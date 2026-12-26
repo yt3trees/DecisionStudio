@@ -192,7 +192,7 @@ public static class PortableTemplates
         sb.AppendLine("  CLAUDE.md / AGENTS.md  Claude Code や GitHub Copilot に実行を頼むときの手順書");
         if (manifest.IncludesRuntime)
         {
-            sb.AppendLine("  bin/            実行ファイル (Decision.Cli.exe)");
+            sb.AppendLine("  bin/            実行ファイル (Decision.Cli.exe) と、含まれるライブラリのライセンス (THIRD-PARTY-NOTICES.txt)");
         }
 
         sb.AppendLine();

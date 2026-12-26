@@ -288,3 +288,5 @@ Change and persist the profiles folder from Settings → Profiles folder in the 
 ## License
 
 TBD (will be added before release)
+
+Licenses of the bundled libraries are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which is also in the distributed ZIP.
