@@ -1002,6 +1002,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         </div>
         <p>「まとめて質問」は、一覧や文書の全部の行に同じ質問をして、答えを列として足す画面です。サイドバーの「ワークスペース」にある「まとめて質問」から開きます。パイプラインやプロファイルを作る必要はありません。</p>
         <p>右上には、各行を 1 件ずつ高速に判定する「判定 AI」(押すと「判定エンジン」の設定が開きます) と、自由な分類の選択肢を作ったり本文から該当箇所を探したりする「通常 LLM (質問補助)」(ホームやチャットの選択と共通) が並んで表示され、どちらの AI が使われるか一目で分かります。</p>
+        <p>AI を使うボタンには、どちらの AI が動くかを示すアイコンが付きます。天秤は判定 AI、きらめきは Claude Code や GitHub Copilot などの通常 LLM です。ほかの画面でも同じです。Mock と Live を切り替える画面の実行ボタンには、Live のときだけ付きます。</p>
         <h3>一覧を入れる</h3>
         <ul>
           <li>Excel、CSV、文書のファイルをドロップするか「ファイルを選ぶ」で選びます。表は 1 行が 1 件、文書は 1 ファイルが 1 件です。設計書のように Excel で書いた文書 (.xlsx / .xlsm) も、Word や PDF と同じ文書として読めます。複数の Excel を置くと、1 冊が 1 件になります。</li>
@@ -2060,7 +2061,7 @@ dotnet test DecisionStudio.slnx</pre>
 
             <!-- STEP 3 -->
             <rect x="476" y="24" width="204" height="114" rx="10" fill="rgba(167,139,250,0.08)" stroke="#a78bfa" stroke-width="1.6"/>
-            <text x="490" y="48" font-size="11" font-weight="700" fill="#d2a8ff">✦ STEP 3 · 判定 / 分岐</text>
+            <text x="490" y="48" font-size="11" font-weight="700" fill="#d2a8ff">STEP 3 · 判定 / 分岐</text>
             <text x="490" y="70" font-size="12.5" font-weight="700" fill="#e6edf3">単一 or 条件分岐 (AIなし)</text>
             <text x="490" y="92" font-size="11" fill="#c9d1d9">・並列ストリーミング判定</text>
             <text x="490" y="109" font-size="11" fill="#c9d1d9">・種別ごとに専用プロファイル</text>
@@ -2132,7 +2133,7 @@ dotnet test DecisionStudio.slnx</pre>
         </figure>
 
         <h3>STEP 2 直後の機械的条件分岐と AI スキップ (<code>branches</code>)</h3>
-        <p>STEP 3 の振り分け方式を「条件で振り分け」に切り替えると、STEP 2 (前処理) の出力レコードに対して AI を一切呼ばず機械的に条件評価し、上から最初に一致したブランチへ振り分けられます。キャンバス上では紫アクセントの <code>✦ 3 · 判定</code> (AI 実行) とニュートラル破線の <code>3 · AI なし</code> (直接処理) で視覚的に区別されます。</p>
+        <p>STEP 3 の振り分け方式を「条件で振り分け」に切り替えると、STEP 2 (前処理) の出力レコードに対して AI を一切呼ばず機械的に条件評価し、上から最初に一致したブランチへ振り分けられます。キャンバス上では紫アクセントと天秤のアイコンが付いた <code>3 · 判定</code> (AI 実行) とニュートラル破線の <code>3 · AI なし</code> (直接処理) で視覚的に区別されます。</p>
         <p>「既定」の分岐は、ほかのどの分岐にも一致しなかったレコードを受け取ります。常に最後に評価されるため、一覧でも末尾に固定されます。「+ 分岐を追加 (AI 判定)」で追加した分岐は、判定プロファイルが未選択で始まります。選ぶか「AI なし」に切り替えるまで、保存と全体の実行はできません。</p>
 
         <div class="diagram-box">
@@ -2191,7 +2192,7 @@ dotnet test DecisionStudio.slnx</pre>
             <rect x="348" y="182" width="224" height="22" rx="11" fill="rgba(251,191,36,0.14)" stroke="#fbbf24" stroke-width="1"/>
             <text x="460" y="197" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fbbf24">#2 経費精算チェック (AI)</text>
             <text x="460" y="220" text-anchor="middle" font-size="10.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">ticketType = "expense"</text>
-            <text x="460" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">✦ 3 · 経費精算プロファイル</text>
+            <text x="460" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">3 · 経費精算プロファイル</text>
             <text x="460" y="261" text-anchor="middle" font-size="11" fill="#c9d1d9">JSON テンプレート上書き → HOLD / REVIEW</text>
 
             <!-- Branch 3: AI Profile B (Default) -->
@@ -2199,7 +2200,7 @@ dotnet test DecisionStudio.slnx</pre>
             <rect x="658" y="182" width="224" height="22" rx="11" fill="rgba(167,139,250,0.16)" stroke="#a78bfa" stroke-width="1"/>
             <text x="770" y="197" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d2a8ff">既定 · 障害 / 問い合わせ (AI)</text>
             <text x="770" y="220" text-anchor="middle" font-size="10.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">ticketType = "bug" / isDefault</text>
-            <text x="770" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">✦ 3 · 各専用プロファイル</text>
+            <text x="770" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">3 · 各専用プロファイル</text>
             <text x="770" y="261" text-anchor="middle" font-size="11" fill="#c9d1d9">各ルート別スクリプト・連鎖判定へ</text>
 
             <!-- Merge to Global Complete -->

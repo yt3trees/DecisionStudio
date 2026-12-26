@@ -77,11 +77,11 @@
       return;
     }
     const problems = con.errors.length ? '<div class="con-problem" role="alert"><strong>' + esc(t('con.errors')) + '</strong><ul>' + con.errors.map(e => '<li>' + esc(e) + '</li>').join('')
-      + '</ul><button type="button" class="btn btn-default btn-sm" data-act="fix">' + esc(t('con.fix')) + '</button></div>' : '';
+      + '</ul><button type="button" class="btn btn-default btn-sm ai-mark" data-act="fix">' + esc(t('con.fix')) + '</button></div>' : '';
     const custom = con.connectors.filter(c => !isBuiltIn(c));
     host.innerHTML = groupHtml(t('con.builtin'), con.connectors.filter(isBuiltIn))
       + groupHtml(t('con.custom'), custom, '<code>' + esc(con.directory) + '</code>') + problems
-      + '<div class="con-custom"><p><strong>' + esc(t('con.makeTitle')) + '</strong>' + esc(t('con.makeBody')) + '</p><button type="button" class="btn btn-default" data-act="make">' + esc(t('con.make')) + '</button></div>';
+      + '<div class="con-custom"><p><strong>' + esc(t('con.makeTitle')) + '</strong>' + esc(t('con.makeBody')) + '</p><button type="button" class="btn btn-default ai-mark" data-act="make">' + esc(t('con.make')) + '</button></div>';
   }
 
   /* ---------- Add to a pipeline ---------- */

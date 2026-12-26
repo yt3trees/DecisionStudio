@@ -259,7 +259,7 @@
     const stop = S.busy === 'draft' ? `<span class="learn-busy" role="status">${esc(t('learn.writing'))}</span><button type="button" class="btn btn-default btn-sm" id="learnStopDraft" data-learn="stop">${esc(t('learn.stop'))}</button>` : '';
     if (!e) {
       return `<p>${esc(t('learn.writeLead', { n: n(w.examples) }))}</p>${noAi}
-        <div class="learn-row"><button type="button" class="btn btn-primary" id="learnDraft" data-learn="draft" ${S.ai && !S.busy ? '' : 'disabled'}>${esc(t('learn.draft'))}</button>
+        <div class="learn-row"><button type="button" class="btn btn-primary ai-mark" id="learnDraft" data-learn="draft" ${S.ai && !S.busy ? '' : 'disabled'}>${esc(t('learn.draft'))}</button>
         <button type="button" class="btn btn-default" id="learnByHand" data-learn="byHand" ${S.busy ? 'disabled' : ''}>${esc(t('learn.byHand'))}</button>${stop}</div>`;
     }
 
@@ -274,7 +274,7 @@
           ${rows.length ? `<details data-evidence="${i}"><summary>${esc(t('learn.evidence', { rows: rows.map(r => r.no).join(', ') }))}</summary>${rows.map(r => `<div class="learn-evidence"><b>${esc(t('learn.rowNo', { n: r.no }))}</b>${valuesHtml(r.values)}</div>`).join('')}</details>` : ''}</li>`;
       }).join('')}</ol>
       <div class="learn-row"><button type="button" class="btn btn-primary" id="learnNext" data-learn="next" ${filled() ? '' : 'disabled'}>${esc(t('learn.next'))}</button>
-      <button type="button" class="btn btn-default" id="learnDraft" data-learn="draft" ${S.ai && !S.busy ? '' : 'disabled'}>${esc(t('learn.redraft'))}</button>${stop}</div>`;
+      <button type="button" class="btn btn-default ai-mark" id="learnDraft" data-learn="draft" ${S.ai && !S.busy ? '' : 'disabled'}>${esc(t('learn.redraft'))}</button>${stop}</div>`;
   }
 
   /* ---------- 3: checking ---------- */
@@ -292,7 +292,7 @@
     return `<p>${esc(t('learn.checkLead', { n: n(w.test) }))}</p>
       ${S.stopped ? `<p class="learn-note" role="status">${esc(t('learn.stoppedAt', { done: n(w.answered), total: n(w.test) }))}</p>` : ''}
       ${w.errors ? `<p class="learn-warn">${esc(t('learn.errors', { n: n(w.errors) }))}</p>` : ''}
-      ${label ? `<div class="learn-row"><button type="button" class="btn btn-primary" id="learnRun" data-learn="run" ${filled() && !S.busy ? '' : 'disabled'}>${esc(label)}</button></div>` : ''}
+      ${label ? `<div class="learn-row"><button type="button" class="btn btn-primary judge-mark" id="learnRun" data-learn="run" ${filled() && !S.busy ? '' : 'disabled'}>${esc(label)}</button></div>` : ''}
       ${filled() ? '' : `<p class="learn-note">${esc(t('learn.incomplete'))}</p>`}`;
   }
 

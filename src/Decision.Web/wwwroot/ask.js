@@ -309,7 +309,7 @@
     } else {
       const label = started ? t('ask.run.rest', { n: num(left) }) : left > TRY ? t('ask.run.try') : t('ask.run.all', { n: num(left) });
       const judge = window.activeJudgeName?.() || PROVIDER_NAMES[state.providerSettings?.provider] || PROVIDER_NAMES.copilot;
-      html = `<button type="button" class="btn btn-primary" data-act="run">${esc(label)}</button><span class="ask-judge-note">${esc(t('ask.run.byJudge', { ai: judge }))}</span>`;
+      html = `<button type="button" class="btn btn-primary judge-mark" data-act="run">${esc(label)}</button><span class="ask-judge-note">${esc(t('ask.run.byJudge', { ai: judge }))}</span>`;
     }
     host.innerHTML = html + (S.note ? `<span class="ask-hint" role="status">${esc(S.note)}</span>` : '')
       + (S.mock ? `<span class="ask-warn">${esc(t('ask.run.mock'))}</span>` : '');
@@ -576,7 +576,7 @@
       html.push(`<div class="ask-note"><p>${esc(t('ask.other.ask', { q: crowded.q.instructions, n: num(crowded.n) }))}</p>`
         + (o?.options ? o.options.map((x, i) => `<label><input type="checkbox" data-other="${i}" checked> <b>${esc(x.value)}</b> ${esc(x.description || '')}</label>`).join('')
             + (o.options.length ? `<button type="button" class="btn btn-default btn-sm" data-act="addOptions">${esc(t('ask.other.add'))}</button>` : `<p class="ask-hint">${esc(t('ask.other.none'))}</p>`)
-          : `<button type="button" class="btn btn-default btn-sm" data-act="suggest" data-q="${esc(crowded.q.name)}" ${o?.busy ? 'disabled' : ''}>${esc(t(o?.busy ? 'ask.other.thinking' : 'ask.other.suggest'))}</button>`)
+          : `<button type="button" class="btn btn-default btn-sm ai-mark" data-act="suggest" data-q="${esc(crowded.q.name)}" ${o?.busy ? 'disabled' : ''}>${esc(t(o?.busy ? 'ask.other.thinking' : 'ask.other.suggest'))}</button>`)
         + '</div>');
     }
     if (!S.run) html.push(spotHtml());
@@ -1312,7 +1312,7 @@
     }
     const to = S.writer ? t('ask.find.sends', { ai: S.writer.engine === 'claude' ? 'Claude Code' : 'GitHub Copilot' }) : t('ask.find.sendsChosen');
     return html + (S.findError[key] ? `<p class="ask-bad" role="alert">${esc(S.findError[key])}</p>` : '')
-      + `<button type="button" class="btn btn-default btn-sm" data-act="find">${esc(t(find ? 'ask.find.again' : 'ask.find.button'))}</button>
+      + `<button type="button" class="btn btn-default btn-sm ai-mark" data-act="find">${esc(t(find ? 'ask.find.again' : 'ask.find.button'))}</button>
         <p class="ask-hint">${esc(to)}</p>`;
   }
 

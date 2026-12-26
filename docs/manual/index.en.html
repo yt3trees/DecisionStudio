@@ -1001,6 +1001,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         </div>
         <p>"Ask in bulk" asks the same questions of every row of a list or of every document, and adds the answers as columns. Open it from "Ask in bulk" under "Workspace" in the sidebar. You do not need to build a pipeline or a profile.</p>
         <p>At the top right, the screen shows both the "Decision AI" that answers and scores every row (click it to open the decision engine setting) and "LLM (questions)" (shared with Home and the chat), which drafts open-ended category options and looks for quotes in documents.</p>
+        <p>Buttons that use an AI show which one: a pair of scales for the Decision AI, a sparkle for the LLM that writes (Claude Code or GitHub Copilot). It is the same on the other screens. Where you can switch between Mock and Live, the run buttons show it only in Live.</p>
         <h3>Put in a list</h3>
         <ul>
           <li>Drop an Excel, CSV or document file, or pick it with "Choose files". In a table each row is one item; each document is one item. A document written in Excel (.xlsx / .xlsm), such as a design specification, can be read as a document like Word or PDF. With several Excel files, each workbook is one item.</li>
@@ -2057,7 +2058,7 @@ dotnet test DecisionStudio.slnx</pre>
             <path d="M 438 81 L 470 81" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#plArrPurpleEn)"/>
 
             <rect x="476" y="24" width="204" height="114" rx="10" fill="rgba(167,139,250,0.08)" stroke="#a78bfa" stroke-width="1.6"/>
-            <text x="490" y="48" font-size="11" font-weight="700" fill="#d2a8ff">✦ STEP 3 · Decision / Router</text>
+            <text x="490" y="48" font-size="11" font-weight="700" fill="#d2a8ff">STEP 3 · Decision / Router</text>
             <text x="490" y="70" font-size="12.5" font-weight="700" fill="#e6edf3">Single or Conditional</text>
             <text x="490" y="92" font-size="11" fill="#c9d1d9">- Parallel streaming runs</text>
             <text x="490" y="109" font-size="11" fill="#c9d1d9">- Specialized profiles</text>
@@ -2122,7 +2123,7 @@ dotnet test DecisionStudio.slnx</pre>
         </ul>
 
         <h3>Deterministic branching &amp; AI-skip after Step 2 (<code>branches</code>)</h3>
-        <p>Switch Step 3's routing mode to "Route by conditions" to evaluate preprocessed records mechanically without calling any AI model, sending each record to the first matching enabled branch. On the flow canvas, AI judgement cards are highlighted with a purple accent (<code>✦ 3 · Decision</code>) while AI-skip nodes appear as neutral dashed cards (<code>3 · No AI</code>).</p>
+        <p>Switch Step 3's routing mode to "Route by conditions" to evaluate preprocessed records mechanically without calling any AI model, sending each record to the first matching enabled branch. On the flow canvas, AI judgement cards are highlighted with a purple accent and a scales icon (<code>3 · Decision</code>) while AI-skip nodes appear as neutral dashed cards (<code>3 · No AI</code>).</p>
         <p>The default branch takes the records that no other branch matched. It is always evaluated last, so it stays at the end of the list. A branch added with "+ Add AI branch" starts without a decision profile. You cannot save or run the pipeline until you choose one or switch the branch to "Skip AI".</p>
 
         <div class="diagram-box">
@@ -2172,14 +2173,14 @@ dotnet test DecisionStudio.slnx</pre>
             <rect x="348" y="182" width="224" height="22" rx="11" fill="rgba(251,191,36,0.14)" stroke="#fbbf24" stroke-width="1"/>
             <text x="460" y="197" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fbbf24">#2 Expense Check (AI)</text>
             <text x="460" y="220" text-anchor="middle" font-size="10.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">ticketType = "expense"</text>
-            <text x="460" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">✦ 3 · Expense profile</text>
+            <text x="460" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">3 · Expense profile</text>
             <text x="460" y="261" text-anchor="middle" font-size="11" fill="#c9d1d9">JSON template override → HOLD / REVIEW</text>
 
             <rect x="644" y="172" width="252" height="104" rx="10" fill="rgba(167,139,250,0.08)" stroke="#a78bfa" stroke-width="1.6"/>
             <rect x="658" y="182" width="224" height="22" rx="11" fill="rgba(167,139,250,0.16)" stroke="#a78bfa" stroke-width="1"/>
             <text x="770" y="197" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d2a8ff">Default · Bugs / Inquiries (AI)</text>
             <text x="770" y="220" text-anchor="middle" font-size="10.5" font-family="ui-monospace,Consolas,monospace" fill="#8b949e">ticketType = "bug" / isDefault</text>
-            <text x="770" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">✦ 3 · Specialized profiles</text>
+            <text x="770" y="241" text-anchor="middle" font-size="12" font-weight="700" fill="#d2a8ff">3 · Specialized profiles</text>
             <text x="770" y="261" text-anchor="middle" font-size="11" fill="#c9d1d9">Per-route scripts &amp; chained profiles</text>
 
             <path d="M 150 276 L 150 294 L 770 294 L 770 276" fill="none" stroke="#8b949e" stroke-width="1.4" stroke-dasharray="4 3"/>
@@ -2193,7 +2194,7 @@ dotnet test DecisionStudio.slnx</pre>
 
         <figure class="shot-figure">
           <img src="../images/pipeline-branches-en.png" alt="Conditional branching and AI-skip on the Pipeline canvas" loading="lazy" />
-          <figcaption>Screen example: "Route by conditions" mode on <code>Sample/multi-branch-triage-sample</code>. AI-skip branches appear as dashed cards while AI judgement branches use the purple accent (<code>✦ 3 · Decision</code>).</figcaption>
+          <figcaption>Screen example: "Route by conditions" mode on <code>Sample/multi-branch-triage-sample</code>. AI-skip branches appear as dashed cards while AI judgement branches use the purple accent and a scales icon (<code>3 · Decision</code>).</figcaption>
         </figure>
         <h4 id="input-match">Checking that the input fits the profile</h4>
         <p>When a branch leads to a profile that takes JSON, its settings (STEP 3 without branches) show "Does the input fit the profile?". Press "Check with a preprocessing test" to list every field the profile receives with the value that arrived and whether it fits. No AI runs unless the preprocessing uses one.</p>

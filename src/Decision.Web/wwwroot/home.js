@@ -67,7 +67,7 @@
   /* ---------- Drawing ---------- */
   function stepHtml(title, body, extra = '', changeable = true) {
     return `<li><div class="home-step${body ? '' : ' is-empty'}"><div><h3>${esc(title)}</h3><p>${esc(body || t('home.undecided'))}</p>${extra}</div>`
-      + (body && changeable ? `<button type="button" class="home-link" data-home="change" data-step="${esc(title)}" aria-label="${esc(title)}: ${esc(t('home.change'))}">${esc(t('home.change'))}</button>` : '') + '</div></li>';
+      + (body && changeable ? `<button type="button" class="home-link ai-mark" data-home="change" data-step="${esc(title)}" aria-label="${esc(title)}: ${esc(t('home.change'))}">${esc(t('home.change'))}</button>` : '') + '</div></li>';
   }
 
   function flowHtml(plan) {
@@ -105,7 +105,7 @@
       + (scheduled ? `<p class="home-warn">${esc(t('home.schedule', { n: scheduled.pipeline.schedule.intervalMinutes || 60 }))}</p>` : '')
       + (loose.length ? `<p class="home-warn">${esc(t('home.unconfirmed', { steps: loose.join(', ') }))}</p>` : '')
       + `<div class="home-actions">${canTry
-        ? `<button type="button" class="btn btn-primary" data-home="save-live">${esc(t('home.saveTry', { n: TRIAL }))}</button><button type="button" class="btn btn-default" data-home="save-mock">${esc(t('home.saveMock'))}</button>`
+        ? `<button type="button" class="btn btn-primary judge-mark" data-home="save-live">${esc(t('home.saveTry', { n: TRIAL }))}</button><button type="button" class="btn btn-default" data-home="save-mock">${esc(t('home.saveMock'))}</button>`
         : `<button type="button" class="btn btn-primary" data-home="save-only">${esc(t('home.saveOnly'))}</button>`}</div>`
       + (canTry ? `<p class="home-hint">${esc(t('home.saveTryNote'))}</p>` : '') + '</section>';
   }
@@ -157,7 +157,7 @@
     if (home.busy === 'trial') return `<section class="home-card" role="status"><p>${esc(t('home.running', { n: TRIAL }))}</p><div class="home-actions"><button type="button" class="btn btn-default" data-home="stop">${esc(t('home.stop'))}</button></div></section>`;
     const pending = open(s.profiles).length + open(s.pipelines).length + open(s.files).length > 0;
     let html = '';
-    if (home.error) html += `<section class="home-card is-error" role="alert"><p>${esc(home.error)}</p><div class="home-actions"><button type="button" class="btn btn-default" data-home="fix">${esc(t('home.trialFix'))}</button></div></section>`;
+    if (home.error) html += `<section class="home-card is-error" role="alert"><p>${esc(home.error)}</p><div class="home-actions"><button type="button" class="btn btn-default ai-mark" data-home="fix">${esc(t('home.trialFix'))}</button></div></section>`;
     const trial = home.trial;
     if (trial) {
       const live = trial.mode === 'live', done = home.verdicts.size, all = live && trial.records.length > 0 && trial.records.every((_, i) => home.verdicts.get(i)?.ok);
@@ -172,7 +172,7 @@
 
   /* With unsaved proposals a trial would use the saved version, so only the way to its screen is offered. */
   function homeSavedActions(s, pending = false) {
-    if (savedKey('pipeline', s)) return `<div class="home-actions">${pending ? '' : `<button type="button" class="btn btn-default" data-home="again">${esc(t('home.again', { n: TRIAL }))}</button>`}<button type="button" class="home-link" data-home="open">${esc(t('home.openAll'))}</button></div>`;
+    if (savedKey('pipeline', s)) return `<div class="home-actions">${pending ? '' : `<button type="button" class="btn btn-default judge-mark" data-home="again">${esc(t('home.again', { n: TRIAL }))}</button>`}<button type="button" class="home-link" data-home="open">${esc(t('home.openAll'))}</button></div>`;
     return savedKey('profile', s) ? `<div class="home-actions"><button type="button" class="btn btn-primary" data-home="open">${esc(t('home.openProfile'))}</button></div>` : '';
   }
 

@@ -19,18 +19,18 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=foot1" />
+  <link rel="stylesheet" href="/styles.css?v=foot2" />
   <link rel="stylesheet" href="/pipeline-flow-lr.css?v=2" />
   <link rel="stylesheet" href="/chat.css?v=grips1" />
   <link rel="stylesheet" href="/kit.css?v=uistacks7" />
   <link rel="stylesheet" href="/reviews.css?v=1" />
-  <link rel="stylesheet" href="/connectors.css?v=1" />
+  <link rel="stylesheet" href="/connectors.css?v=2" />
   <link rel="stylesheet" href="/home.css?v=6" />
   <link rel="stylesheet" href="/use.css?v=4" />
   <link rel="stylesheet" href="/hand-over.css?v=1" />
   <link rel="stylesheet" href="/explain.css?v=3" />
   <link rel="stylesheet" href="/item-table.css?v=1" />
-  <link rel="stylesheet" href="/ask.css?v=5" />
+  <link rel="stylesheet" href="/ask.css?v=6" />
   <link rel="stylesheet" href="/learn.css?v=2" />
   <link rel="stylesheet" href="/guard.css?v=1" />
 </head>
@@ -282,7 +282,7 @@
               <button id="modeLiveBtn" class="mode-btn" type="button" data-mode-btn="live" aria-pressed="false" title="" data-i18n-title="mode.liveTitle" onclick="requestMode('live')">Live</button>
             </div>
             <div class="split-btn">
-              <button id="runTestsHeaderBtn" class="btn btn-default split-main" type="button" title="" data-i18n-title="header.runTestsTitle" onclick="runCurrentTests()" data-i18n="header.runTests">Run tests</button>
+              <button id="runTestsHeaderBtn" class="btn btn-default split-main judge-mark judge-live" type="button" title="" data-i18n-title="header.runTestsTitle" onclick="runCurrentTests()" data-i18n="header.runTests">Run tests</button>
               <details class="split-menu">
                 <summary class="btn btn-default split-toggle" title="" aria-label="More test runs" data-i18n-title="testRun.more" data-i18n-aria-label="testRun.more">
                   <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
@@ -598,7 +598,7 @@
         <!-- Direct grid items so the run button can stick to the bottom across the flow and the input card. -->
         <div id="runBar" class="run-bar">
           <div id="runRow" class="run-row">
-            <button id="playRunBtn" class="btn btn-primary btn-block" type="button" onclick="runPlayground()">
+            <button id="playRunBtn" class="btn btn-primary btn-block judge-mark judge-live" type="button" onclick="runPlayground()">
               <span class="run-spinner" aria-hidden="true"></span>
               <span class="btn-label">Run decision</span><kbd>Ctrl Enter</kbd>
             </button>
@@ -665,7 +665,7 @@
             </div>
             <button id="pipelineCancelBtn" class="btn btn-danger btn-sm hidden" type="button" onclick="cancelPipelineRun()" data-i18n="batch.stop">Stop</button>
             <div class="split-btn split-btn-primary">
-              <button id="pipelineRunBtn" class="btn btn-primary split-main" type="button" onclick="runFullPipeline()">
+              <button id="pipelineRunBtn" class="btn btn-primary split-main judge-mark judge-live" type="button" onclick="runFullPipeline()">
                 <span class="run-spinner" aria-hidden="true"></span>
                 <span id="pipelineRunLabel" class="btn-label" data-i18n="pipe.runBtn">▷ Run</span>
               </button>
@@ -729,7 +729,7 @@
           <p class="pipeline-empty-msg" data-i18n="pipe.emptyMessage">パイプラインを選ぶか、新しく作成してください</p>
           <div class="pipeline-empty-actions">
             <button id="pipelineEmptyNewBtn" class="btn btn-primary" type="button" onclick="newPipelineFromSidebar()" data-i18n="pipe.emptyNew">新規パイプライン</button>
-            <button id="pipelineEmptyAiBtn" class="btn btn-default" type="button" onclick="askPipelineAi()"><span class="btn-icon-slot" aria-hidden="true"></span><span data-i18n="pipe.emptyAi">AI で作る</span></button>
+            <button id="pipelineEmptyAiBtn" class="btn btn-default ai-mark" type="button" onclick="askPipelineAi()"><span data-i18n="pipe.emptyAi">AI で作る</span></button>
           </div>
         </div>
 
@@ -1013,7 +1013,7 @@
                         <option value="log-blocks" data-i18n="pipe.tplLogBlocks">Log error blocks</option>
                         <option value="python-csv" data-i18n="pipe.tplPyCsv">CSV / JSON (Python)</option>
                       </select>
-                      <button class="btn btn-default btn-sm" type="button" onclick="askPipelineAi('preprocess')" data-i18n="pipe.aiCreateScript">Create with AI</button>
+                      <button class="btn btn-default btn-sm ai-mark" type="button" onclick="askPipelineAi('preprocess')" data-i18n="pipe.aiCreateScript">Create with AI</button>
                       <input id="pipeScriptFilePicker" type="file" accept=".ps1,.py,.txt" class="hidden" onchange="onScriptFileLoaded(this)" />
                       <span class="pipe-toolbar-end">
                       <button class="pipe-icon-btn" type="button" onclick="pickScriptFile('preprocess')" title="Load file" aria-label="Load file" data-i18n-title="pipe.loadScriptFile" data-i18n-aria-label="pipe.loadScriptFile">
@@ -1387,7 +1387,7 @@
           <div id="homeWays">
             <h2 data-i18n="home.ways">Build it properly</h2>
             <div class="home-examples">
-              <button id="homeConsultBtn" class="home-example" type="button" data-home="consult" aria-expanded="false" aria-controls="homeConsult"><b data-i18n="home.consult.title"></b><span data-i18n="home.consult.body"></span></button>
+              <button id="homeConsultBtn" class="home-example" type="button" data-home="consult" aria-expanded="false" aria-controls="homeConsult"><b class="ai-mark" data-i18n="home.consult.title"></b><span data-i18n="home.consult.body"></span></button>
               <button class="home-example" type="button" data-home="learn"><b data-i18n="home.learn.title"></b><span data-i18n="home.learn.body"></span></button>
             </div>
             <div id="homeConsult" class="home-consult hidden">
@@ -1400,10 +1400,10 @@
                 <div class="home-ask-bar">
                   <button class="btn btn-default" type="button" data-home="attach" data-i18n="home.attach">Attach a file</button>
                   <details id="homeAi" class="meta-menu home-ai hidden">
-                    <summary data-i18n-title="home.aiHint"><span id="homeAiLabel"></span><svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg></summary>
+                    <summary class="ai-mark" data-i18n-title="home.aiHint"><span id="homeAiLabel"></span><svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg></summary>
                     <div id="homeAiMenu" class="meta-menu-pop"></div>
                   </details>
-                  <button class="btn btn-primary" type="button" data-home="start" data-i18n="home.start">Start with AI</button>
+                  <button class="btn btn-primary ai-mark" type="button" data-home="start" data-i18n="home.start">Start with AI</button>
                 </div>
               </div>
               <p id="homeError" class="home-error" role="alert"></p>
@@ -1417,7 +1417,7 @@
                 <p class="home-hint" data-i18n="home.samplesHint"></p>
                 <div id="homeSampleList" class="home-examples"></div>
               </div>
-              <h2 data-i18n="home.examples">Build your own with the AI, starting from an example</h2>
+              <h2 class="ai-mark" data-i18n="home.examples">Build your own with the AI, starting from an example</h2>
               <div class="home-examples">
                 <button class="home-example" type="button" data-home="example" data-n="1"><b data-i18n="home.ex1.title"></b><span data-i18n="home.ex1.body"></span></button>
                 <button class="home-example" type="button" data-home="example" data-n="2"><b data-i18n="home.ex2.title"></b><span data-i18n="home.ex2.body"></span></button>
@@ -1467,11 +1467,11 @@
           </div>
           <div class="page-actions">
             <div id="askActions" class="page-actions"></div>
-            <button id="askJudgeBtn" class="meta-menu-btn ai-judge-pill hidden" type="button" onclick="openProviderModal()" data-i18n-title="ai.judgeHint">
+            <button id="askJudgeBtn" class="meta-menu-btn ai-judge-pill judge-mark hidden" type="button" onclick="openProviderModal()" data-i18n-title="ai.judgeHint">
               <small data-i18n="ai.judgeShort">Decision AI</small><b id="askJudgeLabel"></b>
             </button>
             <details id="askAi" class="meta-menu home-ai ai-pick hidden">
-              <summary data-i18n-title="ai.hint.ask"><small data-i18n="ai.use.ask"></small><span id="askAiLabel"></span><svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg></summary>
+              <summary class="ai-mark" data-i18n-title="ai.hint.ask"><small data-i18n="ai.use.ask"></small><span id="askAiLabel"></span><svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg></summary>
               <div id="askAiMenu" class="meta-menu-pop"></div>
             </details>
             <button class="btn btn-default chat-head-trigger" type="button" data-chat-toggle title="AI chat (Ctrl+J)" aria-label="AI chat" data-i18n-aria-label="chat.title" onclick="toggleChat()">
@@ -1493,11 +1493,11 @@
           </div>
           <div class="page-actions">
             <div id="learnActions" class="page-actions"></div>
-            <button id="learnJudgeBtn" class="meta-menu-btn ai-judge-pill hidden" type="button" onclick="openProviderModal()" data-i18n-title="ai.judgeHint">
+            <button id="learnJudgeBtn" class="meta-menu-btn ai-judge-pill judge-mark hidden" type="button" onclick="openProviderModal()" data-i18n-title="ai.judgeHint">
               <small data-i18n="ai.judgeShort">Decision AI</small><b id="learnJudgeLabel"></b>
             </button>
             <details id="learnAi" class="meta-menu home-ai ai-pick hidden">
-              <summary data-i18n-title="ai.hint.learn"><small data-i18n="ai.use.learn"></small><span id="learnAiLabel"></span><svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg></summary>
+              <summary class="ai-mark" data-i18n-title="ai.hint.learn"><small data-i18n="ai.use.learn"></small><span id="learnAiLabel"></span><svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg></summary>
               <div id="learnAiMenu" class="meta-menu-pop"></div>
             </details>
             <button class="btn btn-default chat-head-trigger" type="button" data-chat-toggle title="AI chat (Ctrl+J)" aria-label="AI chat" data-i18n-aria-label="chat.title" onclick="toggleChat()">
@@ -2393,7 +2393,7 @@
   <script src="/code-format.js?v=fmt2"></script>
   <script src="/connector-form.js?v=1"></script>
   <script src="/input-match.js?v=1"></script>
-  <script src="/pipeline.js?v=why1"></script>
+  <script src="/pipeline.js?v=why2"></script>
   <script src="/kit.js?v=cases1"></script>
   <script src="/chat-review.js?v=schema1"></script>
   <script src="/chat.js?v=work2"></script>
@@ -2401,13 +2401,13 @@
   <script src="/explain.js?v=2"></script>
   <script src="/ai-picker.js?v=2"></script>
   <script src="/item-table.js?v=1"></script>
-  <script src="/ask.js?v=6"></script>
-  <script src="/learn.js?v=3"></script>
+  <script src="/ask.js?v=7"></script>
+  <script src="/learn.js?v=4"></script>
   <script src="/guard.js?v=3"></script>
-  <script src="/home.js?v=10"></script>
-  <script src="/use.js?v=why1"></script>
+  <script src="/home.js?v=11"></script>
+  <script src="/use.js?v=why2"></script>
   <script src="/reviews.js?v=3"></script>
-  <script src="/connectors.js?v=3"></script>
+  <script src="/connectors.js?v=4"></script>
   <script src="/mcp-register.js?v=1"></script>
   <script src="/tour.js?v=tour10"></script>
 </body>

@@ -134,6 +134,7 @@ public sealed class AskTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#askDetail .ask-full")).ToHaveTextAsync("契約の開始日と終了日が定められていますか?");
         await Expect(s.Page.Locator("#askDetail .ask-find")).ToContainTextAsync("この 1 件の本文と質問を Claude Code に送ります");
         Assert.Empty(find);
+        Assert.Equal(["14px", "14px"], await s.EvalAsync<string[]>("['.ai-mark[data-act=find]', '#askJudgeBtn.judge-mark'].map(x => getComputedStyle(document.querySelector(x), '::before').width)"));
         await s.Page.Locator("#askDetail [data-act=find]").ClickAsync();
         await Expect(s.Page.Locator("#askDetail .ask-find")).ToContainTextAsync("○× は変わりません");
         await Expect(s.Page.Locator("#askDetail mark")).ToHaveTextAsync("業務委託契約書");

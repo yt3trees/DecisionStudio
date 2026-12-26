@@ -170,6 +170,7 @@ Claude Code の `PreToolUse` フックとして、コマンド実行・ファイ
 ## 画面をまたぐ部品 (`hand-over.js` / `src/Decision.Core/Work/`)
 
 - ファイルの受け取り (`handOver.readFiles` / `dropZone` / `pickFiles`)、ほかの画面への受け渡し (`handOver.open(view, { files, text, sample, questions })` と、開いた側の `handOver.take(view)`)、送る前の確認 (`handOver.confirmSend`) は共通のものを使う
+- AI を使うボタンには、使う AI のアイコンを付ける (`styles.css`)。チャットや文章を書く AI に頼むボタンは `ai-mark` (きらめき)、判定 AI で各行を判定するボタンは `judge-mark` (天秤)。編集画面の実行ボタンのように Mock もあるものは `judge-live` を足し、Live のときだけ出す。新しいボタンもこれに揃える
 - 文章を書かせる AI (質問や基準の下書き) は、チャットで選ばれているもの (`handOver.writingAi()`) を使う。判定エンジンとは別
 - 表と文書の読み込みは `TableReader.Read`、画面ごとの保存は `WorkFolder` (`history/<画面>/<id>/work.json` と `files/`)、設問の検査は `QuestionCheck`
 - 「これは何?」の図は `explain.js` / `explain.css` / `explain-i18n.js`。ホーム・まとめて質問・過去の判断から作る・見張り番の 4 画面の、画面名のすぐ右の「?」 (`data-explain-view`。文字は付けず、名前は `title` と `aria-label` だけ) を押すと、`#explainModal` に開く。自動では開かない

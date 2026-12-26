@@ -6747,7 +6747,7 @@ output_records = rows`
       const isSkip = branchSkipsAi(b);
       const destBadge = isSkip
         ? `<span class="badge">${esc(t('pipe.branchSkipBadge'))}</span>`
-        : `<span class="badge badge-purple">✦ ${esc(profileDisplayName(b.profileKey) || t('pipe.chkNoProfile'))}</span>`;
+        : `<span class="badge badge-purple judge-mark">${esc(profileDisplayName(b.profileKey) || t('pipe.chkNoProfile'))}</span>`;
       const orderLbl = b.condition?.isDefault ? t('pipe.branchDefaultBadge') : `#${i + 1}`;
       const cnt = branchRecordCountFor(b.id);
       const inlineEditor = (pState.view === 'outline' && isSel)
@@ -7160,7 +7160,7 @@ output_records = rows`
     const selected = selKey(pState.sel) === key;
     return `
       <button type="button" class="pc-node pc-step ${selected ? 'is-selected' : ''} ${opts.warn ? 'is-warn' : ''} ${opts.accent ? 'is-accent' : ''} ${opts.ai ? 'is-ai' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('step', '${step}')">
-        <span class="pc-node-kicker">${esc(kicker)}</span>
+        <span class="pc-node-kicker${step === 'decision' ? ' judge-mark' : ''}">${esc(kicker)}</span>
         <span class="pc-node-title">${esc(title)}</span>
         ${sub ? `<span class="pc-node-sub">${esc(sub)}</span>` : ''}
         ${opts.meta ? `<span class="pc-node-meta">${opts.meta}</span>` : ''}
@@ -7481,7 +7481,7 @@ output_records = rows`
           </div>
           ${wireHtml()}
           <button type="button" class="pc-node pc-branch-node ${isSkip ? 'is-skip-ai' : 'is-ai'} ${b.enabled === false ? 'is-disabled' : ''} ${!isSkip && !b.profileKey ? 'is-warn' : ''} ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('branch', '${bp}')">
-            <span class="pc-node-kicker">${esc(isSkip ? `3 · ${t('pipe.branchSkipKicker')}` : `✦ 3 · ${t('pipe.cvDecision')}`)}</span>
+            <span class="pc-node-kicker${isSkip ? '' : ' judge-mark'}">${esc(`3 · ${t(isSkip ? 'pipe.branchSkipKicker' : 'pipe.cvDecision')}`)}</span>
             <span class="pc-node-title">${esc(nodeTitle)}</span>
             ${nodeSub ? `<span class="pc-node-sub">${esc(nodeSub)}</span>` : ''}
             ${metas.length ? `<span class="pc-node-meta">${metas.join('')}</span>` : ''}
@@ -7595,7 +7595,7 @@ output_records = rows`
           ${wireHtml(recCount != null ? t('pipe.recordsCountUnit', { n: recCount }) : '')}
           ${stepNodeHtml('preprocess', preSub, preActive ? t('pipe.cvPreOn') : t('pipe.cvPreOff'), `${preLlmOn ? '✦ ' : ''}2 · ${t('pipe.cvPre')}`, { ai: preLlmOn, issue: ctx.issues.get('step:preprocess') })}
           ${wireHtml()}
-          ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || t('pipe.pickProfile'), `✦ 3 · ${t('pipe.cvDecision')}`, { ai: true, warn: !p.profileKey, meta: matchMeta + decMeta, issue: ctx.issues.get('step:decision') })}
+          ${stepNodeHtml('decision', decSub, prof?.name || profileDisplayName(p.profileKey) || t('pipe.pickProfile'), `3 · ${t('pipe.cvDecision')}`, { ai: true, warn: !p.profileKey, meta: matchMeta + decMeta, issue: ctx.issues.get('step:decision') })}
           ${wireHtml('', 'is-fan-in')}
         </div>`;
         html += fanHtml(p.postActions || [], p.profileKey, '', { ...ctx, ancestors });
@@ -7605,7 +7605,7 @@ output_records = rows`
       const key = `action:${path}`;
       html += `<div class="pc-trunk">
         <button type="button" class="pc-node pc-act is-profile is-ai ${selKey(pState.sel) === key ? 'is-selected' : ''}" data-node="${esc(key)}" onclick="selectPipelineNode('action', '${jsAttr(esc(path))}')">
-          <span class="pc-node-kicker">✦ ${esc(t('pipe.cvEntered'))}</span>
+          <span class="pc-node-kicker judge-mark">${esc(t('pipe.cvEntered'))}</span>
           <span class="pc-node-title">${esc(nodeTitleFor(rootAct))}</span>
           ${rootAct.description ? `<span class="pc-node-sub">${esc(rootAct.description)}</span>` : ''}
           ${memoHtml(rootAct.note)}

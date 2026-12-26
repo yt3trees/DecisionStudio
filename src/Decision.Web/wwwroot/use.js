@@ -624,7 +624,9 @@
   }
 
   /* ---------- Drawing ---------- */
-  const btn = (act, label, cls = 'btn btn-default', attrs = '') => `<button type="button" class="${cls}" data-use="${act}" ${attrs}>${esc(label)}</button>`;
+  /** Which AI a button starts: checks use the Decision AI when the flow has rules for it, corrections go to the chat. */
+  const markOf = act => act === 'fix' ? ' ai-mark' : ['run', 'try', 'recheck', 'recheck-all'].includes(act) && profileKeys().length ? ' judge-mark' : '';
+  const btn = (act, label, cls = 'btn btn-default', attrs = '') => `<button type="button" class="${cls}${markOf(act)}" data-use="${act}" ${attrs}>${esc(label)}</button>`;
   const tag = (label, color) => `<span class="home-tag is-${COLORS.includes(color) ? color : 'info'}">${esc(label)}</span>`;
   const by = x => x.by ? `<span class="use-by">${esc(t(x.by === 'calc' ? 'use.byCalc' : 'use.byAi'))}</span>` : '';
   const shortTime = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
@@ -1026,7 +1028,7 @@
       + '<div class="use-main">'
       + (K().isDirty() ? `<div class="use-dirty"><span>${esc(t('use.dirty'))}</span>${btn('save', t('use.save'), 'btn btn-default btn-sm')}${btn('discard', t('use.discard'), 'home-link')}</div>` : '')
       + startHtml(run) + problemHtml() + rulesHtml() + nothingNewHtml(run) + matchHtml(run) + changedHtml(run) + afterHtml(run) + spotHtml(run) + resultsHtml(run) + offerHtml(run) + restHtml(run) + (run ? '' : meanings)
-      + `</div><div class="use-side">${daysHtml()}${run ? meanings : ''}<section><h2>${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section></div>`;
+      + `</div><div class="use-side">${daysHtml()}${run ? meanings : ''}<section><h2 class="ai-mark">${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section></div>`;
   }
 
   function render() {
