@@ -1193,7 +1193,8 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           </div>
           <div class="card">
             <h4><span class="pill pill-green">score</span> 段階スコア評価</h4>
-            <p>順序付きの段階 (<code>levels</code>、例: <code>Low</code> / <code>Medium</code> / <code>High</code> / <code>Critical</code>) から重み付きスコアを算出します。</p>
+            <p>順序付きの段階 (<code>levels</code>、例: <code>Low</code> / <code>Medium</code> / <code>High</code> / <code>Critical</code>) から重み付きスコアを算出します。スコアは最初の段階を 1 とする段階番号の期待値で (3 段階なら 1.0〜3.0)、どの判定エンジンでも同じ基準です。</p>
+            <p><strong>コツ:</strong> 確率が割れるとスコアは段階の間の値になります。「2 段階目以上」は <code>1.5</code> 以上のように段階の間で区切るか、段階名で比べてください。</p>
             <p><strong>用途例:</strong> リスク度・緊急度・影響範囲 (<code>blastRadius</code>) の数値化。</p>
           </div>
         </div>
@@ -1256,7 +1257,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <table>
             <thead><tr><th>field</th><th>意味</th><th>例</th></tr></thead>
             <tbody>
-              <tr><td><code>confidence</code></td><td>最有力の答えの確率 (boolean は max(p, 1-p))</td><td><code>{ "question": "category", "field": "confidence", "operator": "lt", "value": 0.7 }</code></td></tr>
+              <tr><td><code>confidence</code></td><td>最有力の答えの確率。どの判定エンジンでも同じ基準 (boolean は max(p, 1-p))</td><td><code>{ "question": "category", "field": "confidence", "operator": "lt", "value": 0.7 }</code></td></tr>
               <tr><td><code>margin</code></td><td>1 位と 2 位の確率の差 (boolean は |2p-1|)</td><td><code>{ "question": "category", "field": "margin", "operator": "lt", "value": 0.2 }</code></td></tr>
               <tr><td><code>tied</code></td><td>1 位が同点なら 1、そうでなければ 0</td><td><code>{ "question": "urgency", "field": "tied", "operator": "eq", "value": 1 }</code></td></tr>
             </tbody>
@@ -1302,7 +1303,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p>単体テストを実行すると、テストタブに「自動化率と正答率」カードが出ます。1 回目の判定確信度が高い順にケースを並べ、上位から自動処理したときの正答率をグラフで示し、目標正答率 (100% / 95% / 90%) ごとに「確信度がいくつ以上なら自動処理してよいか」を提案します。「これ未満を回送」を押すと、その値を STEP 4 の回送条件に設定します。</p>
         <div class="callout callout-warn">
           <span class="callout-title">しきい値を決めるときの注意</span>
-          Mock の確率は擬似値です。しきい値は Live で測り、モデルや設問文を変えたら測り直してください。ラベル付きケースが 10 件未満のときは推奨値が不安定なため、注意を表示します。
+          Mock の確率は擬似値です。しきい値は Live で測り、モデルや設問文を変えたら測り直してください。ラベル付きケースが 10 件未満のときは推奨値が不安定なため、注意を表示します。以前の版では、GitHub Copilot と Jev の確信度が確率より低く、GitHub Copilot のスコアが 1 小さく記録されていました。その頃の結果からしきい値を決めた場合は、測り直してください。過去の実行履歴の値は変わりません。
         </div>
         <h3>エージェント連携の設定 (STEP 5 とルートの次の動作)</h3>
         <p>AI エージェントから MCP 経由で呼ぶプロファイルでは、編集画面の STEP 5 で入力形式・入力スキーマ・判定失敗時の動作を、STEP 3 の各ルートカードで「呼び出し元への指示（任意）」を設定します。判定結果には次の動作 (<code>agentAction</code>) と入力の問題 (<code>inputWarnings</code>) が返り、エージェントはそれに従って動きます。詳しい流れは図付きで <a href="#mcp-agent">「エージェントに判定を使わせる」</a> にまとめています。</p>

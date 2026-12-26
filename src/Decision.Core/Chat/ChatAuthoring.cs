@@ -466,8 +466,8 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             questionKinds = new
             {
                 boolean = "Returns the probability of YES (0.0-1.0). Specific whenTrue and whenFalse descriptions improve accuracy.",
-                choice = "Picks one of options[] and returns value and confidence. Each option is { value, description }.",
-                score = "Rates on levels[] (ordered low to high) and returns level and score (1.0-N.0). Each level is { label, description }."
+                choice = "Picks one of options[] and returns value and confidence (the probability of the picked option). Each option is { value, description }.",
+                score = "Rates on levels[] (ordered low to high) and returns level and score (1.0-N.0): the expected level number with the first level as 1, the same on every backend. A split answer lands between levels, so write 'level 2 or higher' as gte 1.5, or compare the level label with stringValue. Each level is { label, description }."
             },
             routeConditions = new
             {
@@ -480,7 +480,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                 or = "{ \"any\": [ <condition>, <condition>, ... ] } matches when at least one sub-condition matches",
                 andOrExample = "{ \"all\": [ { \"question\": \"needsEscalation\", \"operator\": \"gte\", \"useProfileThreshold\": true }, { \"any\": [ { \"question\": \"urgency\", \"operator\": \"eq\", \"stringValue\": \"High\" }, { \"question\": \"category\", \"operator\": \"eq\", \"stringValue\": \"billing\" } ] } ] }",
                 andOrNotes = "Sub-conditions use the same leaf form and can nest all/any. If a node has both all and any, both must hold.",
-                uncertainty = "{ \"question\": \"<qName>\", \"field\": \"confidence|margin|tied\", \"operator\": \"lt\", \"value\": 0.7 } compares how sure the model is instead of its value. field: value (default: boolean probability / score value / choice confidence), confidence (top answer certainty; boolean = max(p, 1-p)), margin (top-1 minus top-2 probability; boolean = |2p-1|), tied (1 when tied, else 0). Use it for an 'unsure -> review' route placed before the value-based routes.",
+                uncertainty = "{ \"question\": \"<qName>\", \"field\": \"confidence|margin|tied\", \"operator\": \"lt\", \"value\": 0.7 } compares how sure the model is instead of its value. field: value (default: boolean probability / score value / choice confidence), confidence (probability of the top answer on every backend; boolean = max(p, 1-p)), margin (top-1 minus top-2 probability; boolean = |2p-1|), tied (1 when tied, else 0). Use it for an 'unsure -> review' route placed before the value-based routes.",
                 inputValue = "{ \"input\": \"checks.totalMatches\", \"operator\": \"eq\", \"stringValue\": \"false\" } reads a field of a JSON input (dot path, array indexes allowed) instead of an answer, with no model involved. Operators: eq/neq/contains/not_contains for stringValue, gte/gt/lte/lt/eq/neq for numeric value. Booleans compare as \"true\"/\"false\" strings or 1/0, arrays by length (e.g. { \"input\": \"checks.missingFields\", \"operator\": \"gte\", \"value\": 1 }), missing or null never matches. In profile routes this works when the input is JSON (contextKind json); in pipeline branches[] it reads preprocessed record.fields (and _source/_recordId/_index) plus JSON contextText.",
                 deterministicFirst = "Decision models are weak at arithmetic, counting, date comparison and duplicate detection. Compute those in pipeline preprocessing, put the results into the JSON input (e.g. checks.*), and route on them with input conditions (or pipeline branches[] before Step 3). Ask the model only for judgement (suspicious wording, intent, category).",
                 defaultRoute = "{ \"isDefault\": true }",

@@ -156,12 +156,12 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 
 - 主要しきい値以上: `{ "question": "hasRisk", "operator": "gte", "useProfileThreshold": true }`
 - 境界注意しきい値以上 (`threshold - warnBand`): `{ "question": "hasRisk", "operator": "gte", "useProfileWarnThreshold": true }`
-- 数値比較 (`boolean` 確率 / `score` 数値): `{ "question": "severity", "operator": "gte", "value": 2.5 }` (`operator`: `gte`, `gt`, `lte`, `lt`, `eq`, `neq`)
+- 数値比較 (`boolean` 確率 / `score` 数値): `{ "question": "severity", "operator": "gte", "value": 2.5 }` (`operator`: `gte`, `gt`, `lte`, `lt`, `eq`, `neq`)。`score` の数値はどの判定エンジンでも、最初の段階を 1 とする段階番号の期待値 (3 段階なら 1.0〜3.0)。確率が割れると中間の値になるので、「2 段階目以上」は `value: 1.5` のように段階の間で区切るか、段階名で比べる
 - 文字列一致 (`choice` 値 / `score` レベル名): `{ "question": "category", "operator": "eq", "stringValue": "urgent" }` (`operator`: `eq`, `neq`)
 - デフォルト: `{ "isDefault": true }`
 - AND (すべて満たす): `{ "all": [ <条件>, <条件>, ... ] }`
 - OR (いずれかを満たす): `{ "any": [ <条件>, <条件>, ... ] }`
-- モデルの迷い具合で分岐: 単一条件に `"field"` を付ける。`confidence` (最有力の答えの確率。boolean は max(p, 1-p))、`margin` (上位 2 候補の確率差。boolean は |2p-1|)、`tied` (同点なら 1)。例 `{ "question": "category", "field": "margin", "operator": "lt", "value": 0.2 }`。`field` と `stringValue` は併用しない
+- モデルの迷い具合で分岐: 単一条件に `"field"` を付ける。`confidence` (最有力の答えの確率。どの判定エンジンでも同じで、API が返す独自の confidence は使わない。boolean は max(p, 1-p))、`margin` (上位 2 候補の確率差。boolean は |2p-1|)、`tied` (同点なら 1)。例 `{ "question": "category", "field": "margin", "operator": "lt", "value": 0.2 }`。`field` と `stringValue` は併用しない
 - 入力 JSON の値で分岐 (AI を使わない): `{ "input": "checks.totalMatches", "operator": "eq", "stringValue": "false" }`、`{ "input": "checks.missingFields", "operator": "gte", "value": 1 }`。パスはドット区切り、配列は件数で比較、`null` や欠落は不一致。`contextKind: "json"` のときだけ効く
 
 `all` / `any` の中には上の単一条件をそのまま書けるほか、`all` / `any` を入れ子にもできます。1つの条件に `all` と `any` を両方書いた場合は、両方を満たしたときだけ一致します。回答が拒否 (refused) された設問や存在しない設問を参照する条件は、不一致として扱います。
