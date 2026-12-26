@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>Decision Studio 紹介動画</title>
+<link rel="stylesheet" href="film.css"></head>
+<body><div id="stage">
+  <canvas id="tiles"></canvas>
+  <div id="brand"><svg viewBox="0 0 32 32"><use href="#logo"/></svg><b>Decision Studio</b></div>
+
+  <div class="scene" id="hook">
+    <h1 class="big" data-in="0.1" data-out="2.86"><span>お客様の声が、<i class="fig" id="count">1</i> 件。</span></h1>
+    <h1 class="big" data-in="3" data-out="3.93"><span>全部は、読みきれない。</span></h1>
+    <h1 class="big" data-in="4.02" data-out="5.86"><span>その 1 件ずつ全部に、<em>AI が答えを付ける。</em></span></h1>
+    <h1 class="big" data-in="6" data-out="7.82"><span>人が見るのは、迷った <mark class="fig">63</mark> 件だけ。</span></h1>
+    <div class="key left" data-in="6.35" data-out="7.82"><b class="fig">937<small>件</small></b><span>AI が迷わず答えた</span></div>
+    <div class="key right" data-in="6.5" data-out="7.82"><b class="fig">63<small>件</small></b><span>あなたが見る</span></div>
+  </div>
+
+  <div class="scene" id="title">
+    <svg class="mark" viewBox="0 0 32 32"><use href="#logo"/></svg>
+    <h1 class="name">Decision Studio</h1>
+    <p class="tag">置いて、聞くだけ。</p>
+    <div class="end">
+      <p>見本のデータ付き。すぐに試せます。</p>
+      <p class="where">Windows 用アプリ　GitHub Releases からダウンロード</p>
+      <small>AI の判定には GitHub Copilot などのアカウントが必要です。画面のデータはすべて架空で、答えと件数は説明用の例です。</small>
+    </div>
+  </div>
+
+  <div class="scene" id="steps">
+    <div class="step" data-in="9.95" data-out="11.9"><i class="fig">1</i><h2>ファイルを、置く。</h2><p>Excel も CSV も、Word や PDF の文書も。</p></div>
+    <div class="step" data-in="12" data-out="13.88"><i class="fig">2</i><h2>知りたいことを、書く。</h2><p>ふだんの言葉で、1 行に 1 つ。</p></div>
+    <div class="step" data-in="14" data-out="16.05"><i class="fig">3</i><h2>全部に、答えが付く。</h2><p>まず 20 件でためして、よければ残りも。</p></div>
+    <div class="step" data-in="16.15" data-out="17.9"><i class="fig you">63</i><h2>見るのは、迷った分だけ。</h2><p>AI が自信を持てなかったものを、アプリが黄色で知らせます。</p></div>
+    <div class="win" id="w1"><div class="lens"><img class="a"><img class="b"><div id="typing"></div></div></div>
+    <div id="file"><svg viewBox="0 0 40 48"><path d="M4 0h22l12 12v32a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4z" fill="#2c69ad"/><path d="M26 0l12 12H30a4 4 0 0 1-4-4z" fill="#d5e3f2"/><path d="M9 22h20M9 29h20M9 36h20M16 22v14M23 22v14" stroke="#fff" stroke-width="2"/></svg><div><b>お客様の声.csv</b><span>1,000 件</span></div></div>
+  </div>
+
+  <div class="scene" id="more">
+    <div class="side" data-in="18" data-out="20.42"><small>契約書の点検</small><h2>書類の山も、<br>○×で総点検。</h2><p><b class="fig">30</b> 件 × <b class="fig">12</b> 項目。<br>抜けや不利な条件が、<br>ひと目で分かります。</p></div>
+    <div class="side" data-in="20.5" data-out="21.9"><small>契約書の点検</small><h2>根拠の一文も、<br>AI が探す。</h2><p>契約書の該当する一文に、<br>線が引かれます。</p></div>
+    <div class="side" data-in="22" data-out="24.9"><small>過去の判断から作る</small><h2>どこまで任せるか、<br>数字で決める。</h2><p data-in="22.3" data-out="24.9">人が判断し終えた一覧で、<br>まず答え合わせ。</p><p class="late" data-in="23.75" data-out="24.9">任せた <b class="fig">175</b> 件のうち<br><b class="fig">167</b> 件が、人と同じ判断。</p></div>
+    <div class="side" data-in="25" data-out="26.9"><small>毎朝の新着チェック</small><h2>一度見たものは、<br>もう読まない。</h2><p class="late" data-in="25.85" data-out="26.9"><b class="fig">41</b> 件届いて、<br>あなたが見るのは <mark class="fig">3</mark> 件。</p></div>
+    <div class="side" data-in="27" data-out="28.9"><small>AI の見張り番</small><h2>AI の危ない操作<br>だけ、止める。</h2><p>Claude Code が動く直前に、<br>毎回たしかめます。</p></div>
+    <div class="win" id="w2"><div class="lens"><img class="a"><img class="b"></div></div>
+  </div>
+
+  <div class="scene" id="fit">
+    <h1 class="big" data-in="29" data-out="31.35"><span>得意なのは、<em>大量の ○× と仕分け。</em></span></h1>
+    <div class="fits">
+      <div class="card" data-in="29.35" data-out="31.4"><h3>計算は</h3><b>プログラムに</b><p>合計、日付、重複。<br>正解が決まるもの。</p></div>
+      <div class="card" data-in="29.6" data-out="31.45"><h3>文章は</h3><b>チャット AI に</b><p>返信文、要約、報告書。<br>じっくり書くもの。</p></div>
+      <div class="card main" data-in="30" data-out="31.5"><h3>大量の ○× と仕分けは</h3><b>Decision Studio に</b><p>怒っている? どの部署? 急ぎ? 条項はある?<br>抜き取りだった確認を、全件に。</p></div>
+    </div>
+  </div>
+  <div id="ring"></div>
+  <svg id="cursor" viewBox="0 0 28 34"><path d="M3 2l21 18.5-9.6.9 5.4 10.4-4.3 2.1-5.3-10.5L3 30z" fill="#14222d" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg>
+  <p id="note">画面は実際のアプリ。データは架空、答えと件数は説明用の例です。</p>
+</div>
+<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3c82cf"/><stop offset="1" stop-color="#1f5593"/></linearGradient>
+<symbol id="logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="url(#lg)"/><g transform="translate(4 4)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="2.4"/><circle cx="12" cy="5.5" r="2.4"/><circle cx="12" cy="18.5" r="2.4"/><circle cx="19" cy="12" r="2.4"/><path d="M7.2 10.6L9.9 7.4M7.2 13.4L9.9 16.6M14.1 7.4L16.8 10.6M14.1 16.6L16.8 13.4"/></g></symbol></defs></svg>
+<script src="voices.js"></script><script src="film.js"></script></body></html>

@@ -49,6 +49,34 @@ python -m venv .venv
 
 ## 映像を編集する
 
+### 初めて見る人向けの紹介動画 (`promo/`)
+
+「置いて、聞くだけ。」を約 76 秒で伝える動画です。ほかの版と違い、`render.cmd` ではなく `promo/render.py` で書き出します。Python 3.10 以上、NumPy、Playwright (Chromium)、PATH の通った FFmpeg、Windows の UD デジタル教科書体・BIZ UDPGothic・Bahnschrift を使います。
+
+```powershell
+python promo/render.py
+python promo/render.py --uhd
+python promo/render.py --frames 5,12.3
+```
+
+出力先は `output/promo/` です。`--frames` は指定した秒の PNG だけを書きます。
+
+- `index.html` に文言、`film.css` に見た目、`film.js` に動きと効果音の合図 (`CUES`) があります。時刻は小節で書き、`0.095 + 小節 × 2.214` 秒に換算します。文言の表示時間は `data-in` / `data-out` です
+- `renderFrame(秒)` は時刻だけで絵が決まるので、どのコマからでも並列に描けます
+- `sound.py` が BGM と効果音を合成します。原曲の 0〜15 小節のあと 4 小節目に戻ってつなぎ、33 小節に延ばします。全体は一定の倍率で -16 LUFS にそろえます
+- `shots/` は実際のアプリの画面です。`boxes.json` は押す場所や枠の位置で、撮り直したら `film.js` の座標も確かめます
+- 撮り直しは `promo/capture.py --app <Decision.Web.exe> --data <作業フォルダ>` です。作業フォルダには `profiles` / `pipelines` / `samples` の写しを渡します。外部の AI は呼ばず、`answers.py` の説明用の答えを画面に流します
+
+| 小節 | 見せる内容 | 確認用の秒 |
+| --- | --- | --- |
+| 0〜8 | 1 件の声が 1,000 件に増え、答えが付き、迷った 63 件だけが分かれる | 0.8、5.6、10.7、15.6 |
+| 8〜10 | タイルが集まってロゴになる | 17.8、20.5 |
+| 10〜18 | 置く、聞く、答えが付く、迷った分だけ見る | 23.8、30.4、34.4、37.3 |
+| 18〜29 | 契約書、過去の判断、新着だけ、AI の見張り番 | 44.3、47.7、53.9、58.8、63.2 |
+| 29〜33 | 使い分けと製品名 | 67.6、73.6 |
+
+1,000 件や 63 件などの件数と答えは説明用で、AI の精度を示すものではありません。動画の中にもそう表示しています。
+
 ### 第2弾「パイプライン編」 (`--pipeline`)
 
 ```powershell
