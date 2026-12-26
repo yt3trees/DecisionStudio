@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent; FPS = 60
 ap = argparse.ArgumentParser(); ap.add_argument('--uhd', action='store_true'); ap.add_argument('--frames'); ap.add_argument('--sheet'); ap.add_argument('--step', type=float, default=.5); ap.add_argument('--samples', type=float, default=1., help='重ねる回数の倍率')
 ap.add_argument('--out', default=str(HERE.parent / 'output/promo')); ap.add_argument('--workers', type=int, default=4); ap.add_argument('--range', help='秒-秒: その間だけの無音の動画'); ap.add_argument('--part', help='k/n (内部用)'); ap.add_argument('--crf', type=int, default=15)
-a = ap.parse_args(); out = Path(a.out); out.mkdir(parents=True, exist_ok=True); W, H = (3840, 2160) if a.uhd else (1920, 1080); END = 76.
+a = ap.parse_args(); out = Path(a.out); out.mkdir(parents=True, exist_ok=True); W, H = (3840, 2160) if a.uhd else (1920, 1080); END = 149.
 
 
 def encode(path, first, last):

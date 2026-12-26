@@ -1,15 +1,15 @@
 """紹介動画に使う実画面を撮る。本物のアプリを、見本データだけの作業フォルダで動かす。
 
-    python video/promo/capture.py --app <Decision.Web.exe> --data <作業フォルダ> [--only ask,contract,...]
+    python video/promo/capture.py --app <Decision.Web.exe> --data <作業フォルダ> [--only home,list,...]
 
-AI は呼ばない。答えは answers.py が見本に合わせて作り、画面にはアプリ自身の描画を使う。
+AI は呼ばない。答えは specs.py が設計書の中身に合わせて作り、画面にはアプリ自身の描画を使う。
 """
 import argparse, csv, json, os, re, shutil, subprocess, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timedelta
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import answers
+import specs
 
 HERE = Path(__file__).resolve().parent
 ap = argparse.ArgumentParser()
@@ -31,14 +31,14 @@ class Judge(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-        data = json.dumps(dict(answers=answers.inquiry(json.dumps(body['input'], ensure_ascii=False), body['questions'])), ensure_ascii=False).encode()
+        data = json.dumps(dict(answers=specs.judge(json.dumps(body['input'], ensure_ascii=False), body['questions'])), ensure_ascii=False).encode()
         self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data)
     def log_message(self, *_): pass
 ThreadingHTTPServer.request_queue_size = 256
 judge = ThreadingHTTPServer(('127.0.0.1', 0), Judge); threading.Thread(target=judge.serve_forever, daemon=True).start()
 env = {**os.environ, 'OPENAI_API_KEY': 'local', 'OPENAI_BASE_URL': f'http://127.0.0.1:{judge.server_port}/v1'}
 
-proc = subprocess.Popen([a.app, '--urls', URL, *[f'--{k}={v}' for k, v in args.items()]], cwd=Path(a.app).resolve().parents[3] if (Path(a.app).resolve().parents[3] / 'wwwroot').exists() else HERE.parents[1] / 'src/Decision.Web',
+proc = subprocess.Popen([str(Path(a.app).resolve()), '--urls', URL, *[f'--{k}={v}' for k, v in args.items()]], cwd=Path(a.app).resolve().parents[3] if (Path(a.app).resolve().parents[3] / 'wwwroot').exists() else HERE.parents[1] / 'src/Decision.Web',
                         stdout=open(D / 'web.log', 'w'), stderr=subprocess.STDOUT, env=env)
 for _ in range(80):
     try: urllib.request.urlopen(URL, timeout=1); break
@@ -48,7 +48,7 @@ for _ in range(80):
 STREAM = """(() => {
   const real = window.fetch; window.promo = {};
   window.fetch = (url, o) => {
-    if (!/\\/api\\/ask\\/[^/]+\\/run-stream$/.test(String(url))) return real(url, o);
+    if (promo.real || !/\\/api\\/ask\\/[^/]+\\/run-stream$/.test(String(url))) return real(url, o);
     const enc = new TextEncoder();
     return Promise.resolve(new Response(new ReadableStream({ start(c) {
       promo.push = lines => c.enqueue(enc.encode(lines.map(x => JSON.stringify(x)).join('\\n') + '\\n'));
@@ -85,7 +85,8 @@ try:
         def go(h, wait=700):
             p.goto(URL + '/' + h); p.wait_for_function("typeof state !== 'undefined' && !document.querySelector('.loading-overlay:not(.hidden)')"); p.wait_for_timeout(wait)
 
-        exec((HERE / 'capture_scenes.py').read_text('utf8'))
+        try: exec((HERE / 'capture_scenes.py').read_text('utf8'))
+        except Exception: p.screenshot(path=D / 'failed.png'); raise
         b.close()
 finally:
     proc.terminate(); proc.wait()

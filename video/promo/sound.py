@@ -1,4 +1,4 @@
-"""BGM (video/Reveal Mode.mp3) を小節単位でつなぎ、film.py の合図に効果音を合わせて mix.wav を作る。
+"""BGM (video/Launch Theme.mp3、108 BPM) を小節単位でつなぎ、film.py の合図に効果音を合わせて mix.wav を作る。
 
     .venv\\Scripts\\python promo\\sound.py [出力先]
 
@@ -9,17 +9,16 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent; OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / 'output/promo'
-SR, BAR, START, END = 48000, .5535 * 4, .095, 76.0
+SR, BAR, START, END = 48000, 60 / 108 * 4, .167, 149.
 rng = np.random.default_rng(7); N = round(END * SR); at = lambda s: round(s * SR)
-raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(HERE.parent / 'Reveal Mode.mp3'), '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], capture_output=True, check=True).stdout
+raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(HERE.parent / 'Launch Theme.mp3'), '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], capture_output=True, check=True).stdout
 song = np.frombuffer(raw, np.float32).reshape(-1, 2)
 
 # ---------- 曲 ----------
-# 原曲の 0〜15 小節のあと、4 小節目に戻って最後まで。最後の和音 (20 小節目) が 32 小節目 = 締めのロゴに重なる。つなぎはキックの直前で短く重ねる。
-music = np.zeros((N, 2)); cut, fade = START + 16 * BAR - .012, at(.02)
-a, b = song[:at(cut) + fade].copy(), song[at(cut - 12 * BAR):].copy()
-ramp = np.linspace(0, np.pi / 2, fade)[:, None]; a[-fade:] *= np.cos(ramp); b[:fade] *= np.sin(ramp)
-music[:len(a)] += a; p = at(cut); b = b[:N - p]; music[p:p + len(b)] += b; music *= .62
+# 原曲の 0〜60 小節のあと、最後の盛り上がりの 81〜84 小節、最後の和音の 89 小節へ飛ぶ。和音が 65 小節目 = 締めのロゴに重なる。つなぎはキックの直前で短く重ねる。
+cut = lambda b: at(START + b * BAR - .012); fade = at(.03); ramp = np.linspace(0, np.pi / 2, fade)[:, None]; music = song[:cut(61) + fade].astype('f8')
+for a, z in ((cut(81), cut(85) + fade), (cut(89), len(song))): part = song[a:z].astype('f8'); music[-fade:] = music[-fade:] * np.cos(ramp) + part[:fade] * np.sin(ramp); music = np.concatenate([music, part[fade:]])
+music = np.pad(music, ((0, max(0, N - len(music))), (0, 0)))[:N] * .62
 
 # ---------- 音の部品 ----------
 def env(n, attack, decay): t = np.arange(n) / SR; return np.minimum(t / attack, 1) * np.exp(-t / decay)
