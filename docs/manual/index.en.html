@@ -850,7 +850,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
                 <li>In the Sidebar, click <code>Agent Safety Gate</code> under <code>Sample / security</code>.</li>
                 <li>Switch the test case chips above the flow (<code>TC-01</code> to <code>TC-04</code>); the probability bars on the question nodes and the highlighted route change accordingly.</li>
                 <li>Drag the "Threshold" slider at the top right of the flow to see which route the case would switch to. Moving it marks the profile as unsaved; nothing is written to the file until you save. This slider is the only control that changes the threshold.</li>
-                <li>Type an input in Try mode and press "Run decision" (Ctrl+Enter). The result column on the right shows each question's result and the selected route. Ctrl+Enter works from every mode.</li>
+                <li>In Try mode, type an input in the field at the top and press "Run decision" (Ctrl+Enter) at its bottom right. The result column on the right shows each question's result and the selected route. Ctrl+Enter works from every mode.</li>
                 <li>Click "Run tests" in the header to run all unit tests and inspect <code>PASS / WARN / FAIL</code>, the pass-rate scorecard, and the confusion matrix. You can also click the <code>AI</code> button (Ctrl+J) at the top right to open the in-app AI chat.</li>
               </ul>
             </div>
@@ -1238,16 +1238,17 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <ul>
               <li>Thick lines show the decision path. Numbers indicate route priority. Choose Details to add question text and route descriptions. Press <kbd>Esc</kbd> to exit full screen.</li>
               <li>Select a node to pin its details below the diagram. Press <kbd>Esc</kbd> to clear the selection. Edit question and Edit route switch to Edit mode and open the matching card. Edit gate moves to the threshold slider, and Edit input opens the input in Try mode.</li>
-              <li>Adjust the threshold to compare the saved and draft thresholds and warning bands using the same answers, without asking the model again. Expand the change count for a case-by-case comparison. Revert restores both gate values. Save writes all draft changes.</li>
+              <li>Adjust the threshold to compare the saved and draft thresholds and warning bands using the same answers, without asking the model again. Expand the change count for a case-by-case comparison. Revert restores both gate values. To save, use Save at the top of the screen; it writes all draft changes.</li>
               <li>Collapse the flow with the arrow at the top left to give the modes below more room (the state is remembered). In Edit mode the flow shrinks automatically, and clicking a node opens its edit card.</li>
+              <li>The test case chips sit above the input in Try mode, and above the diagram in the other modes and in full screen.</li>
             </ul>
           </div>
           <div class="card">
             <h4>[E] Result (and Try mode)</h4>
             <ul>
-              <li>The result column on the right stays visible in every mode. When the screen is narrow or the AI chat is open, the result moves below and a one-line summary (route and probability) appears under the modes instead, only in Try mode; click it to jump to the details. The summary is not shown in Edit, Tests, History, or JSON. When you scroll down the page, the profile header collapses its description to save space. Enter an input in Try mode and click "Run decision" (Ctrl+Enter). While running, elapsed time and "Evaluating" for each question are shown; stop with "Cancel" or Esc.</li>
-              <li>In Live mode, the UI uses a warning accent and lets you run repeated evaluations side by side to inspect variance.</li>
-              <li>Review the selected route, confidence band, matching condition, and changes since the previous run. Input stays open or closed as you left it. Execution details and Raw JSON are available below the answers.</li>
+              <li>The result column on the right stays visible in every mode. When the screen is narrow or the AI chat is open, the result moves below and a one-line summary (route and probability) appears under the modes instead, only in Try mode; click it to jump to the details. The summary is not shown in Edit, Tests, History, or JSON. When you scroll down the page, the profile header collapses its description to save space. In Try mode the input is at the top. It rests at three rows, grows when you click it, and goes back when you leave it. Enter an input and click "Run decision" (Ctrl+Enter) at its bottom right. While running, elapsed time and "Evaluating" for each question are shown; stop with "Cancel" or Esc.</li>
+              <li>Live mode uses a warning accent. Open "⌄" next to "Run decision" ("Run with Live" in Live mode) and pick 3 or 5 times to run the same input that many times and compare the results side by side.</li>
+              <li>Review the selected route, confidence band, matching condition, and changes since the previous run. Execution details and Raw JSON are available below the answers.</li>
               <li>Expand "Criteria &amp; distribution" on each question to see its criteria (whenTrue / whenFalse, options, levels) and the probability distribution.</li>
             </ul>
           </div>

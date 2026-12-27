@@ -692,7 +692,6 @@ function toggleSidebar() {
 function focusPlayground() {
   if (state.view !== 'profile') navigateTo('profile');
   switchMode('try');
-  document.getElementById('runInput').open = true;
   const ta = document.getElementById('playContextText');
   ta.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   ta.focus();
@@ -2108,7 +2107,6 @@ async function selectProfile(key, opts = {}) {
     state.lastExecution = null;
     state.lastSuiteResult = null;
     state.suiteInputs = [];
-    document.getElementById('runInput').open = true;
     document.getElementById('gateImpact').open = false;
     markDirty(false);
     showEmptyState(false);
@@ -2536,12 +2534,41 @@ function flashElement(el) {
   el.classList.add('flash-update');
 }
 
-function playInputChanged() {
+function playInputChanged(ev) {
+  if (ev?.isComposing) return; // compositionend calls this again: nothing is redrawn while a word is being converted.
   state.selectedCaseIndex = -1;
   state.lastExecution = null;
   renderQuickTestButtons();
   renderFlowDiagram();
   renderExecutionSummary();
+}
+
+// The input rests at three rows and grows while the caret is in it. Nothing moves while a button is held down:
+// a click on the run button, the threshold or a flow node lands where it was aimed, and the input folds after it.
+function setupTryInput() {
+  const card = document.querySelector('.try-card');
+  const input = document.getElementById('playContextText');
+  let pressed = false;
+  // The window losing focus is not leaving the input: activeElement stays, and so does the size.
+  const sync = () => { if (!pressed) card.classList.toggle('is-open', document.activeElement === input); };
+  const later = () => setTimeout(sync);
+  input.addEventListener('focus', later);
+  input.addEventListener('blur', later);
+  document.addEventListener('pointerdown', () => { pressed = true; }, true);
+  for (const type of ['pointerup', 'pointercancel']) {
+    document.addEventListener(type, () => { pressed = false; later(); }, true);
+  }
+}
+
+// Test cases pick the input, so they sit with it in Try. The other modes and full screen show them on the flow.
+function placeCaseToolbar() {
+  const bar = document.getElementById('caseToolbar');
+  const beside = state.profileMode === 'try' && !state.flowFocused;
+  const home = document.getElementById(beside ? 'tryHead' : 'flowCanvasStage');
+  if (bar.parentElement === home) return;
+  if (beside) home.querySelector('.try-title').after(bar);
+  else home.prepend(bar);
+  if (state.doc) renderQuickTestButtons(); // Moving it resets the scroll: bring the selected case back into view.
 }
 
 function shortPercent(value) {
@@ -2681,7 +2708,6 @@ function renderVerdict(exec) {
   const mode = exec?.mode === 'live' ? 'Live' : 'Mock';
   document.getElementById('runSource').textContent = exec
     ? [tc?.id, mode, gateChanged() ? t('impact.preview') : exec.latencyMs + ' ms'].filter(Boolean).join(' · ') : '';
-  document.getElementById('inputPreview').textContent = document.getElementById('playContextText').value.slice(0, 100);
   document.getElementById('inspectorJson').textContent = exec ? JSON.stringify(exec, null, 2) : '';
   const reason = explainRoute(exec);
   document.getElementById('resultReason').textContent = reason?.text || exec?.errorMessage || '';
@@ -3124,7 +3150,6 @@ function selectQuickCase(index) {
   }
   const caseRes = state.lastSuiteResult?.cases?.[index];
   state.lastExecution = tc && state.suiteInputs[index] === caseInput(tc) ? caseRes?.execution || null : null;
-  document.getElementById('runInput').open = true;
   renderQuickTestButtons();
   renderFlowDiagram();
   renderExecutionSummary();
@@ -3684,7 +3709,8 @@ function toggleFlowFocus(on = !state.flowFocused) {
   btn.title = t(btn.dataset.i18nTitle);
   btn.setAttribute('aria-label', btn.title);
   document.querySelector('.canvas-card').classList.toggle('flow-focused', on);
-  for (const item of document.querySelectorAll('.sidebar, .page-head, .editor-area, #inspector, #runBar, #runExtra')) item.inert = on;
+  for (const item of document.querySelectorAll('.sidebar, .page-head, .editor-area, #inspector, #tab-try')) item.inert = on;
+  placeCaseToolbar();
   if (on) toggleFlowCollapsed(false);
   else renderFlowDiagram();
 }
@@ -5539,12 +5565,13 @@ function switchMode(name) {
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
     btn.tabIndex = active ? 0 : -1;
   });
-  document.querySelectorAll('.editor-area > .tab-panel').forEach(panel => {
+  document.querySelectorAll('.profile-body .tab-panel').forEach(panel => {
     panel.classList.toggle('active', panel.id === `tab-${name}`);
   });
   // Editing needs room: the flow shrinks, but stays visible next to the result.
   document.querySelector('.canvas-card')?.classList.toggle('is-compact', name === 'editor');
   document.getElementById('profileWorkspace')?.setAttribute('data-mode', name);
+  placeCaseToolbar();
   if (!state.flowFocused) applyFlowCollapsedForMode(name);
   document.getElementById('resultPeek')?.classList.toggle('hidden', name !== 'try' || !state.lastExecution);
   if (name === 'history') mountHistory('profile');
@@ -6177,6 +6204,7 @@ window.addEventListener('DOMContentLoaded', () => {
   updateFlowCollapseButton();
   setupSidebarResizer();
   setupProfileFlowResize();
+  setupTryInput();
   showProfileStep(1);
   document.querySelectorAll('.inspector-resizer').forEach(setupInspectorResizer);
   setupModalA11y();

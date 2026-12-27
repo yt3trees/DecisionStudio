@@ -11,23 +11,19 @@ public sealed class ProfileLayoutTests(BrowserFixture fixture)
     private const string ProfileKey = "Sample/finance/invoice-risk-check-ja";
 
     [UiFact]
-    public async Task TryTab_RunButtonStaysOnScreen_AndHidesNothingAtTheEnd()
+    public async Task TryTab_InputRunAndFlowFitOnOneScreen()
     {
         await using var s = await OpenAsync();
         var page = s.Page;
+        var input = page.Locator("#playContextText");
         var run = page.Locator("#playRunBtn");
+        await ExpectFullyInViewportAsync(input);
         await ExpectFullyInViewportAsync(run);
-
-        // A tall flow pushes the whole input card below the screen; the button must not go with it.
-        await s.EvalAsync<object?>("(document.getElementById('flowCanvasStage').style.minHeight = '900px', null)");
-        await ExpectFullyInViewportAsync(run);
-        await Expect(page.Locator("#playContextText")).Not.ToBeInViewportAsync();
-
-        await s.EvalAsync<object?>("(document.querySelector('.workspace').scrollTop = 1e6, null)");
-        await ExpectFullyInViewportAsync(run);
+        await ExpectFullyInViewportAsync(page.Locator("#flowSvg"));
+        await Expect(page.Locator("#tab-try #tcQuickButtons .tc-pill-btn").First).ToBeVisibleAsync();
         Assert.True(await s.EvalAsync<bool>(
-            "(() => { const bar = document.getElementById('runBar').getBoundingClientRect(); return ['#playContextText', '#kitRepeatRow'].every(q => { const r = document.querySelector(q).getBoundingClientRect(); return r.bottom <= bar.top || r.top >= bar.bottom; }); })()"),
-            "the run bar must not cover the input or the repeat row at the end of the page");
+            "(() => { const r = q => document.querySelector(q).getBoundingClientRect(); const input = r('#playContextText'), run = r('#playRunBtn'); return input.bottom <= r('.canvas-card').top && run.left >= input.right && run.width < input.width / 2 && Math.abs(run.bottom - input.bottom) < 2; })()"),
+            "the input comes before the flow, with a normal-width run button at its bottom right");
 
         await s.EvalAsync<object?>("(state.lastExecution = null, null)");
         await run.ClickAsync();
@@ -36,12 +32,70 @@ public sealed class ProfileLayoutTests(BrowserFixture fixture)
     }
 
     [UiFact]
-    public async Task EditTab_HasNoRunBar()
+    public async Task TryTab_InputGrowsWhileInUse_AndAClickOutsideStillLands()
+    {
+        await using var s = await OpenAsync();
+        var page = s.Page;
+        const string height = "document.getElementById('playContextText').offsetHeight";
+        var rest = await s.EvalAsync<int>(height);
+        await page.Locator("#playContextText").ClickAsync();
+        await page.WaitForFunctionAsync($"h => {height} > h", rest);
+
+        // The input folds only after the button is released, so the click reaches what was under the pointer.
+        var box = (await page.Locator("#playRunBtn").BoundingBoxAsync())!;
+        await s.EvalAsync<object?>("(state.lastExecution = null, null)");
+        await page.Mouse.MoveAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
+        await page.Mouse.DownAsync();
+        Assert.True(await s.EvalAsync<int>(height) > rest, "nothing moves while the button is held down");
+        await page.Mouse.UpAsync();
+        await page.WaitForFunctionAsync("() => state.lastExecution && !state.playAbort");
+        await page.WaitForFunctionAsync($"h => {height} === h", rest);
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task TryTab_RepeatIsInTheRunMenu_AndNeedsLive()
+    {
+        await using var s = await OpenAsync();
+        var page = s.Page;
+        var items = page.Locator("#kitRepeatMenu [data-repeat]");
+        await Expect(items.First).ToBeHiddenAsync();
+        await page.Locator("#kitRepeatMenu > summary").ClickAsync();
+        await Expect(items).ToHaveCountAsync(2);
+        await Expect(items.First).ToBeVisibleAsync();
+        await Expect(items.First).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(items.First).ToBeHiddenAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task ThresholdDraft_OffersRevertOnly_AndTheHeaderSaves()
+    {
+        await using var s = await OpenAsync();
+        var page = s.Page;
+        var slider = page.Locator("#thresholdSlider");
+        await slider.FillAsync("0.3");
+        await slider.DispatchEventAsync("input");
+        await slider.DispatchEventAsync("change");
+        await Expect(page.Locator("#thresholdDraftHint button")).ToHaveCountAsync(1);
+        await Expect(page.Locator("#saveProfileBtn")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("btn-primary"));
+        await page.Locator("#thresholdDraftHint button").ClickAsync();
+        await Expect(page.Locator("#thresholdDraftHint")).ToBeHiddenAsync();
+        Assert.False(await s.EvalAsync<bool>("state.dirty"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task EditTab_HidesTheInput_AndKeepsTheTestCasesOnTheFlow()
     {
         await using var s = await OpenAsync();
         await s.SwitchTabAsync("editor");
         await Expect(s.Page.Locator("#playRunBtn")).ToBeHiddenAsync();
-        await Expect(s.Page.Locator("#runBar")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("#playContextText")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("#flowCanvasStage #tcQuickButtons .tc-pill-btn").First).ToBeVisibleAsync();
+        await s.SwitchTabAsync("try");
+        await Expect(s.Page.Locator("#tab-try #tcQuickButtons .tc-pill-btn").First).ToBeVisibleAsync();
         await s.AssertNoProblemsAsync();
     }
 

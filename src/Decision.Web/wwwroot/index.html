@@ -319,6 +319,42 @@
         </header>
 
         <div class="profile-body">
+        <!-- First in the page as well as on screen: write, run, then read the flow and the result. -->
+        <section id="tab-try" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-try">
+          <div class="panel-card try-card">
+            <div id="tryHead" class="try-head">
+              <label for="playContextText" class="try-title" data-i18n="inspector.input">Input</label>
+              <!-- switchMode() moves this row onto the flow in the other modes and in full screen. -->
+              <div id="caseToolbar" class="canvas-toolbar">
+                <span class="control-label" data-i18n="canvas.testCases">Test cases</span>
+                <div id="tcQuickButtons" class="tc-btn-group"></div>
+                <span id="quickCaseName" class="truncate"></span>
+              </div>
+              <div class="try-source">
+                <select id="playContextKind" onchange="playInputChanged()" class="input-sm" aria-label="Input type" data-i18n-aria-label="inspector.kindAria">
+                  <option value="text">text</option>
+                  <option value="json">json</option>
+                </select>
+                <button class="btn btn-ghost btn-sm" type="button" title="" data-i18n-title="inspector.openFileTitle" onclick="pickSingleFile()" data-i18n="inspector.openFile">Open file</button>
+                <input id="singleFileInput" type="file" class="hidden" onchange="loadSingleLocalFile(this)" />
+              </div>
+            </div>
+            <div class="try-body">
+              <textarea id="playContextText" oninput="playInputChanged(event)" oncompositionend="playInputChanged()" class="code-textarea" rows="3" placeholder="" data-i18n-placeholder="inspector.placeholder"></textarea>
+              <div id="runRow" class="run-row">
+                <button id="playCancelBtn" class="btn btn-danger hidden" type="button" title="" data-i18n-title="run.cancelTitle" onclick="cancelPlayground()" data-i18n="run.cancel">Cancel</button>
+                <div id="runSplit" class="split-btn split-btn-primary">
+                  <button id="playRunBtn" class="btn btn-primary split-main" type="button" onclick="runPlayground()">
+                    <span class="run-spinner" aria-hidden="true"></span>
+                    <span class="btn-label">Run decision</span><kbd>Ctrl Enter</kbd>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p id="liveModeNote" class="live-note hidden" data-i18n="run.liveNote"></p>
+          </div>
+        </section>
+
         <section class="canvas-card" aria-label="Decision flow" data-i18n-aria-label="flow.aria">
           <div class="card-head">
             <div class="card-title-row">
@@ -339,16 +375,10 @@
               <span id="thresholdDraftHint" class="threshold-draft hidden">
                 <span class="threshold-draft-label"><span data-i18n="threshold.unsavedPrefix">Unsaved (saved:</span> <span id="thresholdSavedValue" class="mono">0.75</span>)</span>
                 <button class="btn btn-ghost btn-sm" type="button" onclick="resetThresholdToSaved()" data-i18n="common.revert">Revert</button>
-                <button class="btn btn-primary btn-sm" type="button" onclick="saveCurrentProfile()" data-i18n="common.save">Save</button>
               </span>
             </div>
           </div>
           <div id="flowCanvasStage" class="canvas-stage">
-            <div class="canvas-toolbar">
-              <span class="control-label" data-i18n="canvas.testCases">Test cases</span>
-              <div id="tcQuickButtons" class="tc-btn-group"></div>
-              <span id="quickCaseName" class="truncate"></span>
-            </div>
             <details id="gateImpact" class="gate-impact hidden">
               <summary id="gateImpactSummary" aria-live="polite"></summary>
               <div id="gateImpactRows"></div>
@@ -401,23 +431,6 @@
         </aside>
 
         <section class="editor-area">
-
-        <section id="tab-try" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-try">
-          <div class="panel-card try-card inspector-input">
-            <details id="runInput" open>
-              <summary><span data-i18n="inspector.input">Input</span><span id="inputPreview" class="truncate muted small"></span></summary>
-              <div class="inspector-input-bar">
-                <select id="playContextKind" onchange="playInputChanged()" class="input-sm" aria-label="Input type" data-i18n-aria-label="inspector.kindAria">
-                  <option value="text">text</option>
-                  <option value="json">json</option>
-                </select>
-                <button class="btn btn-ghost btn-sm" type="button" title="" data-i18n-title="inspector.openFileTitle" onclick="pickSingleFile()" data-i18n="inspector.openFile">Open file</button>
-                <input id="singleFileInput" type="file" class="hidden" onchange="loadSingleLocalFile(this)" />
-              </div>
-              <textarea id="playContextText" oninput="playInputChanged()" class="code-textarea" rows="5" placeholder="" data-i18n-placeholder="inspector.placeholder"></textarea>
-            </details>
-          </div>
-        </section>
 
         <section id="tab-tests" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-tests">
           <div class="panel-card">
@@ -595,19 +608,6 @@
         </section>
         </section>
 
-        <!-- Direct grid items so the run button can stick to the bottom across the flow and the input card. -->
-        <div id="runBar" class="run-bar">
-          <div id="runRow" class="run-row">
-            <button id="playRunBtn" class="btn btn-primary btn-block" type="button" onclick="runPlayground()">
-              <span class="run-spinner" aria-hidden="true"></span>
-              <span class="btn-label">Run decision</span><kbd>Ctrl Enter</kbd>
-            </button>
-            <button id="playCancelBtn" class="btn btn-danger hidden" type="button" title="" data-i18n-title="run.cancelTitle" onclick="cancelPlayground()" data-i18n="run.cancel">Cancel</button>
-          </div>
-        </div>
-        <div id="runExtra" class="run-extra">
-          <p id="liveModeNote" class="live-note hidden" data-i18n="run.liveNote"></p>
-        </div>
         </div>
       </div>
 

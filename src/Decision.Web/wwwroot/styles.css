@@ -1476,8 +1476,6 @@ html.chat-resizing .chat-resizer::before { background: var(--accent-fg); }
 .btn-ghost:hover:not(:disabled) { background: var(--bg-elevated); color: var(--fg-default); }
 .btn-danger { background: var(--danger-subtle); border-color: transparent; color: var(--danger-fg); }
 .btn-danger:hover:not(:disabled) { background: var(--danger-emphasis); color: #fff; }
-.btn-block { width: 100%; padding: 6px 11px; font-size: 12.5px; }
-.btn-block .btn-label { flex: 1; text-align: left; }
 .btn-primary kbd { background: rgba(17, 17, 17, 0.14); border-color: transparent; color: rgba(17, 17, 17, 0.78); }
 [data-color-mode="light"] .btn-primary kbd { background: rgba(255, 255, 255, 0.18); color: rgba(255, 255, 255, 0.88); }
 .icon-btn {
@@ -1605,22 +1603,13 @@ html.chat-resizing .chat-resizer::before { background: var(--accent-fg); }
 .result-scale { display: flex; justify-content: space-between; color: var(--fg-muted); font-size: 12px; }
 .inspector summary { cursor: pointer; font-size: 12.5px; font-weight: 600; padding-block: 6px; }
 .result-details details { border-top: 1px solid var(--border-muted); min-width: 0; }
-#runInput summary { font-size: 13.5px; font-weight: 600; padding-top: 0; }
-#runInput summary::marker { font-size: 12px; color: var(--fg-muted); }
 .inspector .answers-list { margin: 2px 0 10px; }
-#runInput .code-textarea { margin-top: 6px; width: 100%; }
-#inputPreview { display: inline-block; max-width: 54%; vertical-align: middle; margin-left: 8px; font-weight: 400; font-size: 12px; }
-#runInput[open] #inputPreview { display: none; }
 #inspectorJson { max-height: 300px; white-space: pre-wrap; overflow: auto; }
-.result-details, .inspector-input { min-width: 0; }
+.result-details { min-width: 0; }
 .inspector-head h2 { flex-shrink: 0; }
 @container (max-width: 312px) {
   .run-row kbd { display: none; }
 }
-.inspector-input { display: flex; flex-direction: column; gap: 7px; }
-.inspector-input-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.inspector-input .code-textarea { min-height: 84px; font-size: 12.5px; }
-.inspector-input:has(option[value="text"]:checked) .code-textarea { font-family: var(--font-sans); line-height: 1.5; }
 #playLatencyHint { font-size: 12px; }
 .inspector-foot {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
@@ -1801,16 +1790,17 @@ input[data-pick] {
     column-gap: 20px; row-gap: 12px; align-items: start;
   }
   .result-details details:first-child { border-top: none; }
-  .inspector-input { grid-area: input; }
   .result-summary { grid-area: summary; }
   .result-details { grid-area: details; }
   .inspector-foot { grid-area: foot; }
 }
 .sub-card textarea.input { resize: vertical; line-height: 1.5; }
 
-/* Mode switch sits beside the run button */
-.run-row { display: flex; align-items: stretch; gap: 8px; }
-.run-row .btn-block { flex: 1; width: auto; }
+/* Bottom right of the input. Cancel appears above, so the run button does not move while it runs. */
+.run-row { display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; gap: 8px; margin-left: auto; }
+#playRunBtn { min-width: 164px; padding-block: 6px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.run-repeat-pop { width: 280px; }
+.run-repeat-pop p { margin: 0; padding: 4px 10px 6px; font-size: 12px; line-height: 1.45; color: var(--fg-muted); }
 .run-mode-switch { flex-shrink: 0; grid-template-columns: auto auto; }
 .run-mode-switch .mode-btn { padding: 0 10px; min-height: 30px; }
 
@@ -2050,13 +2040,12 @@ input[data-pick] {
 .threshold-draft.hidden { display: none; }
 .threshold-draft-label { font-size: 12px; color: var(--warn-fg); }
 
-.run-row { flex-wrap: wrap; }
 /* Live costs real usage: a solid fill so it still reads as a button, but a muted orange */
-.run-row.is-live .btn-block { --live-btn-bg: color-mix(in srgb, var(--danger-emphasis) 52%, var(--bg-subtle)); background: var(--live-btn-bg); color: #fff; }
-.run-row.is-live .btn-block:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-emphasis) 78%, var(--bg-subtle)); color: #fff; }
-:root[data-color-mode="light"] .run-row.is-live .btn-block { --live-btn-bg: color-mix(in srgb, var(--danger-fg) 88%, #fff); }
-:root[data-color-mode="light"] .run-row.is-live .btn-block:hover:not(:disabled) { background: var(--danger-fg); }
-:root .run-row.is-live .btn-block kbd { background: rgba(0, 0, 0, 0.25); border-color: transparent; color: #fff; }
+.run-row.is-live .btn-primary { --live-btn-bg: color-mix(in srgb, var(--danger-emphasis) 52%, var(--bg-subtle)); background: var(--live-btn-bg); color: #fff; }
+.run-row.is-live .btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-emphasis) 78%, var(--bg-subtle)); color: #fff; }
+:root[data-color-mode="light"] .run-row.is-live .btn-primary { --live-btn-bg: color-mix(in srgb, var(--danger-fg) 88%, #fff); }
+:root[data-color-mode="light"] .run-row.is-live .btn-primary:hover:not(:disabled) { background: var(--danger-fg); }
+:root .run-row.is-live .btn-primary kbd { background: rgba(0, 0, 0, 0.25); border-color: transparent; color: #fff; }
 .run-row.is-live .run-mode-switch .mode-btn.active { color: var(--danger-fg); }
 .live-note { margin: 0; font-size: 12px; color: var(--fg-muted); padding: 0 2px; }
 .live-note::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--danger-fg); margin-right: 6px; vertical-align: 1px; }
@@ -2936,33 +2925,31 @@ html.is-live .head-mode-switch { border-color: color-mix(in srgb, var(--danger-f
 .mode-tabs .nav-tab:hover { color: var(--fg-default); }
 .mode-tabs .nav-tab.active { background: var(--bg-hover); color: var(--fg-default); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
 .mode-tabs .nav-tab .counter { margin-left: 4px; }
-.editor-area > .tab-panel.active { animation: none; }
+.profile-body .tab-panel.active { animation: none; }
 
 /* The result column now holds only the result; the input moved into the Try mode. */
-.try-card { display: flex; flex-direction: column; gap: 10px; }
-.try-card #runInput > summary { font-size: 13px; font-weight: 600; cursor: pointer; padding-bottom: 6px; }
+#tab-try { grid-area: try; min-width: 0; }
+.try-card { display: flex; flex-direction: column; gap: 8px; padding: 8px 14px 12px; }
+.try-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+.try-title { font-size: 13.5px; font-weight: 600; }
+.try-head .canvas-toolbar { flex: 1 1 260px; min-width: 0; padding: 0; border: 0; }
+.try-source { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.try-body { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 12px; }
+/* Three rows at rest so the flow stays in view. It grows while the caret is in it (setupTryInput). */
+.try-body .code-textarea { flex: 1 1 320px; width: auto; min-width: 0; min-height: 84px; font-size: 12.5px; }
+.try-card.is-open .code-textarea { min-height: clamp(180px, 36vh, 360px); }
+.try-card:has(option[value="text"]:checked) .code-textarea { font-family: var(--font-sans); line-height: 1.5; }
 
-/* Try: the run button stays on screen. It spans the whole left column, so it sticks even when the flow is tall. */
-.run-bar, .run-extra { display: none; grid-column: 1; }
-#profileWorkspace[data-mode="try"] .profile-body {
-  grid-template-areas: "canvas inspector" "editor inspector" "runbar inspector" "extra inspector" ". inspector";
-  grid-template-rows: auto auto 46px auto 1fr;
+#profileWorkspace[data-mode="try"] .editor-area { display: none; }
+#profileWorkspace[data-mode="try"] .profile-body { grid-template-areas: "try inspector" "canvas inspector"; }
+/* The whole flow fits under the resting input: 410px is the header, the input card and the flow's own chrome.
+   The Live note and the one-line result take a little more. Scaled down to 75% at most, so the text stays readable. */
+html.is-live #profileWorkspace { --live-note-space: 26px; }
+#profileWorkspace[data-mode="try"] .canvas-card:not(.flow-focused) .flow-svg {
+  max-width: 100%; max-height: max(100vh - 410px - var(--live-note-space, 0px) - var(--peek-space, 0px), var(--diagram-height, 0px) * .75);
 }
-#profileWorkspace[data-mode="try"] .run-bar {
-  display: block; grid-row: canvas-start / runbar-end; align-self: end;
-  position: sticky; bottom: -14px; z-index: 6; /* -14px cancels the workspace bottom padding */
-  height: 56px; padding: 10px 0; background: var(--bg-canvas); border-top: 1px solid var(--border-muted);
-}
-#profileWorkspace[data-mode="try"] .run-extra { display: flex; flex-direction: column; gap: 6px; grid-area: extra; margin-top: -8px; }
-.run-extra .kit-repeat-row { margin-top: 0; }
-.run-bar .btn { scroll-margin-bottom: -72px; } /* the bar is the reserved area: focusing its buttons must not scroll */
-.workspace:has(#profileWorkspace[data-mode="try"]:not(.hidden)) { scroll-padding-bottom: 72px; }
 @container workspace (max-width: 1030px) {
-  /* Stacked: the results sit between the input and the bar's resting place. */
-  #profileWorkspace[data-mode="try"] .profile-body {
-    grid-template-areas: "canvas" "editor" "extra" "inspector" "runbar";
-    grid-template-rows: auto auto auto auto 46px;
-  }
+  #profileWorkspace[data-mode="try"] .profile-body { --peek-space: 40px; grid-template-areas: "try" "canvas" "inspector"; }
 }
 
 /* Editing: the flow gets compact so the edit cards and the result fit on one screen */
