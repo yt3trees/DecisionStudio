@@ -850,7 +850,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
                 <li>In the Sidebar, click <code>Agent Safety Gate</code> under <code>Sample / security</code>.</li>
                 <li>Switch the test case chips above the flow (<code>TC-01</code> to <code>TC-04</code>); the probability bars on the question nodes and the highlighted route change accordingly.</li>
                 <li>Drag the "Threshold" slider at the top right of the flow to see which route the case would switch to. Moving it marks the profile as unsaved; nothing is written to the file until you save. This slider is the only control that changes the threshold.</li>
-                <li>Type an input in Try mode and press "Run decision" (Ctrl+Enter). The result column on the right shows each question's result and the selected route. Ctrl+Enter works from every mode.</li>
+                <li>In Try mode, type an input in the field at the top and press "Run decision" (Ctrl+Enter) at its bottom right. The result column on the right shows each question's result and the selected route. Ctrl+Enter works from every mode.</li>
                 <li>Click "Run tests" in the header to run all unit tests and inspect <code>PASS / WARN / FAIL</code>, the pass-rate scorecard, and the confusion matrix. You can also click the <code>AI</code> button (Ctrl+J) at the top right to open the in-app AI chat.</li>
               </ul>
             </div>
@@ -864,8 +864,9 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>Home: put files down and ask, or build with the AI</h2>
         </div>
-        <p>Home is the first screen when you open the app without an address. From other screens, choose Home under Workspace in the Sidebar.</p>
+        <p>Home is the first screen when you open the app without an address. From other screens, choose Home at the top of the Sidebar.</p>
         <p>If you are not sure what this screen is for, press "?" next to its title. A picture in three steps opens. "Ask in bulk", "From past decisions" and "AI watch" have the same button.</p>
+        <p><strong>Confirmations and errors.</strong> A delete confirmation names what would be deleted in its title and opens with Cancel chosen, so pressing Enter deletes nothing. Of the notes at the bottom right, a success goes away after a few seconds (not while the pointer is on it), but an error stays until you press its ✕. On a screen with a bar pinned to the bottom, the note sits above that bar instead of covering its buttons. When something cannot be opened, the reason and "Try again" appear where you are instead of sending you back to the start.</p>
         <h3 id="home-ask">Put files down and ask</h3>
         <ol>
           <li><strong>Put them down.</strong> Drop Excel, CSV or documents on the dashed box, or use "Choose files". Several files are fine, up to 50 MB in total. "Paste text" or Ctrl+V gives text instead.</li>
@@ -873,12 +874,12 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li><strong>Press "Get the answers".</strong> <a href="#ask">Ask in bulk</a> opens. What is in the list or documents is not sent to an AI until you have seen what goes. Only the words of your questions are, to tidy them, to the AI chosen in the chat. Questions written in the table are used as they are.</li>
         </ol>
         <ul>
-          <li>Putting files down starts nothing. Press "✕" or "Remove everything" to take them out.</li>
+          <li>Putting files down starts nothing. Two or more files are shown as one line, such as "30 files · 4.2 MB in total"; press it to open the list. Press "✕" in the list or "Remove everything" to take them out.</li>
           <li>Pasted text and files cannot go together.</li>
           <li>A folder cannot be dropped. Open it and choose the files inside.</li>
         </ul>
         <h3 id="home-try">Try with sample data</h3>
-        <p>The data is made up. Pressing a card opens Ask in bulk with its questions filled in. Opening one does not start the check (only the words of the questions go to an AI, to tidy them).</p>
+        <p>The data is made up. Pressing a card opens Ask in bulk with its questions filled in. Opening one does not start the check (only the words of the questions go to an AI, to tidy them). Once three or more things are listed under "Recently used", the samples fold into one line. Press it to open them.</p>
         <ul>
           <li><strong>1,000 customer comments</strong>: find the kinds of complaints, and who may leave.</li>
           <li><strong>600 inquiries</strong>: see which are urgent and who should handle them.</li>
@@ -926,11 +927,12 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>Using a pipeline: run it and read the results</h2>
         </div>
-        <p>Choosing a saved pipeline opens its Use side, which shows no settings: you run it and check the results. To change the flow or its settings, switch to Edit with the buttons next to the pipeline name. The side you chose is remembered for each pipeline. "The flow" shows the way from what is read to the last step in one row, with the name of the profile, or the number of kinds when records are sorted to different profiles. "How it sorts" lists each result with its meaning and the steps that follow it, in a separate list for each kind of record. A single last step is shown in the flow; several are listed under "Afterwards". Once there are results, all of this is folded into "The flow and how it sorts". On a wide window, the description and the requests to the AI appear on the right.</p>
+        <p>Choosing a saved pipeline opens its Use side, which shows no settings: you run it and check the results. To change the flow or its settings, switch to Edit with the buttons next to the pipeline name. The side you chose is remembered for each pipeline. "The flow" shows the way from what is read to the last step in one row, with the name of the profile, or the number of kinds when records are sorted to different profiles. "How it sorts" lists each result with its meaning and the steps that follow it, in a separate list for each kind of record. A single last step is shown in the flow; several are listed under "Afterwards". On a wide window, the description and the requests to the AI appear on the right. Once there are results, what it reads becomes one line at the top and the right side shows the result you picked. The description and the flow are folded into "The flow and how it sorts" below the list, and requests to the AI start from "AI" at the top right.</p>
         <ol>
           <li><strong>Check what it reads.</strong> The place and the number of files are shown. Press "Change the folder" to use another folder. What a script or a connector reads is changed on the Edit side. Files you add are counted when you come back to the window.</li>
           <li><strong>Try 3 first.</strong> Three items spread over the input are judged. Nothing is written or sent.</li>
-          <li><strong>Check everything.</strong> Results appear as a count for each outcome and a list. Press a count to see only those. Press an item to see why, what the AI answered and what was read. "Calculated" reasons come from a script, "AI" reasons from the AI.</li>
+          <li><strong>Check everything.</strong> Results appear as a list. It starts with "For you to look at": items that wait for a person and items that could not be judged, with the first one picked. When there are none, all results are listed. Use the switch above the list to see all of them or one outcome. Press an item to see why, what the AI answered and what was read, on the right or, on a narrow window, below its line. "Calculated" reasons come from a script, "AI" reasons from the AI.</li>
+          <li><strong>Decide what waits for you.</strong> The buttons sit in a bar at the bottom of the detail. If the AI's result is right, one press of "Go with the AI" settles it and opens the next item. To choose another result, press "Choose another result", check the steps marked "Runs now" and "Awaiting approval after this", then press "Confirm". "Add a comment" opens the comment and test-case options. It is the same decision as in <a href="#review-inbox">Reviews</a>; it does not matter where you make it. After the last one, all results are listed. Steps marked "Awaiting approval after this" do not run until you approve them in Reviews.</li>
           <li><strong>Press Right when a result is right.</strong> The item is added, with what was read, to the tests of the profile that judged it. The name of the profile is shown below the button. When you change the rules later, the tests show whether results that were right have changed. Open the added test with "See the tests". "Undo and take it out of the tests" reverses it.</li>
           <li><strong>Press Wrong when a result is wrong.</strong> Choose the right one and the AI proposes a fix in the chat. Nothing changes until you review it with "See the change" and save. You can then check only the corrected items again.</li>
           <li><strong>Go on with what is not done yet.</strong> Steps that need your confirmation, such as copying or writing files, are listed here. Look at what they do, then run them.</li>
@@ -940,7 +942,10 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>If some steps are set to run without asking, their names appear under the start button.</li>
           <li>After you change how it sorts, "Check again" appears so that later steps do not run on old results.</li>
           <li>To go back to an earlier version, use the version history in Edit.</li>
-          <li>Results that need a person also enter the review inbox.</li>
+          <li>Results that need a person also enter the review inbox. A decision made in one place shows in the other.</li>
+          <li>Once there are results, checking everything again, changing the folder, and files or text for just this once are behind "…" at the end of the top line.</li>
+          <li>Items that wait for you show "Your decision" instead of "Right" and "Wrong". To change the rules, press "Ask the AI to change how it sorts".</li>
+          <li>A trial of 3 does not enter Reviews, so it shows no "Your decision" and lists all three.</li>
           <li>If the tests already have the same content, "Right" does not add it again. An item that another profile judged afterwards, or whose content was cut off for its length, cannot be added. The text below the button says so in both cases.</li>
           <li>Tests keep the content exactly as it was read. If an item holds something you may not share, check the Tests tab before you give the profile to others.</li>
         </ul>
@@ -961,7 +966,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <h3>Checking your own files or text just once</h3>
         <p>You can hand over files or text on the spot, without preparing a folder. The saved input does not change.</p>
         <ol>
-          <li><strong>Hand them over.</strong> Drop files on the screen, or press "choose files" or "paste text". Ctrl+V works too.</li>
+          <li><strong>Hand them over.</strong> Drop files on the screen, or press "choose files" or "paste text". With results on screen, both are behind "…". Ctrl+V works too.</li>
           <li><strong>Start.</strong> Look at what is listed under "Reads just this once", then press the check button. Handing files over does not start anything.</li>
           <li><strong>Go back.</strong> "Go back to the usual place" returns to the saved input.</li>
         </ol>
@@ -976,7 +981,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p>When data piles up in the same folder or system, what has been judged can be remembered, so that later checks take only what has arrived or changed. Tick "Only judge what is new" in step 1 on the Edit side and save. A pipeline that reads a folder or a connector also offers this once on the Use side, after it has been run twice.</p>
         <ul>
           <li><strong>Check</strong>: press "Check what has arrived". The results are headed like "41 new items arrived. 3 need your attention.", and items whose content changed since they were judged are marked "Changed". When there is nothing new, the page says so and no later step runs.</li>
-          <li><strong>Again</strong>: "Check everything again" also judges what is remembered. It asks first, because the AI is used again. One check takes up to the record limit.</li>
+          <li><strong>Again</strong>: "Check everything again" also judges what is remembered. With results on screen, it is behind "…". It asks first, because the AI is used again. One check takes up to the record limit.</li>
           <li><strong>After changing the rules</strong>: nothing is redone by itself. Choose "Judge them again" or "Only what arrives from now on".</li>
           <li><strong>Per day</strong>: with two or more days of records, a chart shows what arrived and what you had to look at over the last 14 days.</li>
           <li><strong>Telling items apart</strong>: files by name, table rows by their content. With a field such as an inquiry number, set it as "Field that identifies one item" in step 1 so that a rewritten row counts as the same item.</li>
@@ -1002,7 +1007,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>Ask in bulk</h2>
         </div>
-        <p>"Ask in bulk" asks the same questions of every row of a list or of every document, and adds the answers as columns. Open it from "Ask in bulk" under "Workspace" in the sidebar. You do not need to build a pipeline or a profile.</p>
+        <p>"Ask in bulk" asks the same questions of every row of a list or of every document, and adds the answers as columns. Open it from "Ask in bulk" at the top of the sidebar. You do not need to build a pipeline or a profile.</p>
         <p>At the top right, the screen shows both the "Decision AI" that answers and scores every row (click it to open the decision engine setting) and "LLM (questions)" (shared with Home and the chat), which drafts open-ended category options and looks for quotes in documents.</p>
         <p>Buttons that use an AI show which one: a pair of scales for the Decision AI, a sparkle for the LLM that writes (Claude Code or GitHub Copilot). It is the same on the other screens. Where you can switch between Mock and Live, the run buttons show it only in Live.</p>
         <h3>Put in a list</h3>
@@ -1014,6 +1019,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>To read that one workbook as a document, set "Read this workbook as" to "One document (all sheets)" and press "Read again (answers are cleared)". When its cells are laid out like a specification, a button to read it as a document is offered. When reading it as a list leaves no rows, it is read as a document automatically.</li>
           <li>Up to 5,000 items are read. The screen says when there were more.</li>
           <li>"Recent" reopens earlier work with its answers.</li>
+          <li>While something opens, the previous screen stays for up to a second. If it cannot be opened, the reason and "Try again" appear in its place. For a file another app has open, close it there and try again.</li>
         </ul>
         <p>Questions that need every row of a table checked, such as "Does every field have a length?", are easily answered wrong. Use a spreadsheet formula for those.</p>
         <p><strong>Excel read as a document</strong>: the visible sheets are read in order, each with its name. Merged cells, tables, cells with several lines, formula results, dates (as 2026-06-01) and text in shapes such as text boxes (at the end of each sheet) are read. So are rows hidden by a filter and rows or columns collapsed in a group. Hidden sheets, rows and columns and struck-out text are not read, and the text says so. Text inside pictures, comments and notes, print headers and footers, charts, SmartArt and <code>.xls</code> files are not read. Two tables side by side are read as the same lines. Password-protected, damaged, picture-only and empty workbooks are left out with the reason.</p>
@@ -1021,13 +1027,16 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <ol>
           <li>Write in your own words under "Add a question" and press Enter (or pick Yes / No, Categories, or Levels directly). Adding "(billing, service, quality)" or "(3 levels)" turns it into categories or levels right away without waiting for an AI. Otherwise the Decision AI picks the answer type first, and the LLM at the top right writes the options or levels. For categories it gets the question and the first 5 rows (only the columns to send); for levels, only the question. If the LLM cannot be used, the category dialog opens so you can enter the choices yourself, and a scale gets three standard levels.</li>
           <li>Open "See and edit the n questions added" to change the questions and what counts as "Yes" and "No" in one table. A field is saved when you leave it. Only the answers to that question go back to "Not yet". Press the heading of a column to change the choices or the kind of answer. To remove a question, press the bin under its heading or "✕" in the table.</li>
-          <li>Press "Try 20 rows first". The first time, a confirmation shows where the data goes, how many items and which columns.</li>
+          <li>Check the bar above the table: where the data goes, how many items, about how long it takes and which columns. Choose the columns with the tick boxes in the column headings (for documents, in the bar). Ticking a column does not send it yet.</li>
+          <li>Press "Try 20 rows first". It sends exactly what the bar says and starts; no other confirmation appears. If the destination or the number has changed by then, nothing is sent and the bar is shown again. Check it and press once more.</li>
           <li>Check the answers, then press "Answer the remaining n rows". "Stop" keeps what is already answered.</li>
         </ol>
-        <p>Columns that look like names, email addresses, phone numbers, addresses or birth dates are marked "May be personal data" and are not sent at first. This is a guess, so check the columns before sending. For counting and totals a spreadsheet is more reliable.</p>
+        <p>Columns that look like names, email addresses, phone numbers, addresses or birth dates are marked "May be personal data" and are not sent at first. When you tick one, the bar names it. This is a guess, so check the columns before sending. Changing the columns once there are answers removes those answers and asks again the next time you start. For counting and totals a spreadsheet is more reliable.</p>
         <p><strong>When "What counts as "Yes"?" appears</strong>: a yes / no question has a word that people read differently, such as "sufficient" in "Are the acceptance terms sufficient?", and no standard is written. Asked like that, the AI uses a standard of its own, and a wrong answer may not be marked "unsure". Write when the answer is yes, when it is no, or both, and press "Add the standard". It becomes part of the question, and only that column goes back to "Not yet". You can also write it in the question itself, such as "(yes: 10 days or more)". If no standard is needed, "Ask as it is" removes the notice for that question. You can start the check without writing one. The notice looks for certain words, so a question without it can still be vague.</p>
         <h3>Check the answers</h3>
         <ul>
+          <li>Once there are answers, the question box folds into "＋ Add a question" at the top right of the table, and the table takes the rest of the screen. Press it to open the same box. What you had typed is kept.</li>
+          <li>One line above the table holds how many are answered and what to list. "All" removes the filter.</li>
           <li>Answers the AI was unsure about are yellow and marked "unsure". Press a count to show only those rows.</li>
           <li>Press a row to see its full text and the probabilities. "Previous" and "Next" move through the list.</li>
           <li>"Check 5 of the n rows the AI was sure about" picks five of them for you to mark right or wrong. If some are wrong, edit the question.</li>
@@ -1040,8 +1049,12 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>Cells copied from a spreadsheet go into the fields one by one when you paste them. A list with one item per line, such as "Liability: Is the client well compensated? (Yes: no cap, No: 1 month of fees)", is split into the fields too. You can also read a file (.txt, .csv, .xlsx): with headings such as "Question", "Yes" and "No" in the first row the columns are used, otherwise the first column is the question.</li>
           <li>A heading (up to 16 characters) names the column of the table. You can change it later under "See and edit the n questions added"; changing only the heading keeps the answers. Word items so that yes means no problem.</li>
           <li>When people could disagree about an item, write what counts as "Yes" and as "No" too. For "Is the client well compensated?", "no cap, or a cap of 12 months of fees" and "a low cap such as 1 month, or no clause" get far better answers than the question alone. The AI is poor at comparing amounts such as "2 months or more".</li>
+          <li>Press "Has ？" or "Has ×" above the table to list only the documents with a ？ or a ×. "Has －" (no answer) and "You disagreed" appear when there are such documents.</li>
           <li>The order is "As put in" or "Most × and ？ first". Press "× n" in a heading to list only the documents with × there.</li>
-          <li>Press a cell to see the whole question, the answer and how sure it is, and the text of the document. "Correct" and "Wrong" leave a small sign on the cell. "Previous × ？" and "Next × ？" move on. The arrow keys move between cells.</li>
+          <li>Press a cell to see the whole question, the answer and how sure it is, and the text of the document. The arrow keys move between cells.</li>
+          <li>Press "Yes" or "No" (or one of the categories or levels) to give your own answer. The next ？ you have not answered opens by itself. The same answer as the AI is kept as correct, another one as wrong, with a small sign on the cell. The ○ × ？ in the table does not change. With three or more choices, which one you picked instead of the AI's is not saved.</li>
+          <li>"Previous" and "Next" move on without an answer. They stop at ？ only while "Has ？" is chosen, at × only while "Has ×" is chosen, and at both under "All".</li>
+          <li>To look for the passages of all unsure answers first, press "Has ？" and then "Find the passages of the n ？". After you have confirmed where they go and how many, they are sent to the AI one at a time. You can stop at any time. When one fails, its cell says why; pressing the button again looks for the remaining ones only.</li>
           <li>"Ask the AI to find the passage" sends the text of that one document and the question to the AI chosen in the chat. Only quotes that really are in the text are shown and marked; otherwise it says none was found. It is for reference and does not change the ○ or ×.</li>
           <li>A document longer than 64,000 characters is judged in parts, and the parts are put together into one answer. In the table it is still one row. Open a cell to see what each part answered; press a part to go to that place in the text.</li>
           <li>No AI puts the parts together: it is a fixed rule. For a yes / no question, one part that has it makes the answer for the whole document "Yes". The other parts then show "Not in this part".</li>
@@ -1056,7 +1069,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>"Use every time" saves the questions as a pipeline. From then on, put files in the folder shown and run it from the "Use" screen. Lists can be Excel or CSV; keep the column names. For documents, each <code>.xlsx</code> / <code>.xlsm</code> workbook is one item.</li>
           <li>The "Use" screen shows the results in the same table as Ask in bulk: ○ × ？ for documents, words such as "Yes" and "No" for lists. Press a cell to open that answer beside the table.</li>
           <li>For documents, one × is enough to send a document to "Pending review" as "Has a ×". The "Use every time" dialog lets you choose when to check.</li>
-          <li>A flow saved by an earlier version shows a list with one result per item. To get the table, press "○ × table" under "View" above the results on the Use screen. To get the new sorting too, press "Use every time" again: it is saved under a new name.</li>
+          <li>A flow saved by an earlier version shows a list with one result per item. To get the table, press "○ × table" under "View" beside the results heading on the Use screen. To get the new sorting too, press "Use every time" again: it is saved under a new name.</li>
         </ul>
         <p>You can ask the AI chat (Ctrl+J) for a question, for example "add a question about whether they may cancel". Applying the proposal adds a column; a change to a question on screen replaces that column.</p>
       </section>
@@ -1070,10 +1083,11 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p>"Writes criteria" at the top right chooses the AI and the model that write the criteria. The AI that answers each item is chosen with "Change" at the bottom of the same menu.</p>
         <ol>
           <li><strong>Hand over</strong>: give it one Excel or CSV file. Check which column holds the decision (2 to 12 different values) and which columns the AI may see. Columns that give the answer away, such as the reason or who handled it, are not used. Columns that look like names or email addresses start unticked.</li>
-          <li><strong>Criteria</strong>: the AI reads some of the rows and writes how to tell the decisions apart. You can edit the words, and the rows it relied on are shown. If no AI that writes is available, choose to write them yourself.</li>
+          <li><strong>Criteria</strong>: the AI reads some of the rows and writes how to tell the decisions apart. You can edit the words, and the rows it relied on are shown. If no AI that writes is available, choose to write them yourself. Pressing on to the check with a field still empty says what is missing and takes you to that field.</li>
           <li><strong>Check</strong>: rows not used for writing the criteria are judged (200 at most). The destination and columns are confirmed first. You can stop and continue later.</li>
-          <li><strong>How much to hand over</strong>: move the slider to see how many rows the AI would take, how many of those matched the past decision, and how many you would look at. A suggested position is shown when at least 95% of the handed-over rows match.</li>
+          <li><strong>How much to hand over</strong>: move the slider in the bar at the bottom to see how many rows the AI would take, how many of those matched the past decision, and how many you would look at. A suggested position is shown when at least 95% of the handed-over rows match. Saving sits in the same bar.</li>
         </ol>
+        <p>Rows where the AI and the past decision differ start at three; "Show the other n" opens the rest.</p>
         <p>For each row where the AI and the past decision differ, choose whether the past one is right, the AI is right, or it is hard to say. Choosing the AI recalculates the counts; your file is never changed. When the past decision was right for at least one row, the AI can revise the criteria using those rows. Rows used that way are left out of later counts, and the check has to be run again.</p>
         <p>Saving under a name opens the screen where you give it new lists. Rows the AI is unsure about are sent to a person. Drop each new list there, or put it in the folder created for it under <code>inbox</code>. Keep the same column names. For Excel, the first sheet is read.</p>
         <ul>
@@ -1089,7 +1103,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>AI watch</h2>
         </div>
-        <p>Just before Claude Code runs a command, changes a file or opens a web address, this app checks it. The result is one of three: left as is, ask you, or stop. Set it up under Integration, "AI watch", in the sidebar.</p>
+        <p>Just before Claude Code runs a command, changes a file or opens a web address, this app checks it. The result is one of three: left as is, ask you, or stop. Set it up under "AI watch" at the bottom of the sidebar.</p>
 
         <h3>Start watching</h3>
         <ul>
@@ -1137,21 +1151,22 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <!-- Sidebar -->
             <rect x="12" y="10" width="200" height="310" rx="10" fill="#161b22" stroke="#58a6ff" stroke-opacity="0.6"/>
             <text x="26" y="32" font-size="12" font-weight="700" fill="#79c0ff">[A] Sidebar</text>
-            <rect x="24" y="42" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="57" text-anchor="middle" font-size="10.5" fill="#c9d1d9">Pipelines | Profiles</text>
-            <rect x="24" y="70" width="176" height="20" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="34" y="84" font-size="10" fill="#8b949e">Search (Ctrl+K)</text>
-            <text x="28" y="110" font-size="11" fill="#e6edf3">› Sample / security</text>
-            <text x="42" y="128" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
-            <circle cx="186" cy="124" r="3" fill="#3fb950"/>
-            <text x="28" y="148" font-size="11" fill="#e6edf3">› Sample / engineering</text>
-            <text x="42" y="166" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
-            <circle cx="186" cy="162" r="3" fill="#3fb950"/>
-            <text x="28" y="200" font-size="10.5" fill="#c9d1d9">Home · Ask in bulk</text>
-            <text x="28" y="218" font-size="10.5" fill="#c9d1d9">From past decisions</text>
-            <text x="28" y="236" font-size="10.5" fill="#c9d1d9">Reviews · Run history (all)</text>
+            <text x="28" y="52" font-size="10.5" fill="#c9d1d9">Home · Ask in bulk</text>
+            <text x="28" y="70" font-size="10.5" fill="#c9d1d9">From past decisions · Reviews</text>
+            <rect x="24" y="82" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="112" y="97" text-anchor="middle" font-size="10.5" fill="#c9d1d9">Pipelines | Profiles</text>
+            <rect x="24" y="110" width="176" height="20" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="34" y="124" font-size="10" fill="#8b949e">Search (Ctrl+K)</text>
+            <text x="28" y="150" font-size="11" fill="#e6edf3">› Sample / security</text>
+            <text x="42" y="168" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
+            <circle cx="186" cy="164" r="3" fill="#3fb950"/>
+            <text x="28" y="188" font-size="11" fill="#e6edf3">› Sample / engineering</text>
+            <text x="42" y="206" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
+            <circle cx="186" cy="202" r="3" fill="#3fb950"/>
+            <text x="28" y="236" font-size="10.5" fill="#c9d1d9">Run history · AI watch</text>
+            <text x="28" y="254" font-size="10.5" fill="#c9d1d9">Connectors · MCP / CLI</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ Settings | Integration ▾ | ?</text>
+            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ Settings | ?</text>
 
             <!-- Header -->
             <rect x="224" y="10" width="440" height="58" rx="10" fill="#161b22" stroke="#30363d"/>
@@ -1214,10 +1229,10 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <div class="card">
             <h4>[A] Sidebar</h4>
             <ul>
-              <li>Switch between "Pipelines" and "Profiles" at the top. A pipeline is the whole flow; a profile is the judging rule used inside it. The app starts with the pipeline list. Both support nested folders (e.g. <code>Sample/engineering/pr-review</code>), with buttons at the top to create a folder, create a new item (Ctrl+N), and reload.</li>
+              <li>From the top: where work starts (Home, Ask in bulk, From past decisions, Reviews), the pipelines and profiles list, then looking back (Run history, AI watch, Connectors, MCP / CLI integration). Switch between "Pipelines" and "Profiles" in the list. The search box appears only when the list has more than 10 items (Ctrl+K opens it any time). A pipeline is the whole flow; a profile is the judging rule used inside it. The app starts with the pipeline list. Both support nested folders (e.g. <code>Sample/engineering/pr-review</code>), with buttons at the top to create a folder, create a new item (Ctrl+N), and reload.</li>
               <li>Hover over a folder row to add an item or subfolder, rename, or delete. Hover over an item row to duplicate, move, or delete it.</li>
               <li>The "● 4" at the right is the number of unit tests. The dot color shows the last test result (green = PASS, yellow = has WARN, red = has FAIL).</li>
-              <li>Drag the right edge to resize the Sidebar (220-480px; double-click to reset to the default width; Ctrl+B toggles it). The bottom bar groups Settings (theme, language, decision engine, profiles folder), Integration (Connectors, AI watch, MCP / CLI integration), and "?" (Manual, Guided tour).</li>
+              <li>Drag the right edge to resize the Sidebar (220-480px; double-click to reset to the default width; Ctrl+B toggles it). The bottom bar holds Settings (theme, language, decision engine, profiles folder) and "?" (Manual, Guided tour).</li>
             </ul>
           </div>
           <div class="card">
@@ -1235,16 +1250,17 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <ul>
               <li>Thick lines show the decision path. Numbers indicate route priority. Choose Details to add question text and route descriptions. Press <kbd>Esc</kbd> to exit full screen.</li>
               <li>Select a node to pin its details below the diagram. Press <kbd>Esc</kbd> to clear the selection. Edit question and Edit route switch to Edit mode and open the matching card. Edit gate moves to the threshold slider, and Edit input opens the input in Try mode.</li>
-              <li>Adjust the threshold to compare the saved and draft thresholds and warning bands using the same answers, without asking the model again. Expand the change count for a case-by-case comparison. Revert restores both gate values. Save writes all draft changes.</li>
+              <li>Adjust the threshold to compare the saved and draft thresholds and warning bands using the same answers, without asking the model again. Expand the change count for a case-by-case comparison. Revert restores both gate values. To save, use Save at the top of the screen; it writes all draft changes.</li>
               <li>Collapse the flow with the arrow at the top left to give the modes below more room (the state is remembered). In Edit mode the flow shrinks automatically, and clicking a node opens its edit card.</li>
+              <li>The test case chips sit above the input in Try mode, and above the diagram in the other modes and in full screen.</li>
             </ul>
           </div>
           <div class="card">
             <h4>[E] Result (and Try mode)</h4>
             <ul>
-              <li>The result column on the right stays visible in every mode. When the screen is narrow or the AI chat is open, the result moves below and a one-line summary (route and probability) appears under the modes instead, only in Try mode; click it to jump to the details. The summary is not shown in Edit, Tests, History, or JSON. When you scroll down the page, the profile header collapses its description to save space. Enter an input in Try mode and click "Run decision" (Ctrl+Enter). While running, elapsed time and "Evaluating" for each question are shown; stop with "Cancel" or Esc.</li>
-              <li>In Live mode, the UI uses a warning accent and lets you run repeated evaluations side by side to inspect variance.</li>
-              <li>Review the selected route, confidence band, matching condition, and changes since the previous run. Input stays open or closed as you left it. Execution details and Raw JSON are available below the answers.</li>
+              <li>The result column on the right stays visible in every mode. When the screen is narrow or the AI chat is open, the result moves below and a one-line summary (route and probability) appears under the modes instead, only in Try mode; click it to jump to the details. The summary is not shown in Edit, Tests, History, or JSON. When you scroll down the page, the profile header collapses its description to save space. In Try mode the input is at the top. It rests at three rows, grows when you click it, and goes back when you leave it. Enter an input and click "Run decision" (Ctrl+Enter) at its bottom right. While running, elapsed time and "Evaluating" for each question are shown; stop with "Cancel" or Esc.</li>
+              <li>Live mode uses a warning accent. Open "⌄" next to "Run decision" ("Run with Live" in Live mode) and pick 3 or 5 times to run the same input that many times and compare the results side by side.</li>
+              <li>Review the selected route, confidence band, matching condition, and changes since the previous run. Execution details and Raw JSON are available below the answers.</li>
               <li>Expand "Criteria &amp; distribution" on each question to see its criteria (whenTrue / whenFalse, options, levels) and the probability distribution.</li>
             </ul>
           </div>
@@ -1679,7 +1695,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p><code>src/Decision.Mcp</code> is a stdio MCP server. Just put a <code>.mcp.json</code> in your project, and Claude Code or GitHub Copilot can call the profiles you built in the GUI as tools.</p>
 
         <h3>1. Register the MCP configuration (<code>.mcp.json</code>)</h3>
-        <p><strong>Register from the app.</strong> Open "Integration" → "MCP / CLI integration" at the bottom of the sidebar, enter the folder of the project where you use Claude Code or GitHub Copilot under "Register in a project", and select "Check the change" (the desktop app also has "Browse…"). The app shows <code>.mcp.json</code> before and after; "Register" writes it.</p>
+        <p><strong>Register from the app.</strong> Open "MCP / CLI integration" at the bottom of the sidebar, enter the folder of the project where you use Claude Code or GitHub Copilot under "Register in a project", and select "Check the change" (the desktop app also has "Browse…"). The app shows <code>.mcp.json</code> before and after; "Register" writes it.</p>
         <ul>
           <li>Other servers in the file stay, and so does any <code>env</code> you added to <code>decision-studio</code>. If the file changed after you checked it, nothing is written</li>
           <li>Files with comments, broken JSON, or a format other than <code>mcpServers</code> are left alone. Fix the file or add the entry by hand as described below</li>
@@ -1689,7 +1705,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>AI chat can read and explain the state of this dialog, but it does not register or unregister</li>
         </ul>
         <p><strong>Add it by hand.</strong></p>
-        <p>Copy the bundled <code>.mcp.json.example</code>, or copy it from "Integration" → "MCP / CLI integration" at the bottom of the Sidebar. In a published build (<code>dist\DecisionStudio</code>), the configuration shown points to the bundled <code>Decision.Mcp.exe</code>.</p>
+        <p>Copy the bundled <code>.mcp.json.example</code>, or copy it from "MCP / CLI integration" at the bottom of the Sidebar. In a published build (<code>dist\DecisionStudio</code>), the configuration shown points to the bundled <code>Decision.Mcp.exe</code>.</p>
         <div class="code-wrap">
           <div class="code-head"><span>.mcp.json (Claude Code / GitHub Copilot)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
           <pre>{
@@ -2027,7 +2043,7 @@ dotnet test DecisionStudio.slnx</pre>
           <h2>Pipelines and execution history</h2>
         </div>
 
-        <p>A pipeline is a batch workflow that keeps <strong>reusable decision rules (<code>profiles/**/*.decision.json</code>)</strong> separate from <strong>data ingestion, preprocessing, and follow-up actions (<code>pipelines/**/*.pipeline.json</code>)</strong>. Instead of being limited to one decision per file, you can expand folders, CSV/Excel rows, Markdown sections, or previous run results into records, evaluate them together, and wire route-specific actions. Switch to "Pipelines" at the top of the Sidebar to organize pipelines in nested folders (create, rename, move, delete). Opening the pipeline screen without choosing a pipeline reopens the one you had open last (if it still exists). Otherwise the screen shows an empty state with <strong>New pipeline</strong> and <strong>Build with AI</strong> buttons; no unsaved draft is created. Deleting the open pipeline also returns to this empty state.</p>
+        <p>A pipeline is a batch workflow that keeps <strong>reusable decision rules (<code>profiles/**/*.decision.json</code>)</strong> separate from <strong>data ingestion, preprocessing, and follow-up actions (<code>pipelines/**/*.pipeline.json</code>)</strong>. Instead of being limited to one decision per file, you can expand folders, CSV/Excel rows, Markdown sections, or previous run results into records, evaluate them together, and wire route-specific actions. Switch to "Pipelines" in the Sidebar list to organize pipelines in nested folders (create, rename, move, delete). Opening the pipeline screen without choosing a pipeline reopens the one you had open last (if it still exists). Otherwise the screen shows an empty state with <strong>New pipeline</strong> and <strong>Build with AI</strong> buttons; no unsaved draft is created. Deleting the open pipeline also returns to this empty state.</p>
 
         <h3>Pipeline overview (the 4-step workflow)</h3>
         <p>Every pipeline follows four steps. Pushing deterministic checks into Step 2 (preprocessing) and the routing in Step 3 (mechanical branching) keeps AI calls focused strictly on semantic judgement while reducing API cost and variance.</p>
@@ -2119,9 +2135,9 @@ dotnet test DecisionStudio.slnx</pre>
         </div>
 
         <h3>Using the node canvas studio</h3>
-        <p>Pipelines are authored and executed in the dedicated node canvas studio. The header provides metadata editing, a <strong>schedule pill</strong> (opens the schedule modal), <code>Mock | Live</code> toggle, a <strong>split Run button</strong> (choose run scope: Input only, Decision only, or Post-actions), an <code>⏸ Awaiting approval</code> badge, Save, and the <code>AI</code> chat toggle. The open screen is kept in the URL (<code>#/profile/...</code>, <code>#/pipeline/...</code>), so a reload returns to the same place.</p>
+        <p>Pipelines are authored and executed in the dedicated node canvas studio. The header provides the <code>Mock | Live</code> toggle, an <code>⏸ Awaiting approval</code> badge, Save, a <strong>split Run button</strong> at the right end (choose run scope: Input only, Decision only, or Post-actions), and the <code>AI</code> chat toggle. Details, environment variables, schedule, version history and portable export live in the "•••" menu left of Run. A pill next to the name shows the interval and mode only while the schedule is on. The open screen is kept in the URL (<code>#/profile/...</code>, <code>#/pipeline/...</code>), so a reload returns to the same place.</p>
         <ul>
-          <li><strong>Flow / Outline views &amp; canvas controls</strong>: Inspect the entire workflow visually on the center canvas and click any node to edit it in the right inspector. Includes zoom, fit-to-view, drag-to-pan, in-app full screen, a minimap, <strong>Pre-run check</strong> popover, and breadcrumb navigation. <strong>Down / Right</strong> at the bottom left of the flow changes its direction (trial): with Right, routes are stacked vertically. The choice is kept in the browser and does not change the definition.</li>
+          <li><strong>Flow / Outline views &amp; canvas controls</strong>: Inspect the entire workflow visually on the center canvas and click any node to edit it in the right inspector. Includes zoom, fit-to-view, drag-to-pan, in-app full screen, a minimap, <strong>Pre-run check</strong> popover, and breadcrumb navigation. The diagram never shrinks below 90%: when the whole flow does not fit, nodes fold to their number and name so the text stays readable, and a flow with too many branches opens in the List view instead. Picking Flow again, or switching the direction, keeps the diagram and scrolls it sideways. <strong>Down / Right</strong> at the bottom left of the flow changes its direction (trial): with Right, routes are stacked vertically. The choice is kept in the browser and does not change the definition.</li>
           <li><strong>Build with AI</strong>: "Build with AI" on the empty screen and "Create with AI" in Step 2 put a draft request in the AI chat. Complete it and send it, then review the proposed changes before applying them.</li>
           <li><strong>Choosing the decision profile</strong>: A new pipeline starts with no decision profile. The pre-run check shows an error until you choose one in Step 3.</li>
           <li><strong>Adding an action</strong>: Press "+" on a route, or "+ Add action", and choose a script, connector, LLM text, AI agent or another profile. The "Action name" is shown on the flow.</li>
@@ -2261,7 +2277,7 @@ dotnet test DecisionStudio.slnx</pre>
         </ul>
 
         <h4>Connectors screen</h4>
-        <p>Open "Connectors" under "Integration" in the sidebar to see every connector you can use.</p>
+        <p>Open "Connectors" at the bottom of the sidebar to see every connector you can use.</p>
         <ul>
           <li>Click "Use as input" or "Add as post-action" and choose a pipeline, or "+ New pipeline". The editor opens with the connector added. The saved definition does not change until you save.</li>
           <li>Using a connector as input replaces the current input. A post-action is added to run after all records; change it afterwards to run for one route only.</li>
@@ -2323,7 +2339,7 @@ dotnet test DecisionStudio.slnx</pre>
         <h4>Walkthrough: read Excel, judge, write back, notify Teams about reviews only</h4>
         <ol>
           <li>In Teams Workflows, create a flow that receives a webhook request and copy its URL.</li>
-          <li>In the pipeline header, open "⚙ Env", add <code>TEAMS_WEBHOOK_URL</code>, tick "Secret" and paste the URL as its value.</li>
+          <li>In the pipeline header, open "•••" → "⚙ Env", add <code>TEAMS_WEBHOOK_URL</code>, tick "Secret" and paste the URL as its value.</li>
           <li>On the "Connector" tab of STEP 1 choose Excel, then the workbook and the sheet. If the wrong header row is marked, click the right one in the table. Relative paths start at the folder that holds <code>pipelines</code>.</li>
           <li>In STEP 3 choose a profile that has a review route.</li>
           <li>Add a "Connector" → Excel post-action on completion. It starts with a "Decision" column that holds the route name; add others with "+ Add a column".</li>
@@ -2381,7 +2397,7 @@ foreach ($item in $data) { $item }</code></pre>
           <li><strong>Reading what it was judged on</strong>: When the input JSON has <code>checks</code>, the detail separates "Content" from "Results of the automatic checks". The checks are values that preprocessing calculated, without AI. The heading of the content is the description of the group inside it when that is short.</li>
           <li><strong>Showing fields by their description</strong>: When the profile's input shape (<code>inputSchema</code>) describes a field, the input and the reasons in the detail use that description instead of the field name. Hover to see the name of a field or question. Table headings change only when the description is short (hover over the heading for the field name). A column that holds several yes/no fields lists the ones that are "yes". It has no color, because whether "yes" is good depends on the field.</li>
           <li><strong>Bulk actions &amp; exports</strong>: Check rows to Re-run, Run with other profile, Run script, or Use as next input. Turn any row into a unit test with "+ Test", or export as CSV, Excel (<code>.xlsx</code>), or JSON.</li>
-          <li><strong>Environment variables (with secrets)</strong>: Click "⚙ Env" in the header to save pipeline-scoped environment variables (<code>env</code>) injected only into PowerShell / Python script child processes during execution (<code>$env:NAME</code> in PowerShell, <code>os.environ.get("NAME")</code> in Python). Variables marked Secret are encrypted locally on this PC with Windows DPAPI, never written to <code>.pipeline.json</code>, portable bundles, or AI chat, and masked as <code>***</code> in script logs and output.</li>
+          <li><strong>Environment variables (with secrets)</strong>: Click "•••" → "⚙ Env" in the header to save pipeline-scoped environment variables (<code>env</code>) injected only into PowerShell / Python script child processes during execution (<code>$env:NAME</code> in PowerShell, <code>os.environ.get("NAME")</code> in Python). Variables marked Secret are encrypted locally on this PC with Windows DPAPI, never written to <code>.pipeline.json</code>, portable bundles, or AI chat, and masked as <code>***</code> in script logs and output.</li>
           <li><strong>AI authoring &amp; scheduling</strong>: Use "✨ Build with AI" on the canvas toolbar (or the in-app <code>AI</code> chat for direct diff proposals), and enable and save the built-in schedule to run at the selected interval while Decision Studio is running. Save first. Both examples use the target key, storage paths, mode and script permission. <code>pipeline-run</code> runs immediately. Choose Copy registration PowerShell and run the copied command once in PowerShell. The Windows task starts after one interval and repeats at that interval. The standalone CLI command <code>pipeline-schedule</code> prints a registration script. Enabling both schedulers runs both jobs. Omitting <code>--interval-minutes</code> (1–10080) defaults to 09:00 daily.</li>
           <li><strong>Manage a Windows task</strong>　Open a saved pipeline on this PC and select Schedule → Register task. For a registered task, review its settings and next run, edit the interval, mode or script approval above and select Update task. Confirmation saves any pending pipeline edits and restarts the interval. Remove task deletes only the Windows task. Deleting, moving or renaming the pipeline (or its folder) removes the task registered for the old key automatically; register again under the new name or location. Manage unrelated or manually imported tasks in Windows.</li>
           <li><strong>Alternative registration</strong>　Choose Schedule → Advanced options → Download task XML, then Import Task in Windows Task Scheduler. Check the user and start time, initially one interval after export. The task runs while the user is signed in. It uses absolute paths on this PC. Export again and update the task after moving files or changing settings. Use either XML or PowerShell to register it once.</li>
@@ -2398,7 +2414,7 @@ foreach ($item in $data) { $item }</code></pre>
           <li><strong>Post-action approval</strong>: a post-action that stopped for approval, such as a script or agent set to confirm before running. Its state reads “Awaiting approval”.</li>
         </ul>
         <p>When you open the screen, change the filter or “Show decided”, or reload with nothing selected, the first item still waiting for a decision (or else the first in the list) opens by itself. A selected item that is still listed stays selected.</p>
-        <p>Select an item, read its input and answers, choose the route, add a comment if you like, and press “Confirm”. For a post-action approval, press “Approve and run” or “Reject”.</p>
+        <p>Select an item to read the AI's judgement and the reason for it in plain words. The buttons stay in a bar at the bottom. If the AI's judgement is right, one press of “Go with the AI” settles it and opens the next item. To choose another result, press “Choose another result”, check the choices and the steps they run, then press “Confirm”. “Add a comment” opens the comment and test-case options. For a post-action approval, press “Approve and run” at the right end, or “Reject” just left of it. A review can also be settled from the results on the pipeline's <a href="#use">Use side</a>.</p>
         <ul>
           <li>Keeping the AI's route runs nothing more, because the steps of that route already ran with the pipeline.</li>
           <li>Changing the route runs only the steps of the new route, for that record. Steps that need approval do not run; they are added as post-action approvals. Steps that ran for the old route, and steps that run when the whole pipeline completes, are neither undone nor repeated.</li>
@@ -2407,6 +2423,7 @@ foreach ($item in $data) { $item }</code></pre>
           <li>If a step fails, “Try again” continues from there. Steps that succeeded are not repeated.</li>
           <li>Steps use the pipeline as it was when it ran, even if you edited it later. If a script file has changed since, its content is shown again and needs a new approval.</li>
           <li>Running the same input again replaces the older waiting item. If the same input was already decided with the same version of the profile, it is not queued again.</li>
+          <li>When the list or an item cannot be loaded, the reason and "Try again" appear in its place, instead of an empty list or a prompt to select something.</li>
         </ul>
         <p>The screen opens with Live items only, and the sidebar count covers Live only. Use the switch at the top to see Mock runs. When the side shown is empty and the other has waiting items, a button such as “Show 3 Mock item(s)” switches to it. Items are stored in <code>history\reviews\</code> and stay there when run history is cleared or older runs drop out of the last 100. Only a person can confirm or approve: AI chat and MCP can read the list and its items, nothing more. Runs of a portable version are not queued.</p>
 

@@ -2,14 +2,17 @@
 (() => {
   const $ = id => document.getElementById(id);
   const PAGE = 200, TRY = 20;
-  const S = { work: null, rows: [], answers: {}, seq: 0, run: null, recent: null, loading: false };
+  const S = { work: null, rows: [], answers: {}, seq: 0, run: null, recent: null, recentError: null, openError: null, loading: false, loadingSlow: false, loadingTimer: 0 };
 
   /* What belongs to the open work and is forgotten with it. */
   const fresh = () => ({
-    errors: {}, filter: null, sort: '', open: null, shown: PAGE, pending: [], math: [], note: '', sent: null,
+    errors: {}, filter: null, sort: '', open: null, shown: PAGE, pending: [], math: [], note: '',
+    send: null, seen: '', // Columns ticked on screen (null = as saved), and what the bar above the table said would be sent.
     other: null, check: null, saved: null, mock: false, progress: null, queue: Promise.resolve(),
     // Documents against items: the open cell, the cell the keyboard is on, and passages found by the writing AI.
-    vague: [], items: [], openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 640000, shownCell: ''
+    vague: [], items: [], openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 640000, shownCell: '',
+    bulk: null, findNote: '', said: {}, marking: false, // Passages looked for one after another, and what the user answered since the work was opened.
+    addOpen: null // The field for a new question: null = folded once there are answers.
   });
   Object.assign(S, fresh());
 
@@ -45,8 +48,9 @@
     if (!key) { showStart(); return; }
     if (S.work?.id === key) { renderAll(); return; }
     const seq = ++S.seq;
+    const name = S.recent?.find(w => w.id === key)?.name || '';
     leaveWork();
-    S.loading = true;
+    startLoading();
     renderAll();
     try {
       const view = await call('/api/ask/' + encodeURIComponent(key));
@@ -54,20 +58,35 @@
       takeView(view);
     } catch (e) {
       if (seq !== S.seq) return;
-      showToast(e.message, true);
-      showStart();
-      if (state.view === 'ask') syncHash(true);
+      // Stay where the failure happened, with the reason and a way to try again,
+      // instead of landing back on the start screen as if nothing was opened.
+      S.loading = false;
+      S.openError = { key, name, msg: e.message };
+      renderAll();
     }
   }
 
   function leaveWork() {
     S.run?.abort();
     S.finding?.controller.abort();
-    Object.assign(S, fresh(), { work: null, rows: [], answers: {}, run: null, loading: false });
+    S.bulk?.controller.abort();
+    clearTimeout(S.loadingTimer);
+    Object.assign(S, fresh(), { work: null, rows: [], answers: {}, run: null, loading: false, loadingSlow: false, openError: null });
+  }
+
+  /* A load that finishes within a second never replaces the screen: the old one stays
+     (out of reach) and the new one takes its place, so nothing flickers. */
+  function startLoading() {
+    S.loading = true;
+    S.loadingSlow = false;
+    clearTimeout(S.loadingTimer);
+    S.loadingTimer = setTimeout(() => { S.loadingSlow = true; renderAll(); }, 1000);
   }
 
   function takeView(view) {
+    clearTimeout(S.loadingTimer);
     S.loading = false;
+    S.openError = null;
     S.work = view.work;
     if (view.rows) S.rows = view.rows;
     S.answers = view.answers || {};
@@ -84,23 +103,38 @@
       S.sample = there;
       document.querySelector('#askBody [data-act=sample]')?.classList.toggle('hidden', !there);
     });
+    loadRecent(seq);
+  }
+
+  function loadRecent(seq = S.seq) {
+    S.recentError = null;
     call('/api/ask').then(r => {
       if (seq !== S.seq) return;
       S.recent = r.items || [];
       renderRecent();
-    }).catch(e => { if (seq === S.seq) showToast(e.message, true); });
+    }).catch(e => {
+      if (seq !== S.seq) return;
+      S.recentError = e.message;
+      renderRecent();
+    });
   }
 
   async function startFrom(what) {
     const seq = ++S.seq;
     leaveWork();
-    S.loading = true;
+    startLoading();
     renderAll();
     try {
       let files = null;
       if (what.files?.length) {
         files = await handOver.readFiles(what.files);
-        if (!files) { if (seq === S.seq) showStart(); return; }
+        if (!files) {
+          if (seq !== S.seq) return;
+          S.loading = false;
+          S.openError = { what, name: what.files[0]?.name || '', msg: t('ask.openFailedHint') };
+          renderAll();
+          return;
+        }
       }
       if (!files && !what.text?.trim() && !what.sample) { if (seq === S.seq) showStart(); return; }
       const view = await post('/api/ask', { files, text: files ? null : what.text, sample: what.sample, lang: getLang() });
@@ -119,8 +153,10 @@
       }
     } catch (e) {
       if (seq !== S.seq) return;
-      showToast(e.message, true);
-      showStart();
+      S.loading = false;
+      if (S.work) { showToast(e.message, true); renderAll(); return; } // It opened; only what followed failed.
+      S.openError = { what, name: what.files?.[0]?.name || '', msg: e.message };
+      renderAll();
     }
   }
 
@@ -131,9 +167,23 @@
   function renderAll() {
     if (state.view !== 'ask') return;
     const host = $('askBody');
+    if (S.loading && !S.loadingSlow && host.innerHTML.trim()) { host.inert = true; host.setAttribute('aria-busy', 'true'); return; }
+    host.inert = false;
     renderActions();
     window.renderChatContext?.();
+    host.removeAttribute('aria-busy');
     if (S.loading) { host.innerHTML = `<div class="ask-empty" role="status">${esc(t('ask.loading'))}</div>`; host.dataset.work = ''; return; }
+    if (!S.work && S.openError) {
+      host.dataset.work = '';
+      const f = S.openError;
+      host.innerHTML = `<div class="ask-empty ask-failed" role="alert">
+        <p><strong>${esc(f.name ? t('ask.openFailed', { name: f.name }) : t('ask.openFailedPlain'))}</strong></p>
+        <p>${esc(f.msg)}</p>
+        <div class="ask-drop-actions"><button type="button" class="btn btn-default" data-act="retryOpen">${esc(t('common.retry'))}</button>
+          <button type="button" class="btn btn-ghost" data-act="another">${esc(t('ask.backToStart'))}</button></div>
+      </div>`;
+      return;
+    }
     if (!S.work) {
       host.dataset.work = '';
       host.innerHTML = `<div class="ask-start">
@@ -160,7 +210,7 @@
       host.dataset.work = mark;
       host.innerHTML = `<div class="ask-open">
         <div id="askInfo" class="ask-info"></div>
-        <form class="ask-add" data-form="add">
+        <form id="askAdd" class="ask-add" data-form="add">
           <label for="askQuestion">${esc(t('ask.add.label'))}</label>
           <div class="ask-add-line">
             <input id="askQuestion" type="text" maxlength="500" autocomplete="off" placeholder="${esc(t('ask.add.placeholder'))}">
@@ -172,14 +222,18 @@
           <p id="askBusy" class="ask-hint hidden">${esc(t('ask.add.busy'))}</p>
           ${checklistHtml()}
         </form>
-        <details id="askAdded" class="ask-added hidden"><summary></summary><div>
-          <div id="askAddedRows" class="item-table" role="group" aria-label="${esc(t('ask.added.label'))}"></div>
-          <p class="ask-hint">${esc(t('ask.added.hint'))}</p></div></details>
         <form id="askVague" class="ask-note ask-vague is-warn hidden" data-form="vague"></form>
-        <div id="askRun" class="ask-run"></div>
-        <div id="askSummary" class="ask-summary"></div>
+        <div class="ask-bar">
+          <div id="askRun" class="ask-run"></div>
+          <div id="askSummary" class="ask-band"></div>
+          <div id="askTools" class="ask-tools"></div>
+          <button id="askAddToggle" type="button" class="btn btn-default btn-sm hidden" data-act="toggleAdd" aria-controls="askAdd">${esc(t('ask.add.open'))}</button>
+          <details id="askAdded" class="ask-added hidden"><summary></summary><div>
+            <div id="askAddedRows" class="item-table" role="group" aria-label="${esc(t('ask.added.label'))}"></div>
+            <p class="ask-hint">${esc(t('ask.added.hint'))}</p></div></details>
+        </div>
+        <div id="askGroups" class="ask-groups"></div>
         <div id="askNotes" class="ask-notes"></div>
-        <div id="askLegend"></div>
         <div class="ask-main">
           <div class="ask-grid-wrap"><div id="askGrid" class="ask-grid"></div></div>
           <aside id="askDetail" class="ask-detail hidden" aria-label="${esc(t('ask.detail'))}"></aside>
@@ -193,6 +247,7 @@
         renderListCount();
         handOver.dropZone($('askChecklist'), files => readList(files[0]));
       }
+      new ResizeObserver(fitColumns).observe(host.querySelector('.ask-main'));
       renderInfo();
     }
     renderInfoNotice();
@@ -209,8 +264,9 @@
     const host = $('askRecent');
     if (!host) return;
     const items = S.recent;
-    if (!items) { host.innerHTML = ''; return; }
-    host.innerHTML = `<h2>${esc(t('ask.start.recent'))}</h2>` + (items.length ? '<ul>' + items.map(w => `<li>
+    const failed = S.recentError ? `<div class="ask-note is-warn" role="alert"><p>${esc(t('ask.recentFailed'))} ${esc(S.recentError)}</p><button type="button" class="btn btn-default btn-sm" data-act="retryRecent">${esc(t('common.retry'))}</button></div>` : '';
+    if (!items) { host.innerHTML = failed; return; }
+    host.innerHTML = `<h2>${esc(t('ask.start.recent'))}</h2>` + failed + (items.length ? '<ul>' + items.map(w => `<li>
       <button type="button" class="ask-recent-open" data-act="open" data-id="${esc(w.id)}"><b>${esc(w.name)}</b><small>${esc(t('ask.recent.meta', { n: num(w.count), q: w.questions, date: new Date(w.updatedAt).toLocaleString(getLang(), { dateStyle: 'short', timeStyle: 'short' }) }))}</small></button>
       <button type="button" class="btn btn-ghost btn-sm" data-act="delete" data-id="${esc(w.id)}" aria-label="${esc(t('ask.recent.delete', { name: w.name }))}">✕</button></li>`).join('') + '</ul>'
       : `<p class="ask-hint">${esc(t('ask.start.none'))}</p>`);
@@ -251,6 +307,8 @@
     return queue(async work => {
       const view = await post(workUrl('/sheet'), options);
       if (S.work !== work) return;
+      S.finding?.controller.abort();
+      S.bulk?.controller.abort();
       Object.assign(S, fresh(), { queue: S.queue });
       $('askBody').dataset.work = '';
       takeView(view);
@@ -277,9 +335,21 @@
   const allRows = () => S.rows.map((_, i) => i);
   const remaining = () => S.work.questions.length ? allRows().filter(i => !answeredAll(i)) : [];
 
+  /** Once there are answers the table comes first. The field is only hidden, never drawn again, and stays while something is typed in it. */
+  function renderAdd() {
+    const form = $('askAdd'), toggle = $('askAddToggle');
+    const settled = !!S.run || Object.keys(S.answers).length > 0;
+    const typed = !!$('askQuestion').value.trim() || S.items.some(i => !itemTable.blank(i));
+    const open = !settled || (S.addOpen ?? typed);
+    form.classList.toggle('hidden', !open);
+    toggle.classList.toggle('hidden', !settled);
+    toggle.setAttribute('aria-expanded', String(open));
+  }
+
   function renderRun() {
     const host = $('askRun');
     if (!host) return;
+    renderAdd();
     const busy = !!S.run;
     $('askQuestion').disabled = busy;
     if ($('askKind')) $('askKind').disabled = busy;
@@ -299,25 +369,103 @@
       host.querySelector('[role=status]').textContent = t('ask.run.progress', { done: num(p.done), total: num(p.total) });
       return;
     }
-    const left = remaining().length;
-    const started = allRows().some(i => S.answers[i]);
+    const p = plan();
     let html = '';
+    S.seen = '';
     if (!S.work.questions.length) {
       html = `<span class="ask-hint">${esc(t(S.pending.length ? 'ask.thinking' : 'ask.run.firstHint'))}</span>`;
-    } else if (!left) {
-      html = `<span class="ask-done">${esc(t('ask.run.done'))}</span>`;
+    } else if (p.count) {
+      html = sendHtml(p);
+      S.seen = p.mark;
     } else {
-      const label = started ? t('ask.run.rest', { n: num(left) }) : left > TRY ? t('ask.run.try') : t('ask.run.all', { n: num(left) });
-      const judge = window.activeJudgeName?.() || PROVIDER_NAMES[state.providerSettings?.provider] || PROVIDER_NAMES.copilot;
-      html = `<button type="button" class="btn btn-primary judge-mark" data-act="run">${esc(label)}</button><span class="ask-judge-note">${esc(t('ask.run.byJudge', { ai: judge }))}</span>`;
+      html = ''; // The counts line below already says every row is answered.
     }
+    const had = host.contains(document.activeElement) ? document.activeElement.dataset : null;
     host.innerHTML = html + (S.note ? `<span class="ask-hint" role="status">${esc(S.note)}</span>` : '')
       + (S.mock ? `<span class="ask-warn">${esc(t('ask.run.mock'))}</span>` : '');
+    if (had) [...host.querySelectorAll('button, input')].find(x => x.dataset.act === had.act && x.dataset.sendCol === had.sendCol)?.focus();
   }
 
-  function tile(filter, label, tone = '') {
+  /* ---------- what is sent, confirmed in the bar above the table ---------- */
+
+  const isSent = name => (S.send || S.work.sendColumns).includes(name);
+
+  /** What pressing the button sends. mark is everything the user has to have seen before that. */
+  function plan() {
+    const w = S.work;
+    const columns = w.columns.map(c => c.name).filter(isSent);
+    const changed = columns.length !== w.sendColumns.length || columns.some(c => !w.sendColumns.includes(c));
+    const answered = allRows().some(i => S.answers[i]);
+    const left = changed && w.questions.length ? S.rows.length : remaining().length; // Other columns make every answer old.
+    const started = answered && !changed;
+    const trial = !started && left > TRY;
+    const count = trial ? TRY : left;
+    const judge = window.activeJudgeName();
+    return { columns, changed, answered, left, started, trial, count, judge, mark: JSON.stringify([judge, count, columns]) };
+  }
+
+  function sendHtml(p) {
+    const w = S.work, docs = w.kind === 'documents';
+    const label = p.started ? t('ask.run.rest', { n: num(p.left) }) : p.trial ? t('ask.run.try') : t('ask.run.all', { n: num(p.left) });
+    const facts = handOver.sendFacts({ count: p.count, docs, estimateMs: w.msPerRow ? w.msPerRow * p.count : null });
+    const names = p.columns.map(columnName).join(t('ask.send.comma'));
+    const personal = w.columns.filter(c => c.personal && p.columns.includes(c.name)).map(c => columnName(c.name));
+    const fact = (name, html, title = '') => `<div><dt>${esc(name)}</dt><dd ${title ? `title="${esc(title)}"` : ''}>${html}</dd></div>`;
+    // The table of documents has no headings for these columns, so they are ticked here.
+    const columns = docs
+      ? w.columns.map(c => `<label title="${esc(c.sample || '')}"><input type="checkbox" data-send-col="${esc(c.name)}" ${p.columns.includes(c.name) ? 'checked' : ''}>${esc(columnName(c.name))}</label>`).join('')
+      : `${esc(names || '-')} <small>${esc(t('ask.send.of', { n: num(p.columns.length), total: num(w.columns.length) }))}</small>`;
+    return `<div class="ask-send" role="group" aria-label="${esc(t('send.title'))}">
+      <button type="button" class="btn btn-primary judge-mark" data-act="run" aria-describedby="askSendFacts" ${p.columns.length ? '' : 'disabled'}>${esc(label)}</button>
+      <dl id="askSendFacts">${fact(t('ask.send.to'), esc(t('send.judgeSuffix', { name: p.judge })))}${fact(t('send.what'), esc(facts.what))}${fact(t('send.time'), esc(facts.time))}${fact(t('ask.send.columns'), columns, docs ? '' : names)}</dl>
+      ${p.columns.length ? '' : `<p class="ask-bad" role="alert">${esc(t('send.none'))}</p>`}
+      ${personal.length ? `<p class="ask-warn">${esc(t('ask.send.personal', { list: personal.join(t('ask.send.comma')) }))}</p>` : ''}
+      ${p.changed && p.answered ? `<p class="ask-warn">${esc(t('ask.send.again'))}</p>` : ''}</div>`;
+  }
+
+  const sendNote = c => [c.personal ? t('send.personal') : '', isSent(c.name) ? '' : t('ask.col.notSent')].filter(Boolean).join(' · ');
+
+  const columnHead = c => `<th scope="col" class="ask-v"><label class="ask-send-col"><input type="checkbox" data-send-col="${esc(c.name)}" ${isSent(c.name) ? 'checked' : ''} ${S.run ? 'disabled' : ''} aria-label="${esc(t('ask.send.column', { name: columnName(c.name) }))}" title="${esc(t('ask.send.column', { name: columnName(c.name) }))}"><span>${esc(columnName(c.name))}</span></label><small>${esc(sendNote(c))}</small></th>`;
+
+  /**
+   * A tick only counts once the button is pressed: until then no AI gets that column. Taking one out counts at once,
+   * as long as there are no answers that it would empty.
+   */
+  function toggleSend(name, on) {
+    if (S.run) return;
+    const w = S.work;
+    S.send = w.columns.map(c => c.name).filter(c => c === name ? on : isSent(c));
+    if (S.note === t('ask.send.changed')) S.note = '';
+    renderRun();
+    for (const box of $('askGrid').querySelectorAll('[data-send-col]')) {
+      box.closest('th').querySelector('small').textContent = sendNote(w.columns.find(c => c.name === box.dataset.sendCol));
+    }
+    if (on || Object.keys(S.answers).length) return;
+    queue(work => {
+      const keep = work.sendColumns.filter(isSent);
+      if (!S.run && !Object.keys(S.answers).length && keep.length < work.sendColumns.length) return saveQuestions(work, work.questions, keep);
+    });
+  }
+
+  function tile(filter, label, tone = '', hint = '') {
     const on = JSON.stringify(S.filter) === JSON.stringify(filter);
-    return `<button type="button" class="ask-tile ${tone}" data-act="filter" data-filter="${esc(JSON.stringify(filter))}" aria-pressed="${on}">${esc(label)}</button>`;
+    return `<button type="button" class="ask-tile ${tone}" data-act="filter" data-filter="${esc(JSON.stringify(filter))}" aria-pressed="${on}" ${hint ? `title="${esc(hint)}"` : ''}>${esc(label)}</button>`;
+  }
+
+  /** The one line above the table: how far it is, and what to list. */
+  function bandHtml(done, total, filters, detail = '', offer = '') {
+    const all = done === total;
+    return `<b class="${all ? 'ask-done' : ''}" ${detail ? `title="${esc(detail)}"` : ''}>${esc(t('ask.sum.answered', { total: num(total), done: num(done) }))}</b>`
+      + (detail ? `<span class="ask-total kit-sr">${esc(detail)}</span>` : '')
+      + (filters ? `<div class="ask-filters" role="group" aria-label="${esc(t('ask.sum.filters'))}"><button type="button" class="ask-tile" data-act="clear" aria-pressed="${!S.filter}">${esc(t('ask.sum.all', { n: num(total) }))}</button>${filters}</div>` : '')
+      + (offer || spotOffer());
+  }
+
+  /** Draws and puts the focus back on the button that had it. */
+  function drawBand(host, html) {
+    const had = host.contains(document.activeElement) ? document.activeElement.dataset : null;
+    host.innerHTML = html;
+    if (had) [...host.querySelectorAll('button')].find(b => b.dataset.act === had.act && b.dataset.filter === had.filter)?.focus();
   }
 
   function renderSummary() {
@@ -325,11 +473,11 @@
     if (!host) return;
     const w = S.work;
     if (isMatrix()) { renderMatrixSummary(host); return; }
-    if (!w.questions.length || !Object.keys(S.answers).length && !Object.keys(S.errors).length) { host.innerHTML = ''; return; }
+    const groupHost = $('askGroups');
+    if (!w.questions.length || !Object.keys(S.answers).length && !Object.keys(S.errors).length) { host.innerHTML = groupHost.innerHTML = ''; return; }
     const rows = allRows();
     const done = rows.filter(answeredAll).length;
     const look = rows.filter(worthALook).length;
-    const focused = host.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
     const groups = w.questions.map(q => {
       const answers = rows.map(i => answerOf(i, q)).filter(Boolean);
       if (!answers.length) return '';
@@ -346,11 +494,8 @@
       const unsure = answers.filter(a => a.unsure).length;
       return `<div class="ask-group"><span title="${esc(q.instructions)}">${esc(q.instructions)}</span>${tiles}${unsure ? tile({ q: q.name, unsure: true }, t('ask.sum.unsure', { n: num(unsure) }), 'is-warn') : ''}</div>`;
     }).join('');
-    host.innerHTML = `<div class="ask-band"><b>${esc(t('ask.sum.answered', { total: num(rows.length), done: num(done) }))}</b>
-        ${look ? tile({ look: true }, t('ask.sum.look', { n: num(look) }), 'is-warn') : done ? `<span>${esc(t('ask.sum.nothing'))}</span>` : ''}
-        ${S.filter ? `<span class="ask-hint">${esc(t('ask.sum.showing', { n: num(visible().length) }))}</span><button type="button" class="btn btn-ghost btn-sm" data-act="clear">${esc(t('ask.sum.clear'))}</button>` : ''}
-      </div>${groups}`;
-    if (focused) [...host.querySelectorAll('[data-filter]')].find(b => b.dataset.filter === focused)?.focus();
+    drawBand(host, bandHtml(done, rows.length, tile({ look: true }, t('ask.sum.look', { n: num(look) }), look ? 'is-warn' : '')));
+    drawBand(groupHost, groups);
   }
 
   function matches(i) {
@@ -358,7 +503,8 @@
     if (!f) return true;
     if (f.look) return worthALook(i);
     if (f.bad) return S.work.questions.some(q => cellState(i, q).cls === 'no');
-    if (f.state) { const column = questionOf(f.q); return !!column && cellState(i, column).cls === f.state; }
+    if (f.wrong) return markedWrong(i);
+    if (f.state) return S.work.questions.some(q => (!f.q || q.name === f.q) && cellState(i, q).cls === f.state);
     const q = questionOf(f.q);
     const a = q && answerOf(i, q);
     if (!a) return false;
@@ -409,21 +555,40 @@
     if (!host) return;
     const matrix = isMatrix();
     host.classList.toggle('is-matrix', matrix);
-    renderLegend();
-    if (matrix) { renderMatrix(host); return; }
+    renderOrder();
+    if (matrix) { renderMatrix(host); fitColumns(); return; }
     const w = S.work;
     const rows = visible();
     const focused = host.contains(document.activeElement) ? document.activeElement.closest('tr[data-row]')?.dataset.row : null;
+    const ticked = host.contains(document.activeElement) ? document.activeElement.dataset.sendCol : null;
     const questionHead = q => `<th scope="col" class="ask-q"><div class="ask-q-head">${headButton(q, q.instructions)}<small>${esc(kindName(q.kind))}</small></div>
       <div class="ask-q-tools">${removeButton(q)}</div></th>`;
     host.innerHTML = `<table><thead><tr><th scope="col" class="ask-no">#</th>
-        ${w.columns.map(c => `<th scope="col" class="ask-v">${esc(columnName(c.name))}${w.sendColumns.includes(c.name) ? '' : ` <small>${esc(t('ask.col.notSent'))}</small>`}</th>`).join('')}
+        ${w.columns.map(columnHead).join('')}
         ${w.questions.map(questionHead).join('')}
         ${S.pending.map(p => `<th scope="col" class="ask-q"><div class="ask-q-head"><span>${esc(p.text)}</span><small role="status">${esc(t('ask.thinking'))}</small></div></th>`).join('')}
       </tr></thead><tbody>${rows.slice(0, S.shown).map(rowHtml).join('')}</tbody></table>`
       + (rows.length ? '' : `<p class="ask-empty">${esc(t('ask.noRows'))}</p>`)
       + (rows.length > S.shown ? `<button type="button" class="btn btn-default ask-more" data-act="more">${esc(t('ask.more', { n: num(Math.min(PAGE, rows.length - S.shown)) }))}</button>` : '');
+    fitColumns();
     if (focused != null) host.querySelector(`tr[data-row="${focused}"]`)?.focus();
+    if (ticked != null) [...host.querySelectorAll('[data-send-col]')].find(x => x.dataset.sendCol === ticked)?.focus();
+  }
+
+  /** The widths come from the room without the detail, so that opening it moves neither a column nor the height of the headings. */
+  function fitColumns() {
+    const main = document.querySelector('#askBody .ask-main'), table = $('askGrid')?.querySelector('table');
+    if (!main?.clientWidth || !table) return;
+    const room = main.clientWidth - 18; // The border and the scroll bar of the table.
+    if (!table.matches('.ask-matrix')) { table.style.minWidth = room + 'px'; return; }
+    const [doc, ...cols] = table.querySelectorAll('col');
+    const name = window.innerWidth <= 640 ? 128 : 260;
+    const least = cols.map(c => c.dataset.wide ? 110 : 70);
+    const free = room - name - least.reduce((a, b) => a + b, 0);
+    const more = Math.max(0, Math.min(54, Math.floor(free / cols.length)));
+    doc.style.width = name + 'px';
+    cols.forEach((c, n) => { c.style.width = least[n] + more + 'px'; });
+    table.style.width = name + least.reduce((a, b) => a + b + more, 0) + 'px';
   }
 
   /** While answering only the cells of the row change; the table is not drawn again. */
@@ -579,19 +744,21 @@
           : `<button type="button" class="btn btn-default btn-sm ai-mark" data-act="suggest" data-q="${esc(crowded.q.name)}" ${o?.busy ? 'disabled' : ''}>${esc(t(o?.busy ? 'ask.other.thinking' : 'ask.other.suggest'))}</button>`)
         + '</div>');
     }
-    if (!S.run) html.push(spotHtml());
+    if (!S.run && S.check) html.push(spotHtml());
     const focused = host.contains(document.activeElement) ? document.activeElement.closest('[data-act]') : null;
     host.innerHTML = html.join('');
     if (focused) host.querySelector(`[data-act="${focused.dataset.act}"]`)?.focus();
   }
 
+  function spotOffer() {
+    if (S.run || S.check) return '';
+    const sure = sureRows().length, label = t('ask.spot.offer', { n: num(sure) });
+    return sure && !remaining().length || sure >= 5
+      ? `<button type="button" class="btn btn-ghost btn-sm" data-act="spot" title="${esc(label)}" aria-label="${esc(label)}">${esc(t('ask.spot.short'))}</button>` : '';
+  }
+
   function spotHtml() {
     const c = S.check;
-    if (!c) {
-      const sure = sureRows().length;
-      return sure && !remaining().length || sure >= 5
-        ? `<div class="ask-spot-offer"><button type="button" class="btn btn-default btn-sm" data-act="spot">${esc(t('ask.spot.offer', { n: num(sure) }))}</button></div>` : '';
-    }
     const i = c.rows[c.at];
     if (i == null) {
       const wrong = S.work.questions.filter(q => c.rows.some(r => c.said[r]?.[q.name] === false));
@@ -617,7 +784,9 @@
       [rows[i], rows[j]] = [rows[j], rows[i]];
     }
     S.check = { rows: rows.slice(0, 5).sort((a, b) => a - b), at: 0, said: {} };
+    renderSummary();
     renderNotes();
+    $('askNotes').querySelector('.ask-spot [data-act=right]')?.focus();
   }
 
   async function judge(name, right) {
@@ -739,7 +908,9 @@
     if (!box) return;
     const questions = S.work.questions, documents = S.work.kind === 'documents';
     box.classList.toggle('hidden', !questions.length);
-    box.querySelector('summary').textContent = t('ask.added.title', { n: num(questions.length) });
+    const summary = box.querySelector('summary');
+    summary.textContent = t('ask.added.label') + ' ' + num(questions.length);
+    summary.title = t('ask.added.title', { n: num(questions.length) });
     const field = (q, i, part) => `<label class="is-${part}"><span>${esc(t('items.' + part))}</span><textarea rows="1" maxlength="${part === 'label' ? 16 : 500}" data-q="${esc(q.name)}" data-part="${part}"></textarea></label>`;
     const shape = JSON.stringify([getLang(), documents, questions.map(q => [q.name, q.kind, q.kind === 'boolean' ? '' : choicesOf(q)])]);
     const at = host.contains(document.activeElement) ? document.activeElement : null;
@@ -782,12 +953,12 @@
 
   function removeQuestion(name) {
     const q = questionOf(name);
-    openConfirmModal(t('ask.col.removeTitle'), t('ask.col.removeMessage', { q: q.instructions }), () => queue(work => {
+    openConfirmModal(t('ask.col.removeTitle', { q: q.instructions.length > 40 ? q.instructions.slice(0, 40) + '…' : q.instructions }), t('ask.col.removeMessage', { q: q.instructions }), () => queue(work => {
       if (S.filter?.q === name) S.filter = null;
       S.check = null;
       if (S.openQ === name) { S.open = null; S.openQ = null; }
       return saveQuestions(work, work.questions.filter(x => x.name !== name));
-    }), { okLabel: t('ask.col.remove') });
+    }), { okLabel: t('ask.col.remove'), destructive: true });
   }
 
   function editQuestion(name) {
@@ -905,35 +1076,37 @@
 
   async function provider() {
     if (!state.providerSettings) {
-      try { state.providerSettings = await api('/api/settings/decision-provider'); } catch { /* The dialog then names the usual one. */ }
+      try { state.providerSettings = await api('/api/settings/decision-provider'); } catch { /* The bar then names the usual one. */ }
     }
-    return state.providerSettings?.provider;
   }
 
+  /**
+   * The bar above the table is the confirmation: where it goes, how many, how long, which columns. Pressing its button
+   * sends exactly that. When any of it is different by now, the bar is drawn again and nothing is sent.
+   */
   async function start() {
-    const work = S.work;
-    if (!work || S.run) return;
+    const work = S.work, seen = S.seen;
+    if (!work || S.run || !seen) return;
+    const here = () => S.work === work && !S.run;
+    const same = () => {
+      const p = plan();
+      if (p.columns.length && p.count && p.mark === seen) return p;
+      S.note = t('ask.send.changed');
+      renderRun();
+      return null;
+    };
+    await provider();
     await S.queue;
-    if (S.work !== work) return;
-    const started = allRows().some(i => S.answers[i]);
-    const trial = !started && remaining().length > TRY;
-    const count = trial ? TRY : remaining().length;
-    if (!count) return;
-    const key = JSON.stringify(work.sendColumns);
-    // Asked once, and again when more leaves this PC than was agreed to.
-    if (!S.sent || S.sent.key !== key || count > S.sent.count) {
-      const chosen = await handOver.confirmSend({
-        engine: await provider(), count, docs: work.kind === 'documents',
-        estimateMs: work.msPerRow ? work.msPerRow * count : null,
-        columns: work.columns.map(c => ({ name: c.name, sample: c.sample, personal: c.personal, on: work.sendColumns.includes(c.name) }))
-      });
-      if (!chosen || S.work !== work || S.run) return;
-      if (JSON.stringify(chosen) !== key) {
-        try { await saveQuestions(work, work.questions, chosen); } catch (e) { showToast(e.message, true); return; }
-      }
-      S.sent = { key: JSON.stringify(work.sendColumns), count };
+    if (!here()) return;
+    let p = same();
+    if (!p) return;
+    if (p.changed) {
+      try { await saveQuestions(work, work.questions, p.columns); } catch (e) { showToast(e.message, true); return; }
+      if (!here()) return;
+      p = same();
+      if (!p) return;
     }
-    await run(work, trial ? TRY : null);
+    await run(work, p.count);
   }
 
   async function run(work, limit) {
@@ -941,7 +1114,8 @@
     S.errors = {};
     S.note = '';
     S.check = null;
-    S.progress = { done: 0, total: limit || remaining().length };
+    S.addOpen = null;
+    S.progress = { done: 0, total: limit };
     let dirty = false, timer = null;
     const refresh = () => {
       timer = null;
@@ -1100,11 +1274,16 @@
     return total;
   }
 
-  const rowCountText = i => answerTable.counts(rowCounts(i));
+  const rowCountText = i => {
+    const parts = partCount(i);
+    return [answerTable.counts(rowCounts(i)), parts ? t('ask.parts.short', { n: parts }) : ''].filter(Boolean).join('  ');
+  };
+
+  const markOf = (i, q) => S.work.marks.find(m => m.row === i && m.question === q.name);
 
   function cellAttributes(i, q) {
     const s = cellState(i, q);
-    const said = S.work.marks.find(m => m.row === i && m.question === q.name);
+    const said = markOf(i, q);
     const word = s.word + (said ? ' (' + t(said.right ? 'ask.grid.markedRight' : 'ask.grid.markedWrong') + ')' : '');
     return {
       className: `ask-cell is-${s.cls}${said ? said.right ? ' is-marked-right' : ' is-marked-wrong' : ''}${S.open === i && S.openQ === q.name ? ' is-open' : ''}`,
@@ -1146,10 +1325,10 @@
     const head = q => `<th scope="col" class="ask-q"><div class="ask-q-head">${headButton(q, headingOf(q))}</div>
       <div class="ask-q-tools">${columnCount(q, counts.columns[q.name])}${removeButton(q)}</div></th>`;
     const row = i => `<tr data-row="${i}" class="${S.open === i ? 'is-open' : ''}">
-      <th scope="row" class="ask-doc"><button type="button" class="ask-doc-name" data-act="doc" data-row="${i}" title="${esc(docName(i))}">${esc(docName(i))}</button>
-        <span class="ask-row-counts">${esc(rowCountText(i))}${partCount(i) ? ' · ' + esc(t('ask.parts.row', { n: partCount(i) })) : ''}</span>${partlyRead(i) ? `<span class="ask-partly" title="${esc(partlyText(i))}">⚠ ${esc(partlyText(i))}</span>` : ''}</th>
+      <th scope="row" class="ask-doc"><div class="ask-doc-line"><button type="button" class="ask-doc-name" data-act="doc" data-row="${i}" title="${esc(docName(i))}">${esc(docName(i))}</button>
+        <span class="ask-row-counts" ${partCount(i) ? `title="${esc(t('ask.parts.row', { n: partCount(i) }))}"` : ''}>${esc(rowCountText(i))}</span>${partlyRead(i) ? `<span class="ask-partly" title="${esc(partlyText(i))}"><span aria-hidden="true">⚠</span><span class="kit-sr">${esc(partlyText(i))}</span></span>` : ''}</div></th>
       ${w.questions.map(q => matrixCell(i, q)).join('')}${S.pending.map(() => '<td class="ask-a"><span class="ask-none">…</span></td>').join('')}</tr>`;
-    host.innerHTML = `<table class="ask-matrix"><thead><tr><th scope="col" class="ask-doc">${esc(t('ask.grid.document'))}</th>
+    host.innerHTML = `<table class="ask-matrix"><colgroup><col>${w.questions.map(q => `<col ${q.kind === 'boolean' ? '' : 'data-wide="1"'}>`).join('')}${S.pending.map(() => '<col data-wide="1">').join('')}</colgroup><thead><tr><th scope="col" class="ask-doc">${esc(t('ask.grid.document'))}</th>
         ${w.questions.map(head).join('')}
         ${S.pending.map(p => `<th scope="col" class="ask-q"><div class="ask-q-head"><span>${esc(p.text)}</span><small role="status">${esc(t('ask.thinking'))}</small></div></th>`).join('')}
       </tr></thead><tbody>${rows.slice(0, S.shown).map(row).join('')}</tbody></table>`
@@ -1180,7 +1359,7 @@
     openRow(i);
     markOpenCell();
     const button = cellButton(i, q);
-    if (button) setAt(button);
+    if (button) { setAt(button); button.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } // The detail may have covered it.
     window.renderChatContext?.();
     const work = S.work;
     const writer = await handOver.writingAi().catch(() => null);
@@ -1201,28 +1380,43 @@
     renderDetail();
   });
 
-  /** Every × and ？ cell that is listed, in reading order. */
-  function badCells() {
+  /** Whether "next" stops at a cell: it follows what the table is narrowed to, and stops at × and ？ when it is not. */
+  function wanted(i, q) {
+    const f = S.filter, cls = cellState(i, q).cls;
+    if (f?.wrong) return markOf(i, q)?.right === false;
+    if (f?.state) return cls === f.state && (!f.q || q.name === f.q);
+    return f?.bad ? cls === 'no' : cls === 'no' || cls === 'unsure';
+  }
+  function wantedSign() {
+    const f = S.filter;
+    return f?.wrong ? t('ask.cell.wrongSign') : f?.state === 'unsure' ? '？' : f?.state === 'failed' ? '－' : f?.bad || f?.state === 'no' ? '×' : '× ？';
+  }
+
+  /** The cells to stop at, in reading order. */
+  function stops() {
     const list = [];
     visible().forEach((i, y) => S.work.questions.forEach((q, x) => {
-      if (['no', 'unsure'].includes(cellState(i, q).cls)) list.push({ i, q: q.name, at: y * S.work.questions.length + x });
+      if (wanted(i, q)) list.push({ i, q: q.name, at: y * S.work.questions.length + x });
     }));
     return list;
   }
+  const placeOf = (i, q) => visible().indexOf(i) * S.work.questions.length + S.work.questions.findIndex(x => x.name === q);
 
   function neighbour(by) {
-    const at = visible().indexOf(S.open) * S.work.questions.length + S.work.questions.findIndex(q => q.name === S.openQ);
-    const list = badCells();
+    const at = placeOf(S.open, S.openQ), list = stops();
     return by > 0 ? list.find(c => c.at > at) : list.reverse().find(c => c.at < at);
   }
 
-  async function stepBad(by) {
-    const next = neighbour(by);
+  /** What is left to answer. From a ？ in the whole table it goes on to the next ？, not to a ×. */
+  function undecided() {
+    const onlyUnsure = !S.filter && cellState(S.open, questionOf(S.openQ)).cls === 'unsure';
+    return stops().filter(c => !markOf(c.i, questionOf(c.q)) && (!onlyUnsure || cellState(c.i, questionOf(c.q)).cls === 'unsure'));
+  }
+
+  async function goToCell(next) {
     if (!next) return;
     if (visible().indexOf(next.i) >= S.shown) { S.shown = visible().indexOf(next.i) + PAGE; renderGrid(); }
-    const opened = openCell(next.i, next.q);
-    cellButton(next.i, next.q)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    await opened;
+    await openCell(next.i, next.q);
   }
 
   // A long document is judged in parts; each start gets an anchor to jump to.
@@ -1284,6 +1478,7 @@
       return `<p role="status">${esc(t('ask.find.busy'))}</p><button type="button" class="btn btn-default btn-sm" data-act="cancelFind">${esc(t('ask.find.stop'))}</button>`;
     }
     const find = S.finds[key];
+    if (!find && S.bulk?.waiting.has(key)) return `<p role="status">${esc(t('ask.find.waiting'))}</p>`;
     let html = '';
     if (find) {
       html = find.passages.length
@@ -1293,9 +1488,11 @@
       html += `<p class="ask-hint">${find.part ? esc(t('ask.find.part', { n: find.part })) + ' ' : ''}${esc(t('ask.find.reference'))}</p>`;
     }
     const to = S.writer ? t('ask.find.sends', { ai: S.writer.engine === 'claude' ? 'Claude Code' : 'GitHub Copilot' }) : t('ask.find.sendsChosen');
+    const others = !find && cellState(i, q).cls === 'unsure' && !S.bulk ? findTargets().length : 0;
     return html + (S.findError[key] ? `<p class="ask-bad" role="alert">${esc(S.findError[key])}</p>` : '')
-      + `<button type="button" class="btn btn-default btn-sm ai-mark" data-act="find">${esc(t(find ? 'ask.find.again' : 'ask.find.button'))}</button>
-        <p class="ask-hint">${esc(to)}</p>`;
+      + `<button type="button" class="btn btn-default btn-sm ai-mark" data-act="find" ${S.bulk ? 'disabled' : ''}>${esc(t(find ? 'ask.find.again' : 'ask.find.button'))}</button>
+        <p class="ask-hint">${esc(to)}</p>`
+      + (others > 1 ? `<button type="button" class="btn btn-ghost btn-sm" data-act="findAll">${esc(t('ask.findAll.button', { n: num(others) }))}</button>` : '');
   }
 
   /** What the user said counts as yes and as no. */
@@ -1308,10 +1505,9 @@
     S.openQ = q.name;
     const key = i + '/' + q.name;
     const a = answerOf(i, q), s = cellState(i, q);
-    const said = S.work.marks.find(m => m.row === i && m.question === q.name);
     const same = S.shownCell === key;
     const top = same ? host.scrollTop : 0;
-    const focused = host.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+    const had = host.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
     let answer;
     if (!a) answer = S.errors[i] ? `<span class="ask-bad">${esc(t('ask.failed'))}: ${esc(S.errors[i])}</span>` : `<span class="ask-none">${esc(t('ask.none'))}</span>`;
     else if (a.kind === 'refused') answer = esc(a.reason || t('ask.refused'));
@@ -1319,24 +1515,45 @@
       const value = a.kind === 'boolean' ? t(a.probability >= 0.5 ? 'ask.yes' : 'ask.no') : a.value;
       answer = `<b class="ask-sign is-${s.cls}" aria-hidden="true">${esc(s.sign)}</b> <span class="ask-pct">${esc(t(a.unread || a.mixed ? 'ask.grid.check' : a.unsure ? 'ask.grid.leaning' : 'ask.grid.sure', { v: value, p: percent(a.confidence) }))}</span>`;
     }
-    host.innerHTML = `<header><h2>${esc(headingOf(q))}</h2>
-        <button type="button" class="btn btn-default btn-sm" data-act="badPrev" ${neighbour(-1) ? '' : 'disabled'}>${esc(t('ask.grid.prev'))}</button>
-        <button type="button" class="btn btn-default btn-sm" data-act="badNext" ${neighbour(1) ? '' : 'disabled'}>${esc(t('ask.grid.next'))}</button>
+    const left = undecided().length;
+    // In the order it is worked through: what the document says, the answer, the next one.
+    host.innerHTML = `<header><h2>${esc(headingOf(q))}</h2>${left ? `<span class="ask-hint">${esc(t('ask.cell.left', { n: num(left) }))}</span>` : ''}
         <button type="button" class="btn btn-ghost btn-sm" data-act="close">${esc(t('ask.detail.close'))}</button></header>
       <p class="ask-doc-title">${esc(docName(i))}</p>
       <p class="ask-full">${esc(q.instructions)}</p>${standardHtml(q)}
-      <p class="ask-answer">${answer}</p>
       ${partlyRead(i) || a?.unread ? `<p class="ask-warn">${partlyRead(i) ? esc(partlyText(i)) + ' ' : ''}${a?.unread ? esc(unreadText(a)) : ''}</p>` : ''}
-      ${a && a.kind !== 'refused' ? `<div class="ask-judge"><button type="button" class="btn btn-default btn-sm" data-act="cellRight" aria-pressed="${said?.right === true}">${esc(t('ask.spot.right'))}</button>
-        <button type="button" class="btn btn-default btn-sm" data-act="cellWrong" aria-pressed="${said?.right === false}">${esc(t('ask.spot.wrong'))}</button></div>` : ''}
-      ${partsHtml(i, a)}
       <section class="ask-find">${findHtml(i, q)}</section>
+      ${partsHtml(i, a)}
+      <div class="ask-decide">
+        <p class="ask-answer">${answer}</p>
+        ${judgeHtml(i, q, a)}
+        <div class="ask-steps"><button type="button" class="btn btn-ghost btn-sm" data-act="badPrev" ${neighbour(-1) ? '' : 'disabled'}>${esc(t('ask.grid.prev', { what: wantedSign() }))}</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-act="badNext" ${neighbour(1) ? '' : 'disabled'}>${esc(t('ask.grid.next', { what: wantedSign() }))}</button></div>
+      </div>
       <h3>${esc(t('ask.name.content'))}</h3>
       <div class="ask-doc-text">${markedText(i, S.finds[key], a?.parts)}</div>`;
     S.shownCell = key;
     host.scrollTop = top;
-    if (!same && S.finds[key]?.passages.length) scrollToPassage(0);
-    if (focused) (host.querySelector(`[data-act="${focused}"]:not(:disabled)`) || host.querySelector('[data-act=close]'))?.focus({ preventScroll: true });
+    if (had) {
+      const buttons = [...host.querySelectorAll('button:not(:disabled)')];
+      (buttons.find(b => b.dataset.act === had.act && b.dataset.v === had.v && b.dataset.n === had.n) || buttons.find(b => b.dataset.act === had.act)
+        || buttons.find(b => b.dataset.act === 'close'))?.focus({ preventScroll: true });
+    }
+  }
+
+  const valueOf = a => a.kind === 'boolean' ? String(a.probability >= 0.5) : a.value;
+
+  /** The user gives the answer. Whether it is the one the AI gave is kept, as right or wrong. */
+  function judgeHtml(i, q, a) {
+    if (!a || a.kind === 'refused') return '';
+    const choices = q.kind === 'boolean' ? [['true', t('ask.yes')], ['false', t('ask.no')]]
+      : q.kind === 'choice' ? q.options.map(o => [o.value, o.value, o.description]) : q.levels.map(l => [l.label, l.label, l.description]);
+    const mark = markOf(i, q), others = choices.filter(c => c[0] !== valueOf(a));
+    // Of a disagreement only that it was one is kept: which of several others is known only until the work is opened again.
+    const said = !mark ? null : mark.right ? valueOf(a) : others.length === 1 ? others[0][0] : S.said[i + '/' + q.name];
+    return `<div class="ask-judge" role="group" aria-label="${esc(`${docName(i)} / ${headingOf(q)}: ${t('ask.cell.yours')}`)}">${choices.map(([v, label, hint]) =>
+        `<button type="button" class="btn btn-default btn-sm" data-act="say" data-v="${esc(v)}" aria-pressed="${said === v}" ${hint ? `title="${esc(hint)}"` : ''}>${esc(label)}</button>`).join('')}</div>
+      ${mark ? `<p class="ask-hint">${esc(t(mark.right ? 'ask.cell.same' : 'ask.cell.other'))}</p>` : ''}`;
   }
 
   /** Scrolls the panel only; the page stays where the table is. */
@@ -1347,54 +1564,136 @@
     host.scrollTop += mark.getBoundingClientRect().top - host.getBoundingClientRect().top - host.clientHeight / 3;
   }
 
-  async function markCell(right) {
-    const work = S.work, i = S.open, q = S.openQ;
+  async function sayCell(value) {
+    const work = S.work, i = S.open, name = S.openQ, a = answerOf(i, questionOf(name));
+    if (S.marking || !a) return;
+    const right = value === valueOf(a);
+    S.marking = true;
     try {
-      await post(workUrl('/marks'), { row: i, question: q, right });
-    } catch (e) { showToast(e.message, true); return; }
+      await post(workUrl('/marks'), { row: i, question: name, right });
+    } catch (e) { showToast(e.message, true); return; } finally { if (S.work === work) S.marking = false; }
     if (S.work !== work) return;
-    work.marks = work.marks.filter(m => !(m.row === i && m.question === q)).concat({ row: i, question: q, right });
+    work.marks = work.marks.filter(m => !(m.row === i && m.question === name)).concat({ row: i, question: name, right });
+    S.said[i + '/' + name] = value;
+    renderSummary();
+    if (S.filter?.wrong) renderGrid();
     const tr = $('askGrid').querySelector(`tr[data-row="${i}"]`);
     if (tr) patchCells(tr, i);
-    renderSummary();
+    if (S.open !== i || S.openQ !== name) return; // The user has already moved on.
+    if (S.filter?.wrong) { renderDetail(); return; } // Everything here is answered: it is being looked through again.
+    const at = placeOf(i, name), left = undecided();
+    if (left.length) { goToCell(left.find(c => c.at > at) || left[0]); return; }
     renderDetail();
+    showToast(t('ask.cell.allDone'));
   }
 
-  async function findPassage() {
-    const work = S.work, i = S.open, q = questionOf(S.openQ);
-    if (!q) return;
-    S.finding?.controller.abort(); // One at a time: the one left behind on another cell is given up.
+  const drawCell = key => { if (S.open != null && S.open + '/' + S.openQ === key) renderDetail(); };
+
+  /** Asks for the passages of one cell. Returns why it failed, or ''. */
+  async function find(work, i, q, ai, controller, single) {
     const key = i + '/' + q.name;
-    const mine = S.finding = { key, controller: new AbortController() };
+    const mine = S.finding = { key, controller };
     delete S.findError[key];
-    renderDetail();
+    drawCell(key);
     try {
-      const ai = await handOver.writingAi();
-      S.writer = ai;
+      if (!ai) ai = S.writer = await handOver.writingAi();
       if (!ai) throw new Error(t('ask.find.noAi', { detail: currentBackend()?.detail || '' }));
-      const find = await call(workUrl('/find'), { method: 'POST', body: JSON.stringify({ row: i, question: q.name, ...ai }), signal: mine.controller.signal });
+      const found = await call('/api/ask/' + encodeURIComponent(work.id) + '/find', { method: 'POST', body: JSON.stringify({ row: i, question: q.name, ...ai }), signal: controller.signal });
       // The question may have been reworded while the AI was reading.
-      if (S.work !== work || JSON.stringify(questionOf(q.name)) !== JSON.stringify(q)) return;
-      S.finds[key] = find;
-      S.shownCell = '';
+      if (S.work !== work || JSON.stringify(questionOf(q.name)) !== JSON.stringify(q)) return '';
+      S.finds[key] = found;
+      if (single && S.shownCell === key) S.shownCell = ''; // Back to the top, where the passages are.
+      return '';
     } catch (e) {
-      if (S.work === work && !mine.controller.signal.aborted) S.findError[key] = e.message;
+      if (S.work !== work || controller.signal.aborted) return '';
+      return S.findError[key] = e.message;
     } finally {
       if (S.work === work) {
         if (S.finding === mine) S.finding = null;
-        renderDetail();
+        drawCell(key);
         window.renderChatContext?.();
       }
     }
   }
 
-  function renderLegend() {
-    const host = $('askLegend');
-    if (!host) return;
+  function findPassage() {
+    const q = questionOf(S.openQ);
+    if (!q || S.bulk) return;
+    S.finding?.controller.abort(); // One at a time: the one left behind on another cell is given up.
+    find(S.work, S.open, q, null, new AbortController(), true);
+  }
+
+  /** The listed ？ that have neither a passage nor the user's answer yet. */
+  const findTargets = () => !S.work.sendColumns.includes('content') ? []
+    : visible().flatMap(i => S.work.questions.filter(q => cellState(i, q).cls === 'unsure' && !S.finds[i + '/' + q.name] && !markOf(i, q)).map(q => ({ i, q })));
+
+  function findAllHtml() {
+    if (S.bulk) {
+      return `<span role="status">${esc(t('ask.findAll.progress', { done: num(S.bulk.done), total: num(S.bulk.total) }))}</span>
+        <button type="button" class="btn btn-default btn-sm" data-act="stopFindAll">${esc(t('ask.find.stop'))}</button>`;
+    }
+    const n = S.filter?.state === 'unsure' && !S.run ? findTargets().length : 0;
+    return n ? `<button type="button" class="btn btn-default btn-sm" data-act="findAll">${esc(t('ask.findAll.button', { n: num(n) }))}</button>` : '';
+  }
+
+  /** Nothing is sent before the user has seen how many go, and where to. */
+  async function findAll() {
+    const work = S.work, list = findTargets();
+    if (!list.length || S.bulk) return;
+    const ai = await handOver.writingAi().catch(() => null);
+    if (S.work !== work || S.bulk) return;
+    if (!ai) { showToast(t('ask.find.noAi', { detail: currentBackend()?.detail || '' }), true); return; }
+    const to = (ai.engine === 'claude' ? 'Claude Code' : 'GitHub Copilot') + (ai.model ? ` (${ai.model})` : '');
+    openConfirmModal(t('ask.findAll.title', { n: num(list.length) }), '', () => { if (S.work === work && !S.bulk) findEach(work, list, ai); }, {
+      okLabel: t('ask.findAll.ok', { n: num(list.length) }), okVariant: 'primary',
+      html: `<dl class="send-facts"><dt>${esc(t('send.to'))}</dt><dd>${esc(to)}</dd>
+          <dt>${esc(t('ask.findAll.count'))}</dt><dd>${esc(t('ask.findAll.times', { n: num(list.length), docs: num(new Set(list.map(c => c.i)).size) }))}</dd>
+          <dt>${esc(t('ask.findAll.what'))}</dt><dd>${esc(t('ask.findAll.text'))}</dd></dl>
+        <p>${esc(t('ask.findAll.note'))}</p>`
+    });
+  }
+
+  async function findEach(work, list, ai) {
+    S.finding?.controller.abort();
+    const keyOf = c => c.i + '/' + c.q.name;
+    const controller = new AbortController();
+    const mine = S.bulk = { controller, done: 0, total: list.length, waiting: new Set(list.map(keyOf)) };
+    const here = () => S.work === work && S.bulk === mine;
+    S.findNote = '';
+    renderSummary();
+    renderDetail();
+    let failed = 0, found = 0, last = '', again = 0;
+    for (const c of list) {
+      if (!here() || controller.signal.aborted) break;
+      const key = keyOf(c);
+      mine.waiting.delete(key);
+      // What was reworded, answered or found since then does not have to be sent any more.
+      if (JSON.stringify(questionOf(c.q.name)) === JSON.stringify(c.q) && !markOf(c.i, c.q) && !S.finds[key]) {
+        const problem = await find(work, c.i, c.q, ai, controller, false);
+        if (!here() || controller.signal.aborted) break;
+        if (problem) failed++; else if (S.finds[key]) found++;
+        again = problem && problem === last ? again + 1 : problem ? 1 : 0;
+        last = problem;
+      }
+      mine.done++;
+      if (again >= 3) break; // The rest would fail the same way.
+      renderSummary();
+    }
+    if (!here()) return;
+    S.bulk = null;
+    S.findNote = controller.signal.aborted ? t('ask.findAll.stopped')
+      : again >= 3 ? t('ask.run.gaveUp', { message: last })
+        : failed ? t('ask.findAll.failed', { n: num(failed), found: num(found) }) : '';
+    if (!S.findNote) showToast(t('ask.findAll.done', { n: num(found) }));
+    renderSummary();
+    renderDetail();
+  }
+
+  function renderOrder() {
+    const host = $('askTools');
     if (!isMatrix()) { host.innerHTML = ''; host.dataset.drawn = ''; return; }
     const option = (value, label) => `<option value="${esc(value)}" ${S.sort === value ? 'selected' : ''}>${esc(label)}</option>`;
-    const html = `${answerTable.legend()}
-      <label class="ask-order">${esc(t('ask.grid.order'))}<select id="askSort">${option('', t('ask.grid.orderOriginal'))}${option('bad', t('ask.grid.orderBad'))}</select></label>`;
+    const html = `<label class="ask-order"><select id="askSort" aria-label="${esc(t('ask.grid.order'))}" title="${esc(t('ask.grid.order'))}">${option('', t('ask.grid.orderOriginal'))}${option('bad', t('ask.grid.orderBad'))}</select></label>`;
     if (host.dataset.drawn === html) return; // Keeps the focus of the select.
     const had = host.contains(document.activeElement);
     host.innerHTML = html;
@@ -1404,20 +1703,21 @@
 
   function renderMatrixSummary(host) {
     const w = S.work;
-    if (!w.questions.length) { host.innerHTML = ''; return; }
+    if (!w.questions.length) { host.innerHTML = $('askGroups').innerHTML = ''; return; }
     const rows = allRows(), counts = tableCounts();
-    const done = rows.filter(answeredAll).length, look = rows.filter(worthALook).length;
-    const bad = rows.filter(i => w.questions.some(q => cellState(i, q).cls === 'no')).length;
+    const done = rows.filter(answeredAll).length;
+    const having = cls => rows.filter(i => w.questions.some(q => cellState(i, q).cls === cls)).length;
     const started = rows.some(i => S.answers[i]) || Object.keys(S.errors).length > 0;
     const partly = rows.filter(partlyRead).length;
-    const focused = host.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
-    host.innerHTML = `<div class="ask-band"><b>${esc(t('ask.sum.answered', { total: num(rows.length), done: num(done) }))}</b>
-        <span class="ask-total">${esc(t('ask.grid.total', { docs: num(rows.length), items: num(w.questions.length), cells: num(rows.length * w.questions.length) }))}${started ? ' ' + esc(t('ask.grid.totalBad', { no: num(counts.no), unsure: num(counts.unsure) })) : ''}</span>
-        ${look ? tile({ look: true }, t('ask.sum.look', { n: num(look) }), 'is-warn') : done ? `<span>${esc(t('ask.sum.nothing'))}</span>` : ''}
-        ${bad ? tile({ bad: true }, t('ask.grid.badDocs', { n: num(bad) })) : ''}
-        ${S.filter ? `<span class="ask-hint">${esc(t('ask.sum.showing', { n: num(visible().length) }))}</span><button type="button" class="btn btn-ghost btn-sm" data-act="clear">${esc(t('ask.sum.clear'))}</button>` : ''}
-      </div>${partly ? `<p class="ask-warn">${esc(t('ask.grid.partlyCount', { n: num(partly) }))}</p>` : ''}`;
-    if (focused) [...host.querySelectorAll('[data-filter]')].find(b => b.dataset.filter === focused)?.focus();
+    const unsure = having('unsure'), failed = having('failed'), wrong = rows.filter(markedWrong).length;
+    const mark = (filter, key, n, tone = '') => tile(filter, t(key, { n: num(n) }), tone, t(key + 'Hint'));
+    const total = t('ask.grid.total', { docs: num(rows.length), items: num(w.questions.length), cells: num(rows.length * w.questions.length) })
+      + (started ? ' ' + t('ask.grid.totalBad', { no: num(counts.no), unsure: num(counts.unsure) }) : '');
+    drawBand(host, bandHtml(done, rows.length, started ? mark({ state: 'unsure' }, 'ask.sum.hasUnsure', unsure, unsure ? 'is-warn' : '')
+      + mark({ bad: true }, 'ask.sum.hasNo', having('no'))
+      + (failed ? mark({ state: 'failed' }, 'ask.sum.hasFailed', failed) : '')
+      + (wrong ? mark({ wrong: true }, 'ask.sum.hasWrong', wrong) : '') : '', total, findAllHtml()));
+    $('askGroups').innerHTML = (S.findNote ? `<p class="ask-warn" role="status">${esc(S.findNote)}</p>` : '') + (partly ? `<p class="ask-warn">${esc(t('ask.grid.partlyCount', { n: num(partly) }))}</p>` : '');
     // The counts in the headings follow the answers without the table being drawn again.
     for (const button of $('askGrid')?.querySelectorAll('[data-column]') || []) {
       const q = questionOf(button.dataset.column);
@@ -1496,27 +1796,35 @@
   const ACTIONS = {
     sample: () => homeSample.open('voice'),
     cell: el => openCell(+el.dataset.row, el.dataset.q),
-    doc: el => openCell(+el.dataset.row, (S.work.questions.find(q => ['no', 'unsure'].includes(cellState(+el.dataset.row, q).cls)) || S.work.questions[0])?.name),
+    doc: el => openCell(+el.dataset.row, (S.work.questions.find(q => wanted(+el.dataset.row, q)) || S.work.questions[0])?.name),
     addList: () => { const items = itemRows.asked(); if (items.length) addChecklist({ items }); },
     pickList: () => handOver.pickFiles(files => readList(files[0]), '.txt,.csv,.xlsx,.xlsm'),
     asDocument: () => { if (!S.run) readAgain({ asDocument: true }); },
-    cellRight: () => markCell(true),
-    cellWrong: () => markCell(false),
+    say: el => sayCell(el.dataset.v),
+    findAll,
+    stopFindAll: () => S.bulk?.controller.abort(),
     find: findPassage,
     cancelFind: () => S.finding?.controller.abort(),
     passage: el => scrollToPassage(+el.dataset.n),
     part: el => scrollToMark(`[data-part="${el.dataset.n}"]`),
-    badPrev: () => stepBad(-1),
-    badNext: () => stepBad(1),
+    badPrev: () => goToCell(neighbour(-1)),
+    badNext: () => goToCell(neighbour(1)),
     pick: () => handOver.pickFiles(startFiles),
+    retryOpen: () => { const f = S.openError; if (f?.key) openAskView(f.key); else if (f?.what) startFrom(f.what); },
+    retryRecent: () => loadRecent(),
     open: el => navigateTo('ask', el.dataset.id),
     delete: el => {
       const item = S.recent.find(w => w.id === el.dataset.id);
-      openConfirmModal(t('ask.recent.deleteTitle'), t('ask.recent.deleteMessage', { name: item.name }), async () => {
+      openConfirmModal(t('ask.recent.deleteTitle', { name: item.name }), t('ask.recent.deleteMessage', { name: item.name }), async () => {
         await call('/api/ask/' + encodeURIComponent(item.id), { method: 'DELETE' });
         S.recent = S.recent.filter(w => w !== item);
         renderRecent();
-      });
+      }, { destructive: true });
+    },
+    toggleAdd: () => {
+      S.addOpen = $('askAdd').classList.contains('hidden');
+      renderAdd();
+      if (S.addOpen) { $('askAdd').scrollIntoView({ block: 'nearest' }); $('askQuestion').focus(); }
     },
     another: () => navigateTo('ask'),
     excel, every: everyTime,
@@ -1546,7 +1854,7 @@
     addOptions,
     asIs: el => askAsIs(el.dataset.q),
     spot: startSpot,
-    spotClose: () => { S.check = null; renderNotes(); },
+    spotClose: () => { S.check = null; renderNotes(); renderSummary(); },
     right: el => judge(el.dataset.q, true),
     wrong: el => judge(el.dataset.q, false),
     useIt: () => navigateTo('pipeline', S.saved.pipelineKey, 'use')
@@ -1556,6 +1864,8 @@
     const workspace = $('askWorkspace');
     workspace.addEventListener('click', e => {
       const el = e.target.closest('[data-act]');
+      // The second press of a double click would answer the next cell, or stop what the first one started.
+      if (['say', 'run', 'stop'].includes(el?.dataset.act) && e.detail > 1) return;
       if (el) { ACTIONS[el.dataset.act]?.(el); return; }
       const tr = e.target.closest('#askGrid tr[data-row]');
       if (tr && !isMatrix() && !String(window.getSelection())) openRow(+tr.dataset.row);
@@ -1565,6 +1875,7 @@
     });
     workspace.addEventListener('keydown', e => {
       if (e.isComposing) return;
+      if (e.repeat && e.key === 'Enter' && e.target.matches('[data-act=say]')) { e.preventDefault(); return; } // So would holding the key down.
       if (e.key === 'Enter' && e.target.matches('#askAddedRows textarea')) {
         e.preventDefault(); // Goes down, as in the table of new items; the last row is just saved.
         const next = [...$('askAddedRows').querySelectorAll(`textarea[data-part=${e.target.dataset.part}]`)];
@@ -1576,6 +1887,7 @@
       if (e.key === 'Escape' && S.open != null) ACTIONS.close();
     });
     workspace.addEventListener('change', e => {
+      if (e.target.dataset.sendCol !== undefined) { toggleSend(e.target.dataset.sendCol, e.target.checked); return; }
       if (e.target.matches('#askAddedRows textarea')) { saveField(e.target); return; }
       if (e.target.id === 'askReadAs') e.target.form.dataset.as = e.target.value;
       if (e.target.id !== 'askSort') return;
@@ -1630,6 +1942,7 @@
       `file=${w.name} kind=${w.kind} rows=${w.count}`,
       ...(oneWorkbook() ? [`the workbook is read as ${documents ? 'one document (all visible sheets)' : 'a list (one row = one item)'}; the user can switch with 「${t('ask.readAs')}」 above the questions, which clears the answers`] : []),
       `columns=${JSON.stringify(w.columns.map(c => c.name))} sent to the decision model=${JSON.stringify(w.sendColumns)}`,
+      ...(plan().changed ? [`columns ticked to be sent when the user presses the button=${JSON.stringify(plan().columns)}; nothing has gone with them yet`] : []),
       `questions=${JSON.stringify(w.questions)}`,
       `answered rows=${allRows().filter(answeredAll).length} worth a look=${allRows().filter(worthALook).length}`
     ];
@@ -1656,10 +1969,11 @@
       const totals = tableCounts();
       lines.push('shown as a table of documents against items (○ yes, × no, ? unsure)');
       lines.push(`short names=${JSON.stringify(Object.fromEntries(w.questions.map(q => [q.name, headingOf(q)])))} × cells=${totals.no} ? cells=${totals.unsure}`);
+      if (S.bulk) lines.push(`looking for the passages of ${S.bulk.total} ? cells one by one, ${S.bulk.done} done`);
       const q = S.open != null && questionOf(S.openQ);
       if (q) {
         const find = S.finds[S.open + '/' + q.name];
-        lines.push(`open cell: document=${docName(S.open)} item=${headingOf(q)} question=${q.instructions} answer=${JSON.stringify(answerOf(S.open, q) ?? null)}`);
+        lines.push(`open cell: document=${docName(S.open)} item=${headingOf(q)} question=${q.instructions} answer=${JSON.stringify(answerOf(S.open, q) ?? null)}${markOf(S.open, q) ? ` the user said this answer is ${markOf(S.open, q).right ? 'right' : 'wrong'}` : ''}`);
         if (find) lines.push(`passages found for it=${JSON.stringify(find.passages.map(p => p.text.slice(0, 500)))}`);
       }
     } else if (S.open != null) {
