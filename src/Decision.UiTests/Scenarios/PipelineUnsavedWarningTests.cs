@@ -26,6 +26,7 @@ public sealed class PipelineUnsavedWarningTests(BrowserFixture fixture)
     /// <summary>Types one character at the end of the pipeline name with real input, and returns the new name.</summary>
     private static async Task<string> EditNameAsync(AppSession s)
     {
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
         await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
         var name = s.Page.Locator("#pipelineNameInput");
         var original = await name.InputValueAsync();
@@ -112,6 +113,7 @@ public sealed class PipelineUnsavedWarningTests(BrowserFixture fixture)
         Assert.False(await DirtyAsync(s));
 
         // Never saved, so nothing reaches the secret store of this PC.
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
         await s.Page.Locator("#pipelineEnvBtn").ClickAsync();
         var value = s.Page.Locator("#pipeEnvList input[type=password]");
         await value.ClickAsync();
@@ -129,6 +131,7 @@ public sealed class PipelineUnsavedWarningTests(BrowserFixture fixture)
         await s.OpenAsync();
         await OpenPipelineAsync(s);
         // A real click, or Chromium would not show the dialog even if the page asked for it.
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
         await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
         await s.Page.Locator("#pipelineNameInput").ClickAsync();
 

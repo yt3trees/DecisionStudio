@@ -78,9 +78,12 @@ public sealed class PipelineScheduleTests(BrowserFixture fixture)
         await s.OpenAsync();
         await OpenPipelineViewAsync(s);
         await OpenPipelineAsync(s, Key);
-        await Expect(s.Page.Locator("#pipelineScheduleLabel")).ToHaveTextAsync(await T(s, "pipe.schedBtnOff"));
+        // While off, the header pill stays hidden and the settings live in the ••• menu.
+        await Expect(s.Page.Locator("#pipelineScheduleBtn")).ToBeHiddenAsync();
+        await Expect(s.Page.Locator("#pipelineScheduleMenuLabel")).ToHaveTextAsync(await T(s, "pipe.schedBtnOff"));
 
-        await s.Page.Locator("#pipelineScheduleBtn").ClickAsync();
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
+        await s.Page.Locator("#pipelineScheduleMenuBtn").ClickAsync();
         await s.Page.ExpectModalOpenAsync("pipelineScheduleModal");
         await Expect(s.Page.Locator("#winStatus")).ToHaveTextAsync(await T(s, "pipe.win_absent"));
         await Expect(s.Page.Locator("#winSubmit")).ToHaveTextAsync(await T(s, "pipe.winCreate"));
@@ -100,6 +103,7 @@ public sealed class PipelineScheduleTests(BrowserFixture fixture)
         // The built-in schedule switch shows on the header button and warns about running twice.
         await s.Page.Locator("#pipeSchedEnabled").CheckAsync();
         Assert.True(await PipelineDirtyAsync(s));
+        await Expect(s.Page.Locator("#pipelineScheduleBtn")).ToBeVisibleAsync();
         await Expect(s.Page.Locator("#pipelineScheduleBtn")).ToHaveClassAsync(new Regex("\\bis-on\\b"));
         await Expect(s.Page.Locator("#pipelineScheduleLabel")).ToHaveTextAsync(await T(s, "pipe.schedBtnOn", "{ n: 15, mode: 'mock' }"));
         await Expect(s.Page.Locator("#winNotice")).ToContainTextAsync(await T(s, "pipe.winDuplicate"));
@@ -143,7 +147,8 @@ public sealed class PipelineScheduleTests(BrowserFixture fixture)
         await OpenPipelineViewAsync(s);
         await s.Page.Locator("#pipelineTreeHead button[onclick^='newPipelineFromSidebar']").First.ClickAsync();
 
-        await s.Page.Locator("#pipelineScheduleBtn").ClickAsync();
+        await s.Page.EvaluateAsync("() => { document.querySelector('.pipe-more').open = true; }");
+        await s.Page.Locator("#pipelineScheduleMenuBtn").ClickAsync();
         await s.Page.ExpectModalOpenAsync("pipelineScheduleModal");
         await Expect(s.Page.Locator("#winNotice")).ToContainTextAsync(await T(s, "pipe.win_saveFirst"));
         await Expect(s.Page.Locator("#winSubmit")).ToBeHiddenAsync();

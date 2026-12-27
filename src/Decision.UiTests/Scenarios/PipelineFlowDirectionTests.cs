@@ -40,6 +40,9 @@ public sealed class PipelineFlowDirectionTests(BrowserFixture fixture)
         Assert.True(b.X >= a.X + a.Width, "top-down is the default: routes sit side by side");
 
         await s.Page.Locator("#pipeFlowDir [data-flow-dir='lr']").ClickAsync();
+        // Switching the direction chooses the diagram: even a flow too wide to fit
+        // at 90% folded stays a diagram (scrolling), never the list.
+        Assert.False(await s.EvalAsync<bool>("document.getElementById('pipeStudio').classList.contains('is-list')"));
         (a, b) = (await BoxAsync(cols.Nth(0)), await BoxAsync(cols.Nth(1)));
         Assert.True(b.Y >= a.Y + a.Height, "left-to-right: routes are stacked");
         var input = await BoxAsync(s.Page.Locator("#pipeCanvas [data-node='step:input']"));
