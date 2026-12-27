@@ -289,7 +289,7 @@
   /* Anything that lets more through is confirmed first. */
   function confirmWeaker(name, run) {
     openConfirmModal(t('guard.weaker.title'), t('guard.weaker.message', { name }), run,
-      { okLabel: t('guard.weaker.ok'), onCancel: () => { $('gdRules').gdHtml = $('gdOwn').gdHtml = $('gdSettings').gdHtml = null; render(); } });
+      { okLabel: t('guard.weaker.ok'), destructive: true, onCancel: () => { $('gdRules').gdHtml = $('gdOwn').gdHtml = $('gdSettings').gdHtml = null; render(); } });
   }
 
   const savedRules = () => Object.fromEntries(gd.status.rules.map(r => [r.id, { enabled: r.enabled, action: r.action }]));
