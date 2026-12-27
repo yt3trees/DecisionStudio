@@ -144,6 +144,8 @@ internal sealed partial class MainForm : Form
             "if(document.documentElement)f();else document.addEventListener('DOMContentLoaded',f);}");
         Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
 
+        _webView.KeyDown += OnZoomKey;
+
         if (_savedState is { Zoom: > 0.4 and < 3 } saved)
         {
             _webView.ZoomFactor = saved.Zoom;
@@ -324,6 +326,9 @@ internal sealed partial class MainForm : Form
         }
 
 
+        // The zoom in use, read each time the menu opens: Ctrl+wheel changes it too.
+        var zoomReset = Item(Strings.ZoomReset(100), "Ctrl+0", () => SetZoom(1.0));
+
         menu.Items.AddRange(
         [
             Root(Strings.MenuFile,
@@ -362,7 +367,7 @@ internal sealed partial class MainForm : Form
                 new ToolStripSeparator(),
                 Item(Strings.ZoomIn, Strings.ZoomInShortcut, () => SetZoom(_webView.ZoomFactor + 0.1)),
                 Item(Strings.ZoomOut, Strings.ZoomOutShortcut, () => SetZoom(_webView.ZoomFactor - 0.1)),
-                Item("100%", "Ctrl+0", () => SetZoom(1.0)),
+                zoomReset,
                 new ToolStripSeparator(),
                 Cmd(Strings.Reload, "F5", "reload")),
             Root(Strings.MenuHelp,
@@ -372,9 +377,27 @@ internal sealed partial class MainForm : Form
                 Item(UpdateText("Updates…", "更新…"), null, ShowUpdates),
                 Item(Strings.About, null, ShowAbout))
         ]);
+        ((ToolStripMenuItem)zoomReset.OwnerItem!).DropDownOpening += (_, _) =>
+            zoomReset.Text = Strings.ZoomReset((int)Math.Round((_webView.CoreWebView2 is null ? 1.0 : _webView.ZoomFactor) * 100));
         _updateNotice.Click += (_, _) => ShowUpdates();
         menu.Items.Add(_updateNotice);
         return menu;
+    }
+
+    // The browser's own shortcuts are off, zoom included, so the ones the View menu shows are handled here.
+    private void OnZoomKey(object? sender, KeyEventArgs e)
+    {
+        if (!e.Control || e.Alt || _webView.CoreWebView2 is null) return;
+        double? zoom = e.KeyCode switch
+        {
+            Keys.Oemplus or Keys.Add => _webView.ZoomFactor + 0.1,
+            Keys.OemMinus or Keys.Subtract => _webView.ZoomFactor - 0.1,
+            Keys.D0 or Keys.NumPad0 => 1.0,
+            _ => null
+        };
+        if (zoom is not { } value) return;
+        SetZoom(value);
+        e.Handled = true;
     }
 
     private void SetZoom(double zoom)

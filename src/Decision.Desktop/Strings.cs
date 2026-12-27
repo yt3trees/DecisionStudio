@@ -53,6 +53,7 @@ internal static class Strings
     public static string HistoryMode => L("History", "履歴");
     public static string ZoomIn => L("Zoom In", "拡大");
     public static string ZoomInShortcut => L("Ctrl+Plus", "Ctrl+プラス");
+    public static string ZoomReset(int percent) => L($"Reset to 100% (now {percent}%)", $"100% に戻す (現在 {percent}%)");
     public static string ZoomOut => L("Zoom Out", "縮小");
     public static string ZoomOutShortcut => L("Ctrl+Minus", "Ctrl+マイナス");
     public static string Reload => L("Reload", "再読み込み");
