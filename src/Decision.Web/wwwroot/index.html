@@ -19,25 +19,25 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=scale2" />
-  <link rel="stylesheet" href="/pipeline-flow-lr.css?v=2" />
-  <link rel="stylesheet" href="/chat.css?v=grips1" />
-  <link rel="stylesheet" href="/kit.css?v=uistacks7" />
-  <link rel="stylesheet" href="/reviews.css?v=3" />
-  <link rel="stylesheet" href="/connectors.css?v=2" />
-  <link rel="stylesheet" href="/home.css?v=8" />
-  <link rel="stylesheet" href="/use.css?v=8" />
-  <link rel="stylesheet" href="/hand-over.css?v=1" />
-  <link rel="stylesheet" href="/explain.css?v=3" />
-  <link rel="stylesheet" href="/item-table.css?v=1" />
-  <link rel="stylesheet" href="/ask.css?v=9" />
-  <link rel="stylesheet" href="/learn.css?v=3" />
-  <link rel="stylesheet" href="/guard.css?v=2" />
+  <link rel="stylesheet" href="/styles.css?v=uds4" />
+  <link rel="stylesheet" href="/pipeline-flow-lr.css?v=uds1" />
+  <link rel="stylesheet" href="/chat.css?v=uds3" />
+  <link rel="stylesheet" href="/kit.css?v=uds1" />
+  <link rel="stylesheet" href="/reviews.css?v=uds3" />
+  <link rel="stylesheet" href="/connectors.css?v=uds1" />
+  <link rel="stylesheet" href="/home.css?v=uds2" />
+  <link rel="stylesheet" href="/use.css?v=uds3" />
+  <link rel="stylesheet" href="/hand-over.css?v=uds1" />
+  <link rel="stylesheet" href="/explain.css?v=uds1" />
+  <link rel="stylesheet" href="/item-table.css?v=uds2" />
+  <link rel="stylesheet" href="/ask.css?v=uds3" />
+  <link rel="stylesheet" href="/learn.css?v=uds1" />
+  <link rel="stylesheet" href="/guard.css?v=uds1" />
 </head>
 <body>
   <div id="appShell" class="app-shell">
     <!-- Navigation -->
-    <aside id="sidebar" class="sidebar" aria-label="Navigation" data-i18n-aria-label="nav.sidebar">
+    <aside id="sidebar" class="sidebar" data-density="compact" aria-label="Navigation" data-i18n-aria-label="nav.sidebar">
       <div class="sidebar-brand">
         <div class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
@@ -241,7 +241,7 @@
         <button class="btn btn-primary" type="button" onclick="openNewProfileModal('')" data-i18n="empty.create">Create from template</button>
       </div>
 
-      <div id="profileWorkspace" class="profile-workspace" data-mode="try">
+      <div id="profileWorkspace" class="profile-workspace" data-density="compact" data-mode="try">
         <header class="page-head">
           <button id="sidebarOpenBtn" class="icon-btn page-sidebar-btn" type="button" title="Open sidebar (Ctrl+B)" aria-label="Open sidebar" data-i18n-title="sidebar.openTitle" data-i18n-aria-label="sidebar.open" onclick="toggleSidebar()">
             <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="3"></rect><path d="M7.5 3.5v13"></path></svg>
@@ -618,7 +618,7 @@
       </div>
 
       <p id="pipelineOpening" class="pipeline-opening hidden" role="status" data-i18n="pipe.opening">Opening…</p>
-      <div id="pipelineWorkspace" class="pipeline-workspace hidden">
+      <div id="pipelineWorkspace" class="pipeline-workspace hidden" data-density="compact">
         <header class="page-head">
           <button class="icon-btn page-sidebar-btn" type="button" title="Open sidebar (Ctrl+B)" aria-label="Open sidebar" data-i18n-title="sidebar.openTitle" data-i18n-aria-label="sidebar.open" onclick="toggleSidebar()">
             <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="3"></rect><path d="M7.5 3.5v13"></path></svg>
@@ -1318,7 +1318,7 @@
         </div>
       </div>
 
-      <div id="historyWorkspace" class="history-workspace hidden">
+      <div id="historyWorkspace" class="history-workspace hidden" data-density="compact">
         <header class="page-head">
           <button class="icon-btn page-sidebar-btn" type="button" title="Open sidebar (Ctrl+B)" aria-label="Open sidebar" data-i18n-title="sidebar.openTitle" data-i18n-aria-label="sidebar.open" onclick="toggleSidebar()">
             <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="3"></rect><path d="M7.5 3.5v13"></path></svg>
@@ -1450,7 +1450,7 @@
         <div id="homeBuild" class="home-build hidden"></div>
       </div>
 
-      <div id="connectorsWorkspace" class="connectors-workspace hidden">
+      <div id="connectorsWorkspace" class="connectors-workspace hidden" data-density="compact">
         <header class="page-head">
           <button class="icon-btn page-sidebar-btn" type="button" title="Open sidebar (Ctrl+B)" aria-label="Open sidebar" data-i18n-title="sidebar.openTitle" data-i18n-aria-label="sidebar.open" onclick="toggleSidebar()">
             <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="3"></rect><path d="M7.5 3.5v13"></path></svg>
@@ -1470,7 +1470,7 @@
         <div id="connectorList" class="connectors-workspace" aria-live="polite"></div>
       </div>
 
-      <div id="askWorkspace" class="ask-workspace hidden">
+      <div id="askWorkspace" class="ask-workspace hidden" data-density="compact">
         <header class="page-head">
           <button class="icon-btn page-sidebar-btn" type="button" title="Open sidebar (Ctrl+B)" aria-label="Open sidebar" data-i18n-title="sidebar.openTitle" data-i18n-aria-label="sidebar.open" onclick="toggleSidebar()">
             <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="3"></rect><path d="M7.5 3.5v13"></path></svg>
@@ -1541,7 +1541,7 @@
         <div id="guardBody" class="guard-body"></div>
       </div>
 
-      <div id="reviewsWorkspace" class="reviews-workspace hidden">
+      <div id="reviewsWorkspace" class="reviews-workspace hidden" data-density="compact">
         <header class="page-head">
           <button class="icon-btn page-sidebar-btn" type="button" title="Open sidebar (Ctrl+B)" aria-label="Open sidebar" data-i18n-title="sidebar.openTitle" data-i18n-aria-label="sidebar.open" onclick="toggleSidebar()">
             <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="3"></rect><path d="M7.5 3.5v13"></path></svg>
@@ -2407,7 +2407,7 @@
   <script>applyI18n();</script>
   <script src="/pick-list.js?v=1"></script>
   <script src="/plain-words.js?v=4"></script>
-  <script src="/app.js?v=side4"></script>
+  <script src="/app.js?v=uds1"></script>
   <script src="/schema-table.js?v=2"></script>
   <script src="/code-format.js?v=fmt2"></script>
   <script src="/connector-form.js?v=1"></script>
@@ -2424,9 +2424,9 @@
   <script src="/ask.js?v=10"></script>
   <script src="/learn.js?v=6"></script>
   <script src="/guard.js?v=4"></script>
-  <script src="/home.js?v=12"></script>
+  <script src="/home.js?v=uds2"></script>
   <script src="/use.js?v=use3"></script>
-  <script src="/reviews.js?v=6"></script>
+  <script src="/reviews.js?v=uds2"></script>
   <script src="/connectors.js?v=4"></script>
   <script src="/mcp-register.js?v=1"></script>
   <script src="/tour.js?v=tour12"></script>

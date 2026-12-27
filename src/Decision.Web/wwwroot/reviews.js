@@ -22,8 +22,10 @@
   function renderBadge() {
     const badge = $('reviewNavCount');
     if (!badge) return;
-    badge.textContent = String(inbox.openLive);
-    badge.classList.toggle('hidden', !inbox.openLive);
+    const n = Number(inbox.openLive) || 0;
+    badge.dataset.count = String(n);
+    badge.textContent = n > 99 ? '99+' : String(n);
+    badge.classList.toggle('hidden', !n);
     window.homeReviewsChanged?.();
   }
 
@@ -251,7 +253,7 @@
     }
     return barHtml(body, (changing ? '' : '<p class="rev-keeps">' + esc(t('rev.keeps', { route: item.aiRouteLabel })) + '</p>') + noteBtn(attr, draft, busy)
       + (changing ? (stuck ? '' : barBtn(attr, 'desk-back', t('rev.back'), 'btn-default', busy)) + barBtn(attr, 'settle', t(stuck ? 'rev.retry' : 'rev.settle'), 'btn-primary', !draft.choice || busy)
-        : (others.length ? barBtn(attr, 'desk-change', t('rev.other'), 'btn-default', busy) : '') + barBtn(attr, 'desk-keep', t('rev.asAi'), 'btn-primary', busy)));
+        : (others.length ? barBtn(attr, 'desk-change', t('rev.other'), 'btn-default', busy) : '') + barBtn(attr, 'desk-keep', t('rev.asAi'), 'btn-default', busy)));
   }
 
   /** Saves the choice, tells what came of it, and returns the batch as it is now. addCase(key, record, route, name) keeps the decision as a test. */
@@ -280,7 +282,7 @@
   }
 
   const approvalDesk = a => barHtml(inbox.noting ? commentHtml(inbox.comment) : '', noteBtn('data-act', inbox, inbox.busy)
-    + barBtn('data-act', 'reject', t('rev.reject'), 'btn-default', inbox.busy) + barBtn('data-act', 'approve', t(a.status === 'failed' ? 'rev.retry' : 'rev.approve'), 'btn-primary', inbox.busy));
+    + barBtn('data-act', 'reject', t('rev.reject'), 'btn-default', inbox.busy) + barBtn('data-act', 'approve', t(a.status === 'failed' ? 'rev.retry' : 'rev.approve'), a.status === 'failed' ? 'btn-primary' : 'btn-default', inbox.busy));
 
   /** Opens or closes a part of the bar, and hands the focus to what replaced the button. The rest of the detail stays as it was scrolled and opened. */
   function turnDesk(change, focus) {

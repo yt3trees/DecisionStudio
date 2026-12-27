@@ -487,7 +487,8 @@
       ...home.asked.map(x => ({ at: Date.parse(x.at) || 0, html: () => askRowHtml(x) }))
     ].sort((a, b) => b.at - a.at).slice(0, 3);
     const rows = [...kept.map(k => rowHtml(k, home.recent.find(r => r.pipelineKey === k), true)), ...latest.map(x => x.html())];
-    const waiting = Number($('reviewNavCount')?.textContent) || 0;
+    const reviewBadge = $('reviewNavCount');
+    const waiting = Number(reviewBadge?.dataset.count || reviewBadge?.textContent) || 0;
     $('homeRecent').classList.toggle('hidden', !rows.length && !waiting);
     $('homeRecentHint').classList.toggle('hidden', !rows.some(r => r.includes('data-key=')));
     $('homeRecentList').innerHTML = (waiting ? `<button type="button" data-home="reviews"><b>${esc(t('home.waiting', { n: waiting }))}</b></button>` : '')

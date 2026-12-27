@@ -451,22 +451,9 @@ async function api(url, options = {}) {
 function placeToast() {
   const el = document.getElementById('toast');
   if (!el || el.classList.contains('hidden')) return;
-  let bottom = 20;
-  el.style.bottom = bottom + 'px';
-  for (let i = 0; i < 3; i++) {
-    const tr = el.getBoundingClientRect();
-    let lift = bottom;
-    for (const bar of document.querySelectorAll('.rev-desk, .learn-desk, .ask-decide, .ask-detail:not(.hidden)')) {
-      const r = bar.getBoundingClientRect();
-      if (r.width && r.height && r.left < tr.right && r.right > tr.left && r.top < tr.bottom && r.bottom > tr.top)
-        lift = Math.max(lift, innerHeight - r.top + 12);
-    }
-    // A bar that fills the screen still leaves the note readable at the top.
-    lift = Math.min(lift, Math.max(20, innerHeight - tr.height - 8));
-    if (lift === bottom) break;
-    bottom = lift;
-    el.style.bottom = bottom + 'px';
-  }
+  el.style.top = '16px';
+  el.style.right = '16px';
+  el.style.bottom = 'auto';
 }
 
 function watchToast() {
@@ -531,18 +518,21 @@ function showToast(msg, isError = false) {
     });
   }
   document.getElementById('toastText').textContent = msg;
-  el.style.borderColor = isError ? 'var(--danger-fg)' : 'var(--accent-fg)';
+  el.classList.toggle('is-error', !!isError);
+  el.style.borderColor = '';
   el.setAttribute('role', isError ? 'alert' : 'status');
   el.setAttribute('aria-live', isError ? 'assertive' : 'polite');
   el.classList.remove('hidden');
   clearTimeout(showToast._t);
   // A new note under a resting pointer (or the keyboard) waits like a held one.
+  // Errors never auto-dismiss; success dismisses after 8 seconds per unified-design-spec.
+  const durationMs = 8000;
   const held = !isError && (el.matches(':hover') || el.contains(document.activeElement));
-  showToast._left = held ? 3400 : 0;
-  showToast._until = isError || held ? 0 : Date.now() + 3400;
+  showToast._left = held ? durationMs : 0;
+  showToast._until = isError || held ? 0 : Date.now() + durationMs;
   placeToast();
   watchToast();
-  if (!isError && !held) showToast._t = setTimeout(hideToast, 3400);
+  if (!isError && !held) showToast._t = setTimeout(hideToast, durationMs);
 }
 
 function esc(str) {

@@ -1,46 +1,46 @@
 /* Trial: the pipeline flow drawn left to right. Same markup as the top-down flow; only the axes change.
    To drop the trial, remove this file, setPipelineFlowDir in pipeline.js and #pipeFlowDir in index.html. */
-.pipe-flow-dir { display: inline-flex; gap: 2px; }
-.pipe-flow-dir .pipe-zoom-btn { font-size: 12px; padding: 0 9px; }
-.pipe-flow-dir .pipe-zoom-btn.active { background: var(--accent-subtle); color: var(--accent-fg); font-weight: 600; }
+.pipe-flow-dir { display: inline-flex; gap: var(--space-050); }
+.pipe-flow-dir .pipe-zoom-btn { font-size: var(--fs-caption1); line-height: var(--lh-caption1); padding: 0 var(--space-100); }
+.pipe-flow-dir .pipe-zoom-btn.active { background-color: var(--color-accentTint); color: var(--color-accent); font-weight: 600; }
 
 .pipe-studio.is-flow-lr:is(:not(.is-list), .is-fullscreen) {
-  & .pipe-canvas, & .pipe-minimap-inner { flex-direction: row; min-height: 100%; padding: 24px 16px 64px; }
+  & .pipe-canvas, & .pipe-minimap-inner { flex-direction: row; min-height: 100%; padding: var(--space-300) var(--space-200) var(--space-800); }
   & .pc-trunk { flex-direction: row; flex-shrink: 0; }
   & .pc-trunk .pc-node { width: 148px; }
   & .pc-node-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 
-  & .pc-wire { width: 24px; height: 2px; margin: 0; }
+  & .pc-wire { width: 24px; height: var(--stroke-2); margin: 0; }
   & .pc-wire:has(.pc-wire-label) { width: 64px; }
   & .pc-wire-label { left: 50%; transform: translate(-50%, -50%); }
-  & .pc-wire.is-ghost { width: 14px; height: 0; border-left: 0; border-top: 2px dashed var(--border-muted); }
+  & .pc-wire.is-ghost { width: 14px; height: 0; border-left: 0; border-top: var(--stroke-2) dashed color-mix(in srgb, var(--color-border) 60%, transparent); }
   & .pc-wire.is-fan-in { width: 18px; }
 
   /* The title and the "add" button leave the flow, so the fan stays centred on the wire that enters it. */
   & .pc-fan-wrap { position: relative; align-items: flex-start; flex-shrink: 0; }
-  & .pc-fan-wrap:has(> .pc-fan-title), & .pc-fan-wrap:has(> .pc-add-complete) { padding: 30px 0; }
-  & .pc-fan-title { position: absolute; top: 2px; left: 0; margin: 0; white-space: nowrap; }
-  & .pc-fan-wrap > .pc-add-complete { position: absolute; bottom: 0; left: 16px; margin: 0; white-space: nowrap; }
+  & .pc-fan-wrap:has(> .pc-fan-title), & .pc-fan-wrap:has(> .pc-add-complete) { padding: var(--space-400) 0; }
+  & .pc-fan-title { position: absolute; top: 0; left: 0; margin: 0; white-space: nowrap; }
+  & .pc-fan-wrap > .pc-add-complete { position: absolute; bottom: 0; left: var(--space-200); margin: 0; white-space: nowrap; }
 
-  & .pc-fan { flex-direction: column; align-items: flex-start; gap: 14px; }
+  & .pc-fan { flex-direction: column; align-items: flex-start; gap: var(--space-200); }
   & .pc-col { flex-direction: row; min-width: 0; padding: 0 0 0 20px; }
-  & .pc-col::before { left: 0; right: auto; top: -7px; bottom: -7px; border-top: 0; border-left: 2px solid var(--border-strong); }
+  & .pc-col::before { left: 0; right: auto; top: calc(var(--space-100) * -1); bottom: calc(var(--space-100) * -1); border-top: 0; border-left: var(--stroke-2) solid var(--color-borderStrong); }
   & .pc-col:first-child::before { left: 0; top: 50%; }
   & .pc-col:last-child::before { right: auto; bottom: 50%; }
-  & .pc-col::after { left: 0; top: 50%; width: 20px; height: 0; border-left: 0; border-top: 2px solid var(--lane); transform: translateY(-1px); }
+  & .pc-col::after { left: 0; top: 50%; width: 20px; height: 0; border-left: 0; border-top: var(--stroke-2) solid var(--lane); transform: translateY(-1px); }
 
   /* Route labels differ in length; the line fills the rest so the next nodes line up. */
   & .pc-col-head { min-width: 172px; justify-content: flex-start; align-items: center; flex-shrink: 0; }
-  & .pc-col-head::after { content: ''; flex: 1; height: 2px; background: var(--lane); }
+  & .pc-col-head::after { content: ''; flex: 1; height: var(--stroke-2); background: var(--lane); }
   & .pc-branch-col > .pc-col-head { width: 226px; }
   & .pc-branch-cond-pill { max-width: 100%; box-sizing: border-box; }
   & .pc-branch-cond-expr { max-width: 100%; }
   & .pc-route, & .pc-route .badge { white-space: nowrap; }
   & .pc-col-foot { flex-direction: row; }
-  & .pc-col-foot .pc-add { width: 30px; height: 28px; padding: 0; font-size: 0; }
-  & .pc-col-foot .pc-add::before { content: '+'; font-size: 15px; }
+  & .pc-col-foot .pc-add { width: var(--size-controlCompact); height: var(--size-controlCompact); padding: 0; font-size: 0; }
+  & .pc-col-foot .pc-add::before { content: '+'; font-size: var(--fs-subhead); }
   /* After an opened linked profile the button sits outside its frame, next to the inner ones: say what it does. */
-  & .pc-col:has(> .pc-act-wrap:nth-last-child(2) > .pc-sub) > .pc-col-foot .pc-add { width: auto; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+  & .pc-col:has(> .pc-act-wrap:nth-last-child(2) > .pc-sub) > .pc-col-foot .pc-add { width: auto; padding: 0 var(--space-150); font-size: var(--fs-caption1); line-height: var(--lh-caption1); white-space: nowrap; }
   & .pc-col:has(> .pc-act-wrap:nth-last-child(2) > .pc-sub) > .pc-col-foot .pc-add::before { content: none; }
   & .pc-col-chips { min-width: 0; }
   & .pc-chips { margin: 0; }
@@ -58,14 +58,14 @@
   & .pc-branch-col > .pc-branch-sub { grid-column: 4; }
   & :is(.pc-act-wrap > .pc-sub, .pc-branch-col > .pc-branch-sub) { grid-row: 1 / -1; }
   & .pc-act-wrap > .pc-node { flex-shrink: 0; width: 204px; }
-  & :is(.pc-act-wrap, .pc-branch-col) > .pc-branch-bar { grid-row: 3; align-self: start; justify-self: center; margin: 6px 0 0; white-space: nowrap; }
-  & .pc-note { margin: 0 0 0 8px; width: 160px; text-align: left; }
-  & .pc-sub { flex-direction: row; margin-left: 20px; padding: 6px 12px 6px 0; }
-  & .pc-sub::before { width: 35px; height: 2px; margin: 0 0 0 -21px; flex-shrink: 0; }
+  & :is(.pc-act-wrap, .pc-branch-col) > .pc-branch-bar { grid-row: 3; align-self: start; justify-self: center; margin: var(--space-100) 0 0; white-space: nowrap; }
+  & .pc-note { margin: 0 0 0 var(--space-100); width: 160px; text-align: left; }
+  & .pc-sub { flex-direction: row; margin-left: 20px; padding: var(--space-100) var(--space-150) var(--space-100) 0; }
+  & .pc-sub::before { width: 35px; height: var(--stroke-2); margin: 0 0 0 -21px; flex-shrink: 0; }
 
   & .pc-node.pc-branch-node { width: 200px; flex-shrink: 0; }
-  & .pc-branch-sub { position: relative; margin: 0 0 0 20px; padding: 8px 10px; }
-  & .pc-branch-sub::before { content: ''; position: absolute; left: -21px; top: calc(50% - 1px); width: 31px; height: 2px; background: var(--border-strong); }
+  & .pc-branch-sub { position: relative; margin: 0 0 0 20px; padding: var(--space-100) var(--space-150); }
+  & .pc-branch-sub::before { content: ''; position: absolute; left: -21px; top: calc(50% - 1px); width: 31px; height: var(--stroke-2); background-color: var(--color-borderStrong); }
   & .pc-branch-add-box { flex-direction: row; }
   & .pc-global-complete-wrap { align-items: flex-start; }
 }
