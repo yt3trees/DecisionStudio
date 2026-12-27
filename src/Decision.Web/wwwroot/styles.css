@@ -1319,6 +1319,8 @@ kbd {
 .tree-mini-btn:hover { background: var(--bg-hover); }
 
 .sidebar-nav { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--border-muted); padding-top: 6px; }
+.sidebar-nav-work { border-top: none; border-bottom: 1px solid var(--border-muted); padding-top: 0; padding-bottom: 6px; }
+.sidebar-list { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
 .sidebar-nav .sidebar-section-head { padding-bottom: 3px; }
 .nav-item {
   display: flex; align-items: center; gap: 8px;

@@ -864,7 +864,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>Home: put files down and ask, or build with the AI</h2>
         </div>
-        <p>Home is the first screen when you open the app without an address. From other screens, choose Home under Workspace in the Sidebar.</p>
+        <p>Home is the first screen when you open the app without an address. From other screens, choose Home at the top of the Sidebar.</p>
         <p>If you are not sure what this screen is for, press "?" next to its title. A picture in three steps opens. "Ask in bulk", "From past decisions" and "AI watch" have the same button.</p>
         <p><strong>Confirmations and errors.</strong> A delete confirmation names what would be deleted in its title and opens with Cancel chosen, so pressing Enter deletes nothing. Of the notes at the bottom right, a success goes away after a few seconds (not while the pointer is on it), but an error stays until you press its ✕. On a screen with a bar pinned to the bottom, the note sits above that bar instead of covering its buttons. When something cannot be opened, the reason and "Try again" appear where you are instead of sending you back to the start.</p>
         <h3 id="home-ask">Put files down and ask</h3>
@@ -1004,7 +1004,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>Ask in bulk</h2>
         </div>
-        <p>"Ask in bulk" asks the same questions of every row of a list or of every document, and adds the answers as columns. Open it from "Ask in bulk" under "Workspace" in the sidebar. You do not need to build a pipeline or a profile.</p>
+        <p>"Ask in bulk" asks the same questions of every row of a list or of every document, and adds the answers as columns. Open it from "Ask in bulk" at the top of the sidebar. You do not need to build a pipeline or a profile.</p>
         <p>At the top right, the screen shows both the "Decision AI" that answers and scores every row (click it to open the decision engine setting) and "LLM (questions)" (shared with Home and the chat), which drafts open-ended category options and looks for quotes in documents.</p>
         <h3>Put in a list</h3>
         <ul>
@@ -1095,7 +1095,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>AI watch</h2>
         </div>
-        <p>Just before Claude Code runs a command, changes a file or opens a web address, this app checks it. The result is one of three: left as is, ask you, or stop. Set it up under Integration, "AI watch", in the sidebar.</p>
+        <p>Just before Claude Code runs a command, changes a file or opens a web address, this app checks it. The result is one of three: left as is, ask you, or stop. Set it up under "AI watch" at the bottom of the sidebar.</p>
 
         <h3>Start watching</h3>
         <ul>
@@ -1143,21 +1143,22 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <!-- Sidebar -->
             <rect x="12" y="10" width="200" height="310" rx="10" fill="#161b22" stroke="#58a6ff" stroke-opacity="0.6"/>
             <text x="26" y="32" font-size="12" font-weight="700" fill="#79c0ff">[A] Sidebar</text>
-            <rect x="24" y="42" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="57" text-anchor="middle" font-size="10.5" fill="#c9d1d9">Pipelines | Profiles</text>
-            <rect x="24" y="70" width="176" height="20" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="34" y="84" font-size="10" fill="#8b949e">Search (Ctrl+K)</text>
-            <text x="28" y="110" font-size="11" fill="#e6edf3">› Sample / security</text>
-            <text x="42" y="128" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
-            <circle cx="186" cy="124" r="3" fill="#3fb950"/>
-            <text x="28" y="148" font-size="11" fill="#e6edf3">› Sample / engineering</text>
-            <text x="42" y="166" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
-            <circle cx="186" cy="162" r="3" fill="#3fb950"/>
-            <text x="28" y="200" font-size="10.5" fill="#c9d1d9">Home · Ask in bulk</text>
-            <text x="28" y="218" font-size="10.5" fill="#c9d1d9">From past decisions</text>
-            <text x="28" y="236" font-size="10.5" fill="#c9d1d9">Reviews · Run history (all)</text>
+            <text x="28" y="52" font-size="10.5" fill="#c9d1d9">Home · Ask in bulk</text>
+            <text x="28" y="70" font-size="10.5" fill="#c9d1d9">From past decisions · Reviews</text>
+            <rect x="24" y="82" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="112" y="97" text-anchor="middle" font-size="10.5" fill="#c9d1d9">Pipelines | Profiles</text>
+            <rect x="24" y="110" width="176" height="20" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="34" y="124" font-size="10" fill="#8b949e">Search (Ctrl+K)</text>
+            <text x="28" y="150" font-size="11" fill="#e6edf3">› Sample / security</text>
+            <text x="42" y="168" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
+            <circle cx="186" cy="164" r="3" fill="#3fb950"/>
+            <text x="28" y="188" font-size="11" fill="#e6edf3">› Sample / engineering</text>
+            <text x="42" y="206" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
+            <circle cx="186" cy="202" r="3" fill="#3fb950"/>
+            <text x="28" y="236" font-size="10.5" fill="#c9d1d9">Run history · AI watch</text>
+            <text x="28" y="254" font-size="10.5" fill="#c9d1d9">Connectors · MCP / CLI</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ Settings | Integration ▾ | ?</text>
+            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ Settings | ?</text>
 
             <!-- Header -->
             <rect x="224" y="10" width="440" height="58" rx="10" fill="#161b22" stroke="#30363d"/>
@@ -1220,10 +1221,10 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <div class="card">
             <h4>[A] Sidebar</h4>
             <ul>
-              <li>Switch between "Pipelines" and "Profiles" at the top. A pipeline is the whole flow; a profile is the judging rule used inside it. The app starts with the pipeline list. Both support nested folders (e.g. <code>Sample/engineering/pr-review</code>), with buttons at the top to create a folder, create a new item (Ctrl+N), and reload.</li>
+              <li>From the top: where work starts (Home, Ask in bulk, From past decisions, Reviews), the pipelines and profiles list, then looking back (Run history, AI watch, Connectors, MCP / CLI integration). Switch between "Pipelines" and "Profiles" in the list. The search box appears only when the list has more than 10 items (Ctrl+K opens it any time). A pipeline is the whole flow; a profile is the judging rule used inside it. The app starts with the pipeline list. Both support nested folders (e.g. <code>Sample/engineering/pr-review</code>), with buttons at the top to create a folder, create a new item (Ctrl+N), and reload.</li>
               <li>Hover over a folder row to add an item or subfolder, rename, or delete. Hover over an item row to duplicate, move, or delete it.</li>
               <li>The "● 4" at the right is the number of unit tests. The dot color shows the last test result (green = PASS, yellow = has WARN, red = has FAIL).</li>
-              <li>Drag the right edge to resize the Sidebar (220-480px; double-click to reset to the default width; Ctrl+B toggles it). The bottom bar groups Settings (theme, language, decision engine, profiles folder), Integration (Connectors, AI watch, MCP / CLI integration), and "?" (Manual, Guided tour).</li>
+              <li>Drag the right edge to resize the Sidebar (220-480px; double-click to reset to the default width; Ctrl+B toggles it). The bottom bar holds Settings (theme, language, decision engine, profiles folder) and "?" (Manual, Guided tour).</li>
             </ul>
           </div>
           <div class="card">
@@ -1685,7 +1686,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p><code>src/Decision.Mcp</code> is a stdio MCP server. Just put a <code>.mcp.json</code> in your project, and Claude Code or GitHub Copilot can call the profiles you built in the GUI as tools.</p>
 
         <h3>1. Register the MCP configuration (<code>.mcp.json</code>)</h3>
-        <p><strong>Register from the app.</strong> Open "Integration" → "MCP / CLI integration" at the bottom of the sidebar, enter the folder of the project where you use Claude Code or GitHub Copilot under "Register in a project", and select "Check the change" (the desktop app also has "Browse…"). The app shows <code>.mcp.json</code> before and after; "Register" writes it.</p>
+        <p><strong>Register from the app.</strong> Open "MCP / CLI integration" at the bottom of the sidebar, enter the folder of the project where you use Claude Code or GitHub Copilot under "Register in a project", and select "Check the change" (the desktop app also has "Browse…"). The app shows <code>.mcp.json</code> before and after; "Register" writes it.</p>
         <ul>
           <li>Other servers in the file stay, and so does any <code>env</code> you added to <code>decision-studio</code>. If the file changed after you checked it, nothing is written</li>
           <li>Files with comments, broken JSON, or a format other than <code>mcpServers</code> are left alone. Fix the file or add the entry by hand as described below</li>
@@ -1695,7 +1696,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>AI chat can read and explain the state of this dialog, but it does not register or unregister</li>
         </ul>
         <p><strong>Add it by hand.</strong></p>
-        <p>Copy the bundled <code>.mcp.json.example</code>, or copy it from "Integration" → "MCP / CLI integration" at the bottom of the Sidebar. In a published build (<code>dist\DecisionStudio</code>), the configuration shown points to the bundled <code>Decision.Mcp.exe</code>.</p>
+        <p>Copy the bundled <code>.mcp.json.example</code>, or copy it from "MCP / CLI integration" at the bottom of the Sidebar. In a published build (<code>dist\DecisionStudio</code>), the configuration shown points to the bundled <code>Decision.Mcp.exe</code>.</p>
         <div class="code-wrap">
           <div class="code-head"><span>.mcp.json (Claude Code / GitHub Copilot)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
           <pre>{
@@ -2033,7 +2034,7 @@ dotnet test DecisionStudio.slnx</pre>
           <h2>Pipelines and execution history</h2>
         </div>
 
-        <p>A pipeline is a batch workflow that keeps <strong>reusable decision rules (<code>profiles/**/*.decision.json</code>)</strong> separate from <strong>data ingestion, preprocessing, and follow-up actions (<code>pipelines/**/*.pipeline.json</code>)</strong>. Instead of being limited to one decision per file, you can expand folders, CSV/Excel rows, Markdown sections, or previous run results into records, evaluate them together, and wire route-specific actions. Switch to "Pipelines" at the top of the Sidebar to organize pipelines in nested folders (create, rename, move, delete). Opening the pipeline screen without choosing a pipeline reopens the one you had open last (if it still exists). Otherwise the screen shows an empty state with <strong>New pipeline</strong> and <strong>Build with AI</strong> buttons; no unsaved draft is created. Deleting the open pipeline also returns to this empty state.</p>
+        <p>A pipeline is a batch workflow that keeps <strong>reusable decision rules (<code>profiles/**/*.decision.json</code>)</strong> separate from <strong>data ingestion, preprocessing, and follow-up actions (<code>pipelines/**/*.pipeline.json</code>)</strong>. Instead of being limited to one decision per file, you can expand folders, CSV/Excel rows, Markdown sections, or previous run results into records, evaluate them together, and wire route-specific actions. Switch to "Pipelines" in the Sidebar list to organize pipelines in nested folders (create, rename, move, delete). Opening the pipeline screen without choosing a pipeline reopens the one you had open last (if it still exists). Otherwise the screen shows an empty state with <strong>New pipeline</strong> and <strong>Build with AI</strong> buttons; no unsaved draft is created. Deleting the open pipeline also returns to this empty state.</p>
 
         <h3>Pipeline overview (the 4-step workflow)</h3>
         <p>Every pipeline follows four steps. Pushing deterministic checks into Step 2 (preprocessing) and the routing in Step 3 (mechanical branching) keeps AI calls focused strictly on semantic judgement while reducing API cost and variance.</p>
@@ -2267,7 +2268,7 @@ dotnet test DecisionStudio.slnx</pre>
         </ul>
 
         <h4>Connectors screen</h4>
-        <p>Open "Connectors" under "Integration" in the sidebar to see every connector you can use.</p>
+        <p>Open "Connectors" at the bottom of the sidebar to see every connector you can use.</p>
         <ul>
           <li>Click "Use as input" or "Add as post-action" and choose a pipeline, or "+ New pipeline". The editor opens with the connector added. The saved definition does not change until you save.</li>
           <li>Using a connector as input replaces the current input. A post-action is added to run after all records; change it afterwards to run for one route only.</li>

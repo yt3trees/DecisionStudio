@@ -738,6 +738,7 @@ output_records = rows`
     html += renderPipelineTreeNodes(buildPipelineTreeNodes(), 0, filter, onView);
     // Still loading is not the same as having none.
     el.innerHTML = html || (pState.listTried ? `<div class="muted small" style="padding:14px;">${esc(t(filter ? 'tree.noMatch' : 'pipe.noneYet'))}</div>` : '');
+    window.updateSidebarSearchVisibility?.();
   }
 
   function collectPipelineFolderPaths() {

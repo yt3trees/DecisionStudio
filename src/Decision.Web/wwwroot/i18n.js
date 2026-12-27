@@ -260,9 +260,9 @@ const I18N = {
     'ver.button': 'Versions', 'ver.title': 'Version history', 'ver.lead': 'Every saved change is kept (last 100). Restoring loads the version into the editor; nothing is written until you save.',
     'ver.empty': 'No versions yet. The first one is recorded when you save.', 'ver.src.save': 'Saved', 'ver.src.external': 'Found on disk', 'ver.src.draft': 'Unsaved draft that was run', 'ver.current': 'Current',
     'ver.diff': 'From this version to the current one', 'ver.same': 'Same as the current definition.', 'ver.restore': 'Load into the editor', 'ver.restoreTests': 'Test cases stay as they are.', 'ver.missing': 'This version is no longer kept.', 'ver.needSaved': 'Save it once to start the history.', 'ver.listAria': 'Versions',
-    'nav.integration': 'Integration',
+    'nav.work': 'Start work',
+    'nav.lookBack': 'Look back',
     'nav.help': 'Help',
-    'nav.workspace': 'Workspace',
     // Sidebar
     'nav.sidebar': 'Navigation',
     'sidebar.close': 'Close sidebar',
@@ -2217,9 +2217,9 @@ const I18N = {
     'ver.button': '版の履歴', 'ver.title': '版の履歴', 'ver.lead': '保存した変更を直近 100 版まで残します。復元すると編集画面に読み込むだけで、保存するまでファイルは変わりません。',
     'ver.empty': 'まだ版がありません。保存すると記録が始まります。', 'ver.src.save': '保存', 'ver.src.external': 'ファイルから検出', 'ver.src.draft': '未保存のまま実行', 'ver.current': '現在',
     'ver.diff': 'この版から現在の定義への変更', 'ver.same': '現在の定義と同じです。', 'ver.restore': 'この版を編集画面に読み込む', 'ver.restoreTests': 'テストケースは変わりません。', 'ver.missing': 'この版はもう残っていません。', 'ver.needSaved': '一度保存すると履歴が始まります。', 'ver.listAria': '版の一覧',
-    'nav.integration': '連携',
+    'nav.work': '仕事を始める',
+    'nav.lookBack': '見返す',
     'nav.help': 'ヘルプ',
-    'nav.workspace': 'ワークスペース',
     // Sidebar
     'nav.sidebar': 'ナビゲーション',
     'sidebar.close': 'サイドバーを閉じる',

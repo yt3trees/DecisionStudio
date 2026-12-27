@@ -864,7 +864,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>ホーム: 置いて聞く、または AI と作る</h2>
         </div>
-        <p>「ホーム」は、アドレスを指定せずにアプリを開いたときの最初の画面です。ほかの画面からは、サイドバーの「ワークスペース」にある「ホーム」で戻れます。</p>
+        <p>「ホーム」は、アドレスを指定せずにアプリを開いたときの最初の画面です。ほかの画面からは、サイドバー上部の「ホーム」で戻れます。</p>
         <p>何をする画面か分からないときは、画面名の右の「?」を押します。使い方が 3 コマの図で開きます。「まとめて質問」「過去の判断から作る」「AI の見張り番」にも、同じボタンがあります。</p>
         <p><strong>確認とエラー</strong>　削除の確認は、何を消すかが題名に出て、「キャンセル」が選ばれた状態で開きます。Enter を押しても消えません。右下に出る知らせは、成功はしばらくすると消えますが (ポインターを乗せている間は消えません)、エラーは「✕」を押すまで残ります。下に固定された帯がある画面では、その帯のボタンと重ならない位置に出ます。開けなかったときは、開始画面に戻らず、その場所に理由と「もう一度試す」が出ます。</p>
         <h3 id="home-ask">ファイルを置いて、聞く</h3>
@@ -1005,7 +1005,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>まとめて質問</h2>
         </div>
-        <p>「まとめて質問」は、一覧や文書の全部の行に同じ質問をして、答えを列として足す画面です。サイドバーの「ワークスペース」にある「まとめて質問」から開きます。パイプラインやプロファイルを作る必要はありません。</p>
+        <p>「まとめて質問」は、一覧や文書の全部の行に同じ質問をして、答えを列として足す画面です。サイドバー上部の「まとめて質問」から開きます。パイプラインやプロファイルを作る必要はありません。</p>
         <p>右上には、各行を 1 件ずつ高速に判定する「判定 AI」(押すと「判定エンジン」の設定が開きます) と、自由な分類の選択肢を作ったり本文から該当箇所を探したりする「通常 LLM (質問補助)」(ホームやチャットの選択と共通) が並んで表示され、どちらの AI が使われるか一目で分かります。</p>
         <h3>一覧を入れる</h3>
         <ul>
@@ -1096,7 +1096,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>AI の見張り番</h2>
         </div>
-        <p>Claude Code がコマンドを実行したり、ファイルを書き換えたり、Web を開いたりする直前に、このアプリが内容を確かめます。結果は「そのまま」「あなたに聞く」「止める」の 3 つです。サイドバーの「連携」にある「AI の見張り番」で設定します。</p>
+        <p>Claude Code がコマンドを実行したり、ファイルを書き換えたり、Web を開いたりする直前に、このアプリが内容を確かめます。結果は「そのまま」「あなたに聞く」「止める」の 3 つです。サイドバー下部の「AI の見張り番」で設定します。</p>
 
         <h3>見張りを始める</h3>
         <ul>
@@ -1144,21 +1144,22 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <!-- Sidebar -->
             <rect x="12" y="10" width="200" height="310" rx="10" fill="#161b22" stroke="#58a6ff" stroke-opacity="0.6"/>
             <text x="26" y="32" font-size="12" font-weight="700" fill="#79c0ff">[A] サイドバー</text>
-            <rect x="24" y="42" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="57" text-anchor="middle" font-size="10.5" fill="#c9d1d9">パイプライン | プロファイル</text>
-            <rect x="24" y="70" width="176" height="20" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="34" y="84" font-size="10" fill="#8b949e">検索 (Ctrl+K)</text>
-            <text x="28" y="110" font-size="11" fill="#e6edf3">› Sample / security</text>
-            <text x="42" y="128" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
-            <circle cx="186" cy="124" r="3" fill="#3fb950"/>
-            <text x="28" y="148" font-size="11" fill="#e6edf3">› Sample / engineering</text>
-            <text x="42" y="166" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
-            <circle cx="186" cy="162" r="3" fill="#3fb950"/>
-            <text x="28" y="200" font-size="10.5" fill="#c9d1d9">ホーム ・ まとめて質問</text>
-            <text x="28" y="218" font-size="10.5" fill="#c9d1d9">過去の判断から作る</text>
-            <text x="28" y="236" font-size="10.5" fill="#c9d1d9">確認待ち ・ 実行履歴 (全体)</text>
+            <text x="28" y="52" font-size="10.5" fill="#c9d1d9">ホーム ・ まとめて質問</text>
+            <text x="28" y="70" font-size="10.5" fill="#c9d1d9">過去の判断から作る ・ 確認待ち</text>
+            <rect x="24" y="82" width="176" height="22" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="112" y="97" text-anchor="middle" font-size="10.5" fill="#c9d1d9">パイプライン | プロファイル</text>
+            <rect x="24" y="110" width="176" height="20" rx="6" fill="#0d1117" stroke="#30363d"/>
+            <text x="34" y="124" font-size="10" fill="#8b949e">検索 (Ctrl+K)</text>
+            <text x="28" y="150" font-size="11" fill="#e6edf3">› Sample / security</text>
+            <text x="42" y="168" font-size="11" fill="#58a6ff">◇ Agent Safety Gate</text>
+            <circle cx="186" cy="164" r="3" fill="#3fb950"/>
+            <text x="28" y="188" font-size="11" fill="#e6edf3">› Sample / engineering</text>
+            <text x="42" y="206" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
+            <circle cx="186" cy="202" r="3" fill="#3fb950"/>
+            <text x="28" y="236" font-size="10.5" fill="#c9d1d9">実行履歴 ・ AI の見張り番</text>
+            <text x="28" y="254" font-size="10.5" fill="#c9d1d9">コネクタ ・ MCP / CLI 連携</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ 設定 ｜ 連携 ▾ ｜ ?</text>
+            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ 設定 ｜ ?</text>
 
             <!-- Header -->
             <rect x="224" y="10" width="440" height="58" rx="10" fill="#161b22" stroke="#30363d"/>
@@ -1221,10 +1222,10 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <div class="card">
             <h4>[A] サイドバー</h4>
             <ul>
-              <li>上部の「パイプライン | プロファイル」タブで画面を切り替えます。パイプラインは処理の流れ全体、プロファイルはその中で使う判定のルールです。起動時はパイプラインの一覧が表示されます。プロファイル・パイプラインどちらも多階層フォルダで整理でき (例: <code>Sample/engineering/pr-review</code>)、上部のボタンで新規フォルダ・新規作成 (Ctrl+N)・再読み込みができます。</li>
+              <li>上から、仕事の入口 (ホーム・まとめて質問・過去の判断から作る・確認待ち)、パイプラインとプロファイルの一覧、見返すもの (実行履歴・AI の見張り番・コネクタ・MCP / CLI 連携) の順に並びます。一覧の「パイプライン | プロファイル」タブで画面を切り替えます。検索欄は一覧が 10 件を超えるときだけ出ます (Ctrl+K ではいつでも開けます)。パイプラインは処理の流れ全体、プロファイルはその中で使う判定のルールです。起動時はパイプラインの一覧が表示されます。プロファイル・パイプラインどちらも多階層フォルダで整理でき (例: <code>Sample/engineering/pr-review</code>)、上部のボタンで新規フォルダ・新規作成 (Ctrl+N)・再読み込みができます。</li>
               <li>フォルダ行にマウスを合わせると、アイテム追加・サブフォルダ追加・名前変更・削除のボタンが出ます。アイテム行では複製・移動・削除ができます。</li>
               <li>右端の「● 4」は単体テスト件数です。点の色は前回のテスト結果 (緑=PASS、黄=WARN あり、赤=FAIL あり) です。</li>
-              <li>右端をドラッグするとサイドバーの幅を変えられます (220〜480px。ダブルクリックで既定の幅に戻ります。Ctrl+B で開閉)。最下部のバーには「設定」(テーマ・言語・判定エンジン・プロファイル保存先フォルダ)、「連携」(コネクタ / AI の見張り番 / MCP・CLI 連携)、「?」(マニュアル / ガイドツアー) がまとまっています。</li>
+              <li>右端をドラッグするとサイドバーの幅を変えられます (220〜480px。ダブルクリックで既定の幅に戻ります。Ctrl+B で開閉)。最下部のバーには「設定」(テーマ・言語・判定エンジン・プロファイル保存先フォルダ) と「?」(マニュアル / ガイドツアー) があります。</li>
             </ul>
           </div>
           <div class="card">
@@ -1685,7 +1686,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p><code>src/Decision.Mcp</code> は標準入出力 (stdio) の MCP サーバーです。対象プロジェクトに <code>.mcp.json</code> を配置するだけで、GUI で作ったプロファイルを Claude Code や GitHub Copilot から直接ツール呼び出しできます。</p>
 
         <h3>1. MCP 設定ファイル (<code>.mcp.json</code>) を登録</h3>
-        <p><strong>画面から登録する</strong>　サイドバー下部の「連携」→「MCP / CLI 連携」を開き、「プロジェクトに登録する」に Claude Code や GitHub Copilot を使うプロジェクトのフォルダを入れて「変更内容を確認」を押します (デスクトップ版は「参照…」で選べます)。<code>.mcp.json</code> の変更前後が表示され、「登録する」を押すと書き込まれます。</p>
+        <p><strong>画面から登録する</strong>　サイドバー下部の「MCP / CLI 連携」を開き、「プロジェクトに登録する」に Claude Code や GitHub Copilot を使うプロジェクトのフォルダを入れて「変更内容を確認」を押します (デスクトップ版は「参照…」で選べます)。<code>.mcp.json</code> の変更前後が表示され、「登録する」を押すと書き込まれます。</p>
         <ul>
           <li>ファイルにあるほかのサーバーや、<code>decision-studio</code> に自分で足した <code>env</code> は残ります。確認したあとにファイルが変わっていたときは書き込みません</li>
           <li>コメント付きや壊れた JSON、<code>mcpServers</code> 形式ではないファイルは変更しません。直すか、下の方法で手で追加してください</li>
@@ -1695,7 +1696,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>AI チャットは、この画面の状態を読んで説明できますが、登録や解除はしません</li>
         </ul>
         <p><strong>手で追加する</strong></p>
-        <p>同梱の <code>.mcp.json.example</code> をコピーするか、サイドバー下部の「連携」→「MCP / CLI 連携」からコピーしてください。発行版 (<code>dist\DecisionStudio</code>) では同梱の <code>Decision.Mcp.exe</code> を指す設定が表示されます。</p>
+        <p>同梱の <code>.mcp.json.example</code> をコピーするか、サイドバー下部の「MCP / CLI 連携」からコピーしてください。発行版 (<code>dist\DecisionStudio</code>) では同梱の <code>Decision.Mcp.exe</code> を指す設定が表示されます。</p>
         <div class="code-wrap">
           <div class="code-head"><span>.mcp.json (Claude Code / GitHub Copilot 共通)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
           <pre>{
@@ -2033,7 +2034,7 @@ dotnet test DecisionStudio.slnx</pre>
           <h2>パイプラインと実行履歴</h2>
         </div>
 
-        <p>パイプラインは、<strong>判定ルール (<code>profiles/**/*.decision.json</code>)</strong> と <strong>データの取り込み・前処理・後続処理 (<code>pipelines/**/*.pipeline.json</code>)</strong> を分けて管理するためのバッチ実行ワークフローです。「1 ファイル = 1 判定」に限らず、フォルダ配下のファイル・CSV や Excel の各行・Markdown 見出し・前回実行結果から複数レコードを生成し、まとめて判定して結果に応じた処理へ繋げられます。サイドバー上部の「プロファイル | パイプライン」から切り替え、多階層フォルダで管理 (作成・名前変更・移動・削除) できます。パイプライン画面をパイプラインを指定せずに開くと、最後に開いていたパイプラインが再度開きます (存在しない場合は省略)。開くものがないときは空の画面になり、「新規パイプライン」と「AI で作る」のボタンが表示されます。未保存のドラフトは自動で作られません。開いているパイプラインを削除すると、この空の画面に戻ります。</p>
+        <p>パイプラインは、<strong>判定ルール (<code>profiles/**/*.decision.json</code>)</strong> と <strong>データの取り込み・前処理・後続処理 (<code>pipelines/**/*.pipeline.json</code>)</strong> を分けて管理するためのバッチ実行ワークフローです。「1 ファイル = 1 判定」に限らず、フォルダ配下のファイル・CSV や Excel の各行・Markdown 見出し・前回実行結果から複数レコードを生成し、まとめて判定して結果に応じた処理へ繋げられます。サイドバーの「プロファイル | パイプライン」から切り替え、多階層フォルダで管理 (作成・名前変更・移動・削除) できます。パイプライン画面をパイプラインを指定せずに開くと、最後に開いていたパイプラインが再度開きます (存在しない場合は省略)。開くものがないときは空の画面になり、「新規パイプライン」と「AI で作る」のボタンが表示されます。未保存のドラフトは自動で作られません。開いているパイプラインを削除すると、この空の画面に戻ります。</p>
 
         <h3>パイプラインの全体像 (4 ステップ構成)</h3>
         <p>パイプラインは次の 4 ステップで構成されます。計算や照合で正解が決まるチェックを STEP 2 (前処理) と STEP 3 の振り分け (機械的条件分岐) に任せることで、AI 呼び出しの回数とばらつきを抑えながら大量のデータを安定して処理できます。</p>
@@ -2288,7 +2289,7 @@ dotnet test DecisionStudio.slnx</pre>
         </ul>
 
         <h4>コネクタ画面</h4>
-        <p>サイドバーの「連携」→「コネクタ」で、使えるコネクタを一覧できます。</p>
+        <p>サイドバー下部の「コネクタ」で、使えるコネクタを一覧できます。</p>
         <ul>
           <li>「入力に使う」「後続処理に追加」を押してパイプラインを選ぶと、コネクタを追加した状態で編集画面が開きます。「+ 新規パイプライン」も選べます。保存するまで元の定義は変わりません。</li>
           <li>入力に使うと、今の入力と置き換わります。後続処理は全件の判定後に動く処理として追加されます。特定のルートだけにする場合は、追加後に変更します。</li>

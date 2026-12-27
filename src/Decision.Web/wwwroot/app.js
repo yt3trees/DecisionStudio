@@ -717,6 +717,8 @@ function handleCommand(cmd) {
       return onProfileScreen() && state.doc && saveCurrentProfile();
     case 'search': {
       setSidebarCollapsed(false);
+      sidebarSearchForced = true;
+      updateSidebarSearchVisibility();
       const input = document.getElementById('treeFilterInput');
       input.focus();
       input.select();
@@ -1481,6 +1483,7 @@ function showView(view) {
     state.sidebarSearch[state.sidebarList] = search.value;
     state.sidebarList = view;
     search.value = state.sidebarSearch[view];
+    sidebarSearchForced = false;
   }
   showEmptyState(state.profileEmpty);
   document.getElementById('pipelineWorkspace')?.classList.toggle('hidden', view !== 'pipeline');
@@ -1496,7 +1499,6 @@ function showView(view) {
     document.getElementById(v + 'Workspace')?.classList.toggle('hidden', view !== v);
     document.getElementById(v + 'NavBtn')?.classList.toggle('active', view === v);
   }
-  document.getElementById('integrationMenuBtn')?.classList.toggle('active', view === 'connectors' || view === 'guard');
   renderSidebarChrome();
   if (view === 'profile' && state.doc) {
     const p = state.doc.profile;
@@ -1538,6 +1540,44 @@ function renderSidebarChrome() {
   search.setAttribute('aria-label', ph);
   search.dataset.i18nPlaceholder = search.dataset.i18nAriaLabel = list === 'pipeline' ? 'search.pipelinesPlaceholder' : 'search.placeholder';
   renderSidebarList();
+}
+
+/* The search box earns its row only on a long list; Ctrl+K opens it anyway, and a typed
+   filter keeps it open so the list is never filtered by a box nobody can see. */
+let sidebarSearchForced = false;
+
+function sidebarListCount() {
+  if (state.sidebarList === 'pipeline') {
+    const p = window.kitPipeline?.state;
+    if (!p) return 0;
+    const draft = p.initialized && !p.starting && !p.currentKey && !p.emptyState ? 1 : 0;
+    return (p.pipelines?.length || 0) + draft;
+  }
+  const count = nodes => (nodes || []).reduce((n, node) => n + (node.kind === 'folder' ? count(node.children) : 1), 0);
+  return count(state.tree);
+}
+
+function updateSidebarSearchVisibility() {
+  const label = document.getElementById('sidebarSearch');
+  const input = document.getElementById('treeFilterInput');
+  if (!label || !input) return;
+  label.classList.toggle('hidden', !(sidebarSearchForced || input.value.trim() !== '' || sidebarListCount() > 10));
+}
+window.updateSidebarSearchVisibility = updateSidebarSearchVisibility;
+
+function onSidebarSearchInput(ev) {
+  if (ev?.isComposing) return; // compositionend calls this again: nothing is redrawn while a word is being converted.
+  renderSidebarList();
+  updateSidebarSearchVisibility();
+}
+
+function onSidebarSearchBlur() {
+  // Closing at once would move the list under the click that took the focus away.
+  setTimeout(() => {
+    if (document.activeElement === document.getElementById('treeFilterInput')) return;
+    sidebarSearchForced = false;
+    updateSidebarSearchVisibility();
+  }, 200);
 }
 
 function renderSidebarList() {
@@ -1738,6 +1778,7 @@ function renderTree() {
   const nodes = mode === 'all' ? state.tree : filterUsage(state.tree);
   container.innerHTML = renderTreeNodes(nodes, 0, filter) ||
     `<div class="muted small" style="padding:14px;">${esc(t('tree.noMatch'))}</div>`;
+  updateSidebarSearchVisibility();
 }
 
 function nodeMatchesFilter(node, filter) {
@@ -5709,8 +5750,6 @@ function fillMcpModal() {
 }
 
 function openMcpModal() {
-  const integrationMenu = document.getElementById('integrationMenu');
-  if (integrationMenu) integrationMenu.open = false;
   fillMcpModal();
   document.getElementById('mcpModal').classList.remove('hidden');
   window.resetMcpRegister?.();

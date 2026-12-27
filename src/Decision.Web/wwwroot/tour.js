@@ -136,7 +136,7 @@
     { id: 'editor', target: '#tabbtn-editor', view: 'profile', mode: 'editor', placement: 'bottom' },
     { id: 'save', target: '#saveProfileBtn', view: 'profile', placement: 'bottom' },
     { id: 'chat', target: '#profileWorkspace [data-chat-toggle]', view: 'profile', placement: 'bottom' },
-    { id: 'nav', target: '.sidebar-nav, .sidebar-foot', placement: 'right' },
+    { id: 'nav', target: '.sidebar-nav-look, .sidebar-foot', placement: 'right' },
     { id: 'end', target: '#helpMenuBtn', placement: 'right' }
   ];
 

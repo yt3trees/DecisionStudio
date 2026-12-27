@@ -84,7 +84,10 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         await page.Locator("[data-review-mode='mock']").ClickAsync();
         await Expect(rows).ToHaveCountAsync(4);
         Assert.EndsWith("#/reviews", page.Url);
-        Assert.Equal("reviewsNavBtn", await s.EvalAsync<string>("document.getElementById('historyNavBtn').previousElementSibling.id"));
+        // Reviews closes the work group at the top; history opens the look-back group below the list.
+        Assert.True(await s.EvalAsync<bool>(
+            "document.querySelector('.sidebar-nav-work .nav-item:last-child').id === 'reviewsNavBtn'"
+            + " && document.querySelector('.sidebar-nav-look .nav-item:first-child').id === 'historyNavBtn'"));
 
         // Go with the AI: one press, nothing runs, the next item opens. The comment is folded away until asked for.
         await rows.Filter(new() { HasText = "file-1" }).ClickAsync();
