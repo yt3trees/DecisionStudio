@@ -490,13 +490,20 @@
      ====================================================================== */
   const rep = { running: false, abort: null, runs: [], n: 3, picked: -1, input: '', mode: 'mock' };
 
+  // The menu next to the run button. While it repeats, Stop takes its place above the button.
   function mountRepeatControls() {
-    const runRow = $('runRow');
-    if (!runRow || $('kitRepeatRow')) return;
-    const row = document.createElement('div');
-    row.id = 'kitRepeatRow';
-    row.className = 'kit-repeat-row';
-    $('runExtra').prepend(row);
+    const split = $('runSplit');
+    if (!split || $('kitRepeatMenu')) return;
+    const menu = document.createElement('details');
+    menu.id = 'kitRepeatMenu';
+    menu.className = 'split-menu';
+    split.append(menu);
+    const stop = document.createElement('button');
+    stop.id = 'kitRepeatStop';
+    stop.type = 'button';
+    stop.className = 'btn btn-danger hidden';
+    stop.addEventListener('click', () => rep.abort?.abort());
+    split.before(stop);
     const panel = document.createElement('section');
     panel.id = 'kitAttempts';
     panel.className = 'kit-attempts hidden';
@@ -506,21 +513,31 @@
   }
 
   function renderRepeatControls() {
-    const row = $('kitRepeatRow');
-    if (!row) return;
+    const menu = $('kitRepeatMenu');
+    if (!menu) return;
     const live = state.mode === 'live';
-    const n = rep.n;
-    row.innerHTML = `
-      <select id="kitRepeatN" class="input-sm" aria-label="${esc(t('kit.repeat.button'))}" ${rep.running ? 'disabled' : ''}>
-        ${[3, 5].map(v => `<option value="${v}" ${v === n ? 'selected' : ''}>${esc(t('kit.repeat.times', { n: v }))}</option>`).join('')}
-      </select>
-      ${rep.running
-        ? `<button class="kit-pill-btn" type="button" id="kitRepeatStop">${esc(t('kit.repeat.stop'))}</button>`
-        : `<button class="kit-pill-btn" type="button" id="kitRepeatBtn" ${live && state.doc ? '' : 'disabled'}>${esc(t('kit.repeat.button'))}</button>`}
-      <span class="kit-repeat-note">${esc(live ? t('kit.repeat.liveNote', { n }) : t('kit.repeat.mockNote'))}</span>`;
-    $('kitRepeatN')?.addEventListener('change', e => { rep.n = Number(e.target.value); renderRepeatControls(); });
-    $('kitRepeatBtn')?.addEventListener('click', runRepeat);
-    $('kitRepeatStop')?.addEventListener('click', () => rep.abort?.abort());
+    const stop = $('kitRepeatStop');
+    const label = esc(t('kit.repeat.button'));
+    stop.textContent = t('kit.repeat.stop');
+    stop.classList.toggle('hidden', !rep.running);
+    menu.classList.toggle('hidden', rep.running);
+    menu.innerHTML = `
+      <summary class="btn btn-primary split-toggle" title="${label}" aria-label="${label}">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+      </summary>
+      <div class="split-pop run-repeat-pop" role="group" aria-label="${label}">
+        <div class="split-pop-head">${label}</div>
+        ${[3, 5].map(n => `<button class="split-item" type="button" data-repeat="${n}" ${live && state.doc ? '' : 'disabled'}>
+          <span class="split-item-text"><span class="split-item-title">${esc(t('kit.repeat.times', { n }))}</span>${live ? `<span class="split-item-desc">${esc(t('kit.repeat.liveNote', { n }))}</span>` : ''}</span>
+        </button>`).join('')}
+        ${live ? '' : `<p>${esc(t('kit.repeat.mockNote'))}</p>`}
+      </div>`;
+    menu.querySelectorAll('[data-repeat]').forEach(b => b.addEventListener('click', () => {
+      rep.n = Number(b.dataset.repeat);
+      menu.open = false;
+      runRepeat();
+      if (rep.running) stop.focus({ preventScroll: true });
+    }));
   }
 
   async function runRepeat() {
@@ -563,9 +580,11 @@
         renderAttempts();
       }
     } finally {
+      const stopFocused = document.activeElement === $('kitRepeatStop');
       rep.running = false;
       rep.abort = null;
       renderRepeatControls();
+      if (stopFocused) $('playRunBtn').focus({ preventScroll: true });
       renderAttempts();
       if (typeof scheduleHistoryReload === 'function') scheduleHistoryReload();
     }
@@ -1386,7 +1405,7 @@
         ? pre.lines.map(l => `<div class="pipe-log-row${l.startsWith('[stderr]') ? ' pipe-log-warn' : ''}" style="grid-template-columns:84px 1fr"><span class="muted">preprocess</span><span>${esc(l)}</span></div>`).join('')
         : `<div class="muted small" style="padding:8px 12px;">${esc(t('kit.pre.noOutput'))}</div>`);
     const count = $('pipeLogCount');
-    if (count) count.textContent = String(pre.lines.length);
+    if (count) { count.textContent = String(pre.lines.length); count.classList.toggle('hidden', !pre.lines.length); }
     if (atBottom) list.scrollTop = list.scrollHeight;
   }
 

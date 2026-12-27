@@ -84,24 +84,29 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         await page.Locator("[data-review-mode='mock']").ClickAsync();
         await Expect(rows).ToHaveCountAsync(4);
         Assert.EndsWith("#/reviews", page.Url);
-        Assert.Equal("reviewsNavBtn", await s.EvalAsync<string>("document.getElementById('historyNavBtn').previousElementSibling.id"));
+        // Reviews closes the work group at the top; history opens the look-back group below the list.
+        Assert.True(await s.EvalAsync<bool>(
+            "document.querySelector('.sidebar-nav-work .nav-item:last-child').id === 'reviewsNavBtn'"
+            + " && document.querySelector('.sidebar-nav-look .nav-item:first-child').id === 'historyNavBtn'"));
 
-        // Confirm: nothing runs, the next item opens.
+        // Go with the AI: one press, nothing runs, the next item opens. The comment is folded away until asked for.
         await rows.Filter(new() { HasText = "file-1" }).ClickAsync();
         await Expect(detail).ToContainTextAsync("担当者が確認する");
-        await Expect(detail.Locator("[data-act='settle']")).ToBeDisabledAsync();
+        await Expect(detail.Locator("#reviewComment")).ToHaveCountAsync(0);
         await ShotAsync(s, "inbox-item");
-        await detail.Locator("input[value='review']").CheckAsync();
+        await detail.Locator("[data-act='desk-note']").ClickAsync();
         await detail.Locator("#reviewComment").FillAsync("確認済み");
-        await detail.Locator("[data-act='settle']").ClickAsync();
+        await detail.Locator("[data-act='desk-keep']").ClickAsync();
         await Expect(rows).ToHaveCountAsync(3);
-        await Expect(detail.Locator("#reviewComment")).ToHaveValueAsync("");
+        await Expect(detail.Locator("#reviewComment")).ToHaveCountAsync(0);
         Assert.Equal(0, Count(s, "notify"));
 
         // Change to a route with a normal step: it runs once, and the case is added to the tests.
         await rows.Filter(new() { HasText = "file-2" }).ClickAsync();
+        await detail.Locator("[data-act='desk-change']").ClickAsync();
         await Expect(detail.Locator(".rev-choice[data-tone='danger']")).ToContainTextAsync("すぐに実行: notify <i>step</i>");
         await detail.Locator("input[value='block']").CheckAsync();
+        await detail.Locator("[data-act='desk-note']").ClickAsync();
         await detail.Locator("#reviewAddTest").CheckAsync();
         await detail.Locator("[data-act='settle']").DblClickAsync();
         await Expect(rows).ToHaveCountAsync(2, new() { Timeout = 30_000 });
@@ -114,6 +119,7 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
 
         // Change to a route whose step needs approval: it waits instead of running.
         await rows.Filter(new() { HasText = "file-3" }).ClickAsync();
+        await detail.Locator("[data-act='desk-change']").ClickAsync();
         await Expect(detail.Locator(".rev-choice[data-tone='success']")).ToContainTextAsync("承認待ちに追加");
         await detail.Locator("input[value='allow']").CheckAsync();
         await detail.Locator("[data-act='settle']").ClickAsync();
@@ -186,6 +192,7 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#reviewList .rev-row").First).ToBeFocusedAsync();
         await s.Page.Locator("#reviewList .rev-row").First.ClickAsync();
         var id = await s.EvalAsync<string>("document.querySelector('#reviewList .rev-row.active').dataset.key.split(':').pop()");
+        await s.Page.Locator("#reviewDetail [data-act='desk-change']").ClickAsync();
         await s.Page.Locator("#reviewDetail input[value='block']").CheckAsync();
         Assert.Contains("id=" + id, await s.EvalAsync<string>("editorContext().reviewContext"));
 
@@ -216,9 +223,10 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         await Expect(rows).ToHaveCountAsync(2);
         await Expect(rows.First).ToHaveAttributeAsync("aria-current", "true");
         await Expect(rows.First).ToBeFocusedAsync();
-        await Expect(comment).ToBeVisibleAsync();
+        await Expect(comment).ToHaveCountAsync(0);
 
         await rows.Nth(1).ClickAsync();
+        await page.Locator("#reviewDetail [data-act='desk-note']").ClickAsync();
         await comment.FillAsync("書きかけ");
         // Wait for the selected batch to come back, so the checks see the screen after the reload.
         static bool IsBatch(IResponse r) => r.Url.Contains("/api/reviews/");
@@ -240,6 +248,7 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         await Expect(comment).ToHaveCountAsync(0);
         await page.Locator("[data-review-mode='mock']").ClickAsync();
         await Expect(rows.First).ToHaveAttributeAsync("aria-current", "true");
+        await page.Locator("#reviewDetail [data-act='desk-note']").ClickAsync();
         await Expect(comment).ToHaveValueAsync("");
         await s.AssertNoProblemsAsync();
     }
@@ -312,7 +321,8 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         Assert.True((await page.APIRequest.PutAsync(s.BaseUrl + "/api/pipelines/flow", new() { DataObject = saved })).Ok);
         await page.ReloadAsync();
         await page.WaitForFunctionAsync("() => window.kitPipeline?.state?.pipeline?.name === 'Flow v2'");
-        await page.Locator("#pipelineWorkspace button[onclick*='openCurrentVersions']").ClickAsync();
+        await page.Locator("#pipelineWorkspace .pipe-more > summary").ClickAsync();
+        await page.Locator("#pipelineVersionsBtn").ClickAsync();
         await Expect(page.Locator("#versionsList .rev-row")).ToHaveCountAsync(2);
         await page.Locator("#versionsList .rev-row").Nth(1).ClickAsync();
         await Expect(page.Locator("#versionsDetail .json-diff")).ToContainTextAsync("Flow v2");
@@ -341,7 +351,9 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         await page.Locator("#reviewsNavBtn").ClickAsync();
         await page.Locator("[data-review-mode='mock']").ClickAsync();
         await rows.Filter(new() { HasText = "file-1" }).ClickAsync();
+        await detail.Locator("[data-act='desk-change']").ClickAsync();
         await detail.Locator("input[value='block']").CheckAsync();
+        await detail.Locator("[data-act='desk-note']").ClickAsync();
         await detail.Locator("#reviewAddTest").CheckAsync();
         await detail.Locator("[data-act='settle']").ClickAsync();
         await Expect(detail.Locator("[data-act='settle']")).ToHaveTextAsync("もう一度実行", new() { Timeout = 30_000 });

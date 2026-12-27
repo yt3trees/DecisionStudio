@@ -255,12 +255,68 @@ public sealed class ShellTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task DeleteConfirmation_OpensOnCancel_AndErrorsStayUntilClosed()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+
+        // The title names what would be deleted, and Cancel is the chosen button,
+        // so pressing Enter cannot delete anything.
+        await s.EvalAsync<bool>("confirmDeleteProfile('Sample/engineering/bug-triage'), true");
+        await Expect(s.Page.Locator("#confirmModalTitle")).ToContainTextAsync("Sample/engineering/bug-triage");
+        await s.Page.WaitForFunctionAsync("() => document.activeElement?.id === 'confirmModalCancelBtn'");
+        await s.Page.Keyboard.PressAsync("Enter");
+        await s.Page.ExpectModalClosedAsync("confirmModal");
+        await Expect(s.Page.TreeProfile("Sample/engineering/bug-triage")).ToBeVisibleAsync();
+
+        // An error does not vanish on a timer; it stays until its close button is pressed.
+        await s.EvalAsync<bool>("showToast('boom', true), true");
+        await Expect(s.Page.Locator("#toast")).ToBeVisibleAsync();
+        Assert.True(await s.EvalAsync<bool>("showToast._until === 0"));
+        await s.Page.Locator("#toastClose").ClickAsync();
+        await Expect(s.Page.Locator("#toast")).ToBeHiddenAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task Sidebar_StartsWithTheWorkThenTheListThenLookingBack()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await s.Page.WaitForFunctionAsync("() => window.kitPipeline?.state?.pipelines?.length > 10");
+
+        // Work first, then the pipelines/profiles list, then history, watch, connectors, MCP, settings.
+        var order = await s.EvalAsync<string[]>("""
+            [...document.querySelectorAll('#sidebar .sidebar-nav .nav-item, #sidebar .view-switch, #sidebar .sidebar-foot > details > summary')]
+              .map(el => el.id || (el.classList.contains('view-switch') ? 'viewSwitch' : 'settings'))
+            """);
+        Assert.Equal(
+            ["homeNavBtn", "askNavBtn", "learnNavBtn", "reviewsNavBtn", "viewSwitch",
+             "historyNavBtn", "guardNavBtn", "connectorsNavBtn", "mcpModalBtn", "settings", "helpMenuBtn"],
+            order);
+        await Expect(s.Page.Locator("#reviewsNavBtn #reviewNavCount")).ToHaveCountAsync(1);
+        await Expect(s.Page.Locator("#guardNavBtn")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#connectorsNavBtn")).ToBeVisibleAsync();
+
+        // A long list keeps its search box; a short one hides it until Ctrl+K.
+        await Expect(s.Page.Locator("#sidebarSearch")).ToBeVisibleAsync();
+        await s.Page.Locator("#viewTabProfile").ClickAsync();
+        await s.EvalAsync<object?>("(state.tree = [{ kind: 'profile', name: 'only', path: 'only' }], renderSidebarChrome(), null)");
+        await Expect(s.Page.Locator("#sidebarSearch")).ToBeHiddenAsync();
+        await s.Page.Keyboard.PressAsync("Control+k");
+        await Expect(s.Page.Locator("#sidebarSearch")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#treeFilterInput")).ToBeFocusedAsync();
+        await s.Page.Locator("#homeNavBtn").ClickAsync();
+        await Expect(s.Page.Locator("#sidebarSearch")).ToBeHiddenAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task McpModal_ShowsTheSnippetForTheOpenProfile()
     {
         await using var s = await AppSession.StartAsync(fixture);
         await s.OpenAsync();
         await s.SelectProfileAsync("Sample/engineering/bug-triage");
-        await s.Page.OpenIntegrationMenuAsync();
         await s.Page.Locator("#mcpModalBtn").ClickAsync();
         await s.Page.ExpectModalOpenAsync("mcpModal");
         await Expect(s.Page.Locator("#cliSnippetPre")).ToContainTextAsync("Sample/engineering/bug-triage");
@@ -279,7 +335,6 @@ public sealed class ShellTests(BrowserFixture fixture)
         var file = Path.Combine(project, ".mcp.json");
         File.WriteAllText(file, """{ "mcpServers": { "other": { "command": "npx" } } }""");
         await s.OpenAsync();
-        await s.Page.OpenIntegrationMenuAsync();
         await s.Page.Locator("#mcpModalBtn").ClickAsync();
         await s.Page.Locator("#mcpRegFolder").FillAsync(project);
         await s.Page.Locator("#mcpRegCheck").ClickAsync();

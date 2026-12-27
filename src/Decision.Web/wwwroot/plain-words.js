@@ -1,5 +1,5 @@
 /* Decision Studio — says in plain words why a record got its result, from the descriptions the profile already has.
-   Shared by the Use side (use.js) and the record detail of the editor (pipeline.js). */
+   Shared by the Use side (use.js), Reviews (reviews.js) and the record detail of the editor (pipeline.js). */
 window.plainWords = (() => {
   const same = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
 
@@ -140,6 +140,26 @@ window.plainWords = (() => {
     return out.filter((x, i) => out.findIndex(y => y.text === x.text) === i);
   }
 
+  /** Why a judgement took its route. When no condition says it, what the route says about itself. */
+  function whyRoute(ex, profile) {
+    const why = routeReasons(ex, profile);
+    if (why.length) return why;
+    const about = ex.routeDescription || profile?.routes?.find(x => x.id === ex.route)?.description;
+    return [{ by: '', text: routeParts(about).when || about || t('use.otherwise') }];
+  }
+
+  const byTag = x => x.by ? `<span class="use-by">${esc(t(x.by === 'calc' ? 'use.byCalc' : 'use.byAi'))}</span>` : '';
+  const sureText = p => p == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(p * 100) + '%' }))}</small>`;
+
+  /** Reasons as a list: whether it was calculated or judged, the sentence, and how sure the AI was. */
+  const reasonsHtml = list => `<ul class="use-reasons">${list.map(x => `<li>${byTag(x)}<span>${reasonText(x)}${sureText(x.sure)}</span></li>`).join('')}</ul>`;
+
+  /** Every answer as a sentence, below the question it answers. */
+  const answersHtml = (answers, profile) => `<ul class="use-reasons">${answers.map(a => {
+    const q = profile?.questions?.find(x => same(x.name, a.name));
+    return `<li><span>${q?.instructions ? `<small>${esc(q.instructions)}</small>` : ''}${esc(answerText(q, a))}${sureText(certainty(a))}</span></li>`;
+  }).join('')}</ul>`;
+
   /** What the profiles of a pipeline call a field of its records. Nothing when they do not agree. */
   function told(profiles, path) {
     const all = [...new Set(profiles.map(p => schemaAt(p?.inputSchema, path)?.description).filter(Boolean))];
@@ -167,5 +187,5 @@ window.plainWords = (() => {
     return branch.description ? [{ by: 'calc', text: branch.description }] : [];
   }
 
-  return { same, matched, schemaAt, plainValue, answerText, certainty, fact, resultTag, yesNoTag, reasonText, refusedText, longNote, routeParts, routeReasons, branchReasons, told, lead, shortTold };
+  return { same, matched, schemaAt, plainValue, answerText, certainty, fact, resultTag, yesNoTag, reasonText, refusedText, longNote, routeParts, routeReasons, whyRoute, branchReasons, byTag, reasonsHtml, answersHtml, told, lead, shortTold };
 })();

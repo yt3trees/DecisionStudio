@@ -102,11 +102,12 @@ public sealed class PipelinePortableExportTests(BrowserFixture fixture)
         await OpenPipelineViewAsync(s);
         await OpenPipelineAsync(s, ChainSample);
 
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
         await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
         await s.Page.Locator("#pipelineDescInput").FillAsync("unsaved edit before export");
         Assert.True(await PipelineDirtyAsync(s));
 
-        await s.Page.Locator(".pipe-more > summary").ClickAsync();
+        // The ••• menu is still open from Details, and export lives in it too.
         await s.Page.Locator("#pipelinePortableBtn").ClickAsync();
         var modal = s.Page.Locator("#pipelinePortableModal");
         await Expect(modal.Locator(".portable-note.is-warn")).ToHaveTextAsync(await T(s, "pipe.portableDirtyWarn"));

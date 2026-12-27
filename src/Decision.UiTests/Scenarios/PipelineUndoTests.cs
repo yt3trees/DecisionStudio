@@ -110,6 +110,7 @@ public sealed class PipelineUndoTests(BrowserFixture fixture)
     public async Task TypingInAField_IsOneStep_AndTheFieldKeepsItsOwnUndoWhileFocused()
     {
         await using var s = await OpenAsync(fixture);
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
         await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
         var desc = s.Page.Locator("#pipelineDescInput");
         var original = await desc.InputValueAsync();
@@ -228,6 +229,7 @@ public sealed class PipelineUndoTests(BrowserFixture fixture)
     public async Task UndoAfterRenamingTheFolder_KeepsTheNewFolderInTheKey()
     {
         await using var s = await OpenAsync(fixture, "Sample/log-triage-sample");
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
         await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
         var desc = s.Page.Locator("#pipelineDescInput");
         var original = await desc.InputValueAsync();

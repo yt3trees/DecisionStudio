@@ -126,10 +126,16 @@ public sealed class HomeTests(BrowserFixture fixture)
         await DropAsync(s, "#homeDrop", "a.csv");
         await DropAsync(s, "#homeDrop", "b.txt");
         await Expect(s.Page.Locator("#homeFiles li")).ToHaveCountAsync(2);
+        await Expect(s.Page.Locator("#homeFileCount")).ToContainTextAsync("2 個のファイル · 合計 ");
+        await Expect(s.Page.Locator("#homeFiles")).ToBeHiddenAsync();
+        await s.Page.Locator("#homeFileCount").ClickAsync();
+        await Expect(s.Page.Locator("#homeFiles")).ToBeVisibleAsync();
         Assert.Equal("#/home", await s.EvalAsync<string>("location.hash"));
 
         await s.Page.GetByRole(AriaRole.Button, new() { Name = "b.txt を外す" }).ClickAsync();
         await Expect(s.Page.Locator("#homeFiles li")).ToHaveCountAsync(1);
+        await Expect(s.Page.Locator("#homeFiles li")).ToBeVisibleAsync(); // A single file needs no folding.
+        await Expect(s.Page.Locator("#homeFileCount")).ToBeHiddenAsync();
         await s.Page.Locator("#homeQuestions").FillAsync("解約しそうですか?\n\n");
         await s.Page.Locator("[data-home=ex-question]").First.ClickAsync();
         await s.Page.Locator("[data-home=ex-question]").First.ClickAsync();
@@ -243,6 +249,23 @@ public sealed class HomeTests(BrowserFixture fixture)
         await s.AssertNoProblemsAsync();
         await row.ClickAsync(); // This work exists only in the made-up list, so what opens is not looked at.
         await s.Page.WaitForFunctionAsync("() => state.view === 'ask'");
+    }
+
+    [UiFact]
+    public async Task SampleLists_FoldIntoOneLine_OnceThreeThingsAreListed()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var items = Enumerable.Range(1, 3).Select(i => new { id = $"2026120{i}-100000-abcdef", name = $"声{i}.csv", kind = "table", count = 10, questions = 1, updatedAt = $"2026-12-0{i}T10:00:00+09:00" });
+        await s.Page.RouteAsync("**/api/ask", r => r.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(new { items }) }));
+        await s.OpenAsync("#/home");
+        await Expect(s.Page.Locator(".home-row")).ToHaveCountAsync(3);
+        var fold = s.Page.Locator("#homeWorkFold");
+        await Expect(fold).ToHaveAttributeAsync("aria-expanded", "false");
+        await Expect(s.Page.Locator("#homeWorkSampleList")).ToBeHiddenAsync();
+        await fold.ClickAsync();
+        await Expect(fold).ToHaveAttributeAsync("aria-expanded", "true");
+        await Expect(s.Page.Locator("#homeWorkSampleList .home-example").First).ToBeVisibleAsync();
+        await s.AssertNoProblemsAsync();
     }
 
     [UiFact]

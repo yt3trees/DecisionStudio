@@ -25,9 +25,8 @@ public sealed class WholeWayTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#askGrid tbody tr")).ToHaveCountAsync(12);
         await Expect(s.Page.Locator("#askGrid thead .ask-q-name")).ToHaveCountAsync(1);
 
+        await Expect(s.Page.Locator("#askGrid thead [data-send-col='お客様名']")).Not.ToBeCheckedAsync();
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await Expect(s.Page.Locator("#confirmModal .send-columns li").Filter(new() { HasText = "お客様名" }).Locator("input")).Not.ToBeCheckedAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("12 件中 12 件が回答済み");
 
         await s.Page.Locator("[data-act=every]").ClickAsync();
@@ -37,10 +36,14 @@ public sealed class WholeWayTests(BrowserFixture fixture)
         var use = s.Page.Locator("#pipeUse");
         await use.Locator("[data-use=run]").ClickAsync();
         // The same table as on the screen it was made on: a column per question, the answers in words.
+        // It opens on what a person has to look at; clearing that lists everything.
         var rows = use.Locator(".ask-matrix tbody tr");
-        await Expect(rows).ToHaveCountAsync(12, new() { Timeout = 30_000 });
-        await Expect(use.Locator(".ask-band .ask-tile").Filter(new() { HasText = "3 件" })).ToHaveCountAsync(1);
+        await Expect(rows).ToHaveCountAsync(3, new() { Timeout = 30_000 });
+        await Expect(use.Locator(".ask-band .ask-tile").Filter(new() { HasText = "あなたが見る 3 件" })).ToHaveCountAsync(1);
+        await use.Locator("[data-use=filter][data-id='']").ClickAsync();
+        await Expect(rows).ToHaveCountAsync(12);
         await Expect(rows.First).ToContainTextAsync("とても便利です"); // What the row is about, not only its number.
+        await Expect(rows.First).Not.ToContainTextAsync("迷いました");
         await Expect(rows.First.Locator(".ask-cell")).ToHaveTextAsync("いいえ");
         await Expect(rows.Nth(3).Locator(".ask-cell")).ToHaveTextAsync("はい");
         // The question has no short name here: its first words head the column in the editor, not "q1".
@@ -81,11 +84,13 @@ public sealed class WholeWayTests(BrowserFixture fixture)
         var use = s.Page.Locator("#pipeUse");
         await use.Locator("[data-use=run]").ClickAsync();
         var rows = use.Locator(".ask-matrix tbody tr");
-        await Expect(rows).ToHaveCountAsync(3, new() { Timeout = 30_000 });
+        await Expect(rows).ToHaveCountAsync(2, new() { Timeout = 30_000 }); // Opens on what a person has to look at: the cross and the unsure.
+        await Expect(use.Locator(".ask-band .ask-tile")).ToHaveTextAsync(["あなたが見る 2 件", "迷ったので確認 1 件", "× がある 1 件", "そのままでよい 1 件"]);
+        await use.Locator("[data-use=filter][data-id='']").ClickAsync();
+        await Expect(rows).ToHaveCountAsync(3);
         await Expect(use.Locator(".ask-matrix thead .ask-q-head")).ToHaveTextAsync(["支払", "解除"]);
         await Expect(use.Locator(".ask-cell")).ToHaveTextAsync(["○", "○", "○", "×", "？", "？"]);
         await Expect(use.Locator(".ask-total")).ToHaveTextAsync("3 件 × 2 観点 = 6 マス。 × 1、？ 2。");
-        await Expect(use.Locator(".ask-band .ask-tile")).ToHaveTextAsync(["迷ったので確認 1 件", "× がある 1 件", "そのままでよい 1 件"]);
 
         // A cell opens beside the table with what was asked; the arrow keys move over the cells.
         await use.Locator(".ask-cell").Nth(3).ClickAsync();

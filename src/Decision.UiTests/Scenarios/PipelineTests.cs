@@ -228,7 +228,8 @@ public sealed class PipelineTests(BrowserFixture fixture)
         await s.OpenAsync();
         await OpenPipelineViewAsync(s);
         await s.Page.Locator("#pipelineTreeHead button[onclick^='newPipelineFromSidebar']").First.ClickAsync();
-        await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
+        // Details lives in the header ••• menu now; a new draft opens it by itself.
+        await s.Page.EvaluateAsync("() => { document.querySelector('.pipe-more').open = true; document.getElementById('pipelineMetaMenu').open = true; }");
         await s.Page.Locator("#pipelineNameInput").FillAsync("UI test pipeline");
         await s.Page.Locator("#pipelineKeyInput").FillAsync("ui-tests/new-pipeline");
         await s.Page.Locator("#pipelineDescInput").FillAsync("made by a UI test");
@@ -241,7 +242,7 @@ public sealed class PipelineTests(BrowserFixture fixture)
         Assert.Equal("UI test pipeline", JsonNode.Parse(File.ReadAllText(file))!["name"]!.GetValue<string>());
         await Expect(TreePipeline(s.Page, "ui-tests/new-pipeline")).ToBeVisibleAsync();
 
-        await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
+        await s.Page.EvaluateAsync("() => { document.querySelector('.pipe-more').open = true; document.getElementById('pipelineMetaMenu').open = true; }");
         await s.Page.Locator("#pipelineDupBtn").ClickAsync();
         await s.Page.WaitForFunctionAsync("() => window.kitPipeline.state.currentKey !== 'ui-tests/new-pipeline'");
         var dupKey = await s.EvalAsync<string>("window.kitPipeline.state.currentKey");
@@ -249,7 +250,7 @@ public sealed class PipelineTests(BrowserFixture fixture)
 
         if (await s.Page.Locator("#pipelineMetaMenu").GetAttributeAsync("open") is null)
         {
-            await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
+            await s.Page.EvaluateAsync("() => { document.querySelector('.pipe-more').open = true; document.getElementById('pipelineMetaMenu').open = true; }");
         }
 
         await s.Page.Locator("#pipelineDelBtn").ClickAsync();
@@ -288,6 +289,7 @@ public sealed class PipelineTests(BrowserFixture fixture)
         await OpenPipelineViewAsync(s);
         var keys = SampleKeys(s);
         await OpenPipelineAsync(s, keys[0]);
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
         await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
         await s.Page.Locator("#pipelineDescInput").FillAsync("unsaved edit");
         Assert.True(await PipelineDirtyAsync(s));
@@ -501,6 +503,7 @@ public sealed class PipelineTests(BrowserFixture fixture)
         await s.OpenAsync();
         await OpenPipelineViewAsync(s);
         await OpenPipelineAsync(s, "Sample/log-triage-sample");
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
         await s.Page.Locator("#pipelineMetaMenu > summary").ClickAsync();
         await s.Page.Locator("#pipelineDescInput").FillAsync("edited before the rename");
         Assert.True(await PipelineDirtyAsync(s));

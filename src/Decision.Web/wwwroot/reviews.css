@@ -20,6 +20,8 @@
 .rev-row-sub { font-size: 12px; color: var(--fg-muted); overflow-wrap: anywhere; }
 .rev-empty { padding: 28px 18px; color: var(--fg-muted); font-size: 13px; text-align: center; }
 .rev-empty strong { color: var(--fg-default); }
+.rev-failed p { overflow-wrap: anywhere; }
+.rev-failed .btn { margin-top: 8px; }
 .rev-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; }
 .rev-head h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .rev-head p { margin: 2px 0 0; }
@@ -32,13 +34,9 @@
 .rev-sec h3 { margin: 0 0 6px; font-size: 12.5px; color: var(--fg-muted); font-weight: 600; }
 .rev-sec p { margin: 0; font-size: 13px; }
 .rev-input { max-height: 300px; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.rev-answers { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; font-size: 13px; }
-.rev-answers div { display: flex; gap: 8px; }
-.rev-answers dt { color: var(--fg-muted); }
-.rev-answers dd { margin: 0; font-weight: 600; }
 .rev-targets, .rev-results { margin: 0; padding-left: 18px; font-size: 13px; }
 .rev-results { list-style: none; padding: 0; display: grid; gap: 6px; }
-.rev-choices { margin: 18px 0 0; padding: 0; border: 0; display: grid; gap: 8px; }
+.rev-choices { margin: 0; padding: 0; border: 0; display: grid; gap: 8px; }
 .rev-choices legend { margin-bottom: 6px; padding: 0; font-size: 13px; font-weight: 600; }
 .rev-choice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-default); border-radius: 10px; cursor: pointer; font-size: 13px; }
 .rev-choice > span { display: grid; gap: 2px; }
@@ -46,10 +44,18 @@
 .rev-choice:has(input:checked) { border-color: var(--tone); background: var(--tone-soft); }
 .rev-choice:has(input:disabled) { opacity: 0.5; cursor: default; }
 .rev-choice input { margin-top: 2px; }
-.rev-comment { display: grid; gap: 4px; margin-top: 14px; font-size: 12.5px; }
+.rev-comment { display: grid; gap: 4px; font-size: 12.5px; }
 .rev-comment textarea { width: 100%; resize: vertical; }
-.rev-test { display: flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 13px; }
-.rev-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.rev-test { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.rev-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px; }
+.rev-foot [aria-expanded] { margin-right: auto; }
+.rev-keeps { flex: 1 0 100%; margin: 0; color: var(--fg-muted); font-size: 12.5px; }
+.rev-sec summary { width: fit-content; cursor: pointer; color: var(--fg-muted); font-size: 12.5px; }
+.rev-detail .use-reasons { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+/* What to decide with stays at the bottom, however long the input is. Choices and comment open inside it, right above the buttons. */
+.rev-desk { position: sticky; bottom: 0; z-index: 1; margin: 16px -18px 0; padding: 12px 18px; background: var(--bg-elevated); border-top: 1px solid var(--border-default); border-radius: 0 0 var(--radius-panel) var(--radius-panel); }
+.rev-desk-body { display: grid; gap: 12px; max-height: 40vh; margin-bottom: 12px; padding: 2px; overflow: auto; }
+.rev-detail:has(> .rev-desk) { padding-bottom: 0; }
 #reviewNavCount { margin-left: auto; }
 .versions-body { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; flex: 1; min-height: 0; overflow: hidden; }
 .versions-body > div { overflow: auto; min-height: 0; }
@@ -58,6 +64,8 @@
 @media (max-width: 860px) {
   .rev-panes, .versions-body { grid-template-columns: minmax(0, 1fr); }
   .rev-list { max-height: 240px; }
-  .rev-detail { max-height: none; }
+  /* The page scrolls here, not the detail: the bar stays at the bottom of the page (padding of .workspace). */
+  .rev-detail { max-height: none; overflow: visible; }
+  .rev-detail > .rev-desk { bottom: -14px; }
   .versions-body { overflow: auto; }
 }

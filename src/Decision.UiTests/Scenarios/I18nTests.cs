@@ -92,8 +92,7 @@ public sealed class I18nTests(BrowserFixture fixture)
             await CheckAsync("new profile modal");
             await s.Page.Keyboard.PressAsync("Escape");
 
-            await s.Page.OpenIntegrationMenuAsync();
-            await CheckAsync("integration menu");
+            await CheckAsync("sidebar");
 
             await s.Page.Locator("#mcpModalBtn").ClickAsync();
             await CheckAsync("MCP modal");

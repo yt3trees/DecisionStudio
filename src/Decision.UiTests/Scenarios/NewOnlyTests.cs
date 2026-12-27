@@ -14,7 +14,10 @@ public sealed class NewOnlyTests(BrowserFixture fixture)
 {
     private const string Key = "intake";
 
-    private async Task<AppSession> StartAsync(bool newOnly = true, bool useSide = true, int files = 12, int width = 1440)
+    private Task<AppSession> StartAsync(bool newOnly = true, bool useSide = true, int files = 12, int width = 1440) => StartAsync(fixture, newOnly, useSide, files, width);
+
+    /// <summary>A folder of inquiries, of which the first two are for a person. onAuto are the steps after "auto".</summary>
+    internal static async Task<AppSession> StartAsync(BrowserFixture fixture, bool newOnly, bool useSide = true, int files = 12, int width = 1440, List<PipelinePostActionDef>? onAuto = null)
     {
         var s = await AppSession.StartAsync(fixture, openOnUseSide: useSide, viewportWidth: width, liveBackend: new Judge());
         new DecisionProfileStore(s.ProfilesDir).SaveProfile("triage", new DecisionProfile
@@ -33,7 +36,7 @@ public sealed class NewOnlyTests(BrowserFixture fixture)
             File.WriteAllText(Path.Combine(inbox, $"mail-{i:00}.txt"), i <= 2 ? $"至急お願いします。注文 {i} が届きません。URGENT" : $"注文 {i} の領収書を送ってください。");
         new PipelineStore(s.PipelinesDir).SavePipeline(Key, new PipelineDefinition
         {
-            Id = Key, Name = "問い合わせの受付", ProfileKey = "triage",
+            Id = Key, Name = "問い合わせの受付", ProfileKey = "triage", PostActions = onAuto ?? [],
             Input = new PipelineInputConfig { FolderPath = inbox, SearchPattern = "*.txt", NewOnly = newOnly ? new PipelineNewOnlyConfig { Enabled = true } : null }
         });
         // The guard of AppSession blocks Live requests; here they only reach the fake judge.
@@ -69,10 +72,11 @@ public sealed class NewOnlyTests(BrowserFixture fixture)
         await Expect(s.Page.Locator(".use-line .use-who em")).ToHaveTextAsync("中身が変わりました");
         Assert.Contains("13 remembered", await s.EvalAsync<string>("editorContext().useContext"));
 
+        await s.Page.Locator(".use-more summary").ClickAsync();
         await Use(s, "recheck-all").ClickAsync();
         await Expect(s.Page.Locator("#confirmModal")).ToContainTextAsync("13 件も含めて");
         await s.Page.Locator("#confirmModal #confirmModalOkBtn").ClickAsync();
-        await Expect(s.Page.Locator(".use-tile b").First).ToHaveTextAsync("13");
+        await Expect(s.Page.Locator("[data-use=filter][data-id=''] b")).ToHaveTextAsync("13");
         await Expect(s.Page.Locator(".use-results h2")).ToHaveTextAsync("結果");
         await s.AssertNoProblemsAsync();
     }

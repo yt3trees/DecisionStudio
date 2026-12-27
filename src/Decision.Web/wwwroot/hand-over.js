@@ -73,17 +73,24 @@
 
   const duration = ms => ms < 90_000 ? t('send.sec', { n: Math.max(1, Math.round(ms / 1000)) }) : t('send.min', { n: Math.round(ms / 60_000) });
 
+  /** How much goes and how long it takes, in the same words wherever it is asked. */
+  const sendFacts = ({ count, estimateMs = null, docs = false }) => ({
+    what: t(docs ? 'send.docs' : 'send.rows', { n: count.toLocaleString() }),
+    time: estimateMs == null ? t('send.timeUnknown') : t('send.timeAbout', { time: duration(estimateMs) })
+  });
+
   /**
-   * Asks before rows leave this PC. Resolves to the ticked column names, or null when the user backs out.
+   * Asks before rows leave this PC. "Ask in bulk" asks the same in the bar above its table instead. Resolves to the ticked column names, or null when the user backs out.
    * columns: [{ name, sample, personal, on }]; estimateMs: null until the speed is known; docs: the rows are documents.
    */
   function confirmSend({ engine, count, columns, estimateMs = null, docs = false }) {
     return new Promise(resolve => {
       const rawName = t('send.engine.' + (engine || state.providerSettings?.provider || 'copilot'));
       const to = t('send.judgeSuffix', { name: rawName });
+      const facts = sendFacts({ count, estimateMs, docs });
       const html = `<dl class="send-facts"><dt>${esc(t('send.to'))}</dt><dd>${esc(to)}</dd>
-          <dt>${esc(t('send.what'))}</dt><dd>${esc(t(docs ? 'send.docs' : 'send.rows', { n: count.toLocaleString() }))}</dd>
-          <dt>${esc(t('send.time'))}</dt><dd>${esc(estimateMs == null ? t('send.timeUnknown') : t('send.timeAbout', { time: duration(estimateMs) }))}</dd></dl>
+          <dt>${esc(t('send.what'))}</dt><dd>${esc(facts.what)}</dd>
+          <dt>${esc(t('send.time'))}</dt><dd>${esc(facts.time)}</dd></dl>
         <p>${esc(t('send.columns'))}</p>
         <ul class="send-columns">${columns.map((c, i) => `<li><label><input type="checkbox" data-send="${i}" ${c.on === false ? '' : 'checked'}><b>${esc(c.name)}</b><small>${esc(c.sample || '')}</small>${c.personal ? `<em>${esc(t('send.personal'))}</em>` : '<span></span>'}</label></li>`).join('')}</ul>
         <p class="send-problem" role="alert"></p>`;
@@ -100,5 +107,5 @@
     });
   }
 
-  window.handOver = { readFiles, dropZone, pickFiles, open, take, writingAi, confirmSend, duration };
+  window.handOver = { readFiles, dropZone, pickFiles, open, take, writingAi, sendFacts, confirmSend, duration };
 })();

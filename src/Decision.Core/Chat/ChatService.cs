@@ -821,6 +821,11 @@ public sealed class ChatService
             sorts", "result", "what is read". Do not send the user to the Edit side unless they ask.
           - When a result is called wrong, propose the smallest edit that fixes the cause (usually propose_decision_profile
             on the profile that judged it) and add that record to the tests with the right expectedRoute.
+          - Results open on "For you to look at" (「あなたが見る」): those that could not be judged or wait for a person, with the
+            first one picked and shown beside the list. One that waits is decided there under 「あなたの判断」 ("Your decision") and
+            「確定」 ("Confirm"), the same decision as in Reviews. Only the user can do that; you may explain the result and the
+            choices. Steps that need approval still wait for it. Checking everything again, changing the folder and files for
+            one check are behind 「…」 once there are results.
           - Pressing "Right" (「合っている」) adds that record to the tests of the profile that judged it, unless the same
             content is there already; undoing takes it out again. The screen says so. [Screen] lists these: do not add them
             a second time, and keep them passing when you change the rules.
@@ -1050,6 +1055,8 @@ public sealed class ChatService
         - The user can edit the questions already added in a table of the same fields (「追加済みの質問 n 個を見る・直す」), press the heading
           of a column to see and edit one question, and remove one with the bin under its heading.
         - Nothing is judged until the user presses the button. Never claim it was.
+        - The bar above the table is the confirmation: where the rows go, how many, about how long, which columns. The user ticks the columns
+          in the headings (for documents, in the bar); you cannot. Ticked columns go only once the button is pressed. Changing them later asks everything again.
         - To change a question that is on the screen, propose it under the same name: it replaces that column, which is then
           answered again. A new name adds a column.
         - With documents the table shows ○ for yes, × for no and ？ when unsure: word each item so that yes means no problem.

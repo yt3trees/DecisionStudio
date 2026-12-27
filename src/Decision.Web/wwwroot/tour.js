@@ -129,14 +129,14 @@
     { id: 'pipeline', target: '#pipeStudio .pipe-canvas-pane', view: 'pipeline', side: 'edit', placement: 'left' },
     { id: 'tree', target: '#folderTree', view: 'profile', placement: 'right' },
     { id: 'tabs', target: '#profileWorkspace .mode-tabs', view: 'profile', placement: 'bottom' },
-    { id: 'flow', target: '#profileWorkspace .canvas-card', view: 'profile', mode: 'try', placement: 'bottom' },
-    { id: 'try', target: '#tab-try, #runBar', view: 'profile', mode: 'try', placement: 'top' },
+    { id: 'flow', target: '#profileWorkspace .canvas-card', view: 'profile', mode: 'try', placement: 'top' },
+    { id: 'try', target: '#tab-try', view: 'profile', mode: 'try', placement: 'bottom' },
     { id: 'mode', target: '#profileWorkspace .head-mode-switch', view: 'profile', placement: 'bottom' },
-    { id: 'tests', target: '#profileWorkspace .split-btn', view: 'profile', placement: 'bottom' },
+    { id: 'tests', target: '#profileWorkspace .page-actions .split-btn', view: 'profile', placement: 'bottom' },
     { id: 'editor', target: '#tabbtn-editor', view: 'profile', mode: 'editor', placement: 'bottom' },
     { id: 'save', target: '#saveProfileBtn', view: 'profile', placement: 'bottom' },
     { id: 'chat', target: '#profileWorkspace [data-chat-toggle]', view: 'profile', placement: 'bottom' },
-    { id: 'nav', target: '.sidebar-nav, .sidebar-foot', placement: 'right' },
+    { id: 'nav', target: '.sidebar-nav-look, .sidebar-foot', placement: 'right' },
     { id: 'end', target: '#helpMenuBtn', placement: 'right' }
   ];
 
@@ -190,7 +190,7 @@
       <div class="tour-pop" role="dialog" aria-modal="true" aria-labelledby="tourTitle" aria-describedby="tourBody">
         <div class="tour-pop-head">
           <span class="tour-count mono" id="tourCount"></span>
-          <button class="icon-btn tour-close" type="button" id="tourClose">✕</button>
+          <button class="icon-btn tour-close" type="button" id="tourClose" aria-label="${esc(t('common.close'))}" title="${esc(t('common.close'))}">✕</button>
         </div>
         <h3 class="tour-title" id="tourTitle"></h3>
         <div class="tour-body" id="tourBody"></div>

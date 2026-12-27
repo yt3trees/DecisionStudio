@@ -346,4 +346,37 @@ public sealed class PipelineEditorRegressionTests(BrowserFixture fixture)
         Assert.Equal(10080, await s.EvalAsync<int>("window.kitPipeline.state.pipeline.schedule.intervalMinutes"));
         await s.AssertNoProblemsAsync();
     }
+
+    [UiFact]
+    public async Task EditorHeader_FoldsDetailsIntoTheMoreMenu_AndZoomNeverShrinksBelowNinety()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        await OpenPipelineViewAsync(s);
+        await OpenPipelineAsync(s, PlainKey);
+
+        // Details, env, schedule and versions live in the ••• menu; Run sits at the
+        // right end of the pipeline actions, and the schedule pill only shows while on.
+        await Expect(s.Page.Locator("#pipelineScheduleBtn")).ToBeHiddenAsync();
+        Assert.True(await s.EvalAsync<bool>(
+            "Boolean(document.querySelector('.pipe-more').compareDocumentPosition(document.getElementById('pipelineRunBtn')) & Node.DOCUMENT_POSITION_FOLLOWING)"));
+        await s.Page.Locator(".pipe-more > summary").ClickAsync();
+        await Expect(s.Page.Locator("#pipelineMetaMenu > summary")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#pipelineEnvBtn")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#pipelineScheduleMenuBtn")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#pipelineVersionsBtn")).ToBeVisibleAsync();
+        await s.Page.Keyboard.PressAsync("Escape");
+
+        // The results drawer's zero counts stay hidden until something has run.
+        foreach (var id in new[] { "pipePreviewCount", "pipeResultCount", "pipePostCount", "pipeLogCount" })
+            await Expect(s.Page.Locator("#" + id)).ToBeHiddenAsync();
+
+        // Zooming out stops at 90% and folds the nodes instead of shrinking the text.
+        await s.EvalAsync<object?>("(setPipelineView('canvas'), zoomPipelineCanvas(-1), zoomPipelineCanvas(-1), null)");
+        await Expect(s.Page.Locator("#pipeZoomLabel")).ToHaveTextAsync("90%");
+        await Expect(s.Page.Locator("#pipeCanvas")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("\\bis-compact\\b"));
+        Assert.Equal("none", await s.EvalAsync<string>(
+            "getComputedStyle(document.querySelector('#pipeCanvas .pc-step .pc-node-sub')).display"));
+        await s.AssertNoProblemsAsync();
+    }
 }
