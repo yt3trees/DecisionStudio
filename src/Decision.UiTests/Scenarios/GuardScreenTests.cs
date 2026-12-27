@@ -55,6 +55,9 @@ public sealed class GuardScreenTests(BrowserFixture fixture)
         await s.Page.Locator("[data-act=apply]").ClickAsync();
         await Expect(s.Page.Locator("#gdStatusHead")).ToHaveTextAsync("まだ見張っていません");
         Assert.DoesNotContain("guard-hook", File.ReadAllText(file));
+        // Between 901 and 960 the sidebar is already an overlay, so its button shows there too.
+        await s.Page.SetViewportSizeAsync(940, 800);
+        await Expect(s.Page.Locator(".guard-workspace .page-sidebar-btn")).ToBeVisibleAsync();
         await s.AssertNoProblemsAsync();
     }
 

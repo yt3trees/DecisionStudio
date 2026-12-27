@@ -30,6 +30,11 @@ public sealed class LearnScreenTests(BrowserFixture fixture)
         await s.Page.Locator("[data-learn=byHand]").ClickAsync();
         var hints = s.Page.Locator("[data-edit=hint]");
         await Expect(hints).ToHaveCountAsync(3);
+        // Moving on stays pressable with fields empty: it says what is missing and goes to that field.
+        await Expect(s.Page.Locator("[data-learn=next]")).ToBeEnabledAsync();
+        await s.Page.Locator("[data-learn=next]").ClickAsync();
+        await Expect(s.Page.Locator("#learnMissing")).ToBeVisibleAsync();
+        await Expect(hints.First).ToBeFocusedAsync();
         await hints.Nth(0).FillAsync("仕事が止まっている、至急と書かれている");
         await hints.Nth(1).FillAsync("使い方の質問や依頼");
         await hints.Nth(2).FillAsync("お礼や自動の連絡");
@@ -68,6 +73,17 @@ public sealed class LearnScreenTests(BrowserFixture fixture)
         await Expect(sentence).ToContainTextAsync("任せる");
         await Expect(s.Page.Locator("#learnSlider")).ToBeFocusedAsync();
 
+        // Disagreements start at three; the rest are one press away. The slider and saving sit in the bottom bar.
+        Assert.True(await s.Page.Locator(".learn-differ li").CountAsync() <= 3);
+        await Expect(s.Page.Locator(".learn-desk #learnSlider")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator(".learn-desk [data-learn=save]")).ToBeVisibleAsync();
+        if (await s.Page.Locator("#learnShowRest").CountAsync() > 0)
+        {
+            await s.Page.Locator("#learnShowRest").ClickAsync();
+            Assert.True(await s.Page.Locator(".learn-differ li").CountAsync() > 3);
+            await s.Page.Locator("#learnShowRest").ClickAsync();
+            Assert.True(await s.Page.Locator(".learn-differ li").CountAsync() <= 3);
+        }
         var first = s.Page.Locator(".learn-differ li").First;
         await first.Locator("[data-verdict=ai]").ClickAsync();
         await Expect(first.Locator("[data-verdict=ai]")).ToHaveAttributeAsync("aria-pressed", "true");
