@@ -4243,7 +4243,7 @@ output_records = rows`
           <div class="panel-head-actions">
             ${insp ? '' : `<button class="btn btn-default btn-sm" type="button" onclick="togglePostActionCard('${jsAttr(esc(aid))}')">${esc(t(expanded ? 'pipe.closeAction' : 'pipe.editAction'))}</button>`}
             <button class="btn btn-default btn-sm" type="button" ${hasRunResults ? '' : 'disabled'} title="${esc(hasRunResults ? t('pipe.postRunNow') : t('pipe.runNowNeedResults'))}" onclick="runConfiguredPostActionNow('${jsAttr(safePath)}')">${esc(t('pipe.postRunNow'))}</button>
-            <button class="icon-btn" type="button" onclick="removePipelinePostAction('${jsAttr(safePath)}')" title="${esc(t('common.delete'))}">✕</button>
+            <button class="icon-btn" type="button" onclick="removePipelinePostAction('${jsAttr(safePath)}')" title="${esc(t('common.delete'))}" aria-label="${esc(t('common.delete'))}">✕</button>
           </div>
         </div>
         ${expanded ? `
@@ -6786,7 +6786,7 @@ output_records = rows`
           </div>
           <div class="pipe-branch-item-actions" onclick="event.stopPropagation()">
             ${branchMoveButtonsHtml(i, 'icon-btn')}
-            <button type="button" class="icon-btn" title="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${i})">✕</button>
+            <button type="button" class="icon-btn" title="${esc(t('pipe.branchDelete'))}" aria-label="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${i})">✕</button>
           </div>
         </div>${inlineEditor}`;
     }).join('');
@@ -6805,7 +6805,7 @@ output_records = rows`
       return `
       <div class="pipe-cond-row">
         <div class="muted small" style="grid-column: 1 / -1;"><code>${esc(formatBranchConditionSummary(leaf))}</code> · ${esc(t('routes.nestedJsonOnly'))}</div>
-        ${removable ? `<button type="button" class="icon-btn" onclick="removePipelineBranchCondItem(${branchIdx}, ${itemIdx})" aria-label="Remove">✕</button>` : '<span></span>'}
+        ${removable ? `<button type="button" class="icon-btn" onclick="removePipelineBranchCondItem(${branchIdx}, ${itemIdx})" aria-label="${esc(t('common.delete'))}" title="${esc(t('common.delete'))}">✕</button>` : '<span></span>'}
       </div>`;
     }
     const op = branchLeafOperator(leaf);
@@ -6827,7 +6827,7 @@ output_records = rows`
           ${ops.map(([k, lbl]) => `<option value="${k}" ${op === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
         </select>
         <span class="pick-value">${branchValueHtml(branchIdx, itemIdx, leaf, options)}</span>
-        ${removable ? `<button type="button" class="icon-btn" onclick="removePipelineBranchCondItem(${branchIdx}, ${itemIdx})" aria-label="Remove">✕</button>` : '<span></span>'}
+        ${removable ? `<button type="button" class="icon-btn" onclick="removePipelineBranchCondItem(${branchIdx}, ${itemIdx})" aria-label="${esc(t('common.delete'))}" title="${esc(t('common.delete'))}">✕</button>` : '<span></span>'}
         <div class="pick-note">${branchNoteHtml(leaf, options)}</div>
       </div>`;
   }
@@ -6921,7 +6921,7 @@ output_records = rows`
               <span>${esc(t('pipe.branchEnabled'))}</span>
             </label>
             ${branchMoveButtonsHtml(idx, 'btn btn-default btn-sm')}
-            <button type="button" class="btn btn-default btn-sm" title="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${idx})">✕</button>
+            <button type="button" class="btn btn-default btn-sm" title="${esc(t('pipe.branchDelete'))}" aria-label="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${idx})">✕</button>
           </div>
         </div>
         ${branchJumpHtml}
@@ -7712,7 +7712,7 @@ output_records = rows`
       parts.push(`<span class="pipe-crumb-sep">›</span><button type="button" class="pipe-crumb ${cur ? 'is-current' : ''}" onclick="enterPipelineCanvas('${jsAttr(esc(path))}')">↗ ${esc(profileDisplayName(a.targetProfileKey))}</button>`);
     }
     if (pState.trail) {
-      parts.push(`<span class="pipe-trail-pill">${esc(t('pipe.trailOnCanvas', { id: pState.trail.label }))} <button type="button" class="pc-mini" onclick="clearPipelineTrail()">✕</button></span>`);
+      parts.push(`<span class="pipe-trail-pill">${esc(t('pipe.trailOnCanvas', { id: pState.trail.label }))} <button type="button" class="pc-mini" aria-label="${esc(t('common.close'))}" title="${esc(t('common.close'))}" onclick="clearPipelineTrail()">✕</button></span>`);
     }
     el.innerHTML = parts.join('');
   }
@@ -10565,7 +10565,7 @@ output_records = rows`
       box.innerHTML = `
         <div class="pipe-test-head">
           <span class="pipe-test-badge is-loading">${esc(stateObj.label || '')}</span>
-          <button type="button" class="icon-btn pipe-test-close" onclick="closeCodeEditorTestResult()">✕</button>
+          <button type="button" class="icon-btn pipe-test-close" aria-label="${esc(t('common.close'))}" title="${esc(t('common.close'))}" onclick="closeCodeEditorTestResult()">✕</button>
         </div>
       `;
       return;
@@ -10609,7 +10609,7 @@ output_records = rows`
       <div class="pipe-test-head">
         <span class="pipe-test-badge ${ok ? 'is-ok' : 'is-err'}">${esc(stateObj.badge || '')}</span>
         ${stateObj.meta ? `<span class="muted small mono">${esc(stateObj.meta)}</span>` : ''}
-        <button type="button" class="icon-btn pipe-test-close" onclick="closeCodeEditorTestResult()">✕</button>
+        <button type="button" class="icon-btn pipe-test-close" aria-label="${esc(t('common.close'))}" title="${esc(t('common.close'))}" onclick="closeCodeEditorTestResult()">✕</button>
       </div>
       ${errListHtml}
       ${outputText ? `<pre class="pipe-test-pre">${esc(outputText)}</pre>` : (!errs.length && !recordsHtml && stateObj.showNoOutput ? `<div class="pipe-test-empty muted small">${esc(t('pipe.editorTestNoOutput'))}</div>` : '')}
@@ -11833,7 +11833,7 @@ output_records = rows`
         ${valueCell}
         <label class="pipe-env-secret-cell"><input type="checkbox" ${isSecret ? 'checked' : ''} onchange="onPipelineEnvSecretToggle(${idx}, this.checked)" /></label>
         <input type="text" class="input input-sm" value="${esc(note)}" placeholder="${esc(t('pipe.envNotePh'))}" oninput="onPipelineEnvFieldChanged(${idx}, 'note', this.value)" />
-        <button type="button" class="icon-btn" onclick="removePipelineEnvRow(${idx})" title="${esc(t('common.delete'))}">✕</button>
+        <button type="button" class="icon-btn" onclick="removePipelineEnvRow(${idx})" title="${esc(t('common.delete'))}" aria-label="${esc(t('common.delete'))}">✕</button>
       </div>`;
     }).join('');
     host.innerHTML = head + rows;

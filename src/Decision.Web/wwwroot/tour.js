@@ -190,7 +190,7 @@
       <div class="tour-pop" role="dialog" aria-modal="true" aria-labelledby="tourTitle" aria-describedby="tourBody">
         <div class="tour-pop-head">
           <span class="tour-count mono" id="tourCount"></span>
-          <button class="icon-btn tour-close" type="button" id="tourClose">✕</button>
+          <button class="icon-btn tour-close" type="button" id="tourClose" aria-label="${esc(t('common.close'))}" title="${esc(t('common.close'))}">✕</button>
         </div>
         <h3 class="tour-title" id="tourTitle"></h3>
         <div class="tour-body" id="tourBody"></div>

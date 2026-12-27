@@ -4071,7 +4071,7 @@ function renderTestCasesTable() {
           </select>
         </td>
         <td><span class="test-actual-route truncate badge-${esc(actual?.color || 'idle')}" title="${actualLabel}">${actualLabel}</span></td>
-        <td class="mono">${prob}</td>
+        <td class="mono test-prob">${prob}</td>
         <td>
           <span class="badge ${badgeClass}">${esc(status.toUpperCase())}</span>
         </td>
@@ -4311,7 +4311,7 @@ function renderQuestionsEditor() {
             <div class="row-editor-item">
               <input class="input-sm mono" placeholder="${esc(t('q.optionValuePh'))}" value="${esc(o.value || '')}" oninput="updateChoiceOptionRow(${i},${oi},'value',this.value)" />
               <input class="input-sm" placeholder="${esc(t('q.optionDescPh'))}" value="${esc(o.description || '')}" oninput="updateChoiceOptionRow(${i},${oi},'description',this.value)" />
-              <button class="btn btn-ghost btn-sm" type="button" title="${esc(t('q.removeOption'))}" onclick="removeChoiceOptionRow(${i},${oi})">✕</button>
+              <button class="btn btn-ghost btn-sm" type="button" title="${esc(t('q.removeOption'))}" aria-label="${esc(t('q.removeOption'))}" onclick="removeChoiceOptionRow(${i},${oi})">✕</button>
             </div>
           `).join('')}
         </div>`;
@@ -4327,7 +4327,7 @@ function renderQuestionsEditor() {
             <div class="row-editor-item">
               <input class="input-sm mono" placeholder="${esc(t('q.levelLabelPh'))}" value="${esc(lv.label || '')}" oninput="updateScoreLevelRow(${i},${li},'label',this.value)" />
               <input class="input-sm" placeholder="${esc(t('q.levelDescPh'))}" value="${esc(lv.description || '')}" oninput="updateScoreLevelRow(${i},${li},'description',this.value)" />
-              <button class="btn btn-ghost btn-sm" type="button" title="${esc(t('q.removeLevel'))}" onclick="removeScoreLevelRow(${i},${li})">✕</button>
+              <button class="btn btn-ghost btn-sm" type="button" title="${esc(t('q.removeLevel'))}" aria-label="${esc(t('q.removeLevel'))}" onclick="removeScoreLevelRow(${i},${li})">✕</button>
             </div>
           `).join('')}
         </div>`;

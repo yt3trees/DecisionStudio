@@ -17,6 +17,8 @@
       open: {},             // step -> open, when the user chose otherwise than the default
       edit: null,           // criteria being written: { instructions, yesLabel, hints: { label: text } }
       pos: null,            // slider position in work.lines
+      showAllDiffer: false, // disagreements beyond the first three, once asked for
+      missing: null,        // { id, key, kind } the field still to fill, named when moving on is pressed
       name: null,
       progress: null,       // { done, total }
       stopped: false
@@ -190,10 +192,33 @@
   }
 
   /** Whether what is on screen is enough to check with. The server is told when a field is left, so it may lag behind. */
-  function filled() {
+  function filled() { return !missingField(); }
+
+  /** The first field still to fill, so moving on can take the user to it instead of refusing silently. */
+  function missingField() {
     const e = S.edit, w = S.work;
-    return !!e && !!e.instructions.trim() && w.classes.every(c => (e.hints[c.label] || '').trim())
-      && (w.classes.length !== 2 || w.classes.some(c => c.label === e.yesLabel));
+    if (!w) return null;
+    if (!e) return { id: 'learnByHand', key: 'learn.incomplete' };
+    if (!e.instructions.trim()) return { id: 'learnQuestion', key: 'learn.missing.question' };
+    if (w.classes.length === 2 && !w.classes.some(c => c.label === e.yesLabel))
+      return { id: 'learnYes', key: 'learn.missing.yes' };
+    const i = w.classes.findIndex(c => !(e.hints[c.label] || '').trim());
+    return i < 0 ? null : { id: 'learnHint' + i, key: 'learn.missing.hint', kind: w.classes[i].label };
+  }
+
+  const missingHtml = () => S.missing ? `<p class="learn-error" id="learnMissing" role="alert">${esc(t(S.missing.key, { kind: S.missing.kind }))}</p>` : '';
+  const invalid = id => S.missing?.id === id ? ' aria-invalid="true" aria-describedby="learnMissing"' : '';
+
+  /** Moving on with a field still empty: open the criteria, say what is missing, and put the cursor there. */
+  function goToMissing() {
+    S.missing = missingField();
+    if (!S.missing) return false;
+    S.open = { 2: true };
+    render();
+    const el = $(S.missing.id);
+    el?.scrollIntoView({ block: 'center' });
+    el?.focus({ preventScroll: true });
+    return true;
   }
 
   const isOpen = step => S.open[step] ?? (step === stepNow(S.work));
@@ -265,15 +290,16 @@
 
     const two = w.classes.length === 2;
     return `${noAi}<p class="learn-note">${esc(t('learn.editNote'))}</p>
-      <label class="field"><span>${esc(t('learn.question'))}</span><textarea class="input" id="learnQuestion" data-edit="instructions" rows="2">${esc(e.instructions)}</textarea></label>
-      ${two ? `<label class="field"><span>${esc(t('learn.yes'))}</span><select class="input" id="learnYes" data-change="yes"><option value="">${esc(t('learn.choose'))}</option>${w.classes.map(c => `<option ${c.label === e.yesLabel ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>` : ''}
+      <label class="field"><span>${esc(t('learn.question'))}</span><textarea class="input" id="learnQuestion" data-edit="instructions" rows="2"${invalid('learnQuestion')}>${esc(e.instructions)}</textarea></label>
+      ${two ? `<label class="field"><span>${esc(t('learn.yes'))}</span><select class="input" id="learnYes" data-change="yes"${invalid('learnYes')}><option value="">${esc(t('learn.choose'))}</option>${w.classes.map(c => `<option ${c.label === e.yesLabel ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>` : ''}
       <ol class="learn-hints">${w.classes.map((c, i) => {
         const kind = w.criteria?.kinds.find(k => k.label === c.label);
         const rows = kind?.evidence || [];
-        return `<li><label class="field"><span><b>${esc(c.label)}</b> ${esc(t('learn.hint'))}</span><textarea class="input" id="learnHint${i}" data-edit="hint" data-kind="${esc(c.label)}" rows="3">${esc(e.hints[c.label] || '')}</textarea></label>
+        return `<li><label class="field"><span><b>${esc(c.label)}</b> ${esc(t('learn.hint'))}</span><textarea class="input" id="learnHint${i}" data-edit="hint" data-kind="${esc(c.label)}" rows="3"${invalid('learnHint' + i)}>${esc(e.hints[c.label] || '')}</textarea></label>
           ${rows.length ? `<details data-evidence="${i}"><summary>${esc(t('learn.evidence', { rows: rows.map(r => r.no).join(', ') }))}</summary>${rows.map(r => `<div class="learn-evidence"><b>${esc(t('learn.rowNo', { n: r.no }))}</b>${valuesHtml(r.values)}</div>`).join('')}</details>` : ''}</li>`;
       }).join('')}</ol>
-      <div class="learn-row"><button type="button" class="btn btn-primary" id="learnNext" data-learn="next" ${filled() ? '' : 'disabled'}>${esc(t('learn.next'))}</button>
+      ${missingHtml()}
+      <div class="learn-row"><button type="button" class="btn btn-primary" id="learnNext" data-learn="next" ${S.busy ? 'disabled' : ''}>${esc(t('learn.next'))}</button>
       <button type="button" class="btn btn-default" id="learnDraft" data-learn="draft" ${S.ai && !S.busy ? '' : 'disabled'}>${esc(t('learn.redraft'))}</button>${stop}</div>`;
   }
 
@@ -292,7 +318,7 @@
     return `<p>${esc(t('learn.checkLead', { n: n(w.test) }))}</p>
       ${S.stopped ? `<p class="learn-note" role="status">${esc(t('learn.stoppedAt', { done: n(w.answered), total: n(w.test) }))}</p>` : ''}
       ${w.errors ? `<p class="learn-warn">${esc(t('learn.errors', { n: n(w.errors) }))}</p>` : ''}
-      ${label ? `<div class="learn-row"><button type="button" class="btn btn-primary" id="learnRun" data-learn="run" ${filled() && !S.busy ? '' : 'disabled'}>${esc(label)}</button></div>` : ''}
+      ${label ? `<div class="learn-row"><button type="button" class="btn btn-primary" id="learnRun" data-learn="run" ${S.busy ? 'disabled' : ''}>${esc(label)}</button></div>` : ''}
       ${filled() ? '' : `<p class="learn-note">${esc(t('learn.incomplete'))}</p>`}`;
   }
 
@@ -320,36 +346,42 @@
     const complete = w.answered >= w.test;
     const at = max ? (rec ?? 0) / max : 0;
     const differ = w.disagreements;
+    const shown = S.showAllDiffer ? differ : differ.slice(0, 3);
     const name = S.name ?? (w.saved ? '' : t('learn.defaultName', { name: w.name.replace(/\.[^.]+$/, '').slice(0, 40) }));
     return `${complete ? '' : `<p class="learn-warn">${esc(t('learn.partial', { done: n(w.answered), total: n(w.test) }))}</p>`}
       ${w.answered < 30 ? `<p class="learn-warn">${esc(t('learn.few'))}</p>` : ''}
-      <label class="learn-slider-label" for="learnSlider">${esc(t('learn.how'))}</label>
-      <div class="learn-slider">
-        <input type="range" id="learnSlider" min="0" max="${max}" step="1" value="${S.pos}" aria-valuetext="${esc(sliderText(l))}" ${max ? '' : 'disabled'}>
-        ${rec === null || rec === undefined ? '' : `<span class="learn-mark" style="--at:${at}" aria-hidden="true">▲</span>`}
-      </div>
-      <div class="learn-ends"><span>${esc(t('learn.careful'))}</span><span>${esc(t('learn.more'))}</span></div>
-      ${rec === null || rec === undefined ? `<p class="learn-note">${esc(t('learn.noRecommend'))}</p>`
-        : `<div class="learn-row"><button type="button" class="btn btn-default btn-sm" id="learnRecommended" data-learn="recommended">▲ ${esc(t('learn.recommend', { n: n(w.lines[rec].auto) }))}</button><span class="learn-note">${esc(t('learn.recommendWhy'))}</span></div>`}
       <div id="learnAmount">${amountHtml(l)}</div>
 
       <h3 class="learn-sub">${esc(t('learn.disagreements', { n: n(differ.length) }))}</h3>
       ${differ.length ? `<p class="learn-note">${esc(t('learn.disagreeLead'))}</p>` : `<p class="learn-note">${esc(t('learn.noDisagreements'))}</p>`}
       ${w.excluded ? `<p class="learn-note">${esc(t('learn.excluded', { n: n(w.excluded) }))}</p>` : ''}
-      <ul class="learn-differ">${differ.map(d => `<li data-row="${d.row}">
+      <ul class="learn-differ">${shown.map(d => `<li data-row="${d.row}">
         <div class="learn-differ-head"><b>${esc(t('learn.rowNo', { n: d.row + 1 }))}</b><span class="learn-tag" data-tag="${d.row}">${esc(t(delegated(d, l) ? 'learn.tagAuto' : 'learn.tagLook'))}</span></div>
         ${valuesHtml(d.values)}
         <p class="learn-answers">${esc(t('learn.pastWas'))} <b>${esc(d.past)}</b> <span>${esc(t('learn.aiWas'))} <b>${esc(d.ai)}</b> ${esc(t('learn.sure', { p: percent(d.confidence) }))}</span></p>
         <div class="learn-row" role="group" aria-label="${esc(t('learn.whichRight'))}">${['past', 'ai', 'unsure'].map(v => `<button type="button" class="btn btn-default btn-sm" id="learnMark${d.row}${v}" data-learn="mark" data-row="${d.row}" data-verdict="${v}" aria-pressed="${d.verdict === v}" ${S.busy ? 'disabled' : ''}>${esc(t('learn.verdict.' + v))}</button>`).join('')}</div></li>`).join('')}</ul>
+      ${differ.length > 3 ? `<div class="learn-row"><button type="button" class="btn btn-default btn-sm" id="learnShowRest" data-learn="showRest" aria-expanded="${S.showAllDiffer}">${esc(S.showAllDiffer ? t('learn.showLess') : t('learn.showRest', { n: n(differ.length - 3) }))}</button></div>` : ''}
       ${w.marked ? `<div class="learn-revise"><button type="button" class="btn btn-default" id="learnRevise" data-learn="revise" ${S.ai && !S.busy ? '' : 'disabled'}>${esc(t('learn.revise', { n: n(w.marked) }))}</button>
         ${S.busy === 'draft' ? `<span class="learn-busy" role="status">${esc(t('learn.writing'))}</span><button type="button" class="btn btn-default btn-sm" data-learn="stop">${esc(t('learn.stop'))}</button>` : ''}
         <p class="learn-note">${esc(S.ai ? t('learn.reviseNote') : t('learn.noAi'))}</p></div>` : ''}
 
-      <div class="learn-save">
-        ${w.saved ? `<p class="learn-saved" role="status">${esc(t('learn.savedAs', { folder: w.saved.inputFolder }))} <button type="button" class="btn btn-default btn-sm" id="learnOpenUse" data-learn="openUse">${esc(t('learn.openUse'))}</button></p>` : ''}
-        <label class="field"><span>${esc(t('learn.name'))}</span><input class="input" id="learnName" maxlength="60" value="${esc(name)}" data-edit="name"></label>
-        <button type="button" class="btn btn-primary" id="learnSave" data-learn="save" ${complete && !S.busy ? '' : 'disabled'}>${esc(t(w.saved ? 'learn.saveAgain' : 'learn.save'))}</button>
-        <p class="learn-note">${esc(t(complete ? 'learn.saveNote' : 'learn.saveWait'))}</p>
+      <div class="learn-desk">
+        <div class="learn-desk-slider">
+          <label class="learn-slider-label" for="learnSlider">${esc(t('learn.how'))}</label>
+          <div class="learn-slider">
+            <input type="range" id="learnSlider" min="0" max="${max}" step="1" value="${S.pos}" aria-valuetext="${esc(sliderText(l))}" ${max ? '' : 'disabled'}>
+            ${rec === null || rec === undefined ? '' : `<span class="learn-mark" style="--at:${at}" aria-hidden="true">▲</span>`}
+          </div>
+          <div class="learn-ends"><span>${esc(t('learn.careful'))}</span><span>${esc(t('learn.more'))}</span></div>
+          ${rec === null || rec === undefined ? `<p class="learn-note">${esc(t('learn.noRecommend'))}</p>`
+            : `<div class="learn-row"><button type="button" class="btn btn-default btn-sm" id="learnRecommended" data-learn="recommended">▲ ${esc(t('learn.recommend', { n: n(w.lines[rec].auto) }))}</button><span class="learn-note">${esc(t('learn.recommendWhy'))}</span></div>`}
+        </div>
+        <div class="learn-save">
+          ${w.saved ? `<p class="learn-saved" role="status">${esc(t('learn.savedAs', { folder: w.saved.inputFolder }))} <button type="button" class="btn btn-default btn-sm" id="learnOpenUse" data-learn="openUse">${esc(t('learn.openUse'))}</button></p>` : ''}
+          <label class="field"><span>${esc(t('learn.name'))}</span><input class="input" id="learnName" maxlength="60" value="${esc(name)}" data-edit="name"></label>
+          <button type="button" class="btn btn-primary" id="learnSave" data-learn="save" ${complete && !S.busy ? '' : 'disabled'}>${esc(t(w.saved ? 'learn.saveAgain' : 'learn.save'))}</button>
+          <p class="learn-note">${esc(t(complete ? 'learn.saveNote' : 'learn.saveWait'))}</p>
+        </div>
       </div>`;
   }
 
@@ -555,8 +587,8 @@
       S.open = { 2: true };
       render();
       saveEdit();
-    } else if (what === 'next') { S.open = { 3: true }; render(); saveEdit(); }
-    else if (what === 'run') run();
+    } else if (what === 'next') { if (!goToMissing()) { S.missing = null; S.open = { 3: true }; render(); saveEdit(); } }
+    else if (what === 'run') { if (!goToMissing()) { S.missing = null; run(); } }
     else if (what === 'stop') S.abort?.abort();
     else if (what === 'mark') {
       const row = +b.dataset.row, verdict = b.getAttribute('aria-pressed') === 'true' ? '' : b.dataset.verdict;
@@ -566,7 +598,8 @@
         const i = S.work?.lines.findIndex(l => l.line <= at + 1e-9 || l.line === at);
         if (i >= 0) { S.pos = i; S.open = { ...S.open, 4: true }; render(); }
       });
-    } else if (what === 'recommended') { S.pos = S.work.recommended; render(); }
+    } else if (what === 'showRest') { S.showAllDiffer = !S.showAllDiffer; render(); if (!S.showAllDiffer) $('learnShowRest')?.focus({ preventScroll: true }); }
+    else if (what === 'recommended') { S.pos = S.work.recommended; render(); }
     else if (what === 'save') save();
     else if (what === 'openUse') navigateTo('pipeline', S.work.saved.pipelineKey, 'use');
   });
@@ -577,7 +610,7 @@
     else if (what === 'column') {
       setColumns(S.work.decisionColumn, [...root.querySelectorAll('[data-change=column]:checked')].map(x => x.value));
     } else if (what === 'sheet') change(1, () => call(path('/sheet'), 'POST', { sheet: el.value }));
-    else if (what === 'yes') { S.edit.yesLabel = el.value; saveEdit(); }
+    else if (what === 'yes') { S.edit.yesLabel = el.value; if (S.missing && filled()) S.missing = null; saveEdit(); }
     else if (el.dataset.edit === 'instructions' || el.dataset.edit === 'hint') saveEdit();
   });
 
@@ -599,7 +632,7 @@
     else if (el.dataset.edit) {
       if (el.dataset.edit === 'hint') S.edit.hints[el.dataset.kind] = el.value;
       else S.edit.instructions = el.value;
-      for (const id of ['learnNext', 'learnRun']) if ($(id)) $(id).disabled = !filled() || !!S.busy;
+      if (S.missing && filled()) { S.missing = null; $('learnMissing')?.remove(); root.querySelector('[aria-invalid="true"]')?.removeAttribute('aria-invalid'); }
     }
   });
 
