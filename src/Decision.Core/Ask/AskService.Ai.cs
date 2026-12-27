@@ -261,7 +261,7 @@ public sealed partial class AskService
 
         parsed.Kind = (parsed.Kind ?? "boolean").ToLowerInvariant();
         parsed.Name = "draft";
-        parsed.ExplainedBy = parsed.Note = null;
+        parsed.ExplainedBy = parsed.Note = parsed.Label = null;
         parsed.Options = parsed.Kind == "choice" ? parsed.Options?.Where(o => o is not null).ToList() : null;
         parsed.Levels = parsed.Kind == "score" ? parsed.Levels : null;
         if (parsed.Kind != "boolean") parsed.WhenTrue = parsed.WhenFalse = null;

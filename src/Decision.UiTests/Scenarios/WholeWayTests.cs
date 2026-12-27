@@ -36,12 +36,17 @@ public sealed class WholeWayTests(BrowserFixture fixture)
         await s.Page.Locator("[data-act=useIt]").ClickAsync();
         var use = s.Page.Locator("#pipeUse");
         await use.Locator("[data-use=run]").ClickAsync();
-        await Expect(use.Locator(".use-tile").First).ToContainTextAsync("12", new() { Timeout = 30_000 });
-        await Expect(use.Locator(".use-tile").Filter(new() { HasText = "3" })).Not.ToHaveCountAsync(0);
-        var fine = use.Locator(".use-line").Filter(new() { HasText = "そのままでよい" }).First;
-        await Expect(fine).ToContainTextAsync("とても便利です"); // What the row is about, not only its number.
-        await Expect(fine).ToContainTextAsync("解約を考えていそうですか?: いいえ");
-        await Expect(fine).Not.ToContainTextAsync("迷いました");
+        // The same table as on the screen it was made on: a column per question, the answers in words.
+        var rows = use.Locator(".ask-matrix tbody tr");
+        await Expect(rows).ToHaveCountAsync(12, new() { Timeout = 30_000 });
+        await Expect(use.Locator(".ask-band .ask-tile").Filter(new() { HasText = "3 件" })).ToHaveCountAsync(1);
+        await Expect(rows.First).ToContainTextAsync("とても便利です"); // What the row is about, not only its number.
+        await Expect(rows.First.Locator(".ask-cell")).ToHaveTextAsync("いいえ");
+        await Expect(rows.Nth(3).Locator(".ask-cell")).ToHaveTextAsync("はい");
+        // The question has no short name here: its first words head the column in the editor, not "q1".
+        await use.Locator("[data-use=table]").ClickAsync();
+        await Expect(s.Page.Locator("#batchResultsWrap thead")).ToContainTextAsync("解約を考えて");
+        await s.Page.GoBackAsync();
         await use.Locator("[data-use=run]").ClickAsync();
         await use.Locator("[data-use=offer-yes]").ClickAsync(new() { Timeout = 30_000 }); // Offered from the second run on.
 
@@ -52,8 +57,87 @@ public sealed class WholeWayTests(BrowserFixture fixture)
         await File.WriteAllTextAsync(Path.Combine(inbox, "next.csv"), "番号,お客様名,本文\n13,佐藤,解約したいです 13\n");
         await use.Locator("[data-use=run]").ClickAsync();
         await Expect(use.Locator(".use-results h2").First).ToHaveTextAsync("新しく 1 件届き、あなたが見るのは 1 件です", new() { Timeout = 30_000 });
-        await Expect(use.Locator(".use-line")).ToHaveCountAsync(1);
+        await Expect(rows).ToHaveCountAsync(1);
         await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task DocumentsCheckedAgainShowTheSameTableOfMarks()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true, liveBackend: new Clauses());
+        await s.Page.RouteAsync(new Regex("/api/pipelines/(preprocess|run-stream)$"), route => route.ContinueAsync());
+        await s.OpenAsync("#/home");
+        var key = await s.EvalAsync<string>("""
+            (async () => {
+              const send = async (method, path, body) => (await fetch('/api/ask' + path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+              const file = (name, text) => ({ name, data: btoa(unescape(encodeURIComponent(text))) });
+              const { work } = await send('POST', '', { lang: 'ja', files: [file('a.txt', '支払 解除'), file('b.txt', '支払'), file('c.txt', '支払 解除 微妙')] });
+              const q = (name, instructions) => ({ kind: 'boolean', name, instructions, whenTrue: '書かれている', whenFalse: '書かれていない' });
+              await send('PUT', '/' + work.id, { questions: [q('q1', '支払の条件が書かれていますか?'), q('q2', '解除の条件が書かれていますか?')], labels: { q1: '支払', q2: '解除' } });
+              return (await send('POST', `/${work.id}/pipeline`, { name: '契約', lang: 'ja' })).pipelineKey;
+            })()
+            """);
+        await s.OpenAsync("#/use/" + key);
+        var use = s.Page.Locator("#pipeUse");
+        await use.Locator("[data-use=run]").ClickAsync();
+        var rows = use.Locator(".ask-matrix tbody tr");
+        await Expect(rows).ToHaveCountAsync(3, new() { Timeout = 30_000 });
+        await Expect(use.Locator(".ask-matrix thead .ask-q-head")).ToHaveTextAsync(["支払", "解除"]);
+        await Expect(use.Locator(".ask-cell")).ToHaveTextAsync(["○", "○", "○", "×", "？", "？"]);
+        await Expect(use.Locator(".ask-total")).ToHaveTextAsync("3 件 × 2 観点 = 6 マス。 × 1、？ 2。");
+        await Expect(use.Locator(".ask-band .ask-tile")).ToHaveTextAsync(["迷ったので確認 1 件", "× がある 1 件", "そのままでよい 1 件"]);
+
+        // A cell opens beside the table with what was asked; the arrow keys move over the cells.
+        await use.Locator(".ask-cell").Nth(3).ClickAsync();
+        var panel = use.Locator(".ask-detail");
+        await Expect(panel.Locator("h2")).ToHaveTextAsync("解除");
+        await Expect(panel).ToContainTextAsync("解除の条件が書かれていますか?");
+        await Expect(panel).ToContainTextAsync("書かれていない");
+        await Expect(panel.Locator(".use-whole h3").First).ToContainTextAsync("× がある");
+        await Expect(use.Locator(".ask-cell.is-open")).ToBeFocusedAsync();
+        await s.Page.Keyboard.PressAsync("ArrowUp");
+        await Expect(use.Locator(".ask-cell").Nth(1)).ToBeFocusedAsync();
+        await panel.Locator("[data-use=bad-next]").ClickAsync();
+        await Expect(panel.Locator(".ask-doc-title")).ToHaveTextAsync("c.txt");
+        await panel.Locator("[data-use=panel-close]").ClickAsync();
+        await Expect(panel).ToHaveCountAsync(0);
+
+        // One column: only the documents with a cross there. Excel gets the signs of what is listed.
+        await use.Locator(".ask-col-no").ClickAsync();
+        await Expect(rows).ToHaveCountAsync(1);
+        var body = "";
+        await s.Page.RouteAsync("**/api/pipelines/export-xlsx", r => { body = r.Request.PostData!; return r.ContinueAsync(); });
+        await s.Page.RunAndWaitForDownloadAsync(() => use.Locator("[data-use=excel]").ClickAsync());
+        var screen = System.Text.Json.Nodes.JsonNode.Parse(body)!["screen"]!;
+        Assert.Equal(["支払", "解除", "結果"], screen["headers"]!.AsArray().Take(3).Select(x => (string?)x));
+        Assert.Equal(["○", "×", "× がある"], screen["rows"]![0]!["values"]!.AsArray().Take(3).Select(x => (string?)x));
+        await use.Locator(".ask-col-no").ClickAsync();
+        await Expect(rows).ToHaveCountAsync(3);
+
+        // The editor names the columns the same way, and the table can be switched off there.
+        await use.Locator("[data-use=table]").ClickAsync();
+        await Expect(s.Page.Locator("#batchResultsWrap thead")).ToContainTextAsync("解除");
+        // A heading written later also stands over this earlier run.
+        await s.EvalAsync<bool>("(kitPipeline.getProfileByKey(kitPipeline.state.pipeline.profileKey).questions[1].label = '終わり方', clearHandedRecords(), true)");
+        await Expect(s.Page.Locator("#batchResultsWrap thead")).ToContainTextAsync("終わり方");
+        Assert.Equal("", await s.EvalAsync<string>("(setAnswerTable(''), kitPipeline.state.pipeline.tableConfig.answerTable || '')"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    private sealed class Clauses : IDecisionBackend
+    {
+        public Task<IReadOnlyList<DecisionModelSummary>> ListModelsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<DecisionModelSummary>>([]);
+
+        public Task<DecisionBackendAskResult> AskAsync(string contextKind, string contextText, IReadOnlyList<DecisionQuestionDef> questions,
+            string? model = null, int timeoutMs = 5000, string? purpose = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new DecisionBackendAskResult(questions.Select(q => new DecisionAnswerDto
+            {
+                Kind = "boolean", Name = q.Name,
+                Probability = contextText.Contains("微妙") ? 0.6 : contextText.Contains(q.Instructions[..2]) ? 0.97 : 0.02
+            }).ToList(), model, 1));
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class Judge : IDecisionBackend

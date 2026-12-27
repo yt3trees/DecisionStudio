@@ -113,6 +113,11 @@ public sealed class DecisionQuestionDef
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExplainedBy { get; set; }
 
+    /// <summary>A short name for column headings ("Error handling"), shown instead of the question ID. Not sent to a model and does not change a route.</summary>
+    [JsonPropertyName("label")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Label { get; set; }
+
     /// <summary>Free-text memo for people editing the profile. Never sent to a model or returned on results.</summary>
     [JsonPropertyName("note")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

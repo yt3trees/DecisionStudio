@@ -101,6 +101,25 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-verdict > .input, .use-verdict > .home-actions, .use-verdict > b { flex: 1 0 100%; margin: 0; }
 .pipe-use summary { width: fit-content; cursor: pointer; color: var(--fg-muted); }
 .pipe-use pre { max-height: 340px; margin: 6px 0 0; padding: 10px 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: 8px; font-size: 12.5px; }
+.use-answers { container: ask / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+/* The column on the right leaves less room than Ask in bulk has: beside the table from a smaller width on, instead of over the page. */
+@container ask (min-width: 760px) and (max-width: 899.98px) {
+  .use-answers .ask-main.has-detail { grid-template-columns: minmax(0, 1fr) 300px; padding-bottom: 0; }
+  .use-answers .ask-detail:not(.hidden) { position: sticky; z-index: 1; top: 60px; left: auto; right: auto; bottom: auto; max-height: 68vh; border-radius: 10px; box-shadow: none; }
+  .use-answers .has-detail .ask-matrix .ask-doc { width: 150px; min-width: 150px; max-width: 150px; }
+  .use-answers .has-detail .ask-matrix:not(.is-words) :is(.ask-q, .ask-a) { min-width: 58px; }
+}
+.use-results .ask-band { margin-bottom: 4px; }
+.use-answers .use-more { display: block; color: var(--fg-muted); font-size: 12px; overflow-wrap: anywhere; }
+.use-answers .is-words :is(.ask-q, .ask-a) { min-width: 96px; max-width: 170px; }
+.use-answers :is(.ask-cell, .ask-row-counts) { white-space: normal; }
+/* A question without a short name is its own heading: it gets a line to itself. */
+.use-answers .ask-detail > header { flex-wrap: wrap; }
+.use-answers .ask-detail > header h2 { flex: 1 0 min-content; max-width: 100%; }
+.use-answers .is-long-heading > header h2 { flex-basis: 100%; }
+.use-whole { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-default); }
+.use-whole > .use-detail { padding: 0; }
+.use-whole .use-detail dl > div { grid-template-columns: 1fr; gap: 0; }
 .use-detail dl { margin: 6px 0 0; }
 .use-detail dl > div { display: grid; grid-template-columns: minmax(120px, 280px) minmax(0, 1fr); gap: 12px; padding: 3px 0; }
 .use-detail dt { color: var(--fg-muted); }

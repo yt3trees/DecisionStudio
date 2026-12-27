@@ -186,6 +186,9 @@ public sealed record AskDraft(
 
 public sealed class AskReviewWhen
 {
+    /// <summary>Every yes/no question: one "false" is enough.</summary>
+    public const string Any = "*";
+
     public string Question { get; set; } = string.Empty;
     /// <summary>"true" / "false" for a yes/no question, otherwise the option or level.</summary>
     public string Answer { get; set; } = string.Empty;

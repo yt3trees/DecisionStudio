@@ -25,8 +25,9 @@
       counted: false,       // the count is in, failed, or took too long to wait for
       filter: '',
       query: '',            // words looked for in the results
-      sort: 'group',        // 'group' | 'order' | 'unsure'
+      sort: '',             // 'group' | 'order' | 'unsure', or empty for the usual one: see sortOf()
       open: '',
+      q: '',                // the question of the opened cell, in the table of answers
       limit: PAGE,
       picking: '',
       why: '',
@@ -505,16 +506,58 @@
     return groups;
   }
 
+  /* ---------- The table of answers: the same one as in Ask in bulk, for flows made there ---------- */
+
+  /** 'marks' (a circle or a cross), 'words', or '' for the list. Only where every record gets the same questions. */
+  const tableKind = () => {
+    const kind = ps().pipeline.tableConfig?.answerTable;
+    return ['marks', 'words'].includes(kind) && !branches().length && profileKeys().length === 1 ? kind : '';
+  };
+  const sortOf = () => use.sort || (tableKind() ? 'order' : 'group');
+  const NO = 'no:'; // A filter on one column: the records with a cross there.
+
+  /** The questions as they were asked in this run, with the headings they have now. */
+  function columnsOf(run) {
+    const now = K().getProfileByKey(profileKeys()[0])?.questions || [];
+    return (run.questionColumns || []).map(c => {
+      const current = now.find(x => same(x.name, c.name)), q = { ...current, ...c, label: current ? current.label : c.label };
+      return { ...q, heading: answerTable.heading(q.label, q.instructions || q.name) };
+    });
+  }
+
+  /** Below this the first step of the rules calls an answer unsure. */
+  function sureFrom(profile, q) {
+    let at = q.kind === 'boolean' ? 0.8 : 0.7;
+    profile?.routes?.forEach(x => forEachLeafCondition(x.condition, c => { if (same(c.question, q.name) && c.field === 'confidence' && c.operator === 'lt') at = c.value; }));
+    return at;
+  }
+
+  function answerIn(r, q) {
+    const a = failed(r) ? null : r.execution?.answers?.find(x => same(x.name, q.name));
+    if (!a) return null;
+    // The parts of a long record left it open: that is a doubt to settle, not a missing answer.
+    if (a.kind === 'refused') return { ...a, unsettled: ['partsDisagree', 'notReadToTheEnd'].includes(a.reason) };
+    const sure = certainty(a);
+    return { ...a, value: a.value ?? a.level, sure, unsure: sure == null || sure < sureFrom(judgedProfile(r.execution, r.execution.profileKey || r.profileKey || profileKeys()[0]), q) };
+  }
+
+  function cellOf(r, q) {
+    const a = answerIn(r, q), s = answerTable.sign(a);
+    if (tableKind() === 'marks' || a?.kind !== 'boolean') return s;
+    const word = t(a.probability >= 0.5 ? 'ask.yes' : 'ask.no'); // A list: "yes" is not good or bad by itself.
+    return a.unsure ? { cls: 'unsure', sign: '？ ' + word, word: t('ask.grid.unsureValue', { v: word }) } : { cls: 'value', sign: word, word };
+  }
+
   /** The results as they are listed: picked by kind and by words, in the chosen order. */
   function records(run, groups = resultGroups(run)) {
     const rank = new Map(groups.map((g, i) => [g.id, i]));
     const words = folded(use.query).split(/\s+/).filter(Boolean);
     const list = run.records.map(r => ({ r, g: groups.find(x => x.id === groupOf(r).id) }))
-      .filter(x => !use.filter || x.g.id === use.filter)
+      .filter(x => !use.filter || (use.filter.startsWith(NO) ? cellOf(x.r, { name: use.filter.slice(NO.length), kind: 'boolean' }).cls === 'no' : x.g.id === use.filter))
       .filter(x => { if (!words.length) return true; const text = searchText(x); return words.every(w => text.includes(w)); });
     const inOrder = (a, b) => (a.r.index ?? 0) - (b.r.index ?? 0);
-    if (use.sort === 'order') return list.sort(inOrder);
-    if (use.sort === 'unsure') {
+    if (sortOf() === 'order') return list.sort(inOrder);
+    if (sortOf() === 'unsure') {
       for (const x of list) x.sure = sureness(x.r);
       return list.sort((a, b) => (a.sure ?? 2) - (b.sure ?? 2) || inOrder(a, b));
     }
@@ -827,24 +870,99 @@
   }
 
   const longHtml = r => { const note = window.plainWords.longNote(r); return note ? `<p class="use-hint">${esc(note)}</p>` : ''; };
-  function detailHtml(r, g, groups, at, total) {
+  /** inTable: the table beside it already shows every answer, so only what it cannot show is left. */
+  function detailHtml(r, g, groups, at, total, inTable = false) {
     const ex = verdictOf(r);
     const profile = ex ? judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey) : null;
     const answers = ex?.errorKind ? [] : ex?.answers || [];
     const path = filePath(r), wrote = written(r);
     return `<div class="use-detail">
       ${total > 1 ? `<div class="use-walk">${btn('prev', t('use.prev'), 'home-link', at ? '' : 'disabled')}<span>${at + 1} / ${total}</span>${btn('next', t('use.next1'), 'home-link', at < total - 1 ? '' : 'disabled')}</div>` : ''}
-      <h3>${esc(t('use.why'))}</h3><ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${reasonText(x)}${x.sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(x.sure * 100) + '%' }))}</small>`}</span></li>`).join('')}</ul>${longHtml(r)}
+      ${inTable && !failed(r) && !r.review ? '' : `<h3>${esc(t('use.why'))}</h3><ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${reasonText(x)}${x.sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(x.sure * 100) + '%' }))}</small>`}</span></li>`).join('')}</ul>`}${longHtml(r)}
       ${window.inputMatch.recordHtml(ex, profile?.inputSchema)}
       ${verdictHtml(r, g, groups)}
       ${wrote.length ? `<div class="use-wrote"><h3>${esc(t('use.wrote'))}</h3>${valuesHtml(wrote)}</div>` : ''}
-      ${answers.length ? `<details><summary>${esc(t('use.answers'))}</summary><ul class="use-reasons">${answers.map(a => {
+      ${answers.length && !inTable ? `<details><summary>${esc(t('use.answers'))}</summary><ul class="use-reasons">${answers.map(a => {
         const q = profile?.questions?.find(x => same(x.name, a.name));
         const sure = certainty(a);
         return `<li><span>${q?.instructions ? `<small>${esc(q.instructions)}</small>` : ''}${esc(answerText(q, a))}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span></li>`;
       }).join('')}</ul></details>` : ''}
       <details><summary>${esc(t('use.input'))}</summary>${inputHtml(r, profile)}</details>
       <div class="home-actions">${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}${btn('judgement', t('use.judgement'), 'home-link')}</div></div>`;
+  }
+
+  /** Every × and ？ that is listed, in reading order. */
+  const badCells = (list, columns) => list.flatMap(({ r }) => columns.filter(q => ['no', 'unsure'].includes(cellOf(r, q).cls)).map(q => ({ id: r.recordId, q: q.name })));
+
+  function stepBad(by) {
+    const run = currentRun(), list = records(run), columns = columnsOf(run), bad = badCells(list, columns);
+    const place = c => list.findIndex(x => x.r.recordId === c.id) * 1000 + columns.findIndex(q => same(q.name, c.q));
+    const here = place({ id: use.open, q: use.q });
+    const to = by > 0 ? bad.find(c => place(c) > here) : bad.findLast(c => place(c) < here);
+    if (!to) return;
+    use.q = to.q;
+    openAt(list, list.findIndex(x => x.r.recordId === to.id));
+    box.querySelector('.ask-cell.is-open')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function cellHtml(r, q, stop) {
+    const c = cellOf(r, q), label = `${cells(r)[0]} / ${q.heading}: ${c.word}`;
+    return `<td class="ask-a"><button type="button" class="ask-cell is-${c.cls}${use.open === r.recordId && same(use.q, q.name) ? ' is-open' : ''}" data-use="cell" data-id="${esc(`${r.recordId}|${q.name}`)}" tabindex="${stop ? 0 : -1}" aria-label="${esc(label)}" title="${esc(label)}">${esc(c.sign)}</button></td>`;
+  }
+
+  /** One answer beside the table, then what the rules made of the whole record. */
+  function answerPanel(run, list, groups, columns) {
+    const x = list.find(y => y.r.recordId === use.open);
+    if (!x) return '';
+    const marks = tableKind() === 'marks';
+    const { r, g } = x, q = columns.find(c => same(c.name, use.q)) || columns[0], a = answerIn(r, q), c = cellOf(r, q);
+    const bad = badCells(list, columns), order = [...list.flatMap(y => columns.map(k => `${y.r.recordId}|${k.name}`))];
+    const here = order.indexOf(`${r.recordId}|${q.name}`), at = bad.map(b => order.indexOf(`${b.id}|${b.q}`));
+    const value = a && a.kind !== 'refused' ? a.kind === 'boolean' ? t(a.probability >= 0.5 ? 'ask.yes' : 'ask.no') : a.value : '';
+    const said = !value ? esc(a && window.plainWords.refusedText(a) || a?.reason || t('ask.grid.noAnswer'))
+      : esc(t(a.unsure ? 'ask.grid.leaning' : 'ask.grid.sure', { v: value, p: Math.round((a.sure || 0) * 100) + '%' }));
+    const standards = q.kind === 'boolean' ? ['whenTrue', 'whenFalse'].filter(p => q[p]) : [];
+    return `<aside class="ask-detail${q.heading.length > 8 ? ' is-long-heading' : ''}" data-scroll="panel" aria-label="${esc(t('ask.detail'))}"><header><h2>${esc(q.heading)}</h2>
+        ${btn('bad-prev', t(marks ? 'ask.grid.prev' : 'use.prevUnsure'), 'btn btn-default btn-sm', at.some(n => n < here) ? '' : 'disabled')}${btn('bad-next', t(marks ? 'ask.grid.next' : 'use.nextUnsure'), 'btn btn-default btn-sm', at.some(n => n > here) ? '' : 'disabled')}${btn('panel-close', t('ask.detail.close'), 'btn btn-ghost btn-sm')}</header>
+      <p class="ask-doc-title">${esc(cells(r)[0])}</p>
+      ${q.instructions && q.instructions !== q.heading ? `<p class="ask-full">${esc(q.instructions)}</p>` : ''}
+      ${standards.length ? `<dl class="ask-standard">${standards.map(p => `<dt>${esc(t('items.' + p))}</dt><dd>${esc(q[p])}</dd>`).join('')}</dl>` : ''}
+      <p class="ask-answer"><b class="ask-sign is-${c.cls}" aria-hidden="true">${esc(c.sign)}</b> <span class="ask-pct">${said}</span></p>
+      <section class="use-whole"><h3>${esc(t('use.whole'))} ${tag(g.label, g.color)}</h3>${detailHtml(r, g, groups, 0, 1, true)}</section></aside>`;
+  }
+
+  function answersHtml(run, list, groups) {
+    const marks = tableKind() === 'marks', columns = columnsOf(run);
+    const crosses = q => run.records.filter(r => cellOf(r, q).cls === 'no').length;
+    const head = q => {
+      const n = marks ? crosses(q) : 0, on = use.filter === NO + q.name;
+      return `<th scope="col" class="ask-q" title="${esc(q.instructions || q.name)}"><div class="ask-q-head"><span>${esc(q.heading)}</span></div>
+        ${n || on ? `<div class="ask-q-tools"><button type="button" class="ask-col-no" data-use="filter" data-id="${esc(NO + q.name)}" aria-pressed="${on}" aria-label="${esc(t('ask.grid.columnNo', { q: q.heading, n: num(n) }))}">× ${num(n)}</button></div>` : ''}</th>`;
+    };
+    const shown = list.slice(0, use.limit);
+    const stop = shown.some(x => x.r.recordId === use.open) ? `${use.open}|${columns.find(q => same(q.name, use.q))?.name || columns[0]?.name}` : `${shown[0]?.r.recordId}|${columns[0]?.name}`;
+    const row = ({ r, g }) => {
+      const states = columns.map(q => cellOf(r, q).cls), [title, ...rest] = cells(r).map(clip), v = use.verdicts.get(r.recordId);
+      const count = marks ? answerTable.counts({ no: states.filter(s => s === 'no').length, unsure: states.filter(s => s === 'unsure').length }) : '';
+      const parts = r.execution?.partCount ? t('ask.parts.row', { n: r.execution.partCount }) : '';
+      return `<tr class="${use.open === r.recordId ? 'is-open' : ''}"><th scope="row" class="ask-doc"><button type="button" class="ask-doc-name" data-use="row" data-id="${esc(r.recordId)}" title="${esc(title)}">${esc(title)}</button>
+        ${marks ? '' : `${rest.map(x => `<span class="use-more">${esc(x)}</span>`).join('')}${waitsForPerson(r) || r.review ? tag(g.label, g.color) : ''}`}
+        <span class="ask-row-counts">${esc([count, parts].filter(Boolean).join(' · '))}</span>
+        ${failed(r) ? `<span class="ask-bad">${esc(clip(reasons(r)[0]?.text || t('use.failedGroup')))}</span>` : ''}${r.changed ? `<em class="use-by">${esc(t('use.changedItem'))}</em>` : ''}${v ? `<span class="${v.ok ? 'home-ok' : 'muted'}">${esc(verdictText(r, v))}</span>` : ''}</th>
+        ${columns.map(q => cellHtml(r, q, stop === `${r.recordId}|${q.name}`)).join('')}</tr>`;
+    };
+    const panel = answerPanel(run, shown, groups, columns);
+    return `<div class="ask-body use-answers">${marks ? answerTable.legend() : ''}<div class="ask-main is-docs${panel ? ' has-detail' : ''}">
+        <div class="ask-grid-wrap"><div class="ask-grid is-matrix" data-scroll="grid"><table class="ask-matrix${marks ? '' : ' is-words'}"><thead><tr><th scope="col" class="ask-doc">${esc(t(marks ? 'ask.grid.document' : 'use.item'))}</th>${columns.map(head).join('')}</tr></thead>
+          <tbody>${shown.map(row).join('')}</tbody></table>${list.length ? '' : `<p class="ask-empty">${esc(t('ask.noRows'))}</p>`}</div></div>${panel}</div></div>`;
+  }
+
+  /** How many cells there are and what to look at, as in Ask in bulk. */
+  function bandHtml(run, groups) {
+    const columns = columnsOf(run), states = run.records.flatMap(r => columns.map(q => cellOf(r, q).cls)), n = s => num(states.filter(x => x === s).length);
+    const chip = g => `<button type="button" class="ask-tile${['warn', 'danger'].includes(g.color) ? ' is-warn' : ''}" data-use="filter" data-id="${esc(g.id)}" aria-pressed="${use.filter === g.id}">${esc(t('use.kindCount', { kind: g.label, n: num(g.n) }))}</button>`;
+    return `<div class="ask-band">${tableKind() === 'marks' ? `<span class="ask-total">${esc(t('ask.grid.total', { docs: num(run.records.length), items: num(columns.length), cells: num(states.length) }))} ${esc(t('ask.grid.totalBad', { no: n('no'), unsure: n('unsure') }))}</span>` : ''}
+      ${groups.filter(g => g.n).map(chip).join('')}${use.filter ? btn('filter', t('ask.sum.clear'), 'btn btn-ghost btn-sm', 'data-id=""') : ''}</div>`;
   }
 
   function rowHtml({ r, g, sure }, groups, at, total) {
@@ -859,10 +977,10 @@
 
   /* A short list is read at a glance and needs none of this. */
   function toolsHtml(run, list) {
-    if (run.records.length <= SEARCH_ABOVE && !use.query && use.sort === 'group') return '';
+    if (run.records.length <= SEARCH_ABOVE && !use.query && !use.sort) return '';
     return `<div class="use-tools"><input id="useSearch" class="input" type="search" value="${esc(use.query)}" placeholder="${esc(t('use.search'))}" aria-label="${esc(t('use.search'))}">
       ${use.query.trim() ? `<span class="muted">${esc(t('use.found', { n: list.length }))}</span>` : ''}
-      <label>${esc(t('use.sort'))}<select id="useSort" class="input">${['group', 'order', 'unsure'].map(s => `<option value="${s}" ${s === use.sort ? 'selected' : ''}>${esc(t('use.sort.' + s))}</option>`).join('')}</select></label></div>`;
+      <label>${esc(t('use.sort'))}<select id="useSort" class="input">${['group', 'order', 'unsure'].map(s => `<option value="${s}" ${s === sortOf() ? 'selected' : ''}>${esc(t('use.sort.' + s))}</option>`).join('')}</select></label></div>`;
   }
 
   function openAt(list, at) {
@@ -881,7 +999,7 @@
     document.querySelector('.workspace').scrollTop += now.getBoundingClientRect().top - top;
   }
 
-  const filterLabel = run => [use.filter && resultGroups(run).find(g => g.id === use.filter)?.label, use.query.trim() && `"${use.query.trim()}"`].filter(Boolean).join(' · ');
+  const filterLabel = run => [use.filter.startsWith(NO) ? `${columnsOf(run).find(q => q.name === use.filter.slice(NO.length))?.heading}: ×` : use.filter && resultGroups(run).find(g => g.id === use.filter)?.label, use.query.trim() && `"${use.query.trim()}"`].filter(Boolean).join(' · ');
 
   /** Everything about how the open result was judged, in a dialog over this side. The list follows it, so closing it leaves the same result open. */
   function showJudgement() {
@@ -907,16 +1025,18 @@
 
   /** The results as listed here, with their reasons. */
   function saveExcel() {
+    const run = currentRun(), columns = tableKind() ? columnsOf(run) : [];
     window.exportPipelineXlsx({
-      headers: [t('use.excelResult'), t('use.why')],
-      rows: records(currentRun()).map(({ r, g }) => ({ recordId: r.recordId, values: [g.label, reasons(r).map(x => x.text).join(' / ')] }))
+      headers: [...columns.map(q => q.label || q.instructions || q.name), t('use.excelResult'), t('use.why')],
+      rows: records(run).map(({ r, g }) => ({ recordId: r.recordId, values: [...columns.map(q => cellOf(r, q).sign), g.label, reasons(r).map(x => x.text).join(' / ')] }))
     });
   }
 
   function resultsHtml(run) {
     if (!run?.records?.length || running()) return '';
     const groups = resultGroups(run);
-    if (use.filter && !groups.some(g => g.id === use.filter && g.n)) use.filter = '';
+    const table = !!tableKind();
+    if (use.filter && !(table && use.filter.startsWith(NO)) && !groups.some(g => g.id === use.filter && g.n)) use.filter = '';
     const list = records(run, groups);
     // Kinds nothing fell into are left out: how it sorts is told beside the results.
     const tile = (id, label, n, color) => `<button type="button" class="use-tile${color ? ` is-${COLORS.includes(color) ? color : 'info'}` : ''}" data-use="filter" data-id="${esc(id)}" aria-pressed="${use.filter === id}"><b>${n}</b><span>${esc(label)}</span></button>`;
@@ -929,10 +1049,10 @@
     return `<section class="use-results"><div class="use-head"><h2>${esc(heading)}</h2>${fresh?.changedCount ? `<span class="muted">${esc(t('use.changedCount', { n: num(fresh.changedCount) }))}</span>` : ''}${run.oneOff ? `<span class="use-by">${esc(t('history.oneOff'))}</span>` : ''}
       <span class="muted">${esc(at ? t('use.resultsLead', { n: run.records.length, at: shortTime(at) }) : '')}</span>
       <span class="use-out">${btn('table', t('use.table'), 'home-link', `title="${esc(t('use.inEditHint'))}"`)}${btn('excel', list.length < run.records.length ? t('use.excelSome', { n: list.length }) : t('use.excel'), 'btn btn-default', list.length ? '' : 'disabled')}</span></div>
-      <div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.filter(g => g.n).map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>
+      ${table ? bandHtml(run, groups) : `<div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.filter(g => g.n).map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>`}
       ${cut.length ? `<p class="use-long">⚠ ${esc(t('use.long.count', { n: num(cut.length) }))} ${esc(window.plainWords.longNote(cut[0]))}</p>` : ''}
       ${toolsHtml(run, list)}
-      <ul class="use-list">${list.slice(0, use.limit).map((x, i) => rowHtml(x, groups, i, list.length)).join('') || `<li class="muted">${esc(t('use.none'))}</li>`}</ul>
+      ${table ? answersHtml(run, list, groups) : `<ul class="use-list">${list.slice(0, use.limit).map((x, i) => rowHtml(x, groups, i, list.length)).join('') || `<li class="muted">${esc(t('use.none'))}</li>`}</ul>`}
       ${list.length > use.limit ? btn('more', t('use.more', { n: list.length - use.limit })) : ''}</section>`;
   }
 
@@ -1067,8 +1187,14 @@
     const caret = active?.selectionStart;
     const named = s => `${s.dataset.id || ''} ${s.textContent}`;
     const opened = [...box.querySelectorAll('details[open] > summary')].map(named);
+    const at = [...box.querySelectorAll('[data-scroll]')].map(el => [el.dataset.scroll, el.scrollLeft, el.scrollTop, use.shown]);
     box.innerHTML = next;
     box.querySelectorAll('details > summary').forEach(s => { if (opened.includes(named(s))) s.parentElement.open = true; });
+    use.shown = use.open + '|' + use.q;
+    for (const [name, left, top, was] of at) {
+      const el = box.querySelector(`[data-scroll="${name}"]`);
+      if (el && (name === 'grid' || was === use.shown)) Object.assign(el, { scrollLeft: left, scrollTop: top });
+    }
     const el = back && box.querySelector(back);
     if (el) { el.focus({ preventScroll: true }); if (caret != null) el.setSelectionRange?.(caret, caret); }
     window.settleArrival?.();
@@ -1182,7 +1308,7 @@
   /** The profile whose tests can take this record, or ''. A later profile judged another input, and a shortened input or a result that is gone would test something else. */
   function testProfile(r) {
     const ex = r.execution, key = ex?.profileKey || r.profileKey || ps().pipeline.profileKey;
-    return ex && verdictOf(r) === ex && !r.truncated && r.contextText && K().getProfileByKey(key)?.routes?.some(x => x.id === ex.route) ? key : '';
+    return ex && verdictOf(r) === ex && !r.truncated && !ex.partCount && r.contextText && K().getProfileByKey(key)?.routes?.some(x => x.id === ex.route) ? key : '';
   }
 
   let testsQueue = Promise.resolve(); // One at a time: each change reads the file and writes it back.
@@ -1312,7 +1438,13 @@
     });
     const listed = records(run), narrowed = filterLabel(run);
     if (narrowed) out.push(`Only these are listed: ${narrowed} (${listed.length} of ${run.records.length})`);
-    if (use.sort !== 'group') out.push(use.sort === 'unsure' ? 'Listed with the answers the AI was least sure of first.' : 'Listed in the order they were read.');
+    if (tableKind()) {
+      const columns = columnsOf(run);
+      out.push(`Shown as a table of items against questions, as in Ask in bulk${tableKind() === 'marks' ? ' (○ yes, × no, ？ unsure, － no answer)' : ''}: ${columns.map(q => `${q.name} = ${q.heading}`).join(', ')}`);
+      out.push(...listed.slice(0, 20).map(({ r }) => `${cells(r)[0]}: ${columns.map(q => `${q.heading} ${cellOf(r, q).sign}`).join(', ')}`));
+      const q = use.open && columns.find(c => same(c.name, use.q));
+      if (q) out.push(`Opened answer: ${q.heading} (${q.instructions})`);
+    } else if (sortOf() !== 'group') out.push(use.sort === 'unsure' ? 'Listed with the answers the AI was least sure of first.' : 'Listed in the order they were read.');
     const opened = listed.find(x => x.r.recordId === use.open)?.r;
     if (opened) out.push('Opened result: ' + describe(opened));
     const wrong = run.records.filter(r => use.verdicts.get(r.recordId)?.to).slice(-3);
@@ -1500,7 +1632,20 @@
       case 'fix': return void tell(t('use.fixText', { msg: use.issues?.length ? use.issues.join(' / ') : use.error }));
       case 'save': await window.saveCurrentPipeline(); return render();
       case 'discard': K().discard(); return render();
-      case 'filter': use.filter = id; use.limit = PAGE; return render();
+      case 'filter': use.filter = tableKind() && use.filter === id ? '' : id; use.limit = PAGE; return render();
+      case 'cell': case 'row': {
+        const [record, q] = b.dataset.use === 'row' ? [id, use.q] : [id.slice(0, id.lastIndexOf('|')), id.slice(id.lastIndexOf('|') + 1)];
+        Object.assign(use, { open: record, q: q || columnsOf(currentRun())[0]?.name || '', picking: '', spot: false });
+        return render();
+      }
+      case 'bad-prev': return stepBad(-1);
+      case 'bad-next': return stepBad(1);
+      case 'panel-close': {
+        const back = `${use.open}|${use.q}`;
+        use.open = '';
+        render();
+        return box.querySelector(`.ask-cell[data-id="${CSS.escape(back)}"]`)?.focus({ preventScroll: true });
+      }
       case 'more': use.limit += PAGE; return render();
       case 'open': use.open = use.open === id ? '' : id; use.picking = ''; use.spot = false; return render();
       case 'right': return void right(id);
@@ -1534,6 +1679,7 @@
     if (e.target.id === 'usePaste') use.paste = e.target.value;
   });
   box.addEventListener('keydown', e => {
+    if (e.target.matches('.ask-cell') && answerTable.move(e.target, e.key)) return void e.preventDefault();
     if (e.target.id !== 'useFolder' || e.isComposing) return;
     if (e.key === 'Enter') saveFolder(use.editing);
     if (e.key === 'Escape') { use.editing = null; render(); }

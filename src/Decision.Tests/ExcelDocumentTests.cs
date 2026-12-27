@@ -355,6 +355,7 @@ public sealed class ExcelDocumentTests : IDisposable
         Assert.False(definition.Input.ExpandStructuredFiles);
 
         var inbox = Path.Combine(_dir, "inbox", "books");
+        Assert.Equal(["a.xlsx", "b.xlsx"], Directory.GetFiles(inbox).Select(Path.GetFileName).Order()); // As they came in, not as text.
         foreach (var file in Directory.GetFiles(inbox)) File.Delete(file);
         var dropped = List(Path.Combine("inbox", "books", "new.xlsx"));
         var service = new PipelineExecutionService(profiles, new DecisionExecutionService(profiles, new MockDecisionBackend()),

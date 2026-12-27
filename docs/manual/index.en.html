@@ -1051,6 +1051,9 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <ul>
           <li>"Save to Excel" writes the original columns, the question columns and a mark on the rows to check.</li>
           <li>"Use every time" saves the questions as a pipeline. From then on, put files in the folder shown and run it from the "Use" screen. Lists can be Excel or CSV; keep the column names. For documents, each <code>.xlsx</code> / <code>.xlsm</code> workbook is one item.</li>
+          <li>The "Use" screen shows the results in the same table as Ask in bulk: ○ × ？ for documents, words such as "Yes" and "No" for lists. Press a cell to open that answer beside the table.</li>
+          <li>For documents, one × is enough to send a document to "Pending review" as "Has a ×". The "Use every time" dialog lets you choose when to check.</li>
+          <li>A flow saved by an earlier version shows a list with one result per item. To get the table, open the column settings under Edit, set "How "Use" shows the results" to "A table of ○ × ？ per question", and save. To get the new sorting too, press "Use every time" again: it is saved under a new name.</li>
         </ul>
         <p>You can ask the AI chat (Ctrl+J) for a question, for example "add a question about whether they may cancel". Applying the proposal adds a column; a change to a question on screen replaces that column.</p>
       </section>
@@ -1356,6 +1359,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <p>Returns the probability (0.00–1.00) that the answer is "yes". Best suited as the main axis of a gate.</p>
             <p><strong>Tip:</strong> Concrete examples in <code>whenTrue</code> and <code>whenFalse</code> greatly improve Live model accuracy.</p>
             <p><strong>Question that names the reason</strong> (<code>explainedBy</code>): For a question such as "is there a concern?", name the question that picks the kind of concern. The results then show the description of the picked kind as the reason. The judgement does not change.</p>
+            <p><strong>Short heading</strong> (<code>label</code>, for every kind): Shown as the column heading of the results instead of the question ID. It is not sent to the AI.</p>
           </div>
           <div class="card">
             <h4><span class="pill pill-purple">choice</span> Categorization</h4>
@@ -2363,6 +2367,7 @@ foreach ($item in $data) { $item }</code></pre>
           <li><strong>Column filters</strong>: Use the ▾ in each result-table header to filter by values, Excel-style (value search, select all/clear; multiple columns combine with AND). Filtered columns show ▼. The Branch, Result, Status and Source columns can be filtered the same way. View-only; not saved in the definition.</li>
           <li><strong>Horizontal scrolling</strong>: When a table is wider than the view, a horizontal scrollbar stays at the bottom of the visible area. Shift + mouse wheel also scrolls.</li>
           <li><strong>Pin columns to the left</strong>: Click the 📌 next to an item in the column picker to pin that column to the left edge. The checkbox, # and pinned columns stay visible while scrolling horizontally. Saved as <code>tableConfig.pinnedColumns</code> (<code>in:field</code> / <code>q:question</code>) in the pipeline definition; the AI chat can propose it too.</li>
+          <li><strong>How "Use" shows the results</strong>: At the bottom of the column picker, choose a list with one result each, a table of ○ × ？ per question, or a table of answers in words. Saved as <code>tableConfig.answerTable</code>. Pipelines with branches keep the list.</li>
           <li><strong>Table / Board view toggle</strong>: Switch between the dynamic results table (with column picker and route/keyword filters) and a route-grouped board view.</li>
           <li><strong>Summary row</strong>: After a run, one row shows the total, errors, records per route, mode and duration (the progress row appears only while running). Press a route count to filter the table to that route, and press it again to clear the filter.</li>
           <li><strong>Threshold distribution &amp; review labeling</strong>: "Threshold distribution" in the summary row opens the histogram (closed at first; the browser remembers the state). Drag the handles to preview how a threshold change would affect routing. It is available when the primary question is boolean and there are at least 3 results; with branches, pick one AI branch chip. You can also apply review labels to records.</li>

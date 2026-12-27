@@ -172,6 +172,37 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public async Task ALabelAndATableOfAnswersAreProposed_AndAWrongTableWarns()
+    {
+        var host = CreateHost(chatMode: true);
+        var profile = new DecisionProfile
+        {
+            Id = "check", Name = "Check", PrimaryQuestion = "q1",
+            Questions = [new DecisionQuestionDef { Kind = "boolean", Name = "q1", Label = "Errors", Instructions = "Is error handling written?" }],
+            Routes = [new DecisionRouteDef { Id = "go", Label = "GO", Condition = new DecisionRouteCondition { IsDefault = true } }]
+        };
+        var res = await SendAsync(host, Call("propose_decision_profile", new { profileKey = "t/check", profile, testSuite = new { cases = Array.Empty<object>() }, summary = "s" }));
+        Assert.False(res.GetProperty("result").GetProperty("isError").GetBoolean());
+        new DecisionProfileStore(ProfilesDir).SaveProfile("t/check", profile);
+        Assert.Equal("Errors", new DecisionProfileStore(ProfilesDir).GetProfile("t/check")!.Profile.Questions[0].Label);
+        profile.Questions[0].Label = null;
+        Assert.DoesNotContain("\"label\"", JsonSerializer.Serialize(profile.Questions));
+
+        async Task<string> ProposeAsync(string table)
+        {
+            var pipeline = new PipelineDefinition { Id = "p", Name = "P", ProfileKey = "t/check", TableConfig = new PipelineTableConfig { AnswerTable = table } };
+            var made = await SendAsync(host, Call("propose_decision_pipeline", new { pipelineKey = "t/p", pipeline, summary = "s" }));
+            Assert.False(made.GetProperty("result").GetProperty("isError").GetBoolean());
+            return made.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+        }
+        Assert.DoesNotContain("answerTable must be", await ProposeAsync("marks"));
+        Assert.Contains("answerTable must be", await ProposeAsync("circles"));
+
+        var guide = await SendAsync(host, Call("get_authoring_guide", new { section = "profile" }));
+        Assert.Contains("column heading of the results", guide.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task ExplainedBy_RoundTrips_IsProposed_AndWarnsWhenItPointsNowhere()
     {
         static DecisionProfile Profile(string? explainedBy) => new()
@@ -617,6 +648,8 @@ public sealed class ChatTests : IDisposable
         var text = guide.Payload.ToString();
         Assert.Contains("useSide", text);
         Assert.Contains("pinnedColumns", text);
+        Assert.Contains("answerTable", text);
+        Assert.Contains("answerTable", system);
         Assert.Contains("input.newOnly", text);
         Assert.Contains("keyField", text);
         Assert.Contains("input.newOnly", system);

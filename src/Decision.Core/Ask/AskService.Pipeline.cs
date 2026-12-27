@@ -72,6 +72,8 @@ public sealed partial class AskService
         _ => a.Value ?? string.Empty
     };
 
+    private const string DocumentPattern = "*.docx;*.docm;*.pdf;*.xlsx;*.xlsm;*.txt;*.md;*.log;*.json;*.xml;*.html;*.htm;*.eml;*.yml;*.yaml;*.csv";
+
     public AskPipelineResult MakePipeline(string id, AskPipelineRequest request)
     {
         var view = Get(id);
@@ -113,7 +115,7 @@ public sealed partial class AskService
             {
                 SourceType = "folder",
                 FolderPath = folderPath,
-                SearchPattern = documents ? "*.docx;*.pdf;*.xlsx;*.xlsm;*.txt;*.md;*.log;*.json;*.xml;*.html;*.htm;*.eml;*.yml;*.yaml;*.csv" : "*.csv;*.xlsx;*.xlsm",
+                SearchPattern = documents ? DocumentPattern : "*.csv;*.xlsx;*.xlsm",
                 ExcludePattern = "~$*",
                 ExpandStructuredFiles = !documents, // Off, a workbook is one document.
                 MaxRecords = MaxRows,
@@ -127,7 +129,12 @@ public sealed partial class AskService
                 ContextKind = "json",
                 ContextTemplate = "{" + string.Join(", ", work.SendColumns.Select(c => $"{JsonSerializer.Serialize(c, WorkFolder.Json)}: {{{{_value.{c}}}}}")) + "}"
             },
-            TableConfig = new PipelineTableConfig { PinnedColumns = documents ? ["in:" + TableReader.FileNameColumn] : TellApart(view) }
+            // The Use side shows the same table as this screen.
+            TableConfig = new PipelineTableConfig
+            {
+                PinnedColumns = documents ? ["in:" + TableReader.FileNameColumn] : TellApart(view),
+                AnswerTable = documents ? "marks" : "words"
+            }
         });
         return new AskPipelineResult(key, key, folderPath, !own, tests.Cases.Count);
     }
@@ -159,7 +166,9 @@ public sealed partial class AskService
 
     private static DecisionProfile BuildProfile(AskWork work, string slug, string name, AskReviewWhen? when, bool ja)
     {
-        var questions = work.Questions;
+        // The headings of the table go along; the open work keeps its own questions as they are.
+        var questions = JsonSerializer.Deserialize<List<DecisionQuestionDef>>(JsonSerializer.Serialize(work.Questions, WorkFolder.Json), WorkFolder.Json)!;
+        foreach (var q in questions) q.Label = work.Labels.GetValueOrDefault(q.Name);
         var first = questions.FirstOrDefault(q => q.Kind == "boolean");
         var routes = new List<DecisionRouteDef>();
 
@@ -179,6 +188,24 @@ public sealed partial class AskService
             Description = ja ? "AI が迷った場合: 内容を見て答えを決めてください" : "When the AI is unsure: read it and decide",
             Condition = doubts.Count == 1 ? doubts[0] : new DecisionRouteCondition { Any = doubts }
         });
+
+        // In a table of documents against items a cross is what to look at, so "yes, it is written" must not call for a check.
+        if (when is null && work.Kind == "documents" && first is not null) when = new AskReviewWhen { Question = AskReviewWhen.Any, Answer = "false" };
+        var asked = questions.Where(q => q.Kind == "boolean").ToList();
+        if (when?.Question == AskReviewWhen.Any && asked.Count > 0)
+        {
+            var crosses = asked.Select(q => new DecisionRouteCondition { Question = q.Name, Operator = "lt", Value = 0.5 }).ToList();
+            var documents = work.Kind == "documents";
+            routes.Add(new DecisionRouteDef
+            {
+                Id = "check",
+                Label = documents ? (ja ? "× がある" : "Has a ×") : (ja ? "「いいえ」がある" : "Has a \"no\""),
+                Color = "danger",
+                AgentAction = AgentActions.AskHuman,
+                Description = ja ? "「いいえ」の答えが 1 つでもある場合: その質問の内容を確認してください" : "When any answer is no: check what that question asks about",
+                Condition = crosses.Count == 1 ? crosses[0] : new DecisionRouteCondition { Any = crosses }
+            });
+        }
 
         var flagged = when is not null ? questions.FirstOrDefault(q => q.Name.Equals(when.Question, StringComparison.OrdinalIgnoreCase)) : first;
         var answer = when?.Answer ?? "true";
@@ -290,8 +317,8 @@ public sealed partial class AskService
     }
 
     /// <summary>
-    /// Puts what was handed over where the pipeline reads. Written as UTF-8 text:
-    /// a list becomes a CSV file, a document that is not plain text becomes a text file.
+    /// Puts what was handed over where the pipeline reads: a list as a CSV file in UTF-8, a document as the file it came in.
+    /// Only a document the pipeline would not pick up, or whose file is gone, is written as text.
     /// </summary>
     private void WriteInbox(AskView view, string directory)
     {
@@ -303,6 +330,14 @@ public sealed partial class AskService
             foreach (var row in view.Rows!)
             {
                 var file = PipelineExecutionService.SafeFileName(RecordTemplateRenderer.FormatValue(row.GetValueOrDefault(TableReader.FileNameColumn)));
+                var original = Path.Combine(folder.PathOf(work.Id), "files", file);
+                if (work.Files.Contains(file, StringComparer.OrdinalIgnoreCase) && File.Exists(original)
+                    && DocumentPattern.Split(';').Contains("*" + Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
+                {
+                    File.Copy(original, PipelineExecutionService.FreePath(directory, file));
+                    continue;
+                }
+
                 if (Path.GetExtension(file).ToLowerInvariant() is not (".txt" or ".md" or ".log" or ".json" or ".xml" or ".html" or ".htm" or ".eml" or ".yml" or ".yaml" or ".csv")) file += ".txt";
                 File.WriteAllText(PipelineExecutionService.FreePath(directory, file), RecordTemplateRenderer.FormatValue(row.GetValueOrDefault(TableReader.ContentColumn)), utf8);
             }

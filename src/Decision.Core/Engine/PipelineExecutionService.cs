@@ -829,7 +829,8 @@ public sealed partial class PipelineExecutionService
             {
                 Name = q.Name,
                 Kind = q.Kind,
-                Instructions = q.Instructions
+                Instructions = q.Instructions,
+                Label = q.Label
             }).ToList(),
             TotalRecords = inputRecords.Count,
             FilteredOutCount = filteredOutCount,
@@ -1142,7 +1143,8 @@ public sealed partial class PipelineExecutionService
                 {
                     Name = q.Name,
                     Kind = q.Kind,
-                    Instructions = q.Instructions
+                    Instructions = q.Instructions,
+                    Label = q.Label
                 }).ToList()
                 : [];
 
@@ -1841,6 +1843,13 @@ public sealed partial class PipelineExecutionService
                 warnings.Add("schedule.intervalMinutes must be between 1 and 10080.");
             if (schedule.Mode is not ("mock" or "live"))
                 warnings.Add("schedule.mode must be mock or live.");
+        }
+        if (pipeline.TableConfig?.AnswerTable is { Length: > 0 } table)
+        {
+            if (table is not ("marks" or "words"))
+                warnings.Add("tableConfig.answerTable must be \"marks\" or \"words\". Leave it out for the usual list.");
+            else if (pipeline.Branches is { Count: > 0 })
+                warnings.Add("tableConfig.answerTable has no effect with branches: every record needs the same questions.");
         }
         if (string.IsNullOrWhiteSpace(pipeline.Id))
         {

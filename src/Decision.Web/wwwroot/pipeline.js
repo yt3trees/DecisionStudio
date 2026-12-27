@@ -2606,7 +2606,8 @@ output_records = rows`
       const told = window.plainWords.told(profiles, c);
       return `<th${told ? ` title="${esc(`${c}: ${told}`)}"` : ''}>${colSortBtn(`in:${c}`, `${aiOutputFields.has(c.toLowerCase()) ? '<span class="pipe-col-ai-tag" title="AI">✦</span>' : ''}${esc(window.plainWords.shortTold(told) || c)}`, told && c)}${colFilterBtn(`in:${c}`)}</th>`;
     };
-    const thQ = q => `<th>${colSortBtn(`q:${q.name}`, esc(q.name))}${colFilterBtn(`q:${q.name}`)}</th>`;
+    const askedAs = name => { const q = qCols.find(x => x.name === name); return { label: columnName(q, name), title: q?.instructions ? `${name}: ${q.instructions}` : '' }; };
+    const thQ = q => `<th${askedAs(q.name).title ? ` title="${esc(askedAs(q.name).title)}"` : ''}>${colSortBtn(`q:${q.name}`, esc(askedAs(q.name).label || q.name), askedAs(q.name).title)}${colFilterBtn(`q:${q.name}`)}</th>`;
     const pinnedTh = pinOrder.map(id => id.startsWith('in:') ? thIn(id.slice(3)) : thQ({ name: id.slice(2) })).join('');
     const showChained = hasChained && !pState.hiddenColumns.has('meta:chained');
 
@@ -2874,6 +2875,14 @@ output_records = rows`
     renderPipelineResultsTable();
   }
 
+  /** The heading of a question: its short name. Ask in bulk numbers its questions, and "q1" tells nobody anything. */
+  const columnName = (q, name) => {
+    // The heading it has now, also over the results of an earlier run.
+    const now = describedBy().flatMap(p => p?.questions || []).find(x => x.name === name);
+    const label = now ? now.label : q?.label;
+    return label || (/^q\d+$/.test(name) && q?.instructions ? answerTable.heading('', q.instructions) : name);
+  };
+
   function toggleColumnPickerPopover() {
     document.getElementById('pipeColumnsPopover')?.classList.toggle('hidden');
   }
@@ -2894,9 +2903,19 @@ output_records = rows`
       <div class="pipe-col-group-title">${esc(t('pipe.colShowInput'))}</div>
       ${inputCols.map(c => item(`in:${c}`, c)).join('')}
       <div class="pipe-col-group-title">${esc(t('pipe.colShowQuestions'))}</div>
-      ${qCols.map(q => item(`q:${q.name}`, q.name)).join('')}
+      ${qCols.map(q => item(`q:${q.name}`, columnName(q, q.name))).join('')}
       ${hasChained ? `<div class="pipe-col-group-title">${esc(t('pipe.colShowChained'))}</div>${item('meta:chained', t('pipe.colChained'))}` : ''}
+      <label class="pipe-col-group-title" for="pipeAnswerTable">${esc(t('pipe.answerTable'))}</label>
+      <select id="pipeAnswerTable" class="input-sm" onchange="setAnswerTable(this.value)">${['', 'marks', 'words'].map(v => `<option value="${v}" ${v === (pState.pipeline.tableConfig?.answerTable || '') ? 'selected' : ''}>${esc(t('pipe.answerTable.' + (v || 'list')))}</option>`).join('')}</select>
     `;
+  }
+
+  /** How the Use side shows the results: one result per record, or every answer in a table. */
+  function setAnswerTable(value) {
+    pState.pipeline.tableConfig = pState.pipeline.tableConfig || {};
+    if (value) pState.pipeline.tableConfig.answerTable = value;
+    else delete pState.pipeline.tableConfig.answerTable;
+    updatePipelineDirtyUi();
   }
 
   function toggleColumnVisibility(colKey, visible) {
@@ -12673,6 +12692,7 @@ output_records = rows`
     exportPipelineCsv,
     exportPipelineXlsx,
     clearHandedRecords,
+    setAnswerTable,
     exportPipelineJson,
     askPipelineAi,
     focusMemoOnOpen,

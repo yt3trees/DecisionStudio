@@ -685,6 +685,14 @@ public sealed class PipelineTableConfig
     /// <summary>Result-table columns pinned to the left edge, in order. Ids are "in:&lt;field&gt;" or "q:&lt;question&gt;".</summary>
     [JsonPropertyName("pinnedColumns")]
     public List<string> PinnedColumns { get; set; } = [];
+
+    /// <summary>
+    /// How the Use side shows the results: "marks" is a table of records against questions with a circle or a cross,
+    /// "words" the same table with the answers written out, empty a list with one result per record.
+    /// </summary>
+    [JsonPropertyName("answerTable")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AnswerTable { get; set; }
 }
 
 public sealed class PipelineScheduleConfig
@@ -1093,6 +1101,10 @@ public sealed class PipelineQuestionColumn
 
     [JsonPropertyName("instructions")]
     public string Instructions { get; set; } = string.Empty;
+
+    [JsonPropertyName("label")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Label { get; set; }
 }
 
 public sealed class PipelineRunResult

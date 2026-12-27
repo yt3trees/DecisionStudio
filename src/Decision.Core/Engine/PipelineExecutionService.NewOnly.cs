@@ -226,7 +226,7 @@ public sealed partial class PipelineExecutionService
             var p = draft is not null && string.Equals(key, pipeline.ProfileKey, StringComparison.OrdinalIgnoreCase) ? draft : _profileStore.GetProfile(key)?.Profile;
             if (p is null) return (object)new { key };
             var questions = JsonSerializer.SerializeToNode(p.Questions, HashJson)!.AsArray();
-            foreach (var q in questions.OfType<JsonObject>()) { q.Remove("note"); q.Remove("explainedBy"); }
+            foreach (var q in questions.OfType<JsonObject>()) { q.Remove("note"); q.Remove("explainedBy"); q.Remove("label"); }
             return new
             {
                 key,

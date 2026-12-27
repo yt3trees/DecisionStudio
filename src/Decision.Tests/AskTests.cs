@@ -266,6 +266,9 @@ public sealed class AskTests : IDisposable
         Assert.Equal(1, saved.Tests);
         var profile = _profiles.GetProfile(saved.ProfileKey)!.Profile;
         Assert.Equal(["ask_human", "ask_human", "proceed", "ask_human"], profile.Routes.Select(r => r.AgentAction));
+        var made = _pipelines.GetPipeline(saved.PipelineKey)!.Pipeline;
+        Assert.Equal("words", made.TableConfig.AnswerTable);
+        Assert.Empty(new PipelineExecutionService(_profiles, _decisions, _pipelines, new PipelineRunStore(Path.Combine(_dir, "history", "pipeline-runs")), new ScriptExecutionService()).ValidatePipeline(made));
         // A question the AI refuses must reach a person, not pass as fine.
         Assert.Equal("unanswered", RouteEvaluator.Evaluate(profile,
         [
@@ -295,14 +298,26 @@ public sealed class AskTests : IDisposable
         {
             Files = [new() { Name = "a.txt", Data = "first doc"u8.ToArray() }, new() { Name = "b.md", Data = "second doc"u8.ToArray() }]
         })).Work.Id;
-        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "?")] });
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "?"), YesNo("q2", "??")], Labels = new() { ["q1"] = "支払" } });
         await RunAsync(id);
         Assert.Equal(["first doc", "second doc"], _live.Calls.Select(c => c.Text).Order());
         var saved = _ask.MakePipeline(id, new AskPipelineRequest { Name = "docs" });
         Assert.Equal(["a.txt", "b.md"], Directory.GetFiles(Path.Combine(_dir, "inbox", "docs")).Select(Path.GetFileName).Order());
         var input = _pipelines.GetPipeline(saved.PipelineKey)!.Pipeline.Input;
         Assert.False(input.ExpandStructuredFiles);
-        Assert.Contains("*.docx;*.pdf", input.SearchPattern);
+        Assert.All(["*.docx", "*.docm", "*.pdf"], x => Assert.Contains(x, input.SearchPattern.Split(';')));
+
+        // The table on the Use side is the one of this screen, and there a cross is what needs a look.
+        Assert.Equal("marks", _pipelines.GetPipeline(saved.PipelineKey)!.Pipeline.TableConfig.AnswerTable);
+        var profile = _profiles.GetProfile(saved.ProfileKey)!.Profile;
+        Assert.Equal(["支払", null], profile.Questions.Select(q => q.Label));
+        string Route(double a, double b) => RouteEvaluator.Evaluate(profile,
+        [
+            new DecisionAnswerDto { Kind = "boolean", Name = "q1", Probability = a },
+            new DecisionAnswerDto { Kind = "boolean", Name = "q2", Probability = b }
+        ], null).RouteId;
+        Assert.Equal(["ok", "check", "check", "unsure"], [Route(.99, .99), Route(.99, .01), Route(.01, .99), Route(.99, .6)]);
+        Assert.All(_ask.Get(id).Work.Questions, q => Assert.Null(q.Label));
     }
 
     [Fact]
@@ -543,7 +558,7 @@ public sealed class AskTests : IDisposable
 
         var records = await SaveAndRunAsync("long");
         Assert.All(records, r => Assert.Equal(("ok", false, null), (r.Status, r.Truncated, r.Execution!.InputWarnings)));
-        Assert.Equal(["check", "ok", "ok"], records.Select(r => r.Execution!.Route));
+        Assert.Equal(["ok", "check", "check"], records.Select(r => r.Execution!.Route)); // Not written is what to check.
         Assert.Equal([3, 3, null], records.Select(r => r.Execution!.PartCount));
         Assert.All(_live.Calls, c => Assert.InRange(c.Text.Length, 1, AskService.MaxTextPerValue + 1000));
         Assert.All(_live.Calls, c => Assert.Contains(".txt", c.Text)); // Every part keeps the other fields.
@@ -554,12 +569,12 @@ public sealed class AskTests : IDisposable
             ProfileKey = "ask/long", Mode = "live", ContextKind = "json",
             Records = [new PipelineRecord { RecordId = "1", ContextKind = "json", ContextText = records[0].ContextText, SplitAt = records[0].SplitAt }]
         });
-        Assert.Equal("check", again[0].Execution!.Route);
+        Assert.Equal("ok", again[0].Execution!.Route);
 
         // Off, as in a pipeline of an earlier version, only the start is judged.
         records = await SaveAndRunAsync("cut", p => p.Input.SplitLong = false);
         Assert.Equal([true, true, false], records.Select(r => r.Truncated));
-        Assert.Equal("ok", records[0].Execution!.Route);
+        Assert.Equal("check", records[0].Execution!.Route);
 
         _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "すべての項目に桁数がありますか?")] });
         records = await SaveAndRunAsync("all");

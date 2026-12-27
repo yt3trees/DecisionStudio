@@ -4192,6 +4192,11 @@ function renderQuestionsEditor() {
           </label>
         </div>
         ${detailHtml}
+        <label class="field" style="margin-top:10px;">
+          <span>${esc(t('q.label'))} <span class="field-key">label</span></span>
+          <input class="input" maxlength="40" value="${esc(q.label || '')}" oninput="updateQuestionLabel(${i}, this.value)" />
+          <span class="muted small">${esc(t('q.labelHint'))}</span>
+        </label>
         <label class="field memo-field" style="margin-top:10px;">
           <span>${esc(t('memo.label'))} <span class="field-key">note</span></span>
           <textarea class="input" rows="2" placeholder="${esc(t('memo.ph'))}" oninput="updateProfileNote('questions', ${i}, this.value)">${esc(q.note || '')}</textarea>
@@ -4211,6 +4216,13 @@ function explainedByHtml(q, i, qs) {
       <select class="input" onchange="updateExplainedBy(${i}, this.value)"><option value="">${esc(t('q.explainedByNone'))}</option>${names.map(n => `<option value="${esc(n)}"${n === q.explainedBy ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
       <span class="muted small">${esc(t('q.explainedByHint'))}</span>
     </label>`;
+}
+
+function updateQuestionLabel(idx, text) {
+  const q = state.doc.profile.questions[idx];
+  if (text.trim()) q.label = text.trim();
+  else delete q.label;
+  markDirty(true);
 }
 
 function updateExplainedBy(idx, name) {

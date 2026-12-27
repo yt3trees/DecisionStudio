@@ -2503,6 +2503,8 @@ input[data-pick] {
 .pipe-hscroll > div { height: 1px; }
 .pipe-table thead th.pipe-sticky { position: sticky; z-index: 4; }
 .pipe-table tr.batch-row-clickable:hover td.pipe-sticky { background: color-mix(in srgb, var(--accent-fg) 8%, var(--bg-canvas)); }
+/* The colour of the selected row is see-through: under a pinned cell the columns scrolled below it would show. */
+.pipe-table .batch-row-selected td.pipe-sticky { background: linear-gradient(var(--accent-subtle), var(--accent-subtle)), var(--bg-canvas) !important; }
 .pipe-table .pipe-sticky-edge { box-shadow: 1px 0 0 var(--border-default); }
 .pipe-table thead th.pipe-sticky.pipe-sticky-edge { box-shadow: 1px 0 0 var(--border-default), inset 0 -1px 0 var(--border-muted); }
 .pipe-col-sort-btn {

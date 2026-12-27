@@ -810,7 +810,8 @@ public sealed class ChatService
           since earlier live runs; see get_authoring_guide), env (pipeline-scoped environment variables [{ name, value?, secret?, note? }]
           injected only into preprocess/post-action scripts; for secret: true omit value because the user enters secrets
           in the Environment Variables modal where they are encrypted locally), postActions, tableConfig (hiddenColumns, pinnedColumns: ids like "in:<field>" / "q:<question>"
-          pinned to the left of the results table), and schedule).
+          pinned to the left of the results table; answerTable: "marks" (○ × ？ per question) or "words" shows the Use side as a table of every
+          answer instead of a list with one result each), and schedule).
 
         - The Use side (「使う」): a saved pipeline has two sides, switched at the top. Edit (「編集」) is the editor above. Use
           is for people who only run it: where the input comes from, a button to try 3, a button to check everything, the
@@ -832,6 +833,9 @@ public sealed class ChatService
             what later AI steps wrote, and save exactly the listed ones as Excel with their reasons. "View as a table"
             (「表で見る」) opens the same results with every field on the Edit side, and "See how it was judged"
             (「判定の詳細を見る」) in an opened result shows its probabilities and thresholds in a dialog, without leaving Use. Mention these when they ask how to find or save results.
+          - A pipeline made with "Use every time" in Ask in bulk shows the same table there: one row per item, one column per
+            question (tableConfig.answerTable; the headings are questions[].label). [Screen] lists the signs and the opened
+            answer. When one answer is wrong, change the wording, whenTrue or whenFalse of that question only.
           - Reasons are built from inputSchema descriptions, whenTrue / whenFalse, option and level descriptions, and the
             description of a branch without AI. When a boolean has a choice question that says what its "yes" is about, name
             it in explainedBy on the boolean: the reason is then that answer instead of the general whenTrue. When a reason is hard to read or shows a field name, propose a clearer

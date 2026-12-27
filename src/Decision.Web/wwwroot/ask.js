@@ -1019,6 +1019,8 @@
   function everyTime() {
     const work = S.work;
     const choices = [['', '', t('ask.every.whenDoubt')]];
+    const documents = work.kind === 'documents';
+    if (work.questions.some(q => q.kind === 'boolean')) choices.push(['*', 'false', t(documents ? 'ask.every.whenCross' : 'ask.every.whenNo')]);
     for (const q of work.questions) {
       const values = q.kind === 'boolean' ? [['true', t('ask.yes')], ['false', t('ask.no')]]
         : (q.kind === 'choice' ? q.options.map(o => o.value) : q.levels.map(l => l.label)).map(v => [v, v]);
@@ -1029,7 +1031,7 @@
       const [question, answer] = JSON.parse(picked.value);
       const saved = await post('/api/ask/' + encodeURIComponent(work.id) + '/pipeline', {
         name: picked.name, folderPath: picked.folder, lang: getLang(),
-        reviewWhen: { question, answer } // Both empty: only when unsure.
+        reviewWhen: { question, answer } // Both empty: only when unsure. '*': any of the yes / no questions.
       });
       await Promise.all([window.reloadPipelineList?.(), loadTree()]);
       if (S.work !== work) return;
@@ -1042,7 +1044,7 @@
         <label>${esc(t('ask.every.name'))}<input type="text" id="askEveryName" value="${esc(work.name.replace(/\.[^.]+$/, ''))}"></label>
         <label>${esc(t('ask.every.folder'))}<input type="text" id="askEveryFolder"></label>
         <label>${esc(t('ask.every.when'))}<select id="askEveryWhen">${choices.map(([q, v, label]) =>
-          `<option value="${esc(JSON.stringify([q, v]))}" ${first && q === first.name && v === 'true' ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label></div>`
+          `<option value="${esc(JSON.stringify([q, v]))}" ${first && (documents ? q === '*' : q === first.name && v === 'true') ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label></div>`
     });
     // Read while the dialog is open: its contents are gone once OK closes it.
     const picked = {};
@@ -1055,7 +1057,7 @@
 
   const isMatrix = () => !!S.work && S.work.kind === 'documents' && (S.work.questions.length > 0 || S.pending.length > 0);
   const cut = (text, n) => text.length > n ? text.slice(0, n - 1) + '…' : text;
-  const headingOf = q => S.work.labels?.[q.name] || cut(q.instructions, 14);
+  const headingOf = q => answerTable.heading(S.work.labels?.[q.name], q.instructions);
   const docName = i => textOf(S.rows[i].fileName) || t('ask.row', { n: i + 1 });
   const contentOf = i => textOf(S.rows[i].content);
   // The judgement reads only the start of a very long text; a note at the end says the reader itself stopped early.
@@ -1073,12 +1075,7 @@
   function cellState(i, q) {
     const a = answerOf(i, q);
     if (!a) return S.errors[i] ? { cls: 'failed', sign: '－', word: t('ask.failed') } : { cls: 'todo', sign: '', word: t('ask.none') };
-    if (a.kind === 'refused') return { cls: 'failed', sign: '－', word: t('ask.grid.noAnswer') };
-    if (a.kind === 'boolean') {
-      if (a.unsure) return { cls: 'unsure', sign: '？', word: t('ask.grid.unsure') };
-      return a.probability >= 0.5 ? { cls: 'yes', sign: '○', word: t('ask.yes') } : { cls: 'no', sign: '×', word: t('ask.no') };
-    }
-    return a.unsure ? { cls: 'unsure', sign: '？ ' + a.value, word: t('ask.grid.unsureValue', { v: a.value }) } : { cls: 'value', sign: a.value, word: a.value };
+    return answerTable.sign(a);
   }
 
   function rowCounts(i) {
@@ -1103,10 +1100,7 @@
     return total;
   }
 
-  const rowCountText = i => {
-    const c = rowCounts(i);
-    return [c.no ? '× ' + c.no : '', c.unsure ? '？ ' + c.unsure : ''].filter(Boolean).join('  ');
-  };
+  const rowCountText = i => answerTable.counts(rowCounts(i));
 
   function cellAttributes(i, q) {
     const s = cellState(i, q);
@@ -1173,18 +1167,6 @@
     $('askGrid').querySelectorAll('.ask-cell[tabindex="0"]').forEach(b => { b.tabIndex = -1; });
     button.tabIndex = 0;
     S.at = { row: +button.dataset.row, q: button.dataset.q };
-  }
-
-  function moveCell(button, key) {
-    const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1], Home: [0, -Infinity], End: [0, Infinity] }[key];
-    if (!step) return false;
-    const rows = [...$('askGrid').querySelectorAll('tbody tr')];
-    const cells = tr => [...tr.querySelectorAll('.ask-cell')];
-    const tr = button.closest('tr');
-    const y = Math.max(0, Math.min(rows.length - 1, rows.indexOf(tr) + step[0]));
-    const x = Math.max(0, Math.min(cells(tr).length - 1, cells(tr).indexOf(button) + step[1]));
-    cells(rows[y])[x]?.focus();
-    return true;
   }
 
   function markOpenCell() {
@@ -1411,7 +1393,7 @@
     if (!host) return;
     if (!isMatrix()) { host.innerHTML = ''; host.dataset.drawn = ''; return; }
     const option = (value, label) => `<option value="${esc(value)}" ${S.sort === value ? 'selected' : ''}>${esc(label)}</option>`;
-    const html = `<p class="ask-legend"><span><b class="ask-sign is-yes">○</b> ${esc(t('ask.yes'))}</span><span><b class="ask-sign is-no">×</b> ${esc(t('ask.no'))}</span><span><b class="ask-sign is-unsure">？</b> ${esc(t('ask.grid.unsure'))}</span><span><b class="ask-sign is-failed">－</b> ${esc(t('ask.grid.noAnswer'))}</span></p>
+    const html = `${answerTable.legend()}
       <label class="ask-order">${esc(t('ask.grid.order'))}<select id="askSort">${option('', t('ask.grid.orderOriginal'))}${option('bad', t('ask.grid.orderBad'))}</select></label>`;
     if (host.dataset.drawn === html) return; // Keeps the focus of the select.
     const had = host.contains(document.activeElement);
@@ -1589,7 +1571,7 @@
         (next[next.indexOf(e.target) + 1] || { focus: () => e.target.blur() }).focus();
         return;
       }
-      if (e.target.matches('#askGrid .ask-cell') && moveCell(e.target, e.key)) { e.preventDefault(); return; }
+      if (e.target.matches('#askGrid .ask-cell') && answerTable.move(e.target, e.key)) { e.preventDefault(); return; }
       if (e.key === 'Enter' && e.target.matches('#askGrid tr[data-row]')) { e.preventDefault(); openRow(+e.target.dataset.row); $('askDetail').querySelector('button:not(:disabled)')?.focus(); }
       if (e.key === 'Escape' && S.open != null) ACTIONS.close();
     });
