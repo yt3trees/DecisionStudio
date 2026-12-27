@@ -119,7 +119,6 @@ public sealed class AskTests(BrowserFixture fixture)
         Assert.Empty(sent);
 
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 20 件が回答済み");
         await s.Page.Locator("[data-act=run]").ClickAsync();
         await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
@@ -171,7 +170,6 @@ public sealed class AskTests(BrowserFixture fixture)
         await OpenContractsAsync(s);
         await s.Page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Dark });
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator(".ask-total")).ToContainTextAsync("× 10、？ 8。");
         await Expect(s.Page.Locator(".ask-cell.is-no").First).ToHaveTextAsync("×");
         await Expect(s.Page.Locator(".ask-cell.is-unsure").First).ToHaveTextAsync("？");
@@ -222,7 +220,6 @@ public sealed class AskTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#askQuestion")).ToBeVisibleAsync();
         await Expect(s.Page.Locator("#askAddToggle")).ToBeHiddenAsync();
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
         await Expect(s.Page.Locator("#askQuestion")).ToBeHiddenAsync();
 
@@ -261,7 +258,6 @@ public sealed class AskTests(BrowserFixture fixture)
         await FixedAnswersAsync(s);
         await OpenContractsAsync(s);
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
         await s.Page.Locator(".ask-tile").Filter(new() { HasTextRegex = new("^？あり 8$") }).ClickAsync();
         // The fixed answers never reach the server, so the marks are kept here.
@@ -349,7 +345,6 @@ public sealed class AskTests(BrowserFixture fixture)
               { name: 'rush', kind: 'score', instructions: '急ぎ?', levels: [{ label: '低' }, { label: '中' }, { label: '高' }] }], '')
             """));
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
         await s.Page.Locator(".ask-cell").First.ClickAsync();
         var say = s.Page.Locator("#askDetail [data-act=say]");
@@ -422,18 +417,24 @@ public sealed class AskTests(BrowserFixture fixture)
         await AskAsync(s, "解約を考えていそうですか?", 1);
         await Expect(s.Page.Locator("[data-act=run]")).ToHaveTextAsync("まず 20 件ためす");
 
-        await s.Page.Locator("[data-act=run]").ClickAsync();
-        // The name column may hold personal data, so it starts unticked.
-        await Expect(s.Page.Locator("#confirmModal .send-columns li").Filter(new() { HasText = "氏名" }).Locator("input")).Not.ToBeCheckedAsync();
-        await Expect(s.Page.Locator("#confirmModal")).ToContainTextAsync("個人情報かもしれません");
+        // The bar above the table says what goes and where. The name column may hold personal data, so it starts unticked.
+        var bar = s.Page.Locator("#askRun .ask-send");
+        await Expect(bar).ToContainTextAsync("GitHub Copilot (判定 AI)");
+        await Expect(bar).ToContainTextAsync("20 件");
+        await Expect(bar).ToContainTextAsync("最初の数件が終わると表示します");
+        await Expect(bar).Not.ToContainTextAsync("氏名");
+        var name = s.Page.Locator("#askGrid thead th").Filter(new() { HasText = "氏名" });
+        await Expect(name.Locator("input")).Not.ToBeCheckedAsync();
+        await Expect(name).ToContainTextAsync("個人情報かもしれません");
         Assert.Empty(sent);
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await s.Page.Locator("[data-act=run]").ClickAsync();
         await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 20 件が回答済み");
         await Expect(s.Page.Locator("[data-act=run]")).ToHaveTextAsync("残り 10 件に質問する");
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await Expect(s.Page.Locator("#confirmModal")).Not.ToBeVisibleAsync(); // Fewer rows than agreed to.
         await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 30 件が回答済み");
         Assert.All(sent, b => Assert.Contains("\"mode\":\"live\"", b));
+        Assert.Contains("\"limit\":20", sent[0]); // Never more than the bar said.
+        Assert.Contains("\"limit\":10", sent[1]);
 
         var yes = s.Page.Locator(".ask-tile").Filter(new() { HasTextRegex = new("^はい") });
         var count = int.Parse(Regex.Match(await yes.InnerTextAsync(), "\\d+").Value);
@@ -468,6 +469,51 @@ public sealed class AskTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task ColumnsAreTickedInTheHeadings_AndNothingIsSentWhenTheBarSaidSomethingElse()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var sent = await MockBehindLiveAsync(s);
+        await PasteAsync(s, List);
+        await AskAsync(s, "解約を考えていそうですか?", 1);
+        var bar = s.Page.Locator("#askRun .ask-send");
+        var run = s.Page.Locator("[data-act=run]");
+        var boxes = s.Page.Locator("#askGrid thead [data-send-col]");
+        var name = s.Page.Locator("#askGrid thead [data-send-col='氏名']");
+
+        // Ticked but not started: said in the bar, not saved yet.
+        await name.CheckAsync();
+        await Expect(bar.Locator(".ask-warn")).ToContainTextAsync("個人情報かもしれない列も送ります: 氏名");
+        Assert.Contains("nothing has gone with them yet", await s.EvalAsync<string>("askChatContext()"));
+        for (var i = 0; i < await boxes.CountAsync(); i++) await boxes.Nth(i).UncheckAsync();
+        await Expect(run).ToBeDisabledAsync();
+        await Expect(bar).ToContainTextAsync("列を 1 つ以上選んでください");
+        await boxes.Last.CheckAsync();
+        await Expect(run).ToBeEnabledAsync();
+        Assert.Empty(sent);
+
+        // The destination changed after the bar was drawn: it is shown again first.
+        await s.EvalAsync<bool>("(state.providerSettings = { ...state.providerSettings, provider: 'openai' }, true)");
+        await run.ClickAsync();
+        await Expect(s.Page.Locator("#askRun")).ToContainTextAsync("まだ送っていません");
+        await Expect(bar).ToContainTextAsync("OpenAI");
+        Assert.Empty(sent);
+        await run.ClickAsync();
+        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 20 件が回答済み");
+        Assert.Single(sent);
+
+        // Other columns make the answers old, so all rows are counted again, starting with 20.
+        await boxes.First.CheckAsync();
+        await Expect(bar).ToContainTextAsync("今の答えを消して聞き直します");
+        await Expect(run).ToHaveTextAsync("まず 20 件ためす");
+        await run.ClickAsync();
+        await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("30 件中 20 件が回答済み");
+        await Expect(run).ToHaveTextAsync("残り 10 件に質問する");
+        Assert.Equal(2, sent.Count);
+        Assert.Contains("\"limit\":20", sent[1]);
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task ChangingAQuestionEmptiesOnlyItsColumn_AndItCanBeSavedToUseEveryTime()
     {
         await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
@@ -476,7 +522,6 @@ public sealed class AskTests(BrowserFixture fixture)
         await AskAsync(s, "解約しそうですか?", 1);
         await AskAsync(s, "苦情ですか?", 2);
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
 
         var head = s.Page.Locator("#askGrid thead th.ask-q").Nth(1);
@@ -557,7 +602,6 @@ public sealed class AskTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#askReadAs")).ToHaveCountAsync(0);
         await AskAsync(s, "排他制御の方法が書かれていますか?", 1);
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator("#askGrid .ask-matrix .ask-cell")).ToHaveCountAsync(2);
         await Expect(s.Page.Locator(".ask-band b")).ToContainTextAsync("2 件が回答済み");
         await s.AssertNoProblemsAsync();
@@ -578,7 +622,6 @@ public sealed class AskTests(BrowserFixture fixture)
         await PasteAsync(s, List);
         await AskAsync(s, "解約を考えていそうですか?", 1);
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator(".ask-band b")).ToContainTextAsync("20 件が回答済み");
         await s.Page.Locator("#askGrid tbody tr").First.ClickAsync();
         await Expect(s.Page.Locator("#askDetail")).ToBeVisibleAsync();
@@ -696,7 +739,6 @@ public sealed class AskTests(BrowserFixture fixture)
         await s.Page.Locator("[data-act=addList]").ClickAsync();
         await Expect(s.Page.Locator("#askGrid .ask-cell")).ToHaveCountAsync(2);
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
 
         var cells = s.Page.Locator("#askGrid .ask-cell");
         await Expect(s.Page.Locator("#askGrid tbody tr")).ToHaveCountAsync(1);
@@ -744,7 +786,6 @@ public sealed class AskTests(BrowserFixture fixture)
         await Field(s, 0, "question").FillAsync("秘密保持の条項がありますか?");
         await s.Page.Locator("[data-act=addList]").ClickAsync();
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         var cell = s.Page.Locator("#askGrid .ask-cell");
         await Expect(cell).ToHaveTextAsync("？");
         await Expect(s.Page.Locator("#askGrid .ask-partly")).ToContainTextAsync("先頭の 640,000 文字だけ");

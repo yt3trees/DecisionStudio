@@ -6,7 +6,8 @@
 
   /* What belongs to the open work and is forgotten with it. */
   const fresh = () => ({
-    errors: {}, filter: null, sort: '', open: null, shown: PAGE, pending: [], math: [], note: '', sent: null,
+    errors: {}, filter: null, sort: '', open: null, shown: PAGE, pending: [], math: [], note: '',
+    send: null, seen: '', // Columns ticked on screen (null = as saved), and what the bar above the table said would be sent.
     other: null, check: null, saved: null, mock: false, progress: null, queue: Promise.resolve(),
     // Documents against items: the open cell, the cell the keyboard is on, and passages found by the writing AI.
     vague: [], items: [], openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 640000, shownCell: '',
@@ -317,18 +318,80 @@
       host.querySelector('[role=status]').textContent = t('ask.run.progress', { done: num(p.done), total: num(p.total) });
       return;
     }
-    const left = remaining().length;
-    const started = allRows().some(i => S.answers[i]);
+    const p = plan();
     let html = '';
+    S.seen = '';
     if (!S.work.questions.length) {
       html = `<span class="ask-hint">${esc(t(S.pending.length ? 'ask.thinking' : 'ask.run.firstHint'))}</span>`;
-    } else if (left) {
-      const label = started ? t('ask.run.rest', { n: num(left) }) : left > TRY ? t('ask.run.try') : t('ask.run.all', { n: num(left) });
-      const judge = window.activeJudgeName?.() || PROVIDER_NAMES[state.providerSettings?.provider] || PROVIDER_NAMES.copilot;
-      html = `<button type="button" class="btn btn-primary" data-act="run">${esc(label)}</button><span class="ask-judge-note">${esc(t('ask.run.byJudge', { ai: judge }))}</span>`;
+    } else if (p.count) {
+      html = sendHtml(p);
+      S.seen = p.mark;
     }
+    const had = host.contains(document.activeElement) ? document.activeElement.dataset : null;
     host.innerHTML = html + (S.note ? `<span class="ask-hint" role="status">${esc(S.note)}</span>` : '')
       + (S.mock ? `<span class="ask-warn">${esc(t('ask.run.mock'))}</span>` : '');
+    if (had) [...host.querySelectorAll('button, input')].find(x => x.dataset.act === had.act && x.dataset.sendCol === had.sendCol)?.focus();
+  }
+
+  /* ---------- what is sent, confirmed in the bar above the table ---------- */
+
+  const isSent = name => (S.send || S.work.sendColumns).includes(name);
+
+  /** What pressing the button sends. mark is everything the user has to have seen before that. */
+  function plan() {
+    const w = S.work;
+    const columns = w.columns.map(c => c.name).filter(isSent);
+    const changed = columns.length !== w.sendColumns.length || columns.some(c => !w.sendColumns.includes(c));
+    const answered = allRows().some(i => S.answers[i]);
+    const left = changed && w.questions.length ? S.rows.length : remaining().length; // Other columns make every answer old.
+    const started = answered && !changed;
+    const trial = !started && left > TRY;
+    const count = trial ? TRY : left;
+    const judge = window.activeJudgeName();
+    return { columns, changed, answered, left, started, trial, count, judge, mark: JSON.stringify([judge, count, columns]) };
+  }
+
+  function sendHtml(p) {
+    const w = S.work, docs = w.kind === 'documents';
+    const label = p.started ? t('ask.run.rest', { n: num(p.left) }) : p.trial ? t('ask.run.try') : t('ask.run.all', { n: num(p.left) });
+    const facts = handOver.sendFacts({ count: p.count, docs, estimateMs: w.msPerRow ? w.msPerRow * p.count : null });
+    const names = p.columns.map(columnName).join(t('ask.send.comma'));
+    const personal = w.columns.filter(c => c.personal && p.columns.includes(c.name)).map(c => columnName(c.name));
+    const fact = (name, html, title = '') => `<div><dt>${esc(name)}</dt><dd ${title ? `title="${esc(title)}"` : ''}>${html}</dd></div>`;
+    // The table of documents has no headings for these columns, so they are ticked here.
+    const columns = docs
+      ? w.columns.map(c => `<label title="${esc(c.sample || '')}"><input type="checkbox" data-send-col="${esc(c.name)}" ${p.columns.includes(c.name) ? 'checked' : ''}>${esc(columnName(c.name))}</label>`).join('')
+      : `${esc(names || '-')} <small>${esc(t('ask.send.of', { n: num(p.columns.length), total: num(w.columns.length) }))}</small>`;
+    return `<div class="ask-send" role="group" aria-label="${esc(t('send.title'))}">
+      <button type="button" class="btn btn-primary" data-act="run" aria-describedby="askSendFacts" ${p.columns.length ? '' : 'disabled'}>${esc(label)}</button>
+      <dl id="askSendFacts">${fact(t('ask.send.to'), esc(t('send.judgeSuffix', { name: p.judge })))}${fact(t('send.what'), esc(facts.what))}${fact(t('send.time'), esc(facts.time))}${fact(t('ask.send.columns'), columns, docs ? '' : names)}</dl>
+      ${p.columns.length ? '' : `<p class="ask-bad" role="alert">${esc(t('send.none'))}</p>`}
+      ${personal.length ? `<p class="ask-warn">${esc(t('ask.send.personal', { list: personal.join(t('ask.send.comma')) }))}</p>` : ''}
+      ${p.changed && p.answered ? `<p class="ask-warn">${esc(t('ask.send.again'))}</p>` : ''}</div>`;
+  }
+
+  const sendNote = c => [c.personal ? t('send.personal') : '', isSent(c.name) ? '' : t('ask.col.notSent')].filter(Boolean).join(' · ');
+
+  const columnHead = c => `<th scope="col" class="ask-v"><label class="ask-send-col"><input type="checkbox" data-send-col="${esc(c.name)}" ${isSent(c.name) ? 'checked' : ''} ${S.run ? 'disabled' : ''} aria-label="${esc(t('ask.send.column', { name: columnName(c.name) }))}" title="${esc(t('ask.send.column', { name: columnName(c.name) }))}"><span>${esc(columnName(c.name))}</span></label><small>${esc(sendNote(c))}</small></th>`;
+
+  /**
+   * A tick only counts once the button is pressed: until then no AI gets that column. Taking one out counts at once,
+   * as long as there are no answers that it would empty.
+   */
+  function toggleSend(name, on) {
+    if (S.run) return;
+    const w = S.work;
+    S.send = w.columns.map(c => c.name).filter(c => c === name ? on : isSent(c));
+    if (S.note === t('ask.send.changed')) S.note = '';
+    renderRun();
+    for (const box of $('askGrid').querySelectorAll('[data-send-col]')) {
+      box.closest('th').querySelector('small').textContent = sendNote(w.columns.find(c => c.name === box.dataset.sendCol));
+    }
+    if (on || Object.keys(S.answers).length) return;
+    queue(work => {
+      const keep = work.sendColumns.filter(isSent);
+      if (!S.run && !Object.keys(S.answers).length && keep.length < work.sendColumns.length) return saveQuestions(work, work.questions, keep);
+    });
   }
 
   function tile(filter, label, tone = '', hint = '') {
@@ -444,6 +507,7 @@
     const w = S.work;
     const rows = visible();
     const focused = host.contains(document.activeElement) ? document.activeElement.closest('tr[data-row]')?.dataset.row : null;
+    const ticked = host.contains(document.activeElement) ? document.activeElement.dataset.sendCol : null;
     const questionHead = q => `<th scope="col" class="ask-q"><div class="ask-q-head"><span>${esc(q.instructions)}</span><small>${esc(kindName(q.kind))}</small></div>
       <details class="ask-menu"><summary aria-label="${esc(t('ask.col.menu'))}" title="${esc(t('ask.col.menu'))}">⋯</summary><div>
         <button type="button" data-act="edit" data-q="${esc(q.name)}" ${S.run ? 'disabled' : ''}>${esc(t('ask.col.edit'))}</button>
@@ -451,7 +515,7 @@
         <button type="button" data-act="remove" data-q="${esc(q.name)}" ${S.run ? 'disabled' : ''}>${esc(t('ask.col.remove'))}</button>
       </div></details></th>`;
     host.innerHTML = `<table><thead><tr><th scope="col" class="ask-no">#</th>
-        ${w.columns.map(c => `<th scope="col" class="ask-v">${esc(columnName(c.name))}${w.sendColumns.includes(c.name) ? '' : ` <small>${esc(t('ask.col.notSent'))}</small>`}</th>`).join('')}
+        ${w.columns.map(columnHead).join('')}
         ${w.questions.map(questionHead).join('')}
         ${S.pending.map(p => `<th scope="col" class="ask-q"><div class="ask-q-head"><span>${esc(p.text)}</span><small role="status">${esc(t('ask.thinking'))}</small></div></th>`).join('')}
       </tr></thead><tbody>${rows.slice(0, S.shown).map(rowHtml).join('')}</tbody></table>`
@@ -459,6 +523,7 @@
       + (rows.length > S.shown ? `<button type="button" class="btn btn-default ask-more" data-act="more">${esc(t('ask.more', { n: num(Math.min(PAGE, rows.length - S.shown)) }))}</button>` : '');
     fitColumns();
     if (focused != null) host.querySelector(`tr[data-row="${focused}"]`)?.focus();
+    if (ticked != null) [...host.querySelectorAll('[data-send-col]')].find(x => x.dataset.sendCol === ticked)?.focus();
   }
 
   /** The widths come from the room without the detail, so that opening it moves neither a column nor the height of the headings. */
@@ -908,35 +973,37 @@
 
   async function provider() {
     if (!state.providerSettings) {
-      try { state.providerSettings = await api('/api/settings/decision-provider'); } catch { /* The dialog then names the usual one. */ }
+      try { state.providerSettings = await api('/api/settings/decision-provider'); } catch { /* The bar then names the usual one. */ }
     }
-    return state.providerSettings?.provider;
   }
 
+  /**
+   * The bar above the table is the confirmation: where it goes, how many, how long, which columns. Pressing its button
+   * sends exactly that. When any of it is different by now, the bar is drawn again and nothing is sent.
+   */
   async function start() {
-    const work = S.work;
-    if (!work || S.run) return;
+    const work = S.work, seen = S.seen;
+    if (!work || S.run || !seen) return;
+    const here = () => S.work === work && !S.run;
+    const same = () => {
+      const p = plan();
+      if (p.columns.length && p.count && p.mark === seen) return p;
+      S.note = t('ask.send.changed');
+      renderRun();
+      return null;
+    };
+    await provider();
     await S.queue;
-    if (S.work !== work) return;
-    const started = allRows().some(i => S.answers[i]);
-    const trial = !started && remaining().length > TRY;
-    const count = trial ? TRY : remaining().length;
-    if (!count) return;
-    const key = JSON.stringify(work.sendColumns);
-    // Asked once, and again when more leaves this PC than was agreed to.
-    if (!S.sent || S.sent.key !== key || count > S.sent.count) {
-      const chosen = await handOver.confirmSend({
-        engine: await provider(), count, docs: work.kind === 'documents',
-        estimateMs: work.msPerRow ? work.msPerRow * count : null,
-        columns: work.columns.map(c => ({ name: c.name, sample: c.sample, personal: c.personal, on: work.sendColumns.includes(c.name) }))
-      });
-      if (!chosen || S.work !== work || S.run) return;
-      if (JSON.stringify(chosen) !== key) {
-        try { await saveQuestions(work, work.questions, chosen); } catch (e) { showToast(e.message, true); return; }
-      }
-      S.sent = { key: JSON.stringify(work.sendColumns), count };
+    if (!here()) return;
+    let p = same();
+    if (!p) return;
+    if (p.changed) {
+      try { await saveQuestions(work, work.questions, p.columns); } catch (e) { showToast(e.message, true); return; }
+      if (!here()) return;
+      p = same();
+      if (!p) return;
     }
-    await run(work, trial ? TRY : null);
+    await run(work, p.count);
   }
 
   async function run(work, limit) {
@@ -945,7 +1012,7 @@
     S.note = '';
     S.check = null;
     S.addOpen = null;
-    S.progress = { done: 0, total: limit || remaining().length };
+    S.progress = { done: 0, total: limit };
     let dirty = false, timer = null;
     const refresh = () => {
       timer = null;
@@ -1713,7 +1780,8 @@
     const workspace = $('askWorkspace');
     workspace.addEventListener('click', e => {
       const el = e.target.closest('[data-act]');
-      if (el?.dataset.act === 'say' && e.detail > 1) return; // The second press of a double click would answer the next cell.
+      // The second press of a double click would answer the next cell, or stop what the first one started.
+      if (['say', 'run', 'stop'].includes(el?.dataset.act) && e.detail > 1) return;
       if (el) { ACTIONS[el.dataset.act]?.(el); return; }
       const tr = e.target.closest('#askGrid tr[data-row]');
       if (tr && !isMatrix() && !String(window.getSelection())) openRow(+tr.dataset.row);
@@ -1726,6 +1794,7 @@
       if (e.key === 'Escape' && S.open != null) ACTIONS.close();
     });
     workspace.addEventListener('change', e => {
+      if (e.target.dataset.sendCol !== undefined) { toggleSend(e.target.dataset.sendCol, e.target.checked); return; }
       if (e.target.id === 'askReadAs') e.target.form.dataset.as = e.target.value;
       if (e.target.id !== 'askSort') return;
       S.sort = e.target.value;
@@ -1779,6 +1848,7 @@
       `file=${w.name} kind=${w.kind} rows=${w.count}`,
       ...(oneWorkbook() ? [`the workbook is read as ${documents ? 'one document (all visible sheets)' : 'a list (one row = one item)'}; the user can switch with 「${t('ask.readAs')}」 above the questions, which clears the answers`] : []),
       `columns=${JSON.stringify(w.columns.map(c => c.name))} sent to the decision model=${JSON.stringify(w.sendColumns)}`,
+      ...(plan().changed ? [`columns ticked to be sent when the user presses the button=${JSON.stringify(plan().columns)}; nothing has gone with them yet`] : []),
       `questions=${JSON.stringify(w.questions)}`,
       `answered rows=${allRows().filter(answeredAll).length} worth a look=${allRows().filter(worthALook).length}`
     ];

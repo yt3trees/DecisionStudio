@@ -12,6 +12,7 @@
 #homeDropReady > label { display: block; margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; }
 .home-drop-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 10px; }
 #homeDropReady .home-drop-actions { justify-content: flex-start; margin-top: 12px; }
+.home-file-box summary { padding: 4px 2px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
 .home-files { margin: 0; padding: 0; max-height: 132px; overflow: auto; list-style: none; }
 .home-files li { display: flex; align-items: center; gap: 10px; padding: 4px 2px; border-bottom: 1px solid var(--border-default); font-size: 13px; }
 .home-files b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
@@ -77,10 +78,15 @@
 .home-error { margin: 8px 0 0; color: var(--warn-fg); font-size: 13px; }
 .home-error:empty, #homeAttachments:empty { display: none; }
 .home-start h2 { margin: 24px 0 10px; font-size: 13px; font-weight: 500; color: var(--fg-muted); }
+.home-fold { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 20px; padding: 8px 6px; font: inherit; font-size: 13px; text-align: left; color: var(--fg-muted); background: none; border: 0; cursor: pointer; }
+.home-fold::before { content: "▸"; flex: none; }
+.home-fold[aria-expanded="true"]::before { content: "▾"; }
+.home-fold:hover { color: var(--fg-default); background: var(--bg-subtle); }
 #homeWorkSamples .home-hint { margin-top: 6px !important; }
 .home-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
 .home-example { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 13px 14px; text-align: left; font-size: 13.5px; cursor: pointer; color: var(--fg-default); background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: 10px; }
 .home-example:hover { background: var(--bg-elevated); border-color: var(--border-strong); }
+.home-example :is(b, span) { word-break: auto-phrase; text-wrap: pretty; }
 .home-example span { color: var(--fg-muted); font-size: 12.5px; }
 #homeRecentList { border-top: 1px solid var(--border-default); }
 #homeRecentList button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 11px 6px; text-align: left; font-size: 13px; cursor: pointer; color: var(--fg-default); background: none; border: 0; border-bottom: 1px solid var(--border-default); }

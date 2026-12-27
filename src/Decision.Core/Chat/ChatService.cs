@@ -1047,6 +1047,8 @@ public sealed class ChatService
           what counts as yes, what counts as no. Pasted spreadsheet cells and files go into its fields. "typed in the item table" lists
           rows not added yet; to help with them, propose them as questions.
         - Nothing is judged until the user presses the button. Never claim it was.
+        - The bar above the table is the confirmation: where the rows go, how many, about how long, which columns. The user ticks the columns
+          in the headings (for documents, in the bar); you cannot. Ticked columns go only once the button is pressed. Changing them later asks everything again.
         - To change a question that is on the screen, propose it under the same name: it replaces that column, which is then
           answered again. A new name adds a column.
         - With documents the table shows ○ for yes, × for no and ？ when unsure: word each item so that yes means no problem.

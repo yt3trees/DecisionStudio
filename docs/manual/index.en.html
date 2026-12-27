@@ -873,12 +873,12 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li><strong>Press "Get the answers".</strong> <a href="#ask">Ask in bulk</a> opens. What is in the list or documents is not sent to an AI until you have seen what goes. Only the words of your questions are, to tidy them, to the AI chosen in the chat. Questions written in the table are used as they are.</li>
         </ol>
         <ul>
-          <li>Putting files down starts nothing. Press "✕" or "Remove everything" to take them out.</li>
+          <li>Putting files down starts nothing. Two or more files are shown as one line, such as "30 files · 4.2 MB in total"; press it to open the list. Press "✕" in the list or "Remove everything" to take them out.</li>
           <li>Pasted text and files cannot go together.</li>
           <li>A folder cannot be dropped. Open it and choose the files inside.</li>
         </ul>
         <h3 id="home-try">Try with sample data</h3>
-        <p>The data is made up. Pressing a card opens Ask in bulk with its questions filled in. Opening one does not start the check (only the words of the questions go to an AI, to tidy them).</p>
+        <p>The data is made up. Pressing a card opens Ask in bulk with its questions filled in. Opening one does not start the check (only the words of the questions go to an AI, to tidy them). Once three or more things are listed under "Recently used", the samples fold into one line. Press it to open them.</p>
         <ul>
           <li><strong>1,000 customer comments</strong>: find the kinds of complaints, and who may leave.</li>
           <li><strong>600 inquiries</strong>: see which are urgent and who should handle them.</li>
@@ -1021,10 +1021,11 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <ol>
           <li>Write in your own words under "Add a question" and press Enter (or pick Yes / No, Categories, or Levels directly). Adding "(billing, service, quality)" or "(3 levels)" turns it into categories or levels right away without waiting for an AI. Otherwise the Decision AI picks the answer type first, and only open-ended category options call the LLM at the top right (with the first 5 rows). If the LLM cannot be used, the category dialog opens so you can enter the choices yourself.</li>
           <li>Use "…" on a question and "Edit the question" to change the wording or the choices. Only the answers to that question go back to "Not yet".</li>
-          <li>Press "Try 20 rows first". The first time, a confirmation shows where the data goes, how many items and which columns.</li>
+          <li>Check the bar above the table: where the data goes, how many items, about how long it takes and which columns. Choose the columns with the tick boxes in the column headings (for documents, in the bar). Ticking a column does not send it yet.</li>
+          <li>Press "Try 20 rows first". It sends exactly what the bar says and starts; no other confirmation appears. If the destination or the number has changed by then, nothing is sent and the bar is shown again. Check it and press once more.</li>
           <li>Check the answers, then press "Answer the remaining n rows". "Stop" keeps what is already answered.</li>
         </ol>
-        <p>Columns that look like names, email addresses, phone numbers, addresses or birth dates are marked "May be personal data" and are not sent at first. This is a guess, so check the columns before sending. For counting and totals a spreadsheet is more reliable.</p>
+        <p>Columns that look like names, email addresses, phone numbers, addresses or birth dates are marked "May be personal data" and are not sent at first. When you tick one, the bar names it. This is a guess, so check the columns before sending. Changing the columns once there are answers removes those answers and asks again the next time you start. For counting and totals a spreadsheet is more reliable.</p>
         <p><strong>When "What counts as "Yes"?" appears</strong>: a yes / no question has a word that people read differently, such as "sufficient" in "Are the acceptance terms sufficient?", and no standard is written. Asked like that, the AI uses a standard of its own, and a wrong answer may not be marked "unsure". Write when the answer is yes, when it is no, or both, and press "Add the standard". It becomes part of the question, and only that column goes back to "Not yet". You can also write it in the question itself, such as "(yes: 10 days or more)". If no standard is needed, "Ask as it is" removes the notice for that question. You can start the check without writing one. The notice looks for certain words, so a question without it can still be vague.</p>
         <h3>Check the answers</h3>
         <ul>

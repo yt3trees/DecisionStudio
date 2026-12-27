@@ -25,9 +25,8 @@ public sealed class WholeWayTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#askGrid tbody tr")).ToHaveCountAsync(12);
         await Expect(s.Page.Locator("#askGrid thead .ask-menu")).ToHaveCountAsync(1);
 
+        await Expect(s.Page.Locator("#askGrid thead [data-send-col='お客様名']")).Not.ToBeCheckedAsync();
         await s.Page.Locator("[data-act=run]").ClickAsync();
-        await Expect(s.Page.Locator("#confirmModal .send-columns li").Filter(new() { HasText = "お客様名" }).Locator("input")).Not.ToBeCheckedAsync();
-        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
         await Expect(s.Page.Locator(".ask-band b")).ToHaveTextAsync("12 件中 12 件が回答済み");
 
         await s.Page.Locator("[data-act=every]").ClickAsync();

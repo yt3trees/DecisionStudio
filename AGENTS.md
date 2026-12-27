@@ -18,8 +18,8 @@ Claude Code や GitHub Copilot からユーザーと対話しながらプロフ�
 
 アドレスを指定せずに開くと「ホーム」 (`#/home`、`home.js` / `home.css` / `home-i18n.js`) が出ます。上から、ドロップ欄、最近使ったもの、見本のデータ、「じっくり作る」、「どんな仕事に向いている?」の順です。
 
-- ドロップ欄 (`#homeDrop`) は、ファイル (複数、合計 50 MB まで) か貼り付けた文章と、知りたいこと (1 行 1 つ) を受け取り、「質問する」で `handOver.open('ask', { files | text, questions })` に渡す。「「はい」「いいえ」の条件も書く」 (`#homeItemsBtn`) を押すか、見出しや条件の付いた一覧を貼り付けると、「まとめて質問」と同じ入力の表 (`#homeItems`) に切り替わり、`questions` の代わりに `items` を渡す (AI に下書きさせず、書いた文のまま「はい / いいえ」の列になる)。置いただけでは画面を移らず、ホームは何も判定しない。質問が空でも進める。ファイルと文章は一緒に渡せない。フォルダは受け付けない
-- 見本のデータは `home.js` の `WORK_SAMPLES` (`samples/customer-voice`、`samples/inquiries`、`samples/contracts`)。`handOver.open('ask', { sample, questions, definedQuestions })` で渡す。質問の文と設問定義 (`defined`、分類・段階を含む) は見本のデータの一部なので、i18n ではなく `WORK_SAMPLES` に ja / en で持ち、開いたときに AI を呼ばず即座に列にする。契約書の質問は `samples/contracts/checklist.txt` と揃える (「はい」が望ましい答え)
+- ドロップ欄 (`#homeDrop`) は、ファイル (複数、合計 50 MB まで) か貼り付けた文章と、知りたいこと (1 行 1 つ) を受け取り、「質問する」で `handOver.open('ask', { files | text, questions })` に渡す。「「はい」「いいえ」の条件も書く」 (`#homeItemsBtn`) を押すか、見出しや条件の付いた一覧を貼り付けると、「まとめて質問」と同じ入力の表 (`#homeItems`) に切り替わり、`questions` の代わりに `items` を渡す (AI に下書きさせず、書いた文のまま「はい / いいえ」の列になる)。置いただけでは画面を移らず、ホームは何も判定しない。質問が空でも進める。ファイルと文章は一緒に渡せない。フォルダは受け付けない。ファイルが 2 つ以上なら「n 個のファイル · 合計」の 1 行 (`#homeFileBox`) に畳み、押すと一覧を開く。1 つならそのまま出す
+- 見本のデータは `home.js` の `WORK_SAMPLES` (`samples/customer-voice`、`samples/inquiries`、`samples/contracts`)。`handOver.open('ask', { sample, questions, definedQuestions })` で渡す。質問の文と設問定義 (`defined`、分類・段階を含む) は見本のデータの一部なので、i18n ではなく `WORK_SAMPLES` に ja / en で持ち、開いたときに AI を呼ばず即座に列にする。契約書の質問は `samples/contracts/checklist.txt` と揃える (「はい」が望ましい答え)。最近使ったものとピン留めの合計が 3 件以上なら、カードを 1 行 (`#homeWorkFold`) に畳み、押すと開く (消さない)。最近の一覧が読めるまでは出さない
 - `GET /api/home/samples` (`HomeEndpoints.cs`) が、実際にある見本だけを返す。見本を足すときは `HomeEndpoints.Samples`、`WORK_SAMPLES`、`home.work.<id>.*` を揃える
 - 見本の CSV は各フォルダの `New-Sample*.py` が作る (標準ライブラリだけ、乱数の種は固定)。手で直さず、スクリプトを直して作り直す
 - 最近使ったものには、まとめて質問の仕事 (`GET /api/ask`、読むのは `loadAsked` だけ) もパイプラインと新しい順に混ぜる。取れなければ出さない
@@ -109,6 +109,9 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 - 保存先は `history/ask/<id>/`。`work.json` (列・送る列・質問・短い見出し・抜き取り確認)、`finds.json` (AI が探した箇所)、`rows.json` (読み込んだ行。書き換えない)、`answers.json` (約 1 秒ごとと終了時に保存) と、元のファイル。実行履歴 (`ExecutionHistoryStore`) には入れない。上限は 5,000 行、質問は 20 個
 - 回答は質問と送る列の指紋を持つ。質問を直すとその列だけが「まだ」に戻り、送る列を変えると全部戻る。抜き取り確認の「合っている / 違う」も同じ指紋で外れる
 - 名前・メール・電話・住所・生年月日らしい列は「個人情報かもしれません」と示し、最初は送らない。長い本文の列は外さない。AI に渡るのは送る列だけで、`askChatContext()` にも個人情報らしい列の値は入れない
+- 送る前の確認は、窓ではなく表の上の帯 (`#askRun` の `.ask-send`) で行う。開始ボタンと並べて、送り先 (判定 AI)・件数・時間の目安・送る列を必ず出す。送る列は、一覧なら列の見出しのチェック、書類なら帯の中のチェックで選ぶ。個人情報かもしれない列を選ぶと、帯に列の名前を出す。0 列では押せない
+- 帯に出した内容 (`plan().mark`) を `S.seen` に残し、押した時点の内容と違えば送らずに描き直して、もう一度押してもらう (`start`)。`run` には帯に出した件数を必ず `limit` で渡す。この照合を通らずに `run` を呼ばない
+- 列にチェックを入れただけでは保存も送信もせず (`S.send`)、開始を押したときに `sendColumns` に入れる。外したときは、答えがまだなければすぐ保存する (質問の下書きにも渡さないため)。答えがあるときに変えると、始めた時点で全部聞き直すので、帯にそう出して件数も全件から数え直す
 - 判定は `POST /api/ask/{id}/run-stream` (NDJSON)。画面は常に Live。答えのないマスだけを、1 行につき 1 回で聞く。`rateLimited` は少し待って聞き直し、同じ失敗が続いたら止めて理由を出す。接続が切れたら止めて、そこまでを保存する
 - 質問の下書き (`/api/ask/draft`、`AskService.DraftAsync`) は、`(A・B・C)` のようなカッコ書き選択肢や `(3 段階)` のような段階指定があれば AI を呼ばずその場で `choice` / `score` に分解する (`TryParseWrittenQuestion`)。それ以外はまず判定 AI (`ClassifyKindAsync`) で `boolean` / `choice` / `score` を決め、`boolean` と標準の `score` は通常の LLM を待たずに列にする。自由な `choice` の選択肢を作るときだけ通常の LLM (画面で足した質問には先頭の 5 件の送る列も渡す。ホームから渡した質問は `id` を付けず文だけ) を呼び、LLM が使えない・失敗したときは無言で「はい / いいえ」に落とさず、理由を示して選択肢の入力ダイアログを開く。分類には必ず「その他・分からない」を足す。件数や合計を尋ねる文には「計算は表計算のほうが確実」と添える
 - 「十分」「適切」「問題ない」のように基準が人で変わる言葉があり、基準が書かれていない「はい / いいえ」の質問には、開始ボタンの上に「何なら「はい」ですか?」(`#askVague`) を出し、`whenTrue` / `whenFalse` を書いてもらう。確信度が高いまま間違えるので「要確認」では拾えない。見分けるのは `QuestionCheck.VagueWord` だけ (JS に規則を書かない) で、`AskView.vague` で画面に、`propose_questions` の `warnings` で AI に返す。開始は止めない。「このまま聞く」は質問の指紋で `AskWork.AsIs` に残し、質問を直すとまた出る。言葉を足すときは `AskTests` に拾う例と拾わない例を足す
@@ -121,7 +124,7 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 ### 表を主役にする
 
 - 答えが 1 つでも付いたら (実行中も)、質問を足す欄 (`#askAdd`) を「＋ 質問を足す」 (`#askAddToggle`) に畳む。畳むのは `hidden` の切り替えだけで、欄は描き直さない (`renderAdd`)。書きかけの文字があるときは畳まない。利用者が開け閉めした状態は `S.addOpen` に持ち、次の実行で戻す
-- 表の上は `.ask-bar` の 1 行にまとめる: 開始 / 止める (`#askRun`)、件数と絞り込みと「5 件だけ確かめる」 (`#askSummary`)、並び順 (`#askTools`)、「＋ 質問を足す」。書類の表の絞り込みは「すべて」「？あり」「×あり」で、答えなしと「AI と違う答え」はあるときだけ足す。一覧では「あなたが見るとよいのは n 件」と、質問ごとの件数の行 (`#askGroups`) を出す
+- 表の上は `.ask-bar` にまとめる。聞く件が残っているときは、開始ボタンと送る内容の帯 (`#askRun`) が 1 段目になり、残りは次の 1 行に並べる。全部答えたら 1 行だけになる: 開始 / 止める (`#askRun`)、件数と絞り込みと「5 件だけ確かめる」 (`#askSummary`)、並び順 (`#askTools`)、「＋ 質問を足す」。書類の表の絞り込みは「すべて」「？あり」「×あり」で、答えなしと「AI と違う答え」はあるときだけ足す。一覧では「あなたが見るとよいのは n 件」と、質問ごとの件数の行 (`#askGroups`) を出す
 - 記号の説明は、画面名の右の「?」の図と、絞り込みのボタンの `title` に書く。マスの総数は件数の `title` と読み上げ用の文字だけに出す
 - `.ask-main` が窓の残りの高さを全部使い、動くのは表だけにする (`max-height` を `vh` で書かない)。欄や案内を開いて表の高さが 320px を下回るときと、狭い画面で詳細を開いたときだけ、ページも動く
 - 列の幅は `fitColumns` が、詳細を開く前の幅から決める。マスを押しても列の幅と見出しの高さを変えない。書類の表の行は 40px (幅 640px 以下は名前と数を縦に置くので高くなる)
@@ -194,7 +197,7 @@ Claude Code の `PreToolUse` フックとして、コマンド実行・ファイ
 
 ## 画面をまたぐ部品 (`hand-over.js` / `src/Decision.Core/Work/`)
 
-- ファイルの受け取り (`handOver.readFiles` / `dropZone` / `pickFiles`)、ほかの画面への受け渡し (`handOver.open(view, { files, text, sample, questions })` と、開いた側の `handOver.take(view)`)、送る前の確認 (`handOver.confirmSend`) は共通のものを使う
+- ファイルの受け取り (`handOver.readFiles` / `dropZone` / `pickFiles`)、ほかの画面への受け渡し (`handOver.open(view, { files, text, sample, questions })` と、開いた側の `handOver.take(view)`)、送る前の確認 (`handOver.confirmSend`) は共通のものを使う。「まとめて質問」だけは窓を出さず、同じ内容を表の上の帯で確かめる (件数と時間の文は `handOver.sendFacts` で共通)
 - 文章を書かせる AI (質問や基準の下書き) は、チャットで選ばれているもの (`handOver.writingAi()`) を使う。判定エンジンとは別
 - 表と文書の読み込みは `TableReader.Read`、画面ごとの保存は `WorkFolder` (`history/<画面>/<id>/work.json` と `files/`)、設問の検査は `QuestionCheck`
 - 「これは何?」の図は `explain.js` / `explain.css` / `explain-i18n.js`。ホーム・まとめて質問・過去の判断から作る・見張り番の 4 画面の、画面名のすぐ右の「?」 (`data-explain-view`。文字は付けず、名前は `title` と `aria-label` だけ) を押すと、`#explainModal` に開く。自動では開かない

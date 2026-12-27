@@ -57,7 +57,20 @@
 .ask-groups { display: flex; flex-wrap: wrap; gap: 6px 20px; }
 .ask-groups p { margin: 0; }
 .ask-run { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-.ask-judge-note { font-size: 12px; color: var(--fg-muted); }
+.ask-run:has(.ask-send) { flex: 1 1 100%; }
+/* What is sent, confirmed where the table can be seen. */
+.ask-send { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; padding: 8px 12px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-subtle); }
+.ask-send dl { display: flex; flex: 1 1 320px; flex-wrap: wrap; gap: 4px 20px; min-width: 0; }
+.ask-send dl > div { min-width: 0; }
+.ask-body .ask-send dt { margin: 0; }
+.ask-body .ask-send dd { max-height: 4.5em; overflow: auto; font-size: 13px; white-space: normal; }
+.ask-send dd small { color: var(--fg-muted); }
+.ask-send dd label { display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; cursor: pointer; }
+.ask-send p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.ask-send-col { display: flex; align-items: flex-start; gap: 6px; cursor: pointer; }
+.ask-send-col input { flex: none; margin: 2px 0 0; }
+.ask-send-col span { min-width: 0; overflow-wrap: anywhere; }
+.ask-grid thead small:empty { display: none; }
 .ask-run progress { flex: 0 1 260px; accent-color: var(--accent-fg); }
 .ask-done { color: var(--success-fg); }
 .ask-band { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
