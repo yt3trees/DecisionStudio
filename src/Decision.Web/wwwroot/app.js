@@ -1495,6 +1495,7 @@ function showView(view) {
   document.getElementById('reviewsNavBtn')?.classList.toggle('active', view === 'reviews');
   document.getElementById('connectorsWorkspace')?.classList.toggle('hidden', view !== 'connectors');
   document.getElementById('connectorsNavBtn')?.classList.toggle('active', view === 'connectors');
+  document.getElementById('integrationMenuBtn')?.classList.toggle('active', view === 'connectors' || view === 'guard');
   for (const v in WORK_VIEWS) {
     document.getElementById(v + 'Workspace')?.classList.toggle('hidden', view !== v);
     document.getElementById(v + 'NavBtn')?.classList.toggle('active', view === v);
@@ -5762,6 +5763,8 @@ function fillMcpModal() {
 }
 
 function openMcpModal() {
+  const integrationMenu = document.getElementById('integrationMenu');
+  if (integrationMenu) integrationMenu.open = false;
   fillMcpModal();
   document.getElementById('mcpModal').classList.remove('hidden');
   window.resetMcpRegister?.();

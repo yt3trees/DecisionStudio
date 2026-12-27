@@ -1104,7 +1104,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>AI の見張り番</h2>
         </div>
-        <p>Claude Code がコマンドを実行したり、ファイルを書き換えたり、Web を開いたりする直前に、このアプリが内容を確かめます。結果は「そのまま」「あなたに聞く」「止める」の 3 つです。サイドバー下部の「AI の見張り番」で設定します。</p>
+        <p>Claude Code がコマンドを実行したり、ファイルを書き換えたり、Web を開いたりする直前に、このアプリが内容を確かめます。結果は「そのまま」「あなたに聞く」「止める」の 3 つです。サイドバー下部の「連携」→「AI の見張り番」で設定します。</p>
 
         <h3>見張りを始める</h3>
         <ul>
@@ -1164,10 +1164,9 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
             <text x="28" y="188" font-size="11" fill="#e6edf3">› Sample / engineering</text>
             <text x="42" y="206" font-size="11" fill="#c9d1d9">◇ Bug Triage</text>
             <circle cx="186" cy="202" r="3" fill="#3fb950"/>
-            <text x="28" y="236" font-size="10.5" fill="#c9d1d9">実行履歴 ・ AI の見張り番</text>
-            <text x="28" y="254" font-size="10.5" fill="#c9d1d9">コネクタ ・ MCP / CLI 連携</text>
+            <text x="28" y="236" font-size="10.5" fill="#c9d1d9">実行履歴</text>
             <rect x="24" y="284" width="176" height="24" rx="6" fill="#0d1117" stroke="#30363d"/>
-            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ 設定 ｜ ?</text>
+            <text x="112" y="300" text-anchor="middle" font-size="10" fill="#8b949e">⚙ 設定 ｜ 連携 ｜ ?</text>
 
             <!-- Header -->
             <rect x="224" y="10" width="440" height="58" rx="10" fill="#161b22" stroke="#30363d"/>
@@ -1230,7 +1229,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <div class="card">
             <h4>[A] サイドバー</h4>
             <ul>
-              <li>上から、仕事の入口 (ホーム・まとめて質問・過去の判断から作る・確認待ち)、パイプラインとプロファイルの一覧、見返すもの (実行履歴・AI の見張り番・コネクタ・MCP / CLI 連携) の順に並びます。一覧の「パイプライン | プロファイル」タブで画面を切り替えます。検索欄は一覧が 10 件を超えるときだけ出ます (Ctrl+K ではいつでも開けます)。パイプラインは処理の流れ全体、プロファイルはその中で使う判定のルールです。起動時はパイプラインの一覧が表示されます。プロファイル・パイプラインどちらも多階層フォルダで整理でき (例: <code>Sample/engineering/pr-review</code>)、上部のボタンで新規フォルダ・新規作成 (Ctrl+N)・再読み込みができます。</li>
+              <li>上から、仕事の入口 (ホーム・まとめて質問・過去の判断から作る・確認待ち)、パイプラインとプロファイルの一覧、見返すもの (実行履歴) の順に並びます。コネクタ・AI の見張り番・MCP / CLI 連携は、最下段の「連携」から開きます。一覧の「パイプライン | プロファイル」タブで画面を切り替えます。検索欄は一覧が 10 件を超えるときだけ出ます (Ctrl+K ではいつでも開けます)。パイプラインは処理の流れ全体、プロファイルはその中で使う判定のルールです。起動時はパイプラインの一覧が表示されます。プロファイル・パイプラインどちらも多階層フォルダで整理でき (例: <code>Sample/engineering/pr-review</code>)、上部のボタンで新規フォルダ・新規作成 (Ctrl+N)・再読み込みができます。</li>
               <li>フォルダ行にマウスを合わせると、アイテム追加・サブフォルダ追加・名前変更・削除のボタンが出ます。アイテム行では複製・移動・削除ができます。</li>
               <li>右端の「● 4」は単体テスト件数です。点の色は前回のテスト結果 (緑=PASS、黄=WARN あり、赤=FAIL あり) です。</li>
               <li>右端をドラッグするとサイドバーの幅を変えられます (220〜480px。ダブルクリックで既定の幅に戻ります。Ctrl+B で開閉)。最下部のバーには「設定」(テーマ・言語・判定エンジン・プロファイル保存先フォルダ) と「?」(マニュアル / ガイドツアー) があります。</li>
@@ -1695,7 +1694,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p><code>src/Decision.Mcp</code> は標準入出力 (stdio) の MCP サーバーです。対象プロジェクトに <code>.mcp.json</code> を配置するだけで、GUI で作ったプロファイルを Claude Code や GitHub Copilot から直接ツール呼び出しできます。</p>
 
         <h3>1. MCP 設定ファイル (<code>.mcp.json</code>) を登録</h3>
-        <p><strong>画面から登録する</strong>　サイドバー下部の「MCP / CLI 連携」を開き、「プロジェクトに登録する」に Claude Code や GitHub Copilot を使うプロジェクトのフォルダを入れて「変更内容を確認」を押します (デスクトップ版は「参照…」で選べます)。<code>.mcp.json</code> の変更前後が表示され、「登録する」を押すと書き込まれます。</p>
+        <p><strong>画面から登録する</strong>　サイドバー下部の「連携」→「MCP / CLI 連携」を開き、「プロジェクトに登録する」に Claude Code や GitHub Copilot を使うプロジェクトのフォルダを入れて「変更内容を確認」を押します (デスクトップ版は「参照…」で選べます)。<code>.mcp.json</code> の変更前後が表示され、「登録する」を押すと書き込まれます。</p>
         <ul>
           <li>ファイルにあるほかのサーバーや、<code>decision-studio</code> に自分で足した <code>env</code> は残ります。確認したあとにファイルが変わっていたときは書き込みません</li>
           <li>コメント付きや壊れた JSON、<code>mcpServers</code> 形式ではないファイルは変更しません。直すか、下の方法で手で追加してください</li>
@@ -1705,7 +1704,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>AI チャットは、この画面の状態を読んで説明できますが、登録や解除はしません</li>
         </ul>
         <p><strong>手で追加する</strong></p>
-        <p>同梱の <code>.mcp.json.example</code> をコピーするか、サイドバー下部の「MCP / CLI 連携」からコピーしてください。発行版 (<code>dist\DecisionStudio</code>) では同梱の <code>Decision.Mcp.exe</code> を指す設定が表示されます。</p>
+        <p>同梱の <code>.mcp.json.example</code> をコピーするか、サイドバー下部の「連携」→「MCP / CLI 連携」からコピーしてください。発行版 (<code>dist\DecisionStudio</code>) では同梱の <code>Decision.Mcp.exe</code> を指す設定が表示されます。</p>
         <div class="code-wrap">
           <div class="code-head"><span>.mcp.json (Claude Code / GitHub Copilot 共通)</span><button class="copy-btn" type="button" onclick="copyCode(this)">Copy</button></div>
           <pre>{
@@ -2298,7 +2297,7 @@ dotnet test DecisionStudio.slnx</pre>
         </ul>
 
         <h4>コネクタ画面</h4>
-        <p>サイドバー下部の「コネクタ」で、使えるコネクタを一覧できます。</p>
+        <p>サイドバー下部の「連携」→「コネクタ」で、使えるコネクタを一覧できます。</p>
         <ul>
           <li>「入力に使う」「後続処理に追加」を押してパイプラインを選ぶと、コネクタを追加した状態で編集画面が開きます。「+ 新規パイプライン」も選べます。保存するまで元の定義は変わりません。</li>
           <li>入力に使うと、今の入力と置き換わります。後続処理は全件の判定後に動く処理として追加されます。特定のルートだけにする場合は、追加後に変更します。</li>

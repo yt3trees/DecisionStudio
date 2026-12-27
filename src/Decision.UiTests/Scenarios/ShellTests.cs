@@ -285,16 +285,17 @@ public sealed class ShellTests(BrowserFixture fixture)
         await s.OpenAsync();
         await s.Page.WaitForFunctionAsync("() => window.kitPipeline?.state?.pipelines?.length > 10");
 
-        // Work first, then the pipelines/profiles list, then history, watch, connectors, MCP, settings.
+        // Work first, then the pipelines/profiles list, then history, and one row for settings, integration and help.
         var order = await s.EvalAsync<string[]>("""
             [...document.querySelectorAll('#sidebar .sidebar-nav .nav-item, #sidebar .view-switch, #sidebar .sidebar-foot > details > summary')]
               .map(el => el.id || (el.classList.contains('view-switch') ? 'viewSwitch' : 'settings'))
             """);
         Assert.Equal(
             ["homeNavBtn", "askNavBtn", "learnNavBtn", "reviewsNavBtn", "viewSwitch",
-             "historyNavBtn", "guardNavBtn", "connectorsNavBtn", "mcpModalBtn", "settings", "helpMenuBtn"],
+             "historyNavBtn", "settings", "integrationMenuBtn", "helpMenuBtn"],
             order);
         await Expect(s.Page.Locator("#reviewsNavBtn #reviewNavCount")).ToHaveCountAsync(1);
+        await s.Page.OpenIntegrationMenuAsync();
         await Expect(s.Page.Locator("#guardNavBtn")).ToBeVisibleAsync();
         await Expect(s.Page.Locator("#connectorsNavBtn")).ToBeVisibleAsync();
 
@@ -317,6 +318,7 @@ public sealed class ShellTests(BrowserFixture fixture)
         await using var s = await AppSession.StartAsync(fixture);
         await s.OpenAsync();
         await s.SelectProfileAsync("Sample/engineering/bug-triage");
+        await s.Page.OpenIntegrationMenuAsync();
         await s.Page.Locator("#mcpModalBtn").ClickAsync();
         await s.Page.ExpectModalOpenAsync("mcpModal");
         await Expect(s.Page.Locator("#cliSnippetPre")).ToContainTextAsync("Sample/engineering/bug-triage");
@@ -335,6 +337,7 @@ public sealed class ShellTests(BrowserFixture fixture)
         var file = Path.Combine(project, ".mcp.json");
         File.WriteAllText(file, """{ "mcpServers": { "other": { "command": "npx" } } }""");
         await s.OpenAsync();
+        await s.Page.OpenIntegrationMenuAsync();
         await s.Page.Locator("#mcpModalBtn").ClickAsync();
         await s.Page.Locator("#mcpRegFolder").FillAsync(project);
         await s.Page.Locator("#mcpRegCheck").ClickAsync();

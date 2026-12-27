@@ -262,6 +262,7 @@ const I18N = {
     'ver.diff': 'From this version to the current one', 'ver.same': 'Same as the current definition.', 'ver.restore': 'Load into the editor', 'ver.restoreTests': 'Test cases stay as they are.', 'ver.missing': 'This version is no longer kept.', 'ver.needSaved': 'Save it once to start the history.', 'ver.listAria': 'Versions',
     'nav.work': 'Start work',
     'nav.lookBack': 'Look back',
+    'nav.integration': 'Integration',
     'nav.help': 'Help',
     // Sidebar
     'nav.sidebar': 'Navigation',
@@ -2221,6 +2222,7 @@ const I18N = {
     'ver.diff': 'この版から現在の定義への変更', 'ver.same': '現在の定義と同じです。', 'ver.restore': 'この版を編集画面に読み込む', 'ver.restoreTests': 'テストケースは変わりません。', 'ver.missing': 'この版はもう残っていません。', 'ver.needSaved': '一度保存すると履歴が始まります。', 'ver.listAria': '版の一覧',
     'nav.work': '仕事を始める',
     'nav.lookBack': '見返す',
+    'nav.integration': '連携',
     'nav.help': 'ヘルプ',
     // Sidebar
     'nav.sidebar': 'ナビゲーション',
