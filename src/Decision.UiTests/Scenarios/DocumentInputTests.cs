@@ -46,7 +46,8 @@ public sealed class DocumentInputTests(BrowserFixture fixture)
         await s.OpenAsync("#/use/" + Key);
         await Expect(s.Page.Locator("[data-use=run]")).ToContainTextAsync("3");
         await s.Page.Locator("[data-use=run]").ClickAsync();
-        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(3, new() { Timeout = 60_000 });
+        await UseTests.All(s).ClickAsync(new() { Timeout = 60_000 });
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(3);
         var content = await s.EvalAsync<string>("kitPipeline.state.runResult.records.map(r => r.fields.content).join('\\n')");
         Assert.True(content.Split("株式会社青葉商事").Length > 3, content);
         Assert.Equal(2, await s.EvalAsync<int>("kitPipeline.state.runResult.records.find(r => r.source.endsWith('.pdf')).fields.pages"));

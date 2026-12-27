@@ -188,7 +188,9 @@ output_records = rows`
     tplSuggest: null,
     tplAssistInstalled: false,
     centerPending: true,
+    listSettledKey: '', // key|root|dir whose too-wide flow is settled: forced to the list once, or the diagram was chosen
     zoom: 1,
+    canvasCompact: false, // nodes folded to two lines so text stays readable instead of shrinking below 90%
     fullscreen: false,
     pan: null,
     editorInspectorOpen: localStorage.getItem('ds.pipeEditorInspector') !== '0',
@@ -301,7 +303,7 @@ output_records = rows`
       renderPipelineForm();
       await ensurePipelineProfilesLoaded();
     }
-    setPipelineView(localStorage.getItem('ds.pipeView') || 'list');
+    setPipelineView(localStorage.getItem('ds.pipeView') || 'list', { restore: true });
   }
 
   async function loadPipelinesList() {
@@ -738,6 +740,7 @@ output_records = rows`
     html += renderPipelineTreeNodes(buildPipelineTreeNodes(), 0, filter, onView);
     // Still loading is not the same as having none.
     el.innerHTML = html || (pState.listTried ? `<div class="muted small" style="padding:14px;">${esc(t(filter ? 'tree.noMatch' : 'pipe.noneYet'))}</div>` : '');
+    window.updateSidebarSearchVisibility?.();
   }
 
   function collectPipelineFolderPaths() {
@@ -816,14 +819,14 @@ output_records = rows`
   }
 
   function confirmDeletePipelineKey(key) {
-    openConfirmModal(t('common.delete'), t('pipe.deleteConfirm', { key }), async () => {
+    openConfirmModal(t('pipe.deleteTitle', { key }), t('pipe.deleteConfirm'), async () => {
       const res = await api(`/api/pipelines/${encodeURIComponent(key)}`, { method: 'DELETE' });
       pState.pipelines = res.pipelines || [];
       if (key === pState.currentKey) enterPipelineEmptyState();
       else renderPipelineSelect();
       showToast(t('pipe.toastDeleted', { key }));
       notifyWindowsTaskCleanup(res);
-    });
+    }, { destructive: true });
   }
 
   async function loadPipelineRunsList() {
@@ -1170,13 +1173,14 @@ output_records = rows`
     empty?.classList.toggle('hidden', !on);
     shell?.classList.toggle('hidden', on);
     // Header actions that only make sense for an open pipeline: hidden, and the ones that act on it are disabled too.
-    for (const sel of ['#pipelineWorkspace .page-actions .split-btn', '#pipelineWorkspace .page-actions .head-mode-switch', '#pipelineMetaMenu', '#pipelineEnvBtn', '#pipelineScheduleBtn', '#pipelineWorkspace .pipe-more']) {
+    for (const sel of ['#pipelineWorkspace .page-actions .split-btn', '#pipelineWorkspace .page-actions .head-mode-switch', '#pipelineWorkspace .pipe-more']) {
       document.querySelectorAll(sel).forEach(el => el.classList.toggle('hidden', !!on));
     }
     for (const id of ['pipelineSaveBtn', 'pipelineDupBtn', 'pipelineDelBtn']) {
       const el = document.getElementById(id);
       if (el) el.disabled = !!on;
     }
+    updateScheduleButton();
     if (on) {
       const portable = document.getElementById('pipelinePortableBtn');
       if (portable) portable.disabled = true;
@@ -1202,6 +1206,7 @@ output_records = rows`
     markPipelineClean();
     resetPipelineHistory();
     ensurePipelineProfilesLoaded();
+    document.querySelector('#pipelineWorkspace .pipe-more')?.setAttribute('open', '');
     document.getElementById('pipelineMetaMenu')?.setAttribute('open', '');
     window.renderChatContext?.();
   }
@@ -1235,6 +1240,9 @@ output_records = rows`
     pState.trail = null;
     pState.selectedRecordIndex = -1;
     pState.centerPending = true;
+    pState.listSettledKey = '';
+    pState.zoom = 1;
+    pState.canvasCompact = false;
     pState.sel = { kind: 'step', step: 'input' };
     applyOpenStepsToDom();
     switchPipelineSubTab('setup');
@@ -1304,11 +1312,15 @@ output_records = rows`
     pState.trail = null;
     pState.selectedRecordIndex = -1;
     pState.centerPending = true;
+    pState.listSettledKey = '';
+    pState.zoom = 1;
+    pState.canvasCompact = false;
     pState.sel = { kind: 'step', step: 'decision' };
     applyOpenStepsToDom();
     switchPipelineSubTab('setup');
     bringBackRun();
     document.getElementById('pipelineMetaMenu')?.removeAttribute('open');
+    document.querySelector('#pipelineWorkspace .pipe-more')?.removeAttribute('open');
     renderPipelineSelect();
     renderPipelineForm();
   }
@@ -1644,7 +1656,7 @@ output_records = rows`
         showToast(t('pipe.newOnlyMemoryError', { msg: e.message }), true);
       }
       renderNewOnlyPanel();
-    }, { okLabel: t('pipe.newOnlyForget'), okVariant: 'danger' });
+    }, { okLabel: t('pipe.newOnlyForget'), okVariant: 'danger', destructive: true });
   }
 
   function enableNewOnlyFromSchedule() {
@@ -2049,13 +2061,13 @@ output_records = rows`
       return;
     }
     const key = pState.currentKey;
-    openConfirmModal(t('common.delete'), t('pipe.deleteConfirm', { key }), async () => {
+    openConfirmModal(t('pipe.deleteTitle', { key }), t('pipe.deleteConfirm'), async () => {
       const res = await api(`/api/pipelines/${encodeURIComponent(key)}`, { method: 'DELETE' });
       pState.pipelines = res.pipelines || [];
       enterPipelineEmptyState();
       showToast(t('pipe.toastDeleted', { key }));
       notifyWindowsTaskCleanup(res);
-    });
+    }, { destructive: true });
   }
 
   /* File / Folder pickers */
@@ -2392,6 +2404,14 @@ output_records = rows`
     }
   }
 
+  /* The results drawer's tab counts stay hidden while they are zero, so a closed
+     drawer does not show four meaningless 0s before anything has run. */
+  function setDrawerCount(el, n) {
+    if (!el) return;
+    el.textContent = String(n);
+    el.classList.toggle('hidden', !n);
+  }
+
   /* Preview Table */
   function renderPreviewTable() {
     renderPreviewTableCore();
@@ -2409,7 +2429,7 @@ output_records = rows`
     const tbody = document.getElementById('pipePreviewTbody');
 
     const records = pre?.records || [];
-    if (countEl) countEl.textContent = String(records.length);
+    setDrawerCount(countEl, records.length);
     if (hintEl) {
       hintEl.textContent = pre
         ? (pre.success ? `${t('pipe.recordsCountUnit', { n: pre.recordCount })} · ${pre.durationMs} ms` : t('pipe.previewError', { msg: pre.errorMessage }))
@@ -2485,7 +2505,7 @@ output_records = rows`
     const run = pState.runResult;
     const records = run?.records || [];
     const countEl = document.getElementById('pipeResultCount');
-    if (countEl) countEl.textContent = String(records.length);
+    setDrawerCount(countEl, records.length);
 
     const summaryBar = document.getElementById('batchSummaryBar');
     const toolbar = document.getElementById('pipeResultsToolbar');
@@ -4254,7 +4274,7 @@ output_records = rows`
           <div class="panel-head-actions">
             ${insp ? '' : `<button class="btn btn-default btn-sm" type="button" onclick="togglePostActionCard('${jsAttr(esc(aid))}')">${esc(t(expanded ? 'pipe.closeAction' : 'pipe.editAction'))}</button>`}
             <button class="btn btn-default btn-sm" type="button" ${hasRunResults ? '' : 'disabled'} title="${esc(hasRunResults ? t('pipe.postRunNow') : t('pipe.runNowNeedResults'))}" onclick="runConfiguredPostActionNow('${jsAttr(safePath)}')">${esc(t('pipe.postRunNow'))}</button>
-            <button class="icon-btn" type="button" onclick="removePipelinePostAction('${jsAttr(safePath)}')" title="${esc(t('common.delete'))}">✕</button>
+            <button class="icon-btn" type="button" onclick="removePipelinePostAction('${jsAttr(safePath)}')" title="${esc(t('common.delete'))}" aria-label="${esc(t('common.delete'))}">✕</button>
           </div>
         </div>
         ${expanded ? `
@@ -5658,7 +5678,7 @@ output_records = rows`
     const list = document.getElementById('pipePostResultsList');
     const countEl = document.getElementById('pipePostCount');
     const results = pState.runResult?.postActionResults || [];
-    if (countEl) countEl.textContent = String(results.length);
+    setDrawerCount(countEl, results.length);
     updatePendingApprovalsUi();
     if (!list) return;
 
@@ -5945,7 +5965,7 @@ output_records = rows`
     const list = document.getElementById('pipeLogsList');
     const countEl = document.getElementById('pipeLogCount');
     const logs = result?.logs || [];
-    if (countEl) countEl.textContent = String(logs.length);
+    setDrawerCount(countEl, logs.length);
     if (!list) return;
     if (!logs.length) {
       list.innerHTML = `<div class="muted small" style="padding:12px;">-</div>`;
@@ -6797,7 +6817,7 @@ output_records = rows`
           </div>
           <div class="pipe-branch-item-actions" onclick="event.stopPropagation()">
             ${branchMoveButtonsHtml(i, 'icon-btn')}
-            <button type="button" class="icon-btn" title="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${i})">✕</button>
+            <button type="button" class="icon-btn" title="${esc(t('pipe.branchDelete'))}" aria-label="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${i})">✕</button>
           </div>
         </div>${inlineEditor}`;
     }).join('');
@@ -6816,7 +6836,7 @@ output_records = rows`
       return `
       <div class="pipe-cond-row">
         <div class="muted small" style="grid-column: 1 / -1;"><code>${esc(formatBranchConditionSummary(leaf))}</code> · ${esc(t('routes.nestedJsonOnly'))}</div>
-        ${removable ? `<button type="button" class="icon-btn" onclick="removePipelineBranchCondItem(${branchIdx}, ${itemIdx})" aria-label="Remove">✕</button>` : '<span></span>'}
+        ${removable ? `<button type="button" class="icon-btn" onclick="removePipelineBranchCondItem(${branchIdx}, ${itemIdx})" aria-label="${esc(t('common.delete'))}" title="${esc(t('common.delete'))}">✕</button>` : '<span></span>'}
       </div>`;
     }
     const op = branchLeafOperator(leaf);
@@ -6838,7 +6858,7 @@ output_records = rows`
           ${ops.map(([k, lbl]) => `<option value="${k}" ${op === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
         </select>
         <span class="pick-value">${branchValueHtml(branchIdx, itemIdx, leaf, options)}</span>
-        ${removable ? `<button type="button" class="icon-btn" onclick="removePipelineBranchCondItem(${branchIdx}, ${itemIdx})" aria-label="Remove">✕</button>` : '<span></span>'}
+        ${removable ? `<button type="button" class="icon-btn" onclick="removePipelineBranchCondItem(${branchIdx}, ${itemIdx})" aria-label="${esc(t('common.delete'))}" title="${esc(t('common.delete'))}">✕</button>` : '<span></span>'}
         <div class="pick-note">${branchNoteHtml(leaf, options)}</div>
       </div>`;
   }
@@ -6932,7 +6952,7 @@ output_records = rows`
               <span>${esc(t('pipe.branchEnabled'))}</span>
             </label>
             ${branchMoveButtonsHtml(idx, 'btn btn-default btn-sm')}
-            <button type="button" class="btn btn-default btn-sm" title="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${idx})">✕</button>
+            <button type="button" class="btn btn-default btn-sm" title="${esc(t('pipe.branchDelete'))}" aria-label="${esc(t('pipe.branchDelete'))}" onclick="removePipelineBranch(${idx})">✕</button>
           </div>
         </div>
         ${branchJumpHtml}
@@ -7650,7 +7670,7 @@ output_records = rows`
     host.innerHTML = html;
     if (previewHost) return;
     window.inputMatch.refresh();
-    host.style.zoom = String(pState.zoom);
+    applyCanvasZoom(host);
     const enabled = {
       script: p.preprocess?.enabled || p.input?.sourceType === 'script',
       llm: p.preprocess?.llm?.enabled,
@@ -7670,10 +7690,25 @@ output_records = rows`
       if (scroll && trunk) {
         scroll.scrollTop = 0;
         if (isFlowLr()) {
-          // Left to right: fit the width only (never below 70%), so extra branches scroll down instead of shrinking.
-          const natW = measureCanvas(host).w;
-          pState.zoom = Math.max(0.7, Math.min(1, Math.floor((scroll.clientWidth - 16) / natW * 100) / 100));
-          host.style.zoom = String(pState.zoom);
+          // Left to right: fit the width only, so extra branches scroll down instead of
+          // shrinking. Below 90% the nodes fold to two lines first; if even that does
+          // not fit at a readable size, a flow nobody has chosen the diagram for yet
+          // opens in the list view instead of shrinking. Picking Flow, or switching
+          // the direction, is choosing the diagram: it then stays, folded, scrolling.
+          const fitW = () => Math.floor((scroll.clientWidth - 16) / measureCanvas(host, pState.canvasCompact).w * 100) / 100;
+          pState.canvasCompact = false;
+          pState.zoom = Math.min(1, fitW());
+          if (pState.zoom < ZOOM_MIN) {
+            pState.canvasCompact = true;
+            pState.zoom = Math.min(1, fitW());
+          }
+          if (pState.zoom < ZOOM_MIN) {
+            pState.zoom = ZOOM_MIN;
+            applyCanvasZoom(host);
+            if (pState.listSettledKey !== `${pState.currentKey}|${pState.canvasRoot}|${pState.flowDir}`) openCanvasInList();
+          } else {
+            applyCanvasZoom(host);
+          }
           updateZoomLabel();
           scroll.scrollLeft = 0;
         }
@@ -7708,7 +7743,7 @@ output_records = rows`
       parts.push(`<span class="pipe-crumb-sep">›</span><button type="button" class="pipe-crumb ${cur ? 'is-current' : ''}" onclick="enterPipelineCanvas('${jsAttr(esc(path))}')">↗ ${esc(profileDisplayName(a.targetProfileKey))}</button>`);
     }
     if (pState.trail) {
-      parts.push(`<span class="pipe-trail-pill">${esc(t('pipe.trailOnCanvas', { id: pState.trail.label }))} <button type="button" class="pc-mini" onclick="clearPipelineTrail()">✕</button></span>`);
+      parts.push(`<span class="pipe-trail-pill">${esc(t('pipe.trailOnCanvas', { id: pState.trail.label }))} <button type="button" class="pc-mini" aria-label="${esc(t('common.close'))}" title="${esc(t('common.close'))}" onclick="clearPipelineTrail()">✕</button></span>`);
     }
     el.innerHTML = parts.join('');
   }
@@ -7830,8 +7865,29 @@ output_records = rows`
 
   /* ---------- zoom / pan / fullscreen ---------- */
 
-  const ZOOM_MIN = 0.3;
+  // Never shrink below 90%: at that point the nodes fold to two lines (canvasCompact)
+  // with their text counter-scaled back to at least 12px, and a flow that still does
+  // not fit opens in the list view instead of becoming unreadable.
+  const ZOOM_MIN = 0.9;
   const ZOOM_MAX = 1.6;
+
+  function applyCanvasZoom(host = document.getElementById('pipeCanvas')) {
+    if (!host) return;
+    host.style.zoom = String(pState.zoom);
+    host.classList.toggle('is-compact', !!pState.canvasCompact);
+    host.style.setProperty('--pc-zoom', String(pState.zoom));
+  }
+
+  /* A flow too wide to read at 90% even folded opens in the list view. The choice is
+     not saved as the user's view preference, and picking Flow again afterwards (or
+     switching the direction) stays on the diagram (folded, scrolling) for this pipeline. */
+  function openCanvasInList() {
+    const studio = document.getElementById('pipeStudio');
+    if (!studio || studio.classList.contains('is-list')) return;
+    pState.listSettledKey = `${pState.currentKey}|${pState.canvasRoot}|${pState.flowDir}`;
+    setPipelineView('list', { persist: false });
+    showToast(t('pipe.cvListInstead'));
+  }
 
   function updateZoomLabel() {
     const el = document.getElementById('pipeZoomLabel');
@@ -7852,7 +7908,8 @@ output_records = rows`
     const cx = (scroll.scrollLeft + ax) / prev;
     const cy = (scroll.scrollTop + ay) / prev;
     pState.zoom = next;
-    host.style.zoom = String(next);
+    pState.canvasCompact = next <= ZOOM_MIN;
+    applyCanvasZoom(host);
     scroll.scrollLeft = cx * next - ax;
     scroll.scrollTop = cy * next - ay;
     pState.centerPending = false;
@@ -7865,11 +7922,17 @@ output_records = rows`
   }
 
   function resetPipelineZoom() {
+    pState.canvasCompact = false;
+    applyCanvasZoom();
     setPipelineZoom(1);
   }
 
-  function measureCanvas(host) {
+  function measureCanvas(host, compact = false) {
     host.style.zoom = '1';
+    host.classList.toggle('is-compact', !!compact);
+    // Folded text is counter-scaled by the zoom it will render at; measure with the
+    // largest counter-scale (at the 90% floor) so the fit stays conservative.
+    host.style.setProperty('--pc-zoom', compact ? String(ZOOM_MIN) : '1');
     host.style.minWidth = '0';
     host.style.minHeight = '0';
     const size = { w: host.scrollWidth, h: host.scrollHeight };
@@ -7890,8 +7953,12 @@ output_records = rows`
 
   function setPipelineFlowDir(dir) {
     pState.flowDir = dir === 'lr' ? 'lr' : 'tb';
+    // Switching the direction is choosing the diagram in that direction, so the
+    // too-wide fallback must not take it away and open the list instead.
+    pState.listSettledKey = `${pState.currentKey}|${pState.canvasRoot}|${pState.flowDir}`;
     localStorage.setItem('ds.pipeFlowDir', pState.flowDir);
     pState.zoom = 1;
+    pState.canvasCompact = false;
     pState.centerPending = true;
     markFlowDir();
     updateZoomLabel();
@@ -7904,10 +7971,22 @@ output_records = rows`
     if (!scroll || !host) return;
     // Measure the content itself at 100%: the canvas stretches to the viewport (min-width: 100%),
     // so measuring it while zoomed out would shrink the result a little more on every click.
-    const { w: natW, h: natH } = measureCanvas(host);
-    const z = Math.min(1, (scroll.clientWidth - 16) / natW, (scroll.clientHeight - 16) / natH);
-    pState.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.floor(z * 100) / 100));
-    host.style.zoom = String(pState.zoom);
+    // If fitting would shrink below 90%, fold the nodes to two lines and measure again;
+    // if it still does not fit at a readable size, open the list view instead.
+    const fitZoom = compact => {
+      const { w, h } = measureCanvas(host, compact);
+      return Math.floor(Math.min(1, (scroll.clientWidth - 16) / w, (scroll.clientHeight - 16) / h) * 100) / 100;
+    };
+    pState.canvasCompact = false;
+    pState.zoom = fitZoom(false);
+    if (pState.zoom < ZOOM_MIN) {
+      pState.canvasCompact = true;
+      pState.zoom = fitZoom(true);
+    }
+    const tooWide = pState.zoom < ZOOM_MIN;
+    if (tooWide) pState.zoom = ZOOM_MIN;
+    applyCanvasZoom(host);
+    if (tooWide) openCanvasInList();
     scroll.scrollTop = isFlowLr() ? Math.max(0, (scroll.scrollHeight - scroll.clientHeight) / 2) : 0;
     scroll.scrollLeft = isFlowLr() ? 0 : Math.max(0, (scroll.scrollWidth - scroll.clientWidth) / 2);
     pState.centerPending = false;
@@ -8218,8 +8297,11 @@ output_records = rows`
     event.preventDefault();
     event.stopPropagation();
     const menu = document.getElementById('pipelineMetaMenu');
-    menu.open = !menu.open;
-    if (menu.open) document.getElementById('pipelineNameInput').focus();
+    const more = document.querySelector('#pipelineWorkspace .pipe-more');
+    const open = !menu.open;
+    if (more) more.open = open;
+    menu.open = open;
+    if (open) document.getElementById('pipelineNameInput').focus();
   }
 
   function markChoice(selector, key, value) {
@@ -8256,11 +8338,15 @@ output_records = rows`
     else requestAnimationFrame(updatePipelineMinimap);
   }
 
-  function setPipelineView(view) {
+  function setPipelineView(view, opts = {}) {
     // List uses the same selectable nodes and inspector as the diagram.
     pState.view = view === 'outline' ? 'outline' : 'canvas';
     const mode = view === 'list' ? 'list' : pState.view;
-    localStorage.setItem('ds.pipeView', mode);
+    if (opts.persist !== false) localStorage.setItem('ds.pipeView', mode);
+    // Picking the diagram (not restoring it on open) settles the too-wide fallback
+    // for this pipeline, so a later redraw cannot bounce it back to the list.
+    if (mode !== 'list' && !opts.restore)
+      pState.listSettledKey = `${pState.currentKey}|${pState.canvasRoot}|${pState.flowDir}`;
     const studio = document.getElementById('pipeStudio');
     studio.dataset.view = pState.view;
     studio.classList.toggle('is-list', mode === 'list');
@@ -10510,7 +10596,7 @@ output_records = rows`
       box.innerHTML = `
         <div class="pipe-test-head">
           <span class="pipe-test-badge is-loading">${esc(stateObj.label || '')}</span>
-          <button type="button" class="icon-btn pipe-test-close" onclick="closeCodeEditorTestResult()">✕</button>
+          <button type="button" class="icon-btn pipe-test-close" aria-label="${esc(t('common.close'))}" title="${esc(t('common.close'))}" onclick="closeCodeEditorTestResult()">✕</button>
         </div>
       `;
       return;
@@ -10554,7 +10640,7 @@ output_records = rows`
       <div class="pipe-test-head">
         <span class="pipe-test-badge ${ok ? 'is-ok' : 'is-err'}">${esc(stateObj.badge || '')}</span>
         ${stateObj.meta ? `<span class="muted small mono">${esc(stateObj.meta)}</span>` : ''}
-        <button type="button" class="icon-btn pipe-test-close" onclick="closeCodeEditorTestResult()">✕</button>
+        <button type="button" class="icon-btn pipe-test-close" aria-label="${esc(t('common.close'))}" title="${esc(t('common.close'))}" onclick="closeCodeEditorTestResult()">✕</button>
       </div>
       ${errListHtml}
       ${outputText ? `<pre class="pipe-test-pre">${esc(outputText)}</pre>` : (!errs.length && !recordsHtml && stateObj.showNoOutput ? `<div class="pipe-test-empty muted small">${esc(t('pipe.editorTestNoOutput'))}</div>` : '')}
@@ -11569,7 +11655,7 @@ output_records = rows`
       if (snapshot !== buildRawSnapshot() || winBusy) return showToast(t('pipe.win_changed'), true);
       if (!remove && dirty && !await saveCurrentPipeline()) return;
       if (key === pipelineSaveKey()) await loadWindowsTask(operation, revision);
-    }, { okLabel: label, okVariant: remove ? 'danger' : 'primary', html: lines.map(esc).join('<br>') });
+    }, { okLabel: label, okVariant: remove ? 'danger' : 'primary', destructive: remove, html: lines.map(esc).join('<br>') });
   }
 
 
@@ -11670,10 +11756,17 @@ output_records = rows`
     const btn = document.getElementById('pipelineScheduleBtn');
     if (!label) return;
     const sch = pState.pipeline?.schedule || {};
-    label.textContent = sch.enabled
+    const text = sch.enabled
       ? t('pipe.schedBtnOn', { n: sch.intervalMinutes || 60, mode: sch.mode || 'mock' })
       : t('pipe.schedBtnOff');
+    label.textContent = text;
+    const menuLabel = document.getElementById('pipelineScheduleMenuLabel');
+    if (menuLabel) menuLabel.textContent = text;
+    document.getElementById('pipelineScheduleMenuBtn')?.classList.toggle('is-on', !!sch.enabled);
     btn?.classList.toggle('is-on', !!sch.enabled);
+    // The header pill only shows while the schedule is on; turning it on starts
+    // from the ••• menu, which always carries the same entry.
+    btn?.classList.toggle('hidden', !sch.enabled || !!pState.emptyState);
   }
 
   function updateEnvButton() {
@@ -11771,7 +11864,7 @@ output_records = rows`
         ${valueCell}
         <label class="pipe-env-secret-cell"><input type="checkbox" ${isSecret ? 'checked' : ''} onchange="onPipelineEnvSecretToggle(${idx}, this.checked)" /></label>
         <input type="text" class="input input-sm" value="${esc(note)}" placeholder="${esc(t('pipe.envNotePh'))}" oninput="onPipelineEnvFieldChanged(${idx}, 'note', this.value)" />
-        <button type="button" class="icon-btn" onclick="removePipelineEnvRow(${idx})" title="${esc(t('common.delete'))}">✕</button>
+        <button type="button" class="icon-btn" onclick="removePipelineEnvRow(${idx})" title="${esc(t('common.delete'))}" aria-label="${esc(t('common.delete'))}">✕</button>
       </div>`;
     }).join('');
     host.innerHTML = head + rows;
@@ -11928,6 +12021,17 @@ output_records = rows`
     outputPathsHtml: renderOutputPathsHtml,
     reloadProfiles,
     loadProfiles: ensurePipelineProfilesLoaded,
+    /** Records a person decided about, and the later steps as the saved run has them now. */
+    takeReviewed(records, postActionResults) {
+      if (!pState.runResult) return;
+      const decided = new Map(records.map(r => [`${r.recordId}|${r.index}`, r]));
+      pState.runResult.records = pState.runResult.records.map(r => decided.get(`${r.recordId}|${r.index}`) || r);
+      if (postActionResults) pState.runResult.postActionResults = postActionResults;
+      mergeNewRecordColumns(records);
+      renderPipelineResultsTable();
+      renderPostResults();
+      renderPipelineCanvas();
+    },
     /** Back to the saved definition. */
     discard() {
       const saved = pState.pipelines.find(d => d.pipelineKey === pState.currentKey);

@@ -145,10 +145,11 @@ public sealed class ReadableResultsTests(BrowserFixture fixture)
         await UseTests.MockBehindLiveAsync(s);
         await s.OpenAsync("#/use/" + Key);
         await page.Locator("[data-use=run]").First.ClickAsync();
-        await Expect(page.Locator(".use-line")).ToHaveCountAsync(7, new() { Timeout = 60_000 });
+        await UseTests.All(s).ClickAsync(new() { Timeout = 60_000 });
+        await Expect(page.Locator(".use-line")).ToHaveCountAsync(7);
 
         // Only the results that occurred, and all of them.
-        Assert.Equal(7, await s.EvalAsync<int>("[...document.querySelectorAll('.use-tile b')].slice(1).reduce((n, b) => n + Number(b.textContent), 0)"));
+        Assert.Equal(7, await s.EvalAsync<int>("[...document.querySelectorAll('.use-tile:not([data-id=mine], [data-id=\"\"]) b')].reduce((n, b) => n + Number(b.textContent), 0)"));
         Assert.Equal(0, await s.EvalAsync<int>("[...document.querySelectorAll('.use-tile b')].filter(b => b.textContent === '0').length"));
         await Expect(page.Locator(".use-line", new() { HasText = "展示会ランチ代" })).ToContainTextAsync("同じ内容の申請が過去にある");
         // Not every field of this condition has a description, so the branch speaks for itself.
@@ -175,7 +176,7 @@ public sealed class ReadableResultsTests(BrowserFixture fixture)
         // A failure is said before the results.
         await s.EvalAsync<int>(finish.Replace("FAIL", "true"));
         await Expect(rest).ToHaveTextAsync($"ほかに行ったこと: {steps - 1} 件完了");
-        await Expect(page.Locator(".use-main > section:not(.use-results) .use-done")).ToContainTextAsync("disk full");
+        await Expect(page.Locator(".use-top .use-done")).ToContainTextAsync("disk full");
         await s.AssertNoProblemsAsync();
     }
 }

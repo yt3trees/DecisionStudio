@@ -640,6 +640,7 @@ public sealed class ChatTests : IDisposable
         var system = ChatService.BuildSystemPrompt();
         Assert.Contains("The Use side", system);
         Assert.Contains("drop files on the screen", system);
+        Assert.Contains("Only the user can do that", system);
         Assert.Contains("recently used pipeline on Home", system);
         Assert.Contains("adds that record to the tests of the profile", system);
         Assert.DoesNotContain("invoice-7", system);
