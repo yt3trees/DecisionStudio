@@ -36,8 +36,9 @@ public sealed class WholeWayTests(BrowserFixture fixture)
         await s.Page.Locator("[data-act=useIt]").ClickAsync();
         var use = s.Page.Locator("#pipeUse");
         await use.Locator("[data-use=run]").ClickAsync();
-        await Expect(use.Locator(".use-tile").First).ToContainTextAsync("12", new() { Timeout = 30_000 });
+        await Expect(use.Locator("[data-use=filter][data-id='']")).ToContainTextAsync("12", new() { Timeout = 30_000 });
         await Expect(use.Locator(".use-tile").Filter(new() { HasText = "3" })).Not.ToHaveCountAsync(0);
+        await use.Locator("[data-use=filter][data-id='']").ClickAsync();
         var fine = use.Locator(".use-line").Filter(new() { HasText = "そのままでよい" }).First;
         await Expect(fine).ToContainTextAsync("とても便利です"); // What the row is about, not only its number.
         await Expect(fine).ToContainTextAsync("解約を考えていそうですか?: いいえ");

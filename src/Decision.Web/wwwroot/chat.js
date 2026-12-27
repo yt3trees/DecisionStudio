@@ -194,7 +194,7 @@ function renderChatExamples() {
   const view = state.view || 'profile';
   const keys = view === 'home' ? ['home.ex1.prompt', 'home.ex2.prompt', 'home.ex3.prompt']
     : view === 'profile' ? ['chat.example1', 'chat.example2', 'chat.example3']
-    : ['1', '2', '3'].map(n => `chat.example.${window.isUseSide?.() ? 'use' : view}${n}`).filter(k => k in I18N.en);
+    : ['1', '2', '3', '4'].map(n => `chat.example.${window.isUseSide?.() ? 'use' : view}${n}`).filter(k => k in I18N.en);
   const html = keys.map(k => `<button class="chat-example" type="button" onclick="sendChatMessage(t('${k}'))">${esc(t(k))}</button>`).join('');
   const box = chatEl('chatExamples');
   if (box && box._html !== html) { box._html = html; box.innerHTML = html; }

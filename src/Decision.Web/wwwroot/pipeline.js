@@ -11897,6 +11897,17 @@ output_records = rows`
     outputPathsHtml: renderOutputPathsHtml,
     reloadProfiles,
     loadProfiles: ensurePipelineProfilesLoaded,
+    /** Records a person decided about, and the later steps as the saved run has them now. */
+    takeReviewed(records, postActionResults) {
+      if (!pState.runResult) return;
+      const decided = new Map(records.map(r => [`${r.recordId}|${r.index}`, r]));
+      pState.runResult.records = pState.runResult.records.map(r => decided.get(`${r.recordId}|${r.index}`) || r);
+      if (postActionResults) pState.runResult.postActionResults = postActionResults;
+      mergeNewRecordColumns(records);
+      renderPipelineResultsTable();
+      renderPostResults();
+      renderPipelineCanvas();
+    },
     /** Back to the saved definition. */
     discard() {
       const saved = pState.pipelines.find(d => d.pipelineKey === pState.currentKey);

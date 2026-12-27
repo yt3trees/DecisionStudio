@@ -138,7 +138,7 @@
     host.innerHTML = approval ? approvalHtml(approval, head) : item ? itemHtml(item, head) : '';
   }
 
-  const commentHtml = () => '<label class="rev-comment"><span>' + esc(t('rev.comment')) + '</span><textarea id="reviewComment" class="input" rows="2">' + esc(inbox.comment) + '</textarea></label>';
+  const commentHtml = (value, prefix = 'review') => '<label class="rev-comment"><span>' + esc(t('rev.comment')) + '</span><textarea id="' + prefix + 'Comment" class="input" rows="2">' + esc(value) + '</textarea></label>';
   const errorHtml = msg => msg ? '<p class="rev-note is-error" role="alert">' + esc(msg) + '</p>' : '';
   const processingHtml = () => '<div class="rev-foot"><button type="button" class="btn btn-default" data-act="reset">' + esc(t('rev.reset')) + '</button><span class="muted small">' + esc(t('rev.resetHint')) + '</span></div>';
 
@@ -156,24 +156,45 @@
       + section(t('rev.input'), '<pre class="code-pre rev-input">' + esc(pretty(rec.contextText)) + '</pre>')
       + section(t('rev.answers'), '<dl class="rev-answers">' + (exec?.answers || []).map(a => '<div><dt>' + esc(a.name) + '</dt><dd>' + esc(answerText(a)) + '</dd></div>').join('') + '</dl>');
     if (item.status === 'processing') return html + processingHtml();
-    if (!isOpen(item.status)) {
-      const final = route(item.finalRoute);
-      return html + (final ? section(t('rev.decided'), '<p><span class="badge badge-' + esc(final.color) + '">' + esc(final.label) + '</span> ' + esc(item.comment || '') + '</p>') : '') + resultsHtml(item.actionResults);
-    }
-    const options = [ai, ...item.routes.filter(r => r.id !== item.aiRoute)].filter(Boolean);
+    return html + (isOpen(item.status) ? decideHtml(item, rec, inbox, { busy: inbox.busy }) : decidedHtml(item));
+  }
+
+  /** What a person decided, and what ran because of it. */
+  function decidedHtml(item) {
+    const final = item.routes.find(r => r.id === item.finalRoute);
+    return (final ? section(t('rev.decided'), '<p><span class="badge badge-' + esc(final.color) + '">' + esc(final.label) + '</span> ' + esc(item.comment || '') + '</p>') : '') + resultsHtml(item.actionResults);
+  }
+
+  /** The person's choice for an open item: draft is { choice, comment, addTest }. The Use side (use.js) shows the same with its own ids and data attribute. */
+  function decideHtml(item, rec, draft, { prefix = 'review', attr = 'data-act', busy = false } = {}) {
+    const options = [item.routes.find(r => r.id === item.aiRoute), ...item.routes.filter(r => r.id !== item.aiRoute)].filter(Boolean);
     const locked = item.status === 'failed' && !!item.finalRoute && item.finalRoute !== item.aiRoute;
-    html += resultsHtml(item.actionResults) + '<fieldset class="rev-choices"><legend>' + esc(t('rev.choose')) + '</legend>' + options.map(r => {
+    let html = resultsHtml(item.actionResults) + '<fieldset class="rev-choices"><legend>' + esc(t('rev.choose')) + '</legend>' + options.map(r => {
       const keep = r.id === item.aiRoute;
       const now = r.actions.filter(a => !a.needsApproval).map(a => a.description || a.id);
       const waits = r.actions.filter(a => a.needsApproval).map(a => a.description || a.id);
       const hint = keep ? esc(t('rev.keepHint')) : !r.actions.length ? esc(t('rev.noActions'))
         : [now.length ? esc(t('rev.runsNow', { list: '\x00' })).replace('\x00', () => list(now)) : '', waits.length ? esc(t('rev.waits', { list: '\x00' })).replace('\x00', () => list(waits)) : ''].filter(Boolean).join('<br>');
-      return '<label class="rev-choice" data-tone="' + esc(r.color) + '"><input type="radio" name="reviewRoute" value="' + esc(r.id) + '"' + (inbox.choice === r.id ? ' checked' : '') + (locked && r.id !== item.finalRoute ? ' disabled' : '') + '>'
+      return '<label class="rev-choice" data-tone="' + esc(r.color) + '"><input type="radio" name="' + prefix + 'Route" value="' + esc(r.id) + '"' + (draft.choice === r.id ? ' checked' : '') + (busy || locked && r.id !== item.finalRoute ? ' disabled' : '') + '>'
         + '<span><strong>' + esc(t(keep ? 'rev.keep' : 'rev.change', { route: r.label })) + '</strong><span class="muted small">' + hint + '</span></span></label>';
-    }).join('') + '</fieldset>' + commentHtml();
+    }).join('') + '</fieldset>' + commentHtml(draft.comment, prefix);
     const testable = canBeTest(item, rec);
-    html += '<label class="rev-test"' + (testable ? '' : ' title="' + esc(t('rev.addTestNo')) + '"') + '><input type="checkbox" id="reviewAddTest"' + (testable ? '' : ' disabled') + (inbox.addTest && testable ? ' checked' : '') + '> ' + esc(t('rev.addTest')) + '</label>';
-    return html + '<div class="rev-foot"><button type="button" class="btn btn-primary" data-act="settle"' + (inbox.choice && !inbox.busy ? '' : ' disabled') + '>' + esc(t(item.status === 'failed' ? 'rev.retry' : 'rev.settle')) + '</button></div>';
+    html += '<label class="rev-test"' + (testable ? '' : ' title="' + esc(t('rev.addTestNo')) + '"') + '><input type="checkbox" id="' + prefix + 'AddTest"' + (testable ? '' : ' disabled') + (draft.addTest && testable ? ' checked' : '') + '> ' + esc(t('rev.addTest')) + '</label>';
+    return html + '<div class="rev-foot"><button type="button" class="btn btn-primary" ' + attr + '="settle"' + (draft.choice && !busy ? '' : ' disabled') + '>' + esc(t(item.status === 'failed' ? 'rev.retry' : 'rev.settle')) + '</button></div>';
+  }
+
+  /** Saves the choice, tells what came of it, and returns the batch as it is now. addCase(key, record, route, name) keeps the decision as a test. */
+  async function settle(runId, item, draft, addCase) {
+    const batch = await api('/api/reviews/resolve', { method: 'POST', body: JSON.stringify({ runId, comment: draft.comment, itemId: item.id, route: draft.choice }) });
+    const done = batch.items.find(i => i.id === item.id);
+    const queued = done.actionResults.filter(r => r.status === 'pending_approval').length;
+    const failed = done.status === 'failed' ? done.errorMessage || t('rev.st.failed') : null;
+    // Only a finished decision becomes a case, so retrying a failed step cannot add it twice.
+    const addTest = draft.addTest && !failed;
+    if (addTest) await addCase(item.profileKey, batch.records[item.recordIndex], done.finalRoute, item.profileName);
+    if (failed) showToast(t('rev.doneFailed', { msg: failed }), true);
+    else if (queued || !addTest) showToast(queued ? t('rev.doneQueued', { n: queued }) : t('rev.done'));
+    return { batch, failed };
   }
 
   function approvalHtml(a, head) {
@@ -185,7 +206,7 @@
     if (a.status === 'processing') return html + processingHtml();
     if (!isOpen(a.status)) return html + (a.comment ? section(t('rev.decided'), '<p>' + esc(a.comment) + '</p>') : '');
     const off = inbox.busy ? ' disabled' : '';
-    return html + commentHtml() + '<div class="rev-foot"><button type="button" class="btn btn-primary" data-act="approve"' + off + '>' + esc(t(a.status === 'failed' ? 'rev.retry' : 'rev.approve')) + '</button>'
+    return html + commentHtml(inbox.comment) + '<div class="rev-foot"><button type="button" class="btn btn-primary" data-act="approve"' + off + '>' + esc(t(a.status === 'failed' ? 'rev.retry' : 'rev.approve')) + '</button>'
       + '<button type="button" class="btn btn-default" data-act="reject"' + off + '>' + esc(t('rev.reject')) + '</button></div>';
   }
 
@@ -204,15 +225,7 @@
       let failed = null;
       if (kind === 'reset') await post('reset', { id: entry.id });
       else if (kind === 'settle') {
-        const batch = await post('resolve', { itemId: entry.id, route: inbox.choice });
-        const done = batch.items.find(i => i.id === entry.id);
-        const queued = done.actionResults.filter(r => r.status === 'pending_approval').length;
-        failed = done.status === 'failed' ? done.errorMessage : null;
-        // Only a finished decision becomes a case, so retrying a failed step cannot add it twice.
-        const addTest = inbox.addTest && !failed;
-        if (addTest) await window.kitAddCases(item.profileKey, [{ rec: batch.records[item.recordIndex], expectedRoute: done.finalRoute }], item.profileName);
-        if (failed) showToast(t('rev.doneFailed', { msg: failed }), true);
-        else if (queued || !addTest) showToast(queued ? t('rev.doneQueued', { n: queued }) : t('rev.done'));
+        ({ failed } = await settle(entry.runId, item, inbox, (key, rec, expectedRoute, name) => window.kitAddCases(key, [{ rec, expectedRoute }], name)));
       } else {
         const batch = await post('approve', { approvalId: entry.id, approve: kind === 'approve', scriptPreview: approval.scriptPreview });
         const done = batch.approvals.find(a => a.id === entry.id);
@@ -236,6 +249,8 @@
     }
   }
 
+  // For the Use side, where the same items are decided beside the results.
+  window.reviewDesk = { isOpen, decideHtml, decidedHtml, settle };
   window.openReviewsView = () => { render(); reload(); };
   window.reviewChatContext = () => {
     if (state.view !== 'reviews') return null;

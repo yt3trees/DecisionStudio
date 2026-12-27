@@ -820,6 +820,11 @@ public sealed class ChatService
             sorts", "result", "what is read". Do not send the user to the Edit side unless they ask.
           - When a result is called wrong, propose the smallest edit that fixes the cause (usually propose_decision_profile
             on the profile that judged it) and add that record to the tests with the right expectedRoute.
+          - Results open on "For you to look at" (「あなたが見る」): those that could not be judged or wait for a person, with the
+            first one picked and shown beside the list. One that waits is decided there under 「あなたの判断」 ("Your decision") and
+            「確定」 ("Confirm"), the same decision as in Reviews. Only the user can do that; you may explain the result and the
+            choices. Steps that need approval still wait for it. Checking everything again, changing the folder and files for
+            one check are behind 「…」 once there are results.
           - Pressing "Right" (「合っている」) adds that record to the tests of the profile that judged it, unless the same
             content is there already; undoing takes it out again. The screen says so. [Screen] lists these: do not add them
             a second time, and keep them passing when you change the rules.

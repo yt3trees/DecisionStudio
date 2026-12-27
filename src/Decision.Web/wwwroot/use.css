@@ -16,9 +16,16 @@
 html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 
 .pipe-use { display: flex; flex-direction: column; gap: 24px; padding: 6px calc(var(--use-gutter) - 16px) 48px; font-size: 13.5px; line-height: 1.65; }
-.use-main, .use-side { min-width: 0; }
+.use-top, .use-main, .use-side { min-width: 0; }
 .use-main { container: use-main / inline-size; }
-.pipe-use :is(.use-main, .use-side) > * + * { margin-top: 24px; }
+.pipe-use :is(.use-main, .use-side:not(.is-one)) > * + * { margin-top: 24px; }
+.use-top > * + * { margin-top: 12px; }
+.pipe-use.has-results { gap: 16px; }
+/* What is left to approve, in one line: the results come first. */
+.has-results .use-next { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 7px 8px 7px 14px; }
+.has-results .use-next :is(h2, .home-actions) { margin: 0; }
+.has-results .use-next h2 { font-size: 13.5px; }
+.has-results .use-next ul { display: flex; flex: 1 1 240px; flex-wrap: wrap; gap: 0 26px; }
 .pipe-use h2 { margin: 0 0 8px; font-size: 15px; }
 .pipe-use h3 { margin: 0 0 6px; font-size: 13px; }
 .pipe-use h4 { margin: 10px 0 4px; font-size: 12.5px; font-weight: 500; color: var(--fg-muted); }
@@ -52,7 +59,20 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-drop .home-actions { flex: 1 0 100%; margin: 6px 0 2px; }
 .pipe-use.is-dragover .use-card { border-color: var(--accent-fg); }
 .pipe-use.is-dragover .use-drop { border-color: var(--accent-fg); color: var(--fg-default); background: var(--bg-elevated); }
-.use-note { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-default); }
+/* With results on screen, one line: the place, the next check, and the rest behind "…". */
+.use-card.is-line { padding: 7px 8px 7px 14px; }
+.use-line-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.use-line-row .use-path { flex: 0 1 auto; max-width: 60%; overflow: hidden; font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+.use-line-row .use-out { gap: 8px; }
+.use-line-row .btn, .use-more summary { min-height: 32px; }
+.use-more summary { justify-content: center; min-width: 36px; font-size: 15px; }
+.use-more .meta-menu-pop { right: 0; left: auto; width: max-content; min-width: 220px; max-width: min(340px, 80cqw); }
+.use-more .use-hint { margin: 0; padding: 4px 8px; }
+.use-more .use-memory { margin: 0 !important; padding: 4px 8px; }
+.use-menu-item { padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.use-menu-item:hover { background: var(--bg-hover); }
+.use-menu-item:disabled { opacity: .5; cursor: default; }
+.use-card.is-line > :is(.use-hint, .use-warn) { margin: 6px 0 2px; }
 .use-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; font-variant-numeric: tabular-nums; }
 
 .use-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
@@ -63,12 +83,14 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-tools label { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--fg-muted); font-size: 12.5px; white-space: nowrap; }
 .use-tools select { width: auto; }
 .use-long { margin: 0; color: var(--warn-fg); }
-.use-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; margin-bottom: 12px; }
-.use-tile { display: flex; flex-direction: column; padding: 9px 13px; text-align: left; cursor: pointer; color: var(--fg-default); background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: 10px; }
-.use-tile b { font-size: 20px; line-height: 1.3; font-variant-numeric: tabular-nums; }
-.use-tile span { color: var(--fg-muted); font-size: 12.5px; overflow-wrap: anywhere; }
+/* One switch for what is listed, not a card for each count. It goes on to a second line only when the names do not fit. */
+.use-tiles { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.use-tile { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; height: 32px; padding: 0 12px; cursor: pointer; color: var(--fg-default); background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: 8px; font-size: 13px; }
+.use-tile span { overflow: hidden; color: var(--fg-muted); text-overflow: ellipsis; white-space: nowrap; }
+.use-tile b { font-variant-numeric: tabular-nums; }
 .use-tile:hover { border-color: var(--border-strong); background: var(--bg-elevated); }
 .use-tile[aria-pressed="true"] { border-color: var(--accent-fg); }
+.use-tile[aria-pressed="true"] span { color: var(--fg-default); font-weight: 600; }
 .use-tile.is-danger b { color: var(--danger-fg); }
 .use-tile.is-warn b { color: var(--warn-fg); }
 .use-tile.is-success b { color: var(--success-fg); }
@@ -105,6 +127,30 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-detail dl > div { display: grid; grid-template-columns: minmax(120px, 280px) minmax(0, 1fr); gap: 12px; padding: 3px 0; }
 .use-detail dt { color: var(--fg-muted); }
 .use-detail dd { margin: 0; overflow-wrap: anywhere; }
+
+.use-decide { padding: 2px 0 14px; border-bottom: 1px solid var(--border-default); }
+.use-decide .rev-choices { margin-top: 6px; }
+.use-decide + .use-verdict { border-top: 0; }
+.use-read dl { margin: 0; }
+
+/* The picked result beside the list. It keeps its place while the list moves, and scrolls by itself when it is long. */
+.pipe-use.is-split:not(.hidden) { display: grid; grid-template: "top top" auto "main side" 1fr / minmax(0, 1fr) clamp(330px, 36cqw, 600px); align-items: start; gap: 16px; }
+.is-split .use-top { grid-area: top; }
+.is-split .use-main { grid-area: main; }
+.use-side.is-one { grid-area: side; position: sticky; top: calc(var(--page-head-h, 0px) + 12px); max-height: calc(100vh - var(--page-head-h, 0px) - 26px); overflow: auto; border: 1px solid var(--border-default); border-radius: var(--radius-panel); outline: none; }
+.use-side.is-one:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
+.use-side.is-one > .use-detail { padding: 14px 16px; }
+.use-side.is-one > .muted { padding: 24px 16px; text-align: center; }
+.use-side.is-one .use-spot { border: 0; background: none; }
+.use-one h2 { margin: 0 0 6px; font-size: 15px; overflow-wrap: anywhere; }
+.use-side.is-one .use-walk { float: none; justify-content: flex-end; margin-top: 4px; }
+.use-side.is-one .use-detail dl > div { grid-template-columns: minmax(90px, 38%) minmax(0, 1fr); }
+.is-split .use-item.is-open { box-shadow: inset 3px 0 var(--accent-fg); }
+/* Beside the pane a line has less room: the reason goes below the name. */
+@container use-main (max-width: 760px) {
+  .is-split .use-line { grid-template-columns: minmax(90px, 150px) minmax(0, 1fr) auto; }
+  .is-split .use-why { grid-column: 2 / -1; grid-row: 2; }
+}
 
 .use-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 /* The way through, as one row of steps; a plain list where there is no room for a row. */

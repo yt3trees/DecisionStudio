@@ -295,22 +295,26 @@ public sealed class UseTests(BrowserFixture fixture)
         Assert.All(sent, b => Assert.Contains("\"mode\":\"live\"", b));
 
         await s.Page.Locator("[data-use=run]").First.ClickAsync();
-        await Expect(s.Page.Locator(".use-tile").First).ToContainTextAsync("24", new() { Timeout = 60_000 });
+        await Expect(All(s)).ToContainTextAsync("24", new() { Timeout = 60_000 });
         Assert.DoesNotContain("\"trial\":true", sent[^1]);
         // Scripts wait for the person, listed one by one.
         await Expect(s.Page.Locator("[data-use=approve]")).ToBeVisibleAsync();
 
         await s.Page.Locator(".use-line").First.ClickAsync();
-        await Expect(s.Page.Locator(".use-item.is-open [data-use=wrong]")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator(".use-detail [data-use=wrong]")).ToBeVisibleAsync();
         await s.AssertNoProblemsAsync();
     }
 
-    /// <summary>Checks everything and waits for the list.</summary>
+    /// <summary>The part of the switch that lists every result. Results open on those a person has to look at.</summary>
+    internal static ILocator All(AppSession s) => s.Page.Locator("[data-use=filter][data-id='']");
+
+    /// <summary>Checks everything and waits for the whole list.</summary>
     private static async Task CheckAllAsync(AppSession s, string key, int count)
     {
         await s.OpenAsync("#/use/" + key);
         await s.Page.Locator("[data-use=run]").First.ClickAsync();
-        await Expect(s.Page.Locator(".use-tile").First).ToContainTextAsync(count.ToString(), new() { Timeout = 60_000 });
+        await Expect(All(s)).ToContainTextAsync(count.ToString(), new() { Timeout = 60_000 });
+        await All(s).ClickAsync();
         await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(count);
     }
 
@@ -376,7 +380,7 @@ public sealed class UseTests(BrowserFixture fixture)
         await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
         await MockBehindLiveAsync(s);
         await CheckAllAsync(s, Key, 24);
-        await s.Page.Locator(".use-tile:not(:first-child):not([disabled])").First.ClickAsync();
+        await s.Page.Locator(".use-tile[data-id*='|']").First.ClickAsync();
         var ids = await s.EvalAsync<string[]>("[...document.querySelectorAll('.use-line')].map(x => x.dataset.id)");
         Assert.InRange(ids.Length, 2, 23);
 
@@ -501,9 +505,10 @@ public sealed class UseTests(BrowserFixture fixture)
 
         // The same content after another check is not added a second time.
         await s.Page.Locator("[data-use=run]").First.ClickAsync();
-        await Expect(s.Page.Locator(".use-tile").First).ToContainTextAsync("24", new() { Timeout = 60_000 });
+        await Expect(All(s)).ToContainTextAsync("24", new() { Timeout = 60_000 });
         await Expect(s.Page.Locator(".use-mark")).ToHaveCountAsync(0);
         var id = await s.Page.EvaluateAsync<string>("text => window.kitPipeline.state.runResult.records.find(r => r.contextText === text).recordId", record["text"]!.GetValue<string>());
+        await All(s).ClickAsync();
         await s.Page.Locator($".use-line[data-id='{id}']").ClickAsync();
         await s.Page.Locator("[data-use=right]").ClickAsync();
         await Expect(told).ToContainTextAsync("すでに入っているため");
@@ -645,7 +650,7 @@ public sealed class UseTests(BrowserFixture fixture)
         await s.Page.Locator("[data-use=drop-clear]").ClickAsync();
         await Expect(s.Page.Locator("[data-use=run]")).ToContainTextAsync("24");
         await s.Page.Locator("[data-use=run]").ClickAsync();
-        await Expect(s.Page.Locator(".use-tile").First).ToContainTextAsync("24", new() { Timeout = 60_000 });
+        await Expect(All(s)).ToContainTextAsync("24", new() { Timeout = 60_000 });
         await Expect(s.Page.Locator(".use-head")).Not.ToContainTextAsync("今回だけ");
 
         // Later, a newer one-time check does not take the place of the last usual one. (The server judged with Mock.)

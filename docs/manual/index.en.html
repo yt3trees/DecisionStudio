@@ -926,11 +926,12 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <span class="sec-num">·</span>
           <h2>Using a pipeline: run it and read the results</h2>
         </div>
-        <p>Choosing a saved pipeline opens its Use side, which shows no settings: you run it and check the results. To change the flow or its settings, switch to Edit with the buttons next to the pipeline name. The side you chose is remembered for each pipeline. "The flow" shows the way from what is read to the last step in one row, with the name of the profile, or the number of kinds when records are sorted to different profiles. "How it sorts" lists each result with its meaning and the steps that follow it, in a separate list for each kind of record. A single last step is shown in the flow; several are listed under "Afterwards". Once there are results, all of this is folded into "The flow and how it sorts". On a wide window, the description and the requests to the AI appear on the right.</p>
+        <p>Choosing a saved pipeline opens its Use side, which shows no settings: you run it and check the results. To change the flow or its settings, switch to Edit with the buttons next to the pipeline name. The side you chose is remembered for each pipeline. "The flow" shows the way from what is read to the last step in one row, with the name of the profile, or the number of kinds when records are sorted to different profiles. "How it sorts" lists each result with its meaning and the steps that follow it, in a separate list for each kind of record. A single last step is shown in the flow; several are listed under "Afterwards". On a wide window, the description and the requests to the AI appear on the right. Once there are results, what it reads becomes one line at the top and the right side shows the result you picked. The description and the flow are folded into "The flow and how it sorts" below the list, and requests to the AI start from "AI" at the top right.</p>
         <ol>
           <li><strong>Check what it reads.</strong> The place and the number of files are shown. Press "Change the folder" to use another folder. What a script or a connector reads is changed on the Edit side. Files you add are counted when you come back to the window.</li>
           <li><strong>Try 3 first.</strong> Three items spread over the input are judged. Nothing is written or sent.</li>
-          <li><strong>Check everything.</strong> Results appear as a count for each outcome and a list. Press a count to see only those. Press an item to see why, what the AI answered and what was read. "Calculated" reasons come from a script, "AI" reasons from the AI.</li>
+          <li><strong>Check everything.</strong> Results appear as a list. It starts with "For you to look at": items that wait for a person and items that could not be judged, with the first one picked. When there are none, all results are listed. Use the switch above the list to see all of them or one outcome. Press an item to see why, what the AI answered and what was read, on the right or, on a narrow window, below its line. "Calculated" reasons come from a script, "AI" reasons from the AI.</li>
+          <li><strong>Decide what waits for you.</strong> Under "Your decision", keep the AI's result or choose another one, then press "Confirm". It is the same decision as in <a href="#review-inbox">Reviews</a>; it does not matter where you make it. The next item then opens, and after the last one all results are listed. If you choose another result, steps marked "Runs now" run when you confirm. Steps marked "Awaiting approval after this" do not run until you approve them in Reviews.</li>
           <li><strong>Press Right when a result is right.</strong> The item is added, with what was read, to the tests of the profile that judged it. The name of the profile is shown below the button. When you change the rules later, the tests show whether results that were right have changed. Open the added test with "See the tests". "Undo and take it out of the tests" reverses it.</li>
           <li><strong>Press Wrong when a result is wrong.</strong> Choose the right one and the AI proposes a fix in the chat. Nothing changes until you review it with "See the change" and save. You can then check only the corrected items again.</li>
           <li><strong>Go on with what is not done yet.</strong> Steps that need your confirmation, such as copying or writing files, are listed here. Look at what they do, then run them.</li>
@@ -940,7 +941,10 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>If some steps are set to run without asking, their names appear under the start button.</li>
           <li>After you change how it sorts, "Check again" appears so that later steps do not run on old results.</li>
           <li>To go back to an earlier version, use the version history in Edit.</li>
-          <li>Results that need a person also enter the review inbox.</li>
+          <li>Results that need a person also enter the review inbox. A decision made in one place shows in the other.</li>
+          <li>Once there are results, checking everything again, changing the folder, and files or text for just this once are behind "…" at the end of the top line.</li>
+          <li>Items that wait for you show "Your decision" instead of "Right" and "Wrong". To change the rules, press "Ask the AI to change how it sorts".</li>
+          <li>A trial of 3 does not enter Reviews, so it shows no "Your decision" and lists all three.</li>
           <li>If the tests already have the same content, "Right" does not add it again. An item that another profile judged afterwards, or whose content was cut off for its length, cannot be added. The text below the button says so in both cases.</li>
           <li>Tests keep the content exactly as it was read. If an item holds something you may not share, check the Tests tab before you give the profile to others.</li>
         </ul>
@@ -958,7 +962,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <h3>Checking your own files or text just once</h3>
         <p>You can hand over files or text on the spot, without preparing a folder. The saved input does not change.</p>
         <ol>
-          <li><strong>Hand them over.</strong> Drop files on the screen, or press "choose files" or "paste text". Ctrl+V works too.</li>
+          <li><strong>Hand them over.</strong> Drop files on the screen, or press "choose files" or "paste text". With results on screen, both are behind "…". Ctrl+V works too.</li>
           <li><strong>Start.</strong> Look at what is listed under "Reads just this once", then press the check button. Handing files over does not start anything.</li>
           <li><strong>Go back.</strong> "Go back to the usual place" returns to the saved input.</li>
         </ol>
@@ -973,7 +977,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p>When data piles up in the same folder or system, what has been judged can be remembered, so that later checks take only what has arrived or changed. Tick "Only judge what is new" in step 1 on the Edit side and save. A pipeline that reads a folder or a connector also offers this once on the Use side, after it has been run twice.</p>
         <ul>
           <li><strong>Check</strong>: press "Check what has arrived". The results are headed like "41 new items arrived. 3 need your attention.", and items whose content changed since they were judged are marked "Changed". When there is nothing new, the page says so and no later step runs.</li>
-          <li><strong>Again</strong>: "Check everything again" also judges what is remembered. It asks first, because the AI is used again. One check takes up to the record limit.</li>
+          <li><strong>Again</strong>: "Check everything again" also judges what is remembered. With results on screen, it is behind "…". It asks first, because the AI is used again. One check takes up to the record limit.</li>
           <li><strong>After changing the rules</strong>: nothing is redone by itself. Choose "Judge them again" or "Only what arrives from now on".</li>
           <li><strong>Per day</strong>: with two or more days of records, a chart shows what arrived and what you had to look at over the last 14 days.</li>
           <li><strong>Telling items apart</strong>: files by name, table rows by their content. With a field such as an inquiry number, set it as "Field that identifies one item" in step 1 so that a rewritten row counts as the same item.</li>
@@ -2396,7 +2400,7 @@ foreach ($item in $data) { $item }</code></pre>
           <li><strong>Post-action approval</strong>: a post-action that stopped for approval, such as a script or agent set to confirm before running. Its state reads “Awaiting approval”.</li>
         </ul>
         <p>When you open the screen, change the filter or “Show decided”, or reload with nothing selected, the first item still waiting for a decision (or else the first in the list) opens by itself. A selected item that is still listed stays selected.</p>
-        <p>Select an item, read its input and answers, choose the route, add a comment if you like, and press “Confirm”. For a post-action approval, press “Approve and run” or “Reject”.</p>
+        <p>Select an item, read its input and answers, choose the route, add a comment if you like, and press “Confirm”. For a post-action approval, press “Approve and run” or “Reject”. A review can also be settled from the results on the pipeline's <a href="#use">Use side</a>.</p>
         <ul>
           <li>Keeping the AI's route runs nothing more, because the steps of that route already ran with the pipeline.</li>
           <li>Changing the route runs only the steps of the new route, for that record. Steps that need approval do not run; they are added as post-action approvals. Steps that ran for the old route, and steps that run when the whole pipeline completes, are neither undone nor repeated.</li>

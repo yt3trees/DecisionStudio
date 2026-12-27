@@ -88,7 +88,8 @@ public sealed class InputMatchTests(BrowserFixture fixture)
         await UseTests.MockBehindLiveAsync(s);
         await s.OpenAsync("#/use/" + Key);
         await page.Locator("[data-use=run]").First.ClickAsync();
-        await Expect(page.Locator(".use-line")).ToHaveCountAsync(7, new() { Timeout = 60_000 });
+        await UseTests.All(s).ClickAsync(new() { Timeout = 60_000 });
+        await Expect(page.Locator(".use-line")).ToHaveCountAsync(7);
         await Expect(page.Locator(".use-match")).ToHaveCountAsync(0);
 
         await s.EvalAsync<bool>("""

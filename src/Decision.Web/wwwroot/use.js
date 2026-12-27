@@ -3,6 +3,7 @@
    Checks started here are always Live, and Mock results are never shown as results. Loaded after chat.js. */
 (() => {
   const TRIAL = 3, PAGE = 50, SEARCH_ABOVE = 10, ASK_ABOVE = 20, DROP_BYTES = 20 * 1024 * 1024, PATIENCE = 300;
+  const MINE = 'mine', SPLIT_FROM = 900; // The filter for what a person has to look at; the width from which one result opens beside the list.
   const COLORS = ['danger', 'warn', 'success', 'info', 'purple'];
   const box = document.getElementById('pipeUse');
   const K = () => window.kitPipeline;
@@ -43,6 +44,10 @@
       memory: undefined,    // what a new-only pipeline remembers: undefined = not read yet, null = could not be read
       memorySig: '',        // the definition the memory was read for
       memoryAsked: 0,
+      placed: '',           // the run whose results were opened: the first one to look at is picked once
+      batch: null,          // { runId, data, loading } what this run left for a person, as Reviews has it
+      drafts: new Map(),    // review item -> { choice, comment, addTest } not confirmed yet
+      deciding: '',         // recordId whose decision is being saved
       spot: false,          // the spot check is open
       spotAt: 0
     };
@@ -87,7 +92,7 @@
   async function refresh() {
     const mine = use;
     mine.memorySig = '';
-    await Promise.all([K().reloadProfiles(profileKeys()), countFiles(true), newOnly() ? loadMemory() : null]);
+    await Promise.all([K().reloadProfiles(profileKeys()), countFiles(true), newOnly() ? loadMemory() : null, mine.batch ? loadBatch(currentRun(), true) : null]);
     mine.loaded = true;
     if (mine === use) render();
   }
@@ -475,6 +480,9 @@
     return run && !K().isForeignRun() && String(run.mode).toLowerCase() === 'live' ? run : null;
   }
   const running = () => !!use.phase || !!ps().abortController;
+  /** There are results to read, so they come first and what starts a check is one line. */
+  const shown = run => !!run?.records?.length && !running();
+  const wide = () => document.getElementById('pipelineWorkspace').clientWidth >= SPLIT_FROM;
   const isTrial = run => !!run?.runId && run.runId === use.trialRun;
 
   /* A chained profile has the last word. */
@@ -505,12 +513,160 @@
     return groups;
   }
 
+  /* ---------- What waits for a person: the items of Reviews, decided here beside the results ---------- */
+  const desk = () => window.reviewDesk;
+  const recordKey = r => `${r.recordId}|${r.index}`;
+  /* A record judged again on this page is no longer the one Reviews asks about. */
+  const sameJudgement = (a, b) => verdictOf(a)?.route === verdictOf(b)?.route && verdictOf(a)?.profileHash === verdictOf(b)?.profileHash;
+
+  async function loadBatch(run, again = false) {
+    if (!run?.runId || isTrial(run) || (!again && use.batch?.runId === run.runId)) return;
+    const mine = use, had = use.batch?.runId === run.runId ? use.batch.data : null;
+    const batch = mine.batch = { runId: run.runId, data: had, loading: true };
+    try { batch.data = await api('/api/reviews/' + encodeURIComponent(run.runId)); }
+    catch (e) { if (e.status === 404) batch.data = null; } // Nothing was left for a person, or it is gone.
+    batch.loading = false;
+    if (mine !== use || mine.batch !== batch) return;
+    batch.byRecord = null;
+    // Decided in Reviews, or in another window, since these results were read.
+    const late = (batch.data?.records || []).filter(x => x.review && run.records.some(r => recordKey(r) === recordKey(x) && !r.review && sameJudgement(r, x)));
+    if (late.length) await takeDecided(run, late);
+    schedule();
+  }
+
+  async function takeDecided(run, records) {
+    const saved = await api('/api/pipeline-runs/' + encodeURIComponent(run.runId)).catch(() => null); // Old runs are dropped from the history.
+    if (ps().runResult === run) K().takeReviewed(records, saved?.postActionResults);
+  }
+
+  /** What Reviews has about this record: the question still open, else the last one. */
+  function itemOf(r) {
+    const batch = use.batch;
+    if (!batch?.data || batch.runId !== currentRun()?.runId) return null;
+    if (!batch.byRecord) {
+      batch.byRecord = new Map();
+      for (const i of batch.data.items) {
+        const key = recordKey(batch.data.records[i.recordIndex]);
+        batch.byRecord.set(key, [...(batch.byRecord.get(key) || []), i]);
+      }
+    }
+    const items = batch.byRecord.get(recordKey(r)) || [];
+    const item = items.find(i => desk().isOpen(i.status)) || items.at(-1);
+    return item && sameJudgement(batch.data.records[item.recordIndex], r) ? item : null;
+  }
+
+  /** A person has to look at it: it could not be judged, or it waits for a decision. */
+  function needsYou(r) {
+    if (failed(r)) return true;
+    const item = itemOf(r);
+    return item ? desk().isOpen(item.status) : waitsForPerson(r);
+  }
+
+  function draftOf(item) {
+    const key = `${use.batch.runId}:${item.id}`;
+    if (!use.drafts.has(key)) use.drafts.set(key, { choice: null, comment: '', addTest: false });
+    const draft = use.drafts.get(key);
+    if (item.status === 'failed') draft.choice = item.finalRoute; // It can only go on with the same result.
+    return draft;
+  }
+
+  const openRecord = () => currentRun()?.records.find(r => r.recordId === use.open);
+  function openDraft() {
+    const r = openRecord(), item = r && itemOf(r);
+    return item && desk().isOpen(item.status) ? draftOf(item) : null;
+  }
+
+  /** Keeps the decision as a test, with the same care as "Right". */
+  async function keepAsTest(key, rec, expectedRoute, name) {
+    let told = 'use.testAdded';
+    try {
+      const draft = await editTests(key, cases => {
+        const twin = cases.find(c => c.contextText === rec.contextText);
+        if (twin) { told = same(twin.expectedRoute, expectedRoute) ? 'use.testKnown' : 'use.testOther'; return false; }
+        cases.push(...window.kitMakeCases(cases, [{ rec, expectedRoute }]));
+        return true;
+      });
+      if (draft && told === 'use.testAdded') told = 'use.testDraft';
+      showToast(`${t('rev.done')} ${t(told, { name })}`);
+    } catch (e) { showToast(t('use.testFailed', { msg: e.message }), true); }
+  }
+
+  /** Confirms the choice for the open result the way Reviews does, then goes on with the next one that waits. */
+  async function decide() {
+    const mine = use, run = currentRun(), r = openRecord(), item = r && itemOf(r), draft = openDraft();
+    if (!draft?.choice || mine.deciding || item.status === 'processing') return;
+    const id = r.recordId, order = records(run).map(x => x.r.recordId), at = order.indexOf(id);
+    mine.deciding = id;
+    render();
+    let next = '';
+    try {
+      const { batch, failed: broke } = await desk().settle(run.runId, item, draft, keepAsTest);
+      if (mine.batch?.runId === run.runId) mine.batch = { runId: run.runId, data: batch, loading: false };
+      await takeDecided(run, [batch.records[item.recordIndex]]);
+      if (!broke) {
+        mine.drafts.delete(`${run.runId}:${item.id}`);
+        const waits = new Set(run.records.filter(x => itemOf(x)?.status === 'pending').map(x => x.recordId));
+        // A later step may ask about the same one again.
+        next = waits.has(id) ? id : [...order.slice(at + 1), ...order.slice(0, at)].find(x => waits.has(x)) || '';
+      }
+    } catch (e) {
+      showToast(e.status === 409 ? t('rev.conflict') : e.message, true);
+      if (mine === use) await loadBatch(run, true);
+    }
+    mine.deciding = '';
+    window.refreshReviewBadge?.();
+    if (mine !== use || !isUse() || currentRun() !== run) return;
+    // Another one may have been opened while this one was being saved: it stays.
+    const moved = next && next !== id && use.open === id;
+    if (moved) Object.assign(use, { open: next, picking: '', why: '' });
+    render();
+    if (!moved) return;
+    const pane = box.querySelector('.use-side.is-one');
+    if (pane) { pane.scrollTop = 0; pane.focus({ preventScroll: true }); }
+    box.querySelector('.use-item.is-open')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** The decision for the opened result: the same choices as in Reviews. */
+  function deskHtml(r) {
+    const run = currentRun();
+    if (!run?.runId || isTrial(run)) return '';
+    const item = itemOf(r), elsewhere = text => `<p class="use-hint">${esc(text)} ${btn('reviews', t('use.reviewsOpen'), 'home-link')}</p>`;
+    if (!item) return waitsForPerson(r) && !use.batch?.loading ? elsewhere(t('use.decideElsewhere')) : '';
+    if (item.status === 'processing') return elsewhere(t('use.decideRunning'));
+    if (desk().isOpen(item.status)) {
+      return `<section class="use-decide">${item.errorMessage ? `<p class="rev-note is-error" role="alert">${esc(item.errorMessage)}</p>` : ''}
+        ${desk().decideHtml(item, use.batch.data.records[item.recordIndex], draftOf(item), { prefix: 'use', attr: 'data-use', busy: !!use.deciding })}</section>`;
+    }
+    return `<section class="use-decide">${item.status === 'resolved' ? '' : `<p class="use-hint">${esc(t('rev.st.' + item.status))}</p>`}${desk().decidedHtml(item)}</section>`;
+  }
+
+  /** Steps that a decision made here has queued. They are approved in Reviews, one by one. */
+  const queuedSteps = run => use.batch?.runId === run.runId ? (use.batch.data?.approvals || []).filter(a => a.fromReview && desk().isOpen(a.status)).length : 0;
+
+  /** Results open on what waits for a person, with the first one picked; without any, on all of them. The list is never left empty by it. */
+  function place(run) {
+    if (!shown(run)) return;
+    if (run.records.some(r => r.review || waitsForPerson(r))) loadBatch(run);
+    const id = run.runId || 'stopped', fresh = use.placed !== id;
+    // A trial is there to look at each of its few results, and nothing of it waits for a decision.
+    if (fresh) Object.assign(use, { placed: id, filter: run.runId && !isTrial(run) ? MINE : '', open: '', picking: '' });
+    if (use.filter === MINE && !run.records.some(needsYou)) use.filter = '';
+    const groups = resultGroups(run);
+    if (use.filter && use.filter !== MINE && !groups.some(g => g.id === use.filter && g.n)) use.filter = '';
+    use.split = wide();
+    if (use.spot) return;
+    const list = records(run, groups);
+    let at = list.findIndex(x => x.r.recordId === use.open);
+    if (at < 0 && (fresh || use.split)) { at = 0; Object.assign(use, { open: list[0]?.r.recordId || '', picking: '' }); }
+    if (at >= use.limit) use.limit = Math.ceil((at + 1) / PAGE) * PAGE;
+  }
+
   /** The results as they are listed: picked by kind and by words, in the chosen order. */
   function records(run, groups = resultGroups(run)) {
     const rank = new Map(groups.map((g, i) => [g.id, i]));
     const words = folded(use.query).split(/\s+/).filter(Boolean);
     const list = run.records.map(r => ({ r, g: groups.find(x => x.id === groupOf(r).id) }))
-      .filter(x => !use.filter || x.g.id === use.filter)
+      .filter(x => !use.filter || (use.filter === MINE ? needsYou(x.r) : x.g.id === use.filter))
       .filter(x => { if (!words.length) return true; const text = searchText(x); return words.every(w => text.includes(w)); });
     const inOrder = (a, b) => (a.r.index ?? 0) - (b.r.index ?? 0);
     if (use.sort === 'order') return list.sort(inOrder);
@@ -694,8 +850,7 @@
       const redoBtn = skips && remembered ? btn('recheck-all', t('use.redo'), 'btn btn-default', off) : '';
       const runBtn = skips ? btn('run', t('use.runNew'), `btn ${fresh ? 'btn-default' : 'btn-primary'}`, off) + redoBtn
         : changedSince(run) && !newInput() ? '' : btn('run', first ? all : t('use.runAgain'), `btn ${first && !fresh ? 'btn-primary' : 'btn-default'}`, off);
-      actions = (trial && !changedSince(run) ? `<div class="use-note"><b>${esc(t('use.trialDone'))}</b><p>${esc(t('use.trialDoneBody'))}</p></div>` : '')
-        + `<div class="home-actions${ready ? '' : ' is-waiting'}">${fresh ? tryBtn + runBtn : runBtn + tryBtn}</div>`;
+      actions = `<div class="home-actions${ready ? '' : ' is-waiting'}">${fresh ? tryBtn + runBtn : runBtn + tryBtn}</div>`;
       const notes = [];
       if (first) {
         notes.push(t(usesAi ? 'use.quota' : 'use.quotaNone'));
@@ -711,8 +866,32 @@
     const runs = run || running() || !ready ? [] : liveRuns().filter(r => !(r.newOnly && !r.totalRecords));
     const last = runs.find(r => !r.oneOff), once = runs[0]?.oneOff ? runs[0] : null;
     const lastHtml = (r, label) => r ? `<p class="use-hint">${esc(t(label, { at: shortTime(r.timestamp), n: r.totalRecords }))} ${btn('last', t('use.lastOpen'), 'home-link', `data-run="${esc(r.runId)}"`)}</p>` : '';
+    if (shown(run) && use.paste === null && use.editing === null && !newInput()) return lineHtml(run, src, missing);
     return `<section class="use-card">${sourceHtml(src)}${missing}${memoryHtml()}${actions}
       ${lastHtml(last, 'use.last')}${lastHtml(once, 'use.lastOnce')}${dropHtml()}</section>`;
+  }
+
+  /* Once there are results: the place and the button to go on. The rest is behind "…". */
+  function lineHtml(run, src, missing) {
+    const off = missing ? 'disabled' : '', skips = skipsKnown(), m = use.memory, trial = isTrial(run), changed = changedSince(run);
+    const n = src.n ?? (src.folder && use.count?.exists ? use.count.n : null);
+    const start = skips ? btn('run', t('use.runNew'), 'btn btn-primary', off) : changed ? ''
+      : btn('run', !trial ? t('use.runAgain') : n ? t('use.runFiles', { n }) : t('use.run'), `btn ${trial ? 'btn-primary' : 'btn-default'}`, off);
+    const item = (act, label, attrs = '') => btn(act, label, 'use-menu-item', attrs);
+    const told = [skips && m ? memoryHtml() : '', ps().pipeline.schedule?.enabled ? `<p class="use-hint">${esc(t('use.scheduled', { n: ps().pipeline.schedule.intervalMinutes }))}</p>` : ''].join('');
+    const menu = [
+      skips && m?.remembered ? item('recheck-all', t('use.redo'), off) : '',
+      src.path && use.count?.exists !== false ? item('open-source', t(src.folder ? 'use.openFolder' : 'use.openFile')) : '',
+      src.folder && !src.drop ? item('change-source', t(src.path ? 'use.changeFolder' : 'use.pickFolder')) : '',
+      canDrop() ? item('drop-pick', t('use.menuFiles')) + (pasteName() ? item('paste', t('use.menuPaste')) : '') : ''
+    ].join('');
+    const loose = looseSteps(); // Said beside the button for as long as it is there.
+    return `<section class="use-card is-line"><div class="use-line-row"><b class="use-path" title="${esc(src.text)}">${esc(src.text)}</b>
+      ${src.folder && src.path && use.count?.exists ? `<span class="use-count">${esc(t('use.count', { n: use.count.n }))}</span>` : ''}
+      <span class="use-out">${src.drop ? btn('drop-clear', t('use.dropClear')) : ''}${start}
+      ${menu || told ? `<details class="meta-menu use-more"><summary id="useMore" class="meta-menu-btn" aria-label="${esc(t('use.menu'))}" title="${esc(t('use.menu'))}">…</summary><div class="meta-menu-pop">${told}${menu}</div></details>` : ''}</span></div>
+      ${missing}${trial && !changed ? `<p class="use-hint"><b>${esc(t('use.trialDone'))}</b> ${esc(t('use.trialDoneBody'))}</p>` : ''}
+      ${loose.length ? `<p class="use-hint">${esc(t('use.runsItself', { steps: loose.map(s => s.name).join(', ') }))}</p>` : ''}</section>`;
   }
 
   function problemHtml() {
@@ -762,6 +941,9 @@
         <p class="use-tested" role="status">${esc(v.busy ? t('use.testBusy') : t(told, { name }))}${v.busy || v.test === 'none' ? '' : ` ${btn('tests', t('use.testOpen'), 'home-link', `data-id="${esc(v.key)}"`)}`}</p></div>`;
     }
     if (v) return `<div class="use-verdict"><span>${esc(verdictText(r, v))}</span>${btn('undo', t('use.undo'), 'home-link', `data-id="${id}"`)}</div>`;
+    // The decision above says whether the result stands. What is left to say is that the rules are wrong.
+    const item = isTrial(currentRun()) ? null : itemOf(r);
+    if (item && desk().isOpen(item.status)) return `<div class="use-verdict">${btn('wrong', t('use.fixRules'), 'home-link', `data-id="${id}"`)}</div>`;
     const key = testProfile(r);
     return `<div class="use-verdict"><span>${esc(t('use.isIt'))}</span>${btn('right', t('use.right'), 'btn btn-default btn-sm', `data-id="${id}"`)}${btn('wrong', t('use.wrong'), 'btn btn-default btn-sm', `data-id="${id}"`)}
       <p class="use-tested">${esc(key ? t('use.rightHint', { name: profileName(key) }) : t('use.testNone'))}</p></div>`;
@@ -829,19 +1011,24 @@
     const ex = verdictOf(r);
     const profile = ex ? judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey) : null;
     const answers = ex?.errorKind ? [] : ex?.answers || [];
-    const path = filePath(r), wrote = written(r);
+    const path = filePath(r), wrote = written(r), item = itemOf(r);
+    const reading = use.split && !!item && desk().isOpen(item.status); // Whoever decides reads it: not folded away.
+    const [title, ...rest] = cells(r).map(clip);
     return `<div class="use-detail">
+      ${use.split ? `<header class="use-one"><h2>${esc(title)}</h2><p>${tag(g.label, g.color)} ${rest.map(x => `<span class="muted">${esc(x)}</span>`).join(' ')}</p></header>` : ''}
       ${total > 1 ? `<div class="use-walk">${btn('prev', t('use.prev'), 'home-link', at ? '' : 'disabled')}<span>${at + 1} / ${total}</span>${btn('next', t('use.next1'), 'home-link', at < total - 1 ? '' : 'disabled')}</div>` : ''}
       <h3>${esc(t('use.why'))}</h3><ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${reasonText(x)}${x.sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(x.sure * 100) + '%' }))}</small>`}</span></li>`).join('')}</ul>${longHtml(r)}
       ${window.inputMatch.recordHtml(ex, profile?.inputSchema)}
+      ${deskHtml(r)}
       ${verdictHtml(r, g, groups)}
+      ${reading ? `<div class="use-read"><h3>${esc(t('use.input'))}</h3>${inputHtml(r, profile)}</div>` : ''}
       ${wrote.length ? `<div class="use-wrote"><h3>${esc(t('use.wrote'))}</h3>${valuesHtml(wrote)}</div>` : ''}
       ${answers.length ? `<details><summary>${esc(t('use.answers'))}</summary><ul class="use-reasons">${answers.map(a => {
         const q = profile?.questions?.find(x => same(x.name, a.name));
         const sure = certainty(a);
         return `<li><span>${q?.instructions ? `<small>${esc(q.instructions)}</small>` : ''}${esc(answerText(q, a))}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span></li>`;
       }).join('')}</ul></details>` : ''}
-      <details><summary>${esc(t('use.input'))}</summary>${inputHtml(r, profile)}</details>
+      ${reading ? '' : `<details><summary>${esc(t('use.input'))}</summary>${inputHtml(r, profile)}</details>`}
       <div class="home-actions">${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}${btn('judgement', t('use.judgement'), 'home-link')}</div></div>`;
   }
 
@@ -849,10 +1036,10 @@
     const open = use.open === r.recordId, why = reasons(r), v = use.verdicts.get(r.recordId);
     const [title, ...rest] = cells(r).map(clip);
     const reason = why.length > 1 ? t('use.andMore', { text: why[0].text, n: why.length - 1 }) : why[0]?.text || '';
-    return `<li class="use-item${open ? ' is-open' : ''}"><button type="button" class="use-line" data-use="open" data-id="${esc(r.recordId)}" aria-expanded="${open}">
+    return `<li class="use-item${open ? ' is-open' : ''}"><button type="button" class="use-line" data-use="open" data-id="${esc(r.recordId)}" ${use.split ? open ? 'aria-current="true"' : '' : `aria-expanded="${open}"`}>
       ${tag(g.label, g.color)}<span class="use-who"><b>${esc(title)}</b>${rest.map(x => `<span>${esc(x)}</span>`).join('')}${r.changed ? `<em class="use-by">${esc(t('use.changedItem'))}</em>` : ''}</span>
       <span class="use-why">${esc(reason)}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span>${v ? `<span class="use-mark ${v.ok ? 'home-ok' : ''}">${esc(verdictText(r, v))}</span>` : ''}</button>
-      ${open ? detailHtml(r, g, groups, at, total) : ''}</li>`;
+      ${open && !use.split ? detailHtml(r, g, groups, at, total) : ''}</li>`;
   }
 
   /* A short list is read at a glance and needs none of this. */
@@ -876,10 +1063,11 @@
     openAt(list, at);
     const now = box.querySelector(`[data-use="${by > 0 ? 'next' : 'prev'}"]`);
     if (now.disabled) box.querySelector(`[data-use="${other}"]`).focus({ preventScroll: true });
-    document.querySelector('.workspace').scrollTop += now.getBoundingClientRect().top - top;
+    if (use.split) box.querySelector('.use-item.is-open')?.scrollIntoView({ block: 'nearest' });
+    else document.querySelector('.workspace').scrollTop += now.getBoundingClientRect().top - top;
   }
 
-  const filterLabel = run => [use.filter && resultGroups(run).find(g => g.id === use.filter)?.label, use.query.trim() && `"${use.query.trim()}"`].filter(Boolean).join(' · ');
+  const filterLabel = run => [use.filter === MINE ? t('use.mine') : use.filter && resultGroups(run).find(g => g.id === use.filter)?.label, use.query.trim() && `"${use.query.trim()}"`].filter(Boolean).join(' · ');
 
   /** Everything about how the open result was judged, in a dialog over this side. The list follows it, so closing it leaves the same result open. */
   function showJudgement() {
@@ -912,22 +1100,21 @@
   }
 
   function resultsHtml(run) {
-    if (!run?.records?.length || running()) return '';
-    const groups = resultGroups(run);
-    if (use.filter && !groups.some(g => g.id === use.filter && g.n)) use.filter = '';
+    if (!shown(run)) return '';
+    const groups = resultGroups(run), mine = run.records.filter(needsYou).length;
     const list = records(run, groups);
     // Kinds nothing fell into are left out: how it sorts is told beside the results.
-    const tile = (id, label, n, color) => `<button type="button" class="use-tile${color ? ` is-${COLORS.includes(color) ? color : 'info'}` : ''}" data-use="filter" data-id="${esc(id)}" aria-pressed="${use.filter === id}"><b>${n}</b><span>${esc(label)}</span></button>`;
+    const tile = (id, label, n, color) => `<button type="button" class="use-tile${color ? ` is-${COLORS.includes(color) ? color : 'info'}` : ''}" data-use="filter" data-id="${esc(id)}" aria-pressed="${use.filter === id}" title="${esc(label)}"><span>${esc(label)}</span><b>${n}</b></button>`;
     const cut = run.records.filter(r => r.truncated && window.plainWords.longNote(r)); // Looks as sure as the others otherwise.
     const at = run.timestamp || run.startedAt || ps().ownRuns.find(r => r.runId === run.runId)?.timestamp;
     const fresh = run.newOnly && !run.newOnly.recheckAll ? run.newOnly : null;
     const heading = fresh
-      ? t('use.newResults', { a: num(fresh.newCount + fresh.changedCount), s: num(run.records.filter(r => failed(r) || waitsForPerson(r)).length) })
+      ? t('use.newResults', { a: num(fresh.newCount + fresh.changedCount), s: num(mine) })
       : t('use.results');
     return `<section class="use-results"><div class="use-head"><h2>${esc(heading)}</h2>${fresh?.changedCount ? `<span class="muted">${esc(t('use.changedCount', { n: num(fresh.changedCount) }))}</span>` : ''}${run.oneOff ? `<span class="use-by">${esc(t('history.oneOff'))}</span>` : ''}
       <span class="muted">${esc(at ? t('use.resultsLead', { n: run.records.length, at: shortTime(at) }) : '')}</span>
       <span class="use-out">${btn('table', t('use.table'), 'home-link', `title="${esc(t('use.inEditHint'))}"`)}${btn('excel', list.length < run.records.length ? t('use.excelSome', { n: list.length }) : t('use.excel'), 'btn btn-default', list.length ? '' : 'disabled')}</span></div>
-      <div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.filter(g => g.n).map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>
+      <div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${mine ? tile(MINE, t('use.mine'), mine) : ''}${tile('', t('use.all'), run.records.length)}${groups.filter(g => g.n).map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>
       ${cut.length ? `<p class="use-long">⚠ ${esc(t('use.long.count', { n: num(cut.length) }))} ${esc(window.plainWords.longNote(cut[0]))}</p>` : ''}
       ${toolsHtml(run, list)}
       <ul class="use-list">${list.slice(0, use.limit).map((x, i) => rowHtml(x, groups, i, list.length)).join('') || `<li class="muted">${esc(t('use.none'))}</li>`}</ul>
@@ -967,14 +1154,14 @@
     const pending = K().pendingSteps();
     const name = id => steps().find(s => s.id === id)?.name || id;
     if (pending.length && !changedSince(run)) {
-      out += `<section class="home-card"><h2>${esc(t('use.next'))}</h2>
+      out += `<section class="home-card use-next"><h2>${esc(t('use.next'))}</h2>
         <ul>${pending.map(e => `<li>${esc(name(e.pr.actionId))}</li>`).join('')}</ul>
         <div class="home-actions">${btn('approve', t('use.nextOpen'), 'btn btn-primary')}</div></section>`;
     }
     const shown = doneSteps(run).filter(s => s.tells);
     if (shown.length) out += `<section><h2>${esc(t('use.done'))}</h2>${doneList(shown)}</section>`;
-    const waiting = run.records.filter(waitsForPerson).length;
-    if (waiting) out += `<p class="use-hint">${esc(t('use.reviews', { n: waiting }))} ${btn('reviews', t('use.reviewsOpen'), 'home-link')}</p>`;
+    const queued = queuedSteps(run);
+    if (queued) out += `<p class="use-hint">${esc(t('use.queued', { n: queued }))} ${btn('reviews', t('use.reviewsOpen'), 'home-link')}</p>`;
     return out;
   }
 
@@ -1004,9 +1191,10 @@
     return { own, rest, only: rest.length === 1 && !rest[0].route ? rest[0] : null };
   }
 
-  function meaningsHtml(run) {
-    const groups = definedGroups(), { own, rest, only } = afterwards(groups);
-    if (!groups.length && !rest.length) return '';
+  /** folded: below the results, together with what the pipeline is for. */
+  function meaningsHtml(folded) {
+    const groups = definedGroups(), { own, rest, only } = afterwards(groups), desc = folded ? ps().pipeline.description : '';
+    if (!groups.length && !rest.length && !desc) return '';
     const how = s => `<small class="use-by">${esc(t(s.asks ? 'use.afterAsk' : 'use.afterAuto'))}</small>`;
     const list = (items, noAi) => `<ul class="use-meanings">${items.map(g => `<li>${tag(g.name, g.color)}<div>${g.desc && !(noAi && g.desc === t('use.noAi')) ? `<p>${esc(g.desc)}</p>` : ''}${own.filter(s => s.group === g.id).map(s => `<p class="use-then"><span>${esc(s.name)}</span>${how(s)}</p>`).join('')}</div></li>`).join('')}</ul>`;
     // One list for each kind of record: the kinds have results of the same name.
@@ -1016,17 +1204,29 @@
       + (rest.length && !only ? `<div><h2>${esc(t('use.after'))}</h2><ul class="use-after">${rest.map(s => `<li>${s.route ? tag(s.route.label || s.route.id, s.route.color) : ''}<p><span>${esc(s.name)}</span>${how(s)}</p></li>`).join('')}</ul></div>` : '');
     const body = `<div class="use-way"><h2>${esc(t('use.flow'))}</h2><ol class="use-steps">${flowSteps().map(s => `<li><small>${esc(s.label)}</small><span>${esc(s.text)}</span></li>`).join('')}</ol></div>
       <div class="use-flow${kinds.length > 1 ? ' is-sorted' : ''}">${lists}</div>`;
-    return run ? `<details class="use-about"><summary>${esc(t('use.overview'))}</summary><div class="use-overview">${body}</div></details>` : `<section class="use-overview">${body}</section>`;
+    return folded ? `<details class="use-about"><summary>${esc(t('use.overview'))}</summary><div class="use-overview">${desc ? `<p>${esc(desc)}</p>` : ''}${body}</div></details>` : `<section class="use-overview">${body}</section>`;
   }
 
-  /* The work in the middle; what it is and what to ask for beside it, or above and below it when there is no room. */
+  /** The result picked in the list, beside it. During a spot check, the one to check. */
+  function sideHtml(run, spot) {
+    const groups = resultGroups(run), list = records(run, groups), at = list.findIndex(x => x.r.recordId === use.open);
+    const body = spot || (at < 0 ? `<p class="muted">${esc(t('use.pickOne'))}</p>` : detailHtml(list[at].r, list[at].g, groups, at, list.length));
+    return `<aside class="use-side is-one" tabindex="-1" aria-label="${esc(t('use.one'))}">${body}</aside>`;
+  }
+
+  /* Before a check: the work in the middle; what it is and what to ask for beside it, or above and below it when there is no room.
+     With results: what starts the next check in one line, then the list and the picked result side by side. */
   function draw() {
-    const run = currentRun(), desc = ps().pipeline.description, meanings = meaningsHtml(run);
+    const run = currentRun(), desc = ps().pipeline.description, results = shown(run);
+    const spot = spotHtml(run), beside = results && use.split && use.spot; // The card itself; its start and its outcome stay above the list.
+    const top = (K().isDirty() ? `<div class="use-dirty"><span>${esc(t('use.dirty'))}</span>${btn('save', t('use.save'), 'btn btn-default btn-sm')}${btn('discard', t('use.discard'), 'home-link')}</div>` : '')
+      + startHtml(run) + problemHtml() + rulesHtml() + nothingNewHtml(run) + matchHtml(run) + changedHtml(run) + afterHtml(run) + (beside ? '' : spot);
+    if (results) {
+      return `<div class="use-top">${top}</div><div class="use-main">${resultsHtml(run)}${offerHtml(run)}${restHtml(run)}${daysHtml()}${meaningsHtml(true)}</div>${use.split ? sideHtml(run, beside ? spot : '') : ''}`;
+    }
     return (desc ? `<section class="use-lead"><h2>${esc(t('use.about'))}</h2><p>${esc(desc)}</p></section>` : '')
-      + '<div class="use-main">'
-      + (K().isDirty() ? `<div class="use-dirty"><span>${esc(t('use.dirty'))}</span>${btn('save', t('use.save'), 'btn btn-default btn-sm')}${btn('discard', t('use.discard'), 'home-link')}</div>` : '')
-      + startHtml(run) + problemHtml() + rulesHtml() + nothingNewHtml(run) + matchHtml(run) + changedHtml(run) + afterHtml(run) + spotHtml(run) + resultsHtml(run) + offerHtml(run) + restHtml(run) + (run ? '' : meanings)
-      + `</div><div class="use-side">${daysHtml()}${run ? meanings : ''}<section><h2>${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section></div>`;
+      + `<div class="use-main">${top}${restHtml(run)}${meaningsHtml(false)}</div>`
+      + `<div class="use-side">${daysHtml()}<section><h2>${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section></div>`;
   }
 
   function render() {
@@ -1055,24 +1255,37 @@
     // Until then the previous page stays, out of reach, instead of a half-filled one.
     box.inert = !drawable();
     if (box.inert) return;
+    place(currentRun());
     const next = draw();
     if (next === html) return void window.settleArrival?.();
+    // Drawing again would break off a word that is still being converted (IME): compositionend draws it.
+    if (composing && box.contains(document.activeElement)) { late = true; return void window.settleArrival?.(); }
     html = next;
+    const results = shown(currentRun());
+    box.classList.toggle('has-results', results);
+    box.classList.toggle('is-split', results && use.split);
     // Keep the place: the field being typed in, or the button just pressed.
     const active = box.contains(document.activeElement) ? document.activeElement : null;
     const back = active?.id ? '#' + active.id
+      : active?.name === 'useRoute' ? `[name="useRoute"][value="${CSS.escape(active.value)}"]`
       : active?.dataset.use ? `[data-use="${active.dataset.use}"]` + (active.dataset.id != null ? `[data-id="${CSS.escape(active.dataset.id)}"]` : '') : '';
     const caret = active?.selectionStart;
+    const paneAt = box.querySelector('.use-side.is-one')?.scrollTop || 0;
     const named = s => `${s.dataset.id || ''} ${s.textContent}`;
     const opened = [...box.querySelectorAll('details[open] > summary')].map(named);
     box.innerHTML = next;
     box.querySelectorAll('details > summary').forEach(s => { if (opened.includes(named(s))) s.parentElement.open = true; });
     const el = back && box.querySelector(back);
     if (el) { el.focus({ preventScroll: true }); if (caret != null) el.setSelectionRange?.(caret, caret); }
+    const pane = box.querySelector('.use-side.is-one');
+    if (pane && drawnOne === use.open) pane.scrollTop = paneAt;
+    drawnOne = use.open;
     window.settleArrival?.();
     window.renderChatContext?.();
   }
 
+  let composing = false, late = false; // late: something was to be drawn in the meantime.
+  let drawnOne = ''; // The result in the pane beside the list: while it stays, so does the place in it.
   let timer = 0;
   function schedule() {
     if (timer) return;
@@ -1149,6 +1362,8 @@
         use.sig = { runId: res.runId, ...sig };
         use.trialRun = trial ? res.runId : '';
         use.dropRun = drop ? res.runId : '';
+        if (res.records.some(waitsForPerson)) await loadBatch(res); // So that the results are drawn once, with what waits.
+        if (mine !== use) return;
         const bad = res.records.filter(failed);
         if (bad.length && bad.length === res.records.length && !use.error) {
           use.error = bad[0].note || bad[0].execution?.errorMessage || bad[0].status;
@@ -1313,6 +1528,10 @@
     if (use.sort !== 'group') out.push(use.sort === 'unsure' ? 'Listed with the answers the AI was least sure of first.' : 'Listed in the order they were read.');
     const opened = listed.find(x => x.r.recordId === use.open)?.r;
     if (opened) out.push('Opened result: ' + describe(opened));
+    const waits = run.records.filter(needsYou).length, asked = opened && !isTrial(run) ? itemOf(opened) : null;
+    if (waits) out.push(`${waits} results need the user (could not be judged, or wait for a decision).`);
+    if (asked) out.push(desk().isOpen(asked.status) ? `The opened result waits for the user's decision, which only the user can confirm, on this screen or in Reviews.${draftOf(asked).choice ? ` Chosen but not confirmed: route "${draftOf(asked).choice}".` : ''}`
+      : `The opened result was decided: ${asked.status}${asked.finalRoute ? `, route "${asked.finalRoute}"` : ''}.`);
     const wrong = run.records.filter(r => use.verdicts.get(r.recordId)?.to).slice(-3);
     for (const r of wrong) out.push(`The user says this one is wrong and should be route "${use.verdicts.get(r.recordId).to.split('|')[1]}": ` + (r === opened ? r.source : describe(r)));
     const right = run.records.filter(r => use.verdicts.get(r.recordId)?.ok);
@@ -1462,6 +1681,7 @@
     const b = e.target.closest('[data-use]');
     if (!b || b.disabled) return;
     const id = b.dataset.id;
+    b.closest('.use-more')?.removeAttribute('open');
     switch (b.dataset.use) {
       case 'run': return void run(false);
       case 'recheck-all': return void recheckAll();
@@ -1498,9 +1718,10 @@
       case 'fix': return void tell(t('use.fixText', { msg: use.issues?.length ? use.issues.join(' / ') : use.error }));
       case 'save': await window.saveCurrentPipeline(); return render();
       case 'discard': K().discard(); return render();
-      case 'filter': use.filter = id; use.limit = PAGE; return render();
+      case 'filter': Object.assign(use, { filter: id, limit: PAGE, spot: false }); return render();
+      case 'settle': return void decide();
       case 'more': use.limit += PAGE; return render();
-      case 'open': use.open = use.open === id ? '' : id; use.picking = ''; use.spot = false; return render();
+      case 'open': use.open = use.open === id && !use.split ? '' : id; use.picking = ''; use.spot = false; return render();
       case 'right': return void right(id);
       case 'undo': return void undo(id);
       case 'tests': return void showTests(id);
@@ -1523,11 +1744,23 @@
     render();
   }
   // Drawing again would break off a word that is still being converted (IME).
-  box.addEventListener('compositionend', e => { if (e.target.id === 'useSearch') search(e.target.value); });
+  box.addEventListener('compositionstart', () => { composing = true; });
+  box.addEventListener('compositionend', e => {
+    composing = false;
+    if (e.target.id === 'useSearch') search(e.target.value);
+    if (late) { late = false; schedule(); }
+  });
+  box.addEventListener('change', e => {
+    const draft = e.target.name === 'useRoute' || e.target.id === 'useAddTest' ? openDraft() : null;
+    if (!draft) return;
+    if (e.target.id === 'useAddTest') draft.addTest = e.target.checked; else draft.choice = e.target.value;
+    render();
+  });
   box.addEventListener('change', e => { if (e.target.id === 'useSort') { Object.assign(use, { sort: e.target.value, limit: PAGE }); render(); } });
   box.addEventListener('input', e => {
     if (e.target.id === 'useSearch' && !e.isComposing) search(e.target.value);
     if (e.target.id === 'useWhy') use.why = e.target.value;
+    if (e.target.id === 'useComment') { const draft = openDraft(); if (draft) draft.comment = e.target.value; }
     if (e.target.id === 'useFolder') use.editing = e.target.value;
     if (e.target.id === 'usePaste') use.paste = e.target.value;
   });
@@ -1562,6 +1795,8 @@
     const b = e.target.closest('[data-pipe-side]');
     if (b) choose(b.dataset.pipeSide);
   });
+  // One result opens beside the list or under its line, depending on the room: the chat and the sidebar change it too.
+  new ResizeObserver(() => { if (isUse() && shown(currentRun()) && wide() !== use.split) schedule(); }).observe(area);
   // Files are usually added in Explorer: count again when the user comes back.
   window.addEventListener('focus', () => { if (isUse() && !running()) countFiles(true).then(schedule); });
 
