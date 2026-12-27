@@ -1566,6 +1566,12 @@
           <input id="reviewSearch" class="input-sm" type="search" placeholder="" data-i18n-placeholder="rev.search" aria-label="Search" data-i18n-aria-label="rev.search" />
           <label><input id="reviewClosed" type="checkbox" /> <span data-i18n="rev.closed">Show decided</span></label>
           <button id="reviewReload" class="btn btn-default btn-sm" type="button" data-i18n="rev.reload">Reload</button>
+          <button id="reviewPick" class="btn btn-default btn-sm" type="button" aria-pressed="false" data-i18n="rev.pickMany">Select to withdraw</button>
+        </div>
+        <div id="reviewPickBar" class="rev-tools hidden">
+          <label><input id="reviewPickAll" type="checkbox" /> <span data-i18n="rev.pickAll">Select all shown</span></label>
+          <span id="reviewPickCount" class="muted small" aria-live="polite"></span>
+          <button id="reviewPickGo" class="btn btn-default btn-sm" type="button" data-i18n="rev.withdraw" disabled>Withdraw</button>
         </div>
         <div class="rev-panes">
           <div id="reviewList" class="rev-list" role="region" aria-label="Items" data-i18n-aria-label="rev.listAria"></div>

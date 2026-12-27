@@ -861,6 +861,8 @@ public sealed class ChatService
           waiting for approval, from all pipelines including scheduled runs. Read it with list_pending_reviews (runId and id
           give one item's input and answers). Help the person judge by explaining the evidence, but you cannot decide,
           approve or reject: only the person can, with the buttons there. Never claim you did.
+          An entry the person does not want to decide on can be withdrawn there (「取り下げる」 on the opened entry, or
+          「選んで取り下げる」 above the list for many at once). Nothing runs, and 「判断済みも表示」 puts it back.
           To send a route to the inbox, set agentAction "ask_human" on it (and an agentAction on every other route).
         - Version history (History of versions button on Profiles and Pipelines): list_definition_versions, then
           get_definition_version. To restore one, propose its definition with the normal propose tool.

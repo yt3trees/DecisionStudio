@@ -574,7 +574,7 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
                 whenARecordIsQueued = "The last judgement's route has agentAction 'ask_human'. When no route of the profile sets agentAction, the route that uses useProfileWarnThreshold is used instead. To send a route to the inbox, set agentAction on every route.",
                 whatADecisionDoes = "Keeping the AI's route runs nothing again. Changing the route runs that route's post-actions for this record only (never trigger 'complete'); scripts and agents with requireConfirmation wait as approvals.",
                 fieldsForLaterSteps = "Scripts and {{field}} templates see _route / _routeLabel (the person's choice), _aiRoute and _reviewComment.",
-                tools = "list_pending_reviews reads the inbox. Only a person can decide or approve, on the Reviews (確認待ち) screen."
+                tools = "list_pending_reviews reads the inbox. Only a person can decide or approve, on the Reviews (確認待ち) screen. A person can also withdraw entries there without deciding (one, or many picked at once), which runs nothing and can be undone."
             },
             versionHistory = new
             {

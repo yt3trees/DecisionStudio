@@ -8,9 +8,12 @@
   const list = names => names.map(n => esc(n)).join(currentLang === 'ja' ? '、' : ', ');
 
   /* ---------- Inbox ---------- */
-  const inbox = { entries: [], mode: 'live', closed: false, q: '', sel: null, shown: null, batch: null, profile: null, choice: null, comment: '', addTest: false, changing: false, noting: false, busy: false, openLive: 0, openMock: 0, seq: 0, loadError: null, openError: null };
+  const inbox = { entries: [], mode: 'live', closed: false, q: '', sel: null, shown: null, batch: null, profile: null, choice: null, comment: '', addTest: false, changing: false, noting: false, busy: false, openLive: 0, openMock: 0, seq: 0, loadError: null, openError: null, picking: false, picked: new Set() };
   const entryKey = e => e.runId + ':' + e.id;
   const selected = () => inbox.entries.find(e => entryKey(e) === inbox.sel) || null;
+  const canWithdraw = e => e.status === 'pending' || e.status === 'failed';
+  /** The picked entries that are still in sight and still open: what a search hides is never withdrawn unseen. */
+  const chosen = () => visible().filter(e => canWithdraw(e) && inbox.picked.has(entryKey(e)));
   const visible = () => {
     const q = inbox.q.trim().toLowerCase();
     return q ? inbox.entries.filter(e => [e.title, e.pipelineName, e.pipelineKey].some(v => String(v || '').toLowerCase().includes(q))) : inbox.entries;
@@ -100,8 +103,22 @@
     return '<span class="kit-chip" data-tone="' + tone + '">' + esc(t('rev.st.' + label)) + '</span>';
   }
 
+  function renderPickBar() {
+    const toggle = $('reviewPick'), bar = $('reviewPickBar');
+    toggle.setAttribute('aria-pressed', String(inbox.picking));
+    bar.classList.toggle('hidden', !inbox.picking);
+    if (!inbox.picking) return;
+    const open = visible().filter(canWithdraw).length, n = chosen().length;
+    $('reviewPickAll').checked = !!open && n === open;
+    $('reviewPickAll').indeterminate = !!n && n < open;
+    $('reviewPickAll').disabled = !open;
+    $('reviewPickCount').textContent = t('rev.picked', { n, all: open });
+    $('reviewPickGo').disabled = !n || inbox.busy;
+  }
+
   function renderList() {
     const host = $('reviewList');
+    renderPickBar();
     document.querySelectorAll('[data-review-mode]').forEach(b => {
       const on = b.dataset.reviewMode === inbox.mode;
       b.classList.toggle('active', on);
@@ -123,10 +140,13 @@
       const act = { connector: 'pipe.actConnector', script: 'pipe.actScript', agent: 'pipe.actAgent', llm: 'pipe.actLlm', profile: 'pipe.actProfile' }[e.actionType];
       const sub = e.kind === 'approval' ? (act ? t(act) : e.actionType) + ' · ' + t('rev.records', { n: e.recordCount })
         : e.aiRouteLabel + (e.probability != null ? ' · ' + Math.round(e.probability * 100) + '%' : '');
-      return '<button type="button" class="rev-row' + (key === inbox.sel ? ' active' : '') + '" data-key="' + esc(key) + '"' + (key === inbox.sel ? ' aria-current="true"' : '') + '>'
+      const row = '<button type="button" class="rev-row' + (key === inbox.sel ? ' active' : '') + '" data-key="' + esc(key) + '"' + (key === inbox.sel ? ' aria-current="true"' : '') + '>'
         + '<span class="rev-row-top"><span class="rev-kind">' + esc(t('rev.kind.' + e.kind)) + '</span>'
         + (e.mode === 'live' ? '' : '<span class="badge">Mock</span>') + (e.status === 'pending' ? '' : statusChip(e.status)) + '<time>' + esc(when(e.timestamp)) + '</time></span>'
         + '<span class="rev-row-title">' + esc(e.title) + '</span><span class="rev-row-sub">' + esc(sub) + ' · ' + esc(e.pipelineName || e.pipelineKey) + '</span></button>';
+      if (!inbox.picking) return row;
+      return '<div class="rev-pickable"><input type="checkbox" data-pick-key="' + esc(key) + '" aria-label="' + esc(t('rev.pickOne', { title: e.title })) + '"'
+        + (canWithdraw(e) ? (inbox.picked.has(key) ? ' checked' : '') : ' disabled') + '>' + row + '</div>';
     }).join('');
   }
 
@@ -158,7 +178,10 @@
       return;
     }
     const head = title => '<header class="rev-head"><div><h2>' + esc(title) + '</h2><p class="muted small">' + esc(inbox.batch.pipelineName || inbox.batch.pipelineKey) + ' · ' + esc(when(inbox.batch.timestamp)) + '</p></div>'
-      + '<div class="rev-head-actions">' + statusChip(entry.status, entry.kind) + '<button type="button" class="btn btn-ghost btn-sm" data-act="pipeline">' + esc(t('rev.openPipeline')) + '</button></div></header>'
+      + '<div class="rev-head-actions">' + statusChip(entry.status, entry.kind) + '<button type="button" class="btn btn-ghost btn-sm" data-act="pipeline">' + esc(t('rev.openPipeline')) + '</button>'
+      + (canWithdraw(entry) ? barBtn('data-act', 'withdraw', t('rev.withdraw'), 'btn-ghost btn-sm', inbox.busy)
+        : entry.status === 'withdrawn' ? barBtn('data-act', 'restore', t('rev.restore'), 'btn-default btn-sm', inbox.busy) : '') + '</div></header>'
+      + (entry.status === 'withdrawn' ? '<p class="rev-note">' + esc(t('rev.withdrawnNote')) + '</p>' : '')
       + (inbox.batch.mode === 'live' ? '' : '<p class="rev-note">' + esc(t('rev.mockNote')) + '</p>');
     const approval = inbox.batch.approvals.find(a => a.id === entry.id);
     const item = inbox.batch.items.find(i => i.id === entry.id);
@@ -274,6 +297,7 @@
     if (kind === 'retry-open') return void openEntry(inbox.sel, false);
     const entry = selected();
     if (!entry || !inbox.batch || inbox.busy) return;
+    if (kind === 'withdraw' || kind === 'restore') return void withdraw([entry], kind);
     if (kind === 'pipeline') return void navigateTo('pipeline', inbox.batch.pipelineKey, 'edit');
     if (kind === 'desk-change') return turnDesk({ changing: true, choice: null }, 'input[type=radio]:not(:disabled)');
     if (kind === 'desk-back') return turnDesk({ changing: false, choice: null }, '[data-act="desk-change"]');
@@ -314,6 +338,39 @@
     }
   }
 
+  /** Takes entries out of the inbox without deciding, or puts them back. Nothing runs either way. */
+  async function withdraw(entries, kind = 'withdraw') {
+    if (inbox.busy || !entries.length) return;
+    const order = visible().map(entryKey), moved = new Set(entries.map(entryKey));
+    inbox.busy = true;
+    try {
+      const res = await api('/api/reviews/' + kind, { method: 'POST', body: JSON.stringify({ entries: entries.map(e => ({ runId: e.runId, id: e.id })) }) });
+      inbox.busy = false;
+      showToast(res.skipped ? t('rev.withdrawSkipped', { n: res.done, skipped: res.skipped })
+        : t(kind === 'restore' ? 'rev.restored' : 'rev.withdrawn', { n: res.done }), !!res.skipped);
+      inbox.picked.clear();
+      inbox.picking = false;
+      await load();
+      // The open one stays when it is still listed; otherwise the next one that waits.
+      if (selected()) return void await openEntry(inbox.sel, false);
+      const at = order.indexOf(inbox.sel);
+      const waiting = new Set(visible().filter(e => e.status === 'pending').map(entryKey));
+      const next = [...order.slice(at + 1), ...order.slice(0, at + 1), ...waiting].find(k => waiting.has(k) && !moved.has(k));
+      if (next) await openEntry(next);
+      else { inbox.sel = null; inbox.shown = null; inbox.batch = null; render(); }
+    } catch (e) {
+      inbox.busy = false;
+      showToast(e.message, true);
+      await reload(false);
+    }
+  }
+
+  function withdrawPicked() {
+    const entries = chosen();
+    if (!entries.length) return;
+    openConfirmModal(t('rev.withdrawTitle', { n: entries.length }), t('rev.withdrawMessage'), () => withdraw(entries), { okLabel: t('rev.withdraw'), okVariant: 'primary' });
+  }
+
   // For the Use side, where the same items are decided beside the results.
   window.reviewDesk = { isOpen, locked, decideHtml, decidedHtml, settle };
   window.openReviewsView = () => { render(); reload(); };
@@ -321,6 +378,7 @@
     if (state.view !== 'reviews') return null;
     const e = selected();
     return 'filter=' + (inbox.mode || 'live+mock') + '; open live=' + inbox.openLive + ', mock=' + inbox.openMock
+      + (inbox.picking ? '; picking entries to withdraw: ' + chosen().length + ' picked' : '')
       + (e ? '; selected ' + e.kind + ' runId=' + e.runId + '; id=' + e.id + '; pipeline=' + e.pipelineKey + '; status=' + e.status + '; title=' + e.title + (inbox.choice ? '; chosen but not confirmed: route ' + inbox.choice : '') : '; nothing selected');
   };
 
@@ -425,6 +483,19 @@
     const row = e.target.closest('[data-key]');
     if (row) openEntry(row.dataset.key);
   });
+  $('reviewList').addEventListener('change', e => {
+    const key = e.target.dataset.pickKey;
+    if (!key) return;
+    if (e.target.checked) inbox.picked.add(key); else inbox.picked.delete(key);
+    renderPickBar();
+    window.renderChatContext?.();
+  });
+  $('reviewPick').addEventListener('click', () => { inbox.picking = !inbox.picking; inbox.picked.clear(); render(); });
+  $('reviewPickAll').addEventListener('change', e => {
+    inbox.picked = new Set(e.target.checked ? visible().filter(canWithdraw).map(entryKey) : []);
+    render();
+  });
+  $('reviewPickGo').addEventListener('click', withdrawPicked);
   $('reviewDetail').addEventListener('click', e => {
     const b = e.target.closest('[data-act]');
     if (!b || b.disabled) return;
@@ -446,7 +517,7 @@
     }
     if (e.target.id === 'reviewAddTest') inbox.addTest = e.target.checked;
   });
-  document.querySelectorAll('[data-review-mode]').forEach(b => b.addEventListener('click', () => { inbox.mode = b.dataset.reviewMode; reload(); }));
+  document.querySelectorAll('[data-review-mode]').forEach(b => b.addEventListener('click', () => { inbox.mode = b.dataset.reviewMode; inbox.picked.clear(); reload(); }));
   $('reviewClosed').addEventListener('change', e => { inbox.closed = e.target.checked; reload(); });
   $('reviewSearch').addEventListener('input', e => { inbox.q = e.target.value; renderList(); });
   $('reviewReload').addEventListener('click', () => reload());

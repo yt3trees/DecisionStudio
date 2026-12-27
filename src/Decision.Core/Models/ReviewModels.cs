@@ -15,6 +15,8 @@ public static class ReviewStatus
     public const string Superseded = "superseded";
     /// <summary>A person already decided the same input judged by the same profile version.</summary>
     public const string Duplicate = "duplicate";
+    /// <summary>A person took it out of the inbox without deciding. Nothing runs, and it can be put back.</summary>
+    public const string Withdrawn = "withdrawn";
 
     public static bool IsOpen(string? status) => status is Pending or Processing or Failed;
     public static bool CanClaim(string? status) => status is Pending or Failed;
@@ -127,6 +129,11 @@ public sealed class ReviewItem
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? FinalRoute { get; set; }
 
+    /// <summary>The status to go back to when a withdrawn entry is put back.</summary>
+    [JsonPropertyName("withdrawnFrom")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WithdrawnFrom { get; set; }
+
     [JsonPropertyName("comment")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Comment { get; set; }
@@ -186,6 +193,11 @@ public sealed class ReviewApproval
 
     [JsonPropertyName("status")]
     public string Status { get; set; } = ReviewStatus.Pending;
+
+    /// <summary>The status to go back to when a withdrawn entry is put back.</summary>
+    [JsonPropertyName("withdrawnFrom")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WithdrawnFrom { get; set; }
 
     [JsonPropertyName("comment")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -344,6 +356,23 @@ public sealed class ReviewApproveRequest
     /// <summary>The preview the person looked at. The step does not run when its script is different by now.</summary>
     [JsonPropertyName("scriptPreview")]
     public string? ScriptPreview { get; set; }
+}
+
+/// <summary>Entries to take out of the inbox, or to put back. One entry or many, across runs.</summary>
+public sealed class ReviewWithdrawRequest
+{
+    [JsonPropertyName("entries")]
+    public List<ReviewResetRequest> Entries { get; set; } = [];
+}
+
+/// <summary>Entries that could not be changed are counted, not thrown: someone else got to them first.</summary>
+public sealed class ReviewWithdrawResult
+{
+    [JsonPropertyName("done")]
+    public int Done { get; set; }
+
+    [JsonPropertyName("skipped")]
+    public int Skipped { get; set; }
 }
 
 public sealed class ReviewResetRequest

@@ -379,6 +379,41 @@ public sealed partial class PipelineExecutionService
     }
 
     /// <summary>Marks an item left in "processing" by a crash as failed, so a person can decide whether to run it again.</summary>
+    /// <summary>
+    /// Takes entries out of the inbox without a decision, or puts withdrawn ones back. No step runs either way, and
+    /// nothing that is running or already decided is touched.
+    /// </summary>
+    public ReviewWithdrawResult WithdrawReviews(ReviewWithdrawRequest request, bool restore = false)
+    {
+        var result = new ReviewWithdrawResult();
+        foreach (var run in request.Entries.DistinctBy(e => (e.RunId, e.Id)).GroupBy(e => e.RunId))
+        {
+            var ids = run.Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
+            var changed = Reviews.Update(run.Key, current =>
+            {
+                var count = 0;
+                foreach (var item in current.Items.Where(i => ids.Contains(i.Id)))
+                {
+                    if (restore ? item.Status != ReviewStatus.Withdrawn : !ReviewStatus.CanClaim(item.Status)) continue;
+                    (item.Status, item.WithdrawnFrom) = restore ? (item.WithdrawnFrom ?? ReviewStatus.Pending, null) : (ReviewStatus.Withdrawn, item.Status);
+                    item.ResolvedAt = restore ? null : DateTimeOffset.Now;
+                    count++;
+                }
+                foreach (var approval in current.Approvals.Where(a => ids.Contains(a.Id)))
+                {
+                    if (restore ? approval.Status != ReviewStatus.Withdrawn : !ReviewStatus.CanClaim(approval.Status)) continue;
+                    (approval.Status, approval.WithdrawnFrom) = restore ? (approval.WithdrawnFrom ?? ReviewStatus.Pending, null) : (ReviewStatus.Withdrawn, approval.Status);
+                    approval.ResolvedAt = restore ? null : DateTimeOffset.Now;
+                    count++;
+                }
+                return count;
+            });
+            result.Done += changed;
+            result.Skipped += ids.Count - changed;
+        }
+        return result;
+    }
+
     public ReviewBatch ResetReview(ReviewResetRequest request) =>
         Reviews.Update(request.RunId, current =>
         {
@@ -413,7 +448,7 @@ public sealed partial class PipelineExecutionService
                 && string.Equals(a.ActionId, request.Action.Id, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(a.BranchId ?? string.Empty, request.BranchId ?? string.Empty, StringComparison.OrdinalIgnoreCase));
             if (approval is null) return null;
-            if (request.ApprovesPending && approval.Status is (ReviewStatus.Resolved or ReviewStatus.Rejected))
+            if (request.ApprovesPending && approval.Status is (ReviewStatus.Resolved or ReviewStatus.Rejected or ReviewStatus.Withdrawn))
             {
                 throw new ReviewConflictException($"This step is already {approval.Status}. Reload the run to see what happened.");
             }

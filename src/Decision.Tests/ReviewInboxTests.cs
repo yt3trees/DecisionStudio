@@ -459,6 +459,27 @@ public sealed class ReviewInboxTests : IDisposable
     }
 
     [Fact]
+    public async Task WithdrawnEntriesLeaveTheInboxWithoutRunningAnything_AndCanBePutBack()
+    {
+        var run = await RunAsync(Pipeline(Script("onBlock", "block"), Script("finish", null, confirm: true)), "review", "review");
+        var all = new ReviewWithdrawRequest { Entries = _service.Reviews.ListEntries().Select(e => new ReviewResetRequest { RunId = e.RunId, Id = e.Id }).ToList() };
+        Assert.Equal(3, all.Entries.Count);
+
+        Assert.Equal((3, 0), Counts(_service.WithdrawReviews(all)));
+        Assert.Empty(_service.Reviews.ListEntries());
+        Assert.All(_service.Reviews.ListEntries(includeClosed: true), e => Assert.Equal(ReviewStatus.Withdrawn, e.Status));
+        Assert.Equal((0, 3), Counts(_service.WithdrawReviews(all)));
+        await Assert.ThrowsAsync<ReviewConflictException>(() => _service.ResolveReviewAsync(new ReviewResolveRequest { RunId = run.RunId!, ItemId = "r1", Route = "block" }));
+        Assert.Equal((0, 0), (Count("onBlock"), Count("finish")));
+
+        Assert.Equal((3, 0), Counts(_service.WithdrawReviews(all, restore: true)));
+        Assert.Equal(3, _service.Reviews.ListEntries().Count);
+        Assert.All(_service.Reviews.ListEntries(), e => Assert.Equal(ReviewStatus.Pending, e.Status));
+
+        static (int, int) Counts(ReviewWithdrawResult r) => (r.Done, r.Skipped);
+    }
+
+    [Fact]
     public async Task ChatAndMcpCanReadButNotDecide()
     {
         var run = await RunAsync(Pipeline(), "review");

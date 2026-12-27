@@ -12,6 +12,10 @@
 .rev-detail { padding: 16px 18px; max-height: calc(100vh - 170px); overflow: auto; outline: none; }
 .rev-row { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 9px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--fg-default); font: inherit; text-align: left; cursor: pointer; }
 .rev-row:hover { background: var(--bg-hover); }
+.rev-tools.hidden { display: none; }
+.rev-pickable { display: flex; align-items: flex-start; gap: 4px; }
+.rev-pickable > input { margin: 12px 0 0 6px; }
+.rev-pickable > .rev-row { flex: 1; min-width: 0; }
 .rev-row.active { background: var(--accent-subtle); }
 .rev-row:focus-visible, .rev-detail:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
 .rev-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-muted); }

@@ -34,6 +34,10 @@ internal static class ReviewEndpoints
         api.MapPost("/reviews/reset", (ReviewResetRequest req, PipelineExecutionService service) =>
             RunAsync(() => Task.FromResult(service.ResetReview(req))));
 
+        // Like deciding and approving, these are for a person on the screen: no chat or MCP tool calls them.
+        api.MapPost("/reviews/withdraw", (ReviewWithdrawRequest req, PipelineExecutionService service) => Results.Ok(service.WithdrawReviews(req)));
+        api.MapPost("/reviews/restore", (ReviewWithdrawRequest req, PipelineExecutionService service) => Results.Ok(service.WithdrawReviews(req, restore: true)));
+
         api.MapGet("/versions/{kind}/{*key}", (string kind, string key, string? hash, PipelineExecutionService service) =>
         {
             if (kind is not (DefinitionVersionStore.ProfileKind or DefinitionVersionStore.PipelineKind))

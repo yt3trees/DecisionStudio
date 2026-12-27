@@ -167,6 +167,46 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task Entries_AreWithdrawnOneOrManyAtOnce_AndPutBack()
+    {
+        await using var s = await AppSession.StartAsync(fixture, withSamples: false);
+        await SeedAsync(s, "review", "review", "review");
+        var page = s.Page;
+        var rows = page.Locator("#reviewList .rev-row");
+        var detail = page.Locator("#reviewDetail");
+
+        await page.Locator("#reviewsNavBtn").ClickAsync();
+        await page.Locator("[data-review-mode='mock']").ClickAsync();
+        await Expect(rows).ToHaveCountAsync(3);
+
+        // One: no question asked, because it can be put back.
+        await detail.Locator("[data-act='withdraw']").ClickAsync();
+        await Expect(rows).ToHaveCountAsync(2);
+
+        // Many: only what the search leaves in sight is picked, and the count is confirmed first.
+        await page.Locator("#reviewPick").ClickAsync();
+        await page.Locator("#reviewSearch").FillAsync("file-2");
+        await page.Locator("#reviewPickAll").CheckAsync();
+        await Expect(page.Locator("#reviewPickCount")).ToHaveTextAsync("1 件中 1 件を選択");
+        await page.Locator("#reviewSearch").FillAsync("");
+        await page.Locator("#reviewPickAll").CheckAsync();
+        await ShotAsync(s, "inbox-pick");
+        await page.Locator("#reviewPickGo").ClickAsync();
+        await Expect(page.Locator("#confirmModalTitle")).ToHaveTextAsync("2 件を取り下げますか?");
+        await page.Locator("#confirmModalOkBtn").ClickAsync();
+        await Expect(rows).ToHaveCountAsync(0);
+        await Expect(page.Locator("#reviewPickBar")).ToBeHiddenAsync();
+
+        await page.Locator("#reviewClosed").CheckAsync();
+        await Expect(rows).ToHaveCountAsync(3);
+        await rows.First.ClickAsync();
+        await Expect(detail).ToContainTextAsync("取り下げました");
+        await detail.Locator("[data-act='restore']").ClickAsync();
+        await Expect(detail.Locator("[data-act='desk-keep']")).ToBeVisibleAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task LiveItems_CountInTheBadge_AndAConflictFromElsewhereIsShown()
     {
         await using var s = await AppSession.StartAsync(fixture, withSamples: false);
