@@ -2738,7 +2738,7 @@ input[data-pick] {
 .btn-pending:hover { border-color: var(--warn-fg); }
 .btn-pending .counter { background: var(--bg-inset); color: var(--warn-fg); }
 .pipe-schedule-pill, .pipe-env-pill { font: inherit; font-size: 12px; }
-#pipelineScheduleBtn.is-on, #pipelineEnvBtn.is-on {
+#pipelineScheduleBtn.is-on, #pipelineScheduleMenuBtn.is-on, #pipelineEnvBtn.is-on {
   border-color: rgba(63, 185, 80, 0.5);
   background: var(--success-subtle);
   color: var(--success-fg);
@@ -3099,6 +3099,25 @@ html.is-live #profileWorkspace { --live-note-space: 26px; }
 .pc-node-title { font-weight: 600; font-size: 13.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-node-sub { font-size: 12px; color: var(--fg-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-node-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+/* Folded nodes (zoom would go below 90%): two lines, narrower, text counter-scaled
+   by --pc-zoom so it never renders below 12px. Confirmation and pending-approval
+   tags stay visible; the rest of the detail is in the inspector. The list view
+   keeps the full nodes, so this only applies to the diagram. */
+#pipeStudio:not(.is-list:not(.is-fullscreen)) #pipeCanvas.is-compact {
+  & .pc-node, & .pc-node.pc-branch-node { width: 184px; padding: 8px 10px; }
+  & .pc-col { min-width: 196px; }
+  & :is(.pc-step, .pc-branch-node, .is-router) .pc-node-sub { display: none; }
+  & .pc-memo, & .pc-result-line { display: none; }
+  & .pc-node-meta { display: none; }
+  & .pc-node-meta:has(.is-confirm, .is-pending, .is-error) { display: flex; }
+  & .pc-node-meta .pc-tag:not(.is-confirm),
+  & .pc-node-meta .pc-status:not(.is-pending, .is-error) { display: none; }
+  & :is(.pc-node-kicker, .pc-node-sub, .pc-tag, .pc-status, .pc-wire-label,
+    .pc-mini, .pc-add, .pc-chip-main, .pc-chip-state, .pc-count, .pc-fan-title, .badge) {
+    font-size: calc(12px / var(--pc-zoom, 0.9));
+  }
+  & .pc-node-title { font-size: calc(13.5px / var(--pc-zoom, 0.9)); }
+}
 /* Memos (note / stepNotes): one quiet clamped line under the node, full text on hover. */
 .pc-memo { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; margin-top: 5px; padding: 3px 7px; border-left: 2px solid color-mix(in srgb, var(--warn-fg) 70%, transparent); border-radius: 3px; background: color-mix(in srgb, var(--warn-fg) 8%, transparent); color: var(--fg-muted); font-size: 12px; line-height: 1.45; text-align: left; white-space: pre-line; }
 .pc-memo::before { content: "✎ "; color: var(--warn-fg); }
@@ -4389,7 +4408,19 @@ html.remote-session .kit-bcard-progress i { animation: none; width: 100%; opacit
 #pipelineTitle { cursor: pointer; }
 #pipelineTitle:hover { color: var(--accent-fg); }
 #pipelineDirtyBadge { padding: 0; border: 0; background: none; font-size: 0; gap: 0; }
-.pipe-more .meta-menu-pop { left: auto; right: 0; min-width: max-content; }
+.pipe-more .meta-menu-pop { left: auto; right: 0; min-width: 240px; max-width: min(420px, 90vw); }
+.pipe-more-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
+  padding: 7px 9px; border: 0; border-radius: 8px; background: none;
+  color: var(--fg-default); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.pipe-more-item:hover:not(:disabled) { background: var(--bg-hover); }
+.pipe-more-item:disabled { opacity: .5; cursor: default; }
+#pipelineMetaMenu > summary.pipe-more-item { list-style: none; }
+.pipe-more #pipelineMetaMenu .pipe-meta-pop {
+  position: static; min-width: 0; width: 360px; max-width: 80vw;
+  border: 0; box-shadow: none; background: none; padding: 8px 4px 4px;
+}
 #profileWorkspace .page-head .profile-meta #profileDesc,
 #pipelineHeadDesc { max-height: 30vh; overflow: auto; opacity: 1; white-space: pre-wrap; }
 .profile-meta .meta-menu-pop { width: min(420px, 80cqw); min-width: 0; max-height: 65vh; overflow: auto; }

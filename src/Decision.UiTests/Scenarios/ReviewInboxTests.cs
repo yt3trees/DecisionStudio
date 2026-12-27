@@ -321,7 +321,8 @@ public sealed class ReviewInboxTests(BrowserFixture fixture)
         Assert.True((await page.APIRequest.PutAsync(s.BaseUrl + "/api/pipelines/flow", new() { DataObject = saved })).Ok);
         await page.ReloadAsync();
         await page.WaitForFunctionAsync("() => window.kitPipeline?.state?.pipeline?.name === 'Flow v2'");
-        await page.Locator("#pipelineWorkspace button[onclick*='openCurrentVersions']").ClickAsync();
+        await page.Locator("#pipelineWorkspace .pipe-more > summary").ClickAsync();
+        await page.Locator("#pipelineVersionsBtn").ClickAsync();
         await Expect(page.Locator("#versionsList .rev-row")).ToHaveCountAsync(2);
         await page.Locator("#versionsList .rev-row").Nth(1).ClickAsync();
         await Expect(page.Locator("#versionsDetail .json-diff")).ToContainTextAsync("Flow v2");

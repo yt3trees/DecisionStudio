@@ -1405,7 +1405,7 @@
         ? pre.lines.map(l => `<div class="pipe-log-row${l.startsWith('[stderr]') ? ' pipe-log-warn' : ''}" style="grid-template-columns:84px 1fr"><span class="muted">preprocess</span><span>${esc(l)}</span></div>`).join('')
         : `<div class="muted small" style="padding:8px 12px;">${esc(t('kit.pre.noOutput'))}</div>`);
     const count = $('pipeLogCount');
-    if (count) count.textContent = String(pre.lines.length);
+    if (count) { count.textContent = String(pre.lines.length); count.classList.toggle('hidden', !pre.lines.length); }
     if (atBottom) list.scrollTop = list.scrollHeight;
   }
 

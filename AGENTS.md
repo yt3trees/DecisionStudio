@@ -76,6 +76,8 @@ GitHub Copilot の判定 API は、choice の `value` に半角英数字と `_ -
 - 今回だけのファイルを判定した実行には `oneOff: true` が付く (`PipelineRunResult` と `PipelineRunSummary`)。「使う」の「前回」はいつもの入力の実行だけを出し、今回だけの分は別の行に出す
 - 確認が必要な後続処理は既存の一括承認の画面で人が承認する。「使う」に承認を省く道を作らない
 - UI テストは `AppSession` が「編集」を既定にする。「使う」を試すときは `openOnUseSide: true`
+- 「編集」の上の帯: 基本情報・環境変数・定期実行・版の履歴・ポータブル版は右の「•••」(`.pipe-more`) の中。基本情報はその中で開き、パイプライン名のクリックでも同じ所が開く。定期実行のピルは ON のときだけ帯に出し、OFF から入るのは「•••」の項目から。実行 (範囲の分割ボタン) は保存・「•••」の右、AI ボタンの左。Mock / Live・実行範囲・承認の手順は変えない
+- 「編集」のフロー図は 90% より縮めない (`ZOOM_MIN`)。全体表示や横向きの自動合わせで 90% を下回るときは、まずノードを番号と名前の 2 行に畳み (`pState.canvasCompact` / `.is-compact`、文字は `--pc-zoom` で割り戻して 12px 以上、確認・承認待ちの札は残す)、畳んでも入らなければ「一覧」で開く (`openCanvasInList`。表示の好み `ds.pipeView` は書き換えず、同じパイプラインで「フロー」を選び直すか向きを切り替えたら、図を選んだものとして図のままにする `listSettledKey`)。一覧表示では畳まない。結果の引き出しの件数は 0 の間隠す (`setDrawerCount`)
 
 ### 結果を文で示す (`plain-words.js`)
 
@@ -469,11 +471,11 @@ AI チャットでは「MCP なし」(direct) と MCP モードのどちらで�
 
 ## パイプライン定義 (`pipelines/**/*.pipeline.json`)
 
-パイプライン実行時だけ前処理・後続処理スクリプト (PowerShell / Python) に渡す環境変数を、定義の最上位 `env` (`[{ "name": "TARGET_MONTH", "value": "2026-04", "note": "..." }, { "name": "API_TOKEN", "secret": true }]`) で設定できます (GUI ではヘッダーの「⚙ 環境変数」)。PowerShell は `$env:NAME`、Python は `os.environ.get("NAME")` で参照できます。`secret: true` の値はこの PC の `%LocalAppData%\DecisionStudio\pipeline-secrets.json` に Windows DPAPI (CurrentUser) で暗号化保存され、`.pipeline.json`・ポータブル版・AI チャットには出力されず、スクリプトの標準出力・標準エラー・ログでは `***` にマスクされます。予約変数 (`DECISION_INPUT_FOLDER` 等) は上書きできません。
+パイプライン実行時だけ前処理・後続処理スクリプト (PowerShell / Python) に渡す環境変数を、定義の最上位 `env` (`[{ "name": "TARGET_MONTH", "value": "2026-04", "note": "..." }, { "name": "API_TOKEN", "secret": true }]`) で設定できます (GUI ではヘッダー右の「•••」→「⚙ 環境変数」)。PowerShell は `$env:NAME`、Python は `os.environ.get("NAME")` で参照できます。`secret: true` の値はこの PC の `%LocalAppData%\DecisionStudio\pipeline-secrets.json` に Windows DPAPI (CurrentUser) で暗号化保存され、`.pipeline.json`・ポータブル版・AI チャットには出力されず、スクリプトの標準出力・標準エラー・ログでは `***` にマスクされます。予約変数 (`DECISION_INPUT_FOLDER` 等) は上書きできません。
 
 プロファイルとパイプラインの左サイドバーのフォルダ開閉状態は、画面ごとにブラウザーの `localStorage` に保存され、次回起動時に復元されます。
 
-保存済みパイプラインの「定期実行」から、この PC の Windows タスクを確認付きで登録・更新・解除できます。更新は上の間隔、モード、自動許可を使い、未保存の変更も保存します。解除は Windows タスクだけを削除します。直接登録した同一ユーザー・保存先・キーのタスクだけを操作します。パイプラインやそのフォルダを削除・移動・改名すると、元のキーで登録したタスクは自動で解除されます (新しいキーで使うときは登録し直す)。AI チャットでは schedule の変更を提案し、Windows への反映は利用者が画面で確認します。XML と PowerShell は詳細オプションです。
+保存済みパイプラインの「•••」→「定期実行」(ON のときはヘッダーのピルからも) から、この PC の Windows タスクを確認付きで登録・更新・解除できます。更新は上の間隔、モード、自動許可を使い、未保存の変更も保存します。解除は Windows タスクだけを削除します。直接登録した同一ユーザー・保存先・キーのタスクだけを操作します。パイプラインやそのフォルダを削除・移動・改名すると、元のキーで登録したタスクは自動で解除されます (新しいキーで使うときは登録し直す)。AI チャットでは schedule の変更を提案し、Windows への反映は利用者が画面で確認します。XML と PowerShell は詳細オプションです。
 
 「Decision Studio 起動中に定期実行する」は `schedule.enabled` に対応します。保存すると起動中に `schedule.intervalMinutes` 分ごとに `schedule.mode` で実行します。Windows タスク スケジューラ用の `pipeline-schedule` は、登録用 PowerShell を表示するだけです。CLI で `--interval-minutes`（1～10080）を省略すると毎日 9 時になります。画面では保存後に「登録用 PowerShell をコピー」を押し、PowerShell に貼り付けて 1 回実行すると指定間隔で登録できます。組み込みと Windows の二重実行に注意してください。「タスク XML を保存」は同じ設定と絶対パスを使い、作成時刻の 1 間隔後からログオン中に繰り返す Windows タスク定義を出力します。利用者が「タスクのインポート」で登録します。Windows のみで動かすなら `schedule.enabled` は false にします。
 

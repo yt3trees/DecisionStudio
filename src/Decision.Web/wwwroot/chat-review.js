@@ -87,15 +87,17 @@ function chatChangeTarget(kind, path, preview) {
       if (root === 'env' && modal.id === 'pipelineEnvModal') return modal.querySelector('.modal-dialog');
       return null;
     }
-    if (!preview && ['id', 'name', 'description'].includes(root)) {
+    if (!preview && ['id', 'name', 'description', 'env', 'schedule'].includes(root)) {
       const details = chatEl('pipelineMetaMenu');
-      if (!details.open) { details.open = true; details.dataset.chatOpened = 'true'; }
+      const more = document.querySelector('#pipelineWorkspace .pipe-more');
+      if (more && !more.open) { more.open = true; more.dataset.chatOpened = 'true'; }
+      if (['id', 'name', 'description'].includes(root) && !details.open) { details.open = true; details.dataset.chatOpened = 'true'; }
     }
     if (root === 'id') return find('pipelineKeyInput');
     if (root === 'name') return find('pipelineNameInput');
     if (root === 'description') return find('pipelineDescInput');
     if (root === 'env') return find('pipelineEnvBtn');
-    if (root === 'schedule') return find('pipelineScheduleBtn');
+    if (root === 'schedule') return find('pipelineScheduleMenuBtn');
     const node = k => find('pipeCanvas')?.querySelector('[data-node="' + CSS.escape(k) + '"]');
     const ids = [];
     if (root === 'branches' && Number.isInteger(key)) ids.push('b' + key);
@@ -148,6 +150,7 @@ function newChatPreview(p, after) {
       meta.append(label);
     }
     const schedule = chatEl('pipelineScheduleBtn').cloneNode(true);
+    schedule.classList.remove('hidden'); // the header pill hides while off; the preview always shows it
     schedule.textContent = t('pipe.scheduleModalTitle') + ' · ' + (after.schedule?.enabled ? after.schedule.intervalMinutes + ' min' : 'OFF');
     meta.append(schedule);
     const scroll = document.createElement('div');
@@ -210,6 +213,8 @@ function chatReviewValue(value, target) {
 function closeReviewDetails() {
   const details = chatEl('pipelineMetaMenu');
   if (details?.dataset.chatOpened) { details.open = false; delete details.dataset.chatOpened; }
+  const more = document.querySelector('#pipelineWorkspace .pipe-more');
+  if (more?.dataset.chatOpened) { more.open = false; delete more.dataset.chatOpened; }
 }
 
 function closeChatReview() {
