@@ -141,6 +141,10 @@ public sealed class AskTests(BrowserFixture fixture)
         Assert.Equal(["14px", "14px"], await s.EvalAsync<string[]>("['.ai-mark[data-act=find]', '#askJudgeBtn.judge-mark'].map(x => getComputedStyle(document.querySelector(x), '::before').width)"));
         await s.Page.Locator("#askDetail [data-act=find]").ClickAsync();
         await Expect(s.Page.Locator("#askDetail .ask-find")).ToContainTextAsync("○× は変わりません");
+        // The text is drawn only when asked for: a passage opens it at its place.
+        await Expect(s.Page.Locator("#askDetail .ask-doc-text")).ToHaveCountAsync(0);
+        await s.Page.Locator("#askDetail [data-act=passage]").ClickAsync();
+        await Expect(s.Page.Locator("#askDetail [data-act=body]")).ToHaveTextAsync("本文を閉じる");
         await Expect(s.Page.Locator("#askDetail mark")).ToHaveTextAsync("業務委託契約書");
         Assert.Contains("\"question\":\"q2\"", Assert.Single(find));
         var context = await s.EvalAsync<string>("askChatContext()");
@@ -296,7 +300,7 @@ public sealed class AskTests(BrowserFixture fixture)
         // The passage, the answer, the next one, in this order.
         Assert.True(await s.EvalAsync<bool>("""
             (() => { const y = q => document.querySelector('#askDetail ' + q); const before = (a, b) => !!(y(a).compareDocumentPosition(y(b)) & 4);
-            return before('.ask-find', '.ask-judge') && before('.ask-judge', '[data-act=badNext]') && before('[data-act=badNext]', '.ask-doc-text'); })()
+            return before('.ask-find', '.ask-judge') && before('.ask-judge', '[data-act=badNext]') && before('[data-act=badNext]', '[data-act=body]'); })()
             """));
 
         // The AI leans to yes: "yes" is kept as right, "no" as wrong, and the next ？ opens by itself.

@@ -11,6 +11,8 @@
     other: null, check: null, saved: null, mock: false, progress: null, queue: Promise.resolve(),
     // Documents against items: the open cell, the cell the keyboard is on, and passages found by the writing AI.
     vague: [], items: [], openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 640000, shownCell: '',
+    bodyRow: null, // The document whose text the user opened: it is long, and drawing it makes the panel slow.
+   
     bulk: null, findNote: '', said: {}, marking: false, // Passages looked for one after another, and what the user answered since the work was opened.
     addOpen: null // The field for a new question: null = folded once there are answers.
   });
@@ -1424,22 +1426,38 @@
   // A long document is judged in parts; each start gets an anchor to jump to.
   function markedText(i, find, parts) {
     const text = contentOf(i);
+    // Cut at line ends into blocks, so that the browser lays out only the ones in view (ask.css).
+    let size = 0;
+    const blocks = s => {
+      let out = '';
+      while (s) {
+        if (size < 2000) {
+          const head = s.slice(0, 2000 - size);
+          out += esc(head); size += head.length; s = s.slice(head.length);
+          continue;
+        }
+        const end = s.indexOf('\n');
+        if (end < 0) break;
+        out += esc(s.slice(0, end)) + '</div><div>'; s = s.slice(end + 1); size = 0;
+      }
+      return out + esc(s);
+    };
     const starts = (parts || []).map((p, n) => ({ at: p.start, n }));
     const plain = (from, to) => {
       let html = '';
       while (starts.length && starts[0].at < to) {
         const { at, n } = starts.shift();
-        html += esc(text.slice(from, Math.max(from, at))) + `<span data-part="${n}"></span>`;
+        html += blocks(text.slice(from, Math.max(from, at))) + `<span data-part="${n}"></span>`;
         from = Math.max(from, at);
       }
-      return html + esc(text.slice(from, to));
+      return html + blocks(text.slice(from, to));
     };
     let html = '', from = 0;
     (find?.passages || []).forEach((p, n) => {
       html += plain(from, p.start) + `<mark data-passage="${n}">${esc(text.slice(p.start, p.start + p.length))}</mark>`;
       from = p.start + p.length;
     });
-    return html + plain(from, text.length);
+    return `<div>${html + plain(from, text.length)}</div>`;
   }
   const unreadText = a => a.cutAt ? t('ask.unread') : t('ask.unread.part', { n: (a.parts || []).flatMap((p, n) => p.kind === 'refused' ? [n + 1] : []).join(t('ask.unread.and')) });
   const partCount = i => Math.max(0, ...Object.values(S.answers[i] || {}).map(a => a.parts?.length || 0));
@@ -1532,8 +1550,8 @@
         <div class="ask-steps"><button type="button" class="btn btn-ghost btn-sm" data-act="badPrev" ${neighbour(-1) ? '' : 'disabled'}>${esc(t('ask.grid.prev', { what: wantedSign() }))}</button>
           <button type="button" class="btn btn-ghost btn-sm" data-act="badNext" ${neighbour(1) ? '' : 'disabled'}>${esc(t('ask.grid.next', { what: wantedSign() }))}</button></div>
       </div>
-      <h3>${esc(t('ask.name.content'))}</h3>
-      <div class="ask-doc-text">${markedText(i, S.finds[key], a?.parts)}</div>`;
+      <button type="button" class="btn btn-default btn-sm ask-doc-toggle" data-act="body" aria-expanded="${S.bodyRow === i}">${esc(S.bodyRow === i ? t('ask.body.hide') : t('ask.body.show', { n: num(contentOf(i).length) }))}</button>
+      ${S.bodyRow === i ? `<div class="ask-doc-text">${markedText(i, S.finds[key], a?.parts)}</div>` : ''}`;
     S.shownCell = key;
     host.scrollTop = top;
     if (had) {
@@ -1561,9 +1579,16 @@
   /** Scrolls the panel only; the page stays where the table is. */
   const scrollToPassage = n => scrollToMark(`mark[data-passage="${n}"]`);
   function scrollToMark(selector) {
-    const host = $('askDetail'), mark = host.querySelector(selector);
-    if (!mark) return;
-    host.scrollTop += mark.getBoundingClientRect().top - host.getBoundingClientRect().top - host.clientHeight / 3;
+    if (S.bodyRow !== S.open) { S.bodyRow = S.open; renderDetail(); }
+    const host = $('askDetail');
+    // Blocks out of view have only an estimated height until they come into view, so it is aimed again.
+    const aim = left => {
+      const mark = host.querySelector(selector);
+      if (!mark) return;
+      host.scrollTop += mark.getBoundingClientRect().top - host.getBoundingClientRect().top - host.clientHeight / 3;
+      if (left) requestAnimationFrame(() => aim(left - 1));
+    };
+    aim(2);
   }
 
   async function sayCell(value) {
@@ -1807,6 +1832,7 @@
     stopFindAll: () => S.bulk?.controller.abort(),
     find: findPassage,
     cancelFind: () => S.finding?.controller.abort(),
+    body: () => { S.bodyRow = S.bodyRow === S.open ? null : S.open; renderDetail(); },
     passage: el => scrollToPassage(+el.dataset.n),
     part: el => scrollToMark(`[data-part="${el.dataset.n}"]`),
     badPrev: () => goToCell(neighbour(-1)),

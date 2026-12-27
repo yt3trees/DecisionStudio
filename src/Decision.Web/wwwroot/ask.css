@@ -188,11 +188,14 @@
 /* ask.js sets the widths of the columns. */
 .ask-grid .ask-matrix { table-layout: fixed; }
 .ask-grid .ask-matrix tbody tr { cursor: default; }
-.ask-grid .ask-matrix .ask-doc { position: sticky; left: 0; z-index: 1; padding: 3px 10px 4px; vertical-align: middle; background: var(--bg-elevated); border-right: 1px solid var(--border-default); font-weight: 400; }
+.ask-grid .ask-matrix .ask-doc { position: sticky; left: 0; z-index: 1; padding: 4px 10px 3px; vertical-align: middle; background: var(--bg-elevated); border-right: 1px solid var(--border-default); font-weight: 400; }
 .ask-grid .ask-matrix thead th { z-index: 2; vertical-align: bottom; }
 .ask-grid .ask-matrix thead .ask-doc { z-index: 3; }
 .ask-grid .ask-matrix :is(.ask-q, .ask-a) { min-width: 0; max-width: none; padding: 3px 4px 4px; text-align: center; vertical-align: middle; }
 .ask-grid .ask-matrix thead .ask-q { vertical-align: bottom; }
+/* The same 4px on every side of a mark, the 1px rules on the left and the bottom counted in. */
+.ask-grid .ask-matrix tbody .ask-a { padding: 4px 4px 3px 3px; }
+.ask-grid .ask-matrix .ask-doc + :is(.ask-q, .ask-a) { border-left: 0; padding-left: 4px; }
 .ask-grid .ask-matrix .ask-q-head span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; word-break: auto-phrase; }
 .ask-q-tools { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 4px; }
 .ask-grid:not(.is-matrix) .ask-q-tools { justify-content: flex-start; margin-left: -6px; }
@@ -211,6 +214,9 @@
 .ask-cell:hover { border-color: var(--border-strong); }
 .ask-cell.is-todo { background: none; border: 1px dashed var(--border-default); }
 .ask-cell.is-value { font-weight: 400; }
+/* As characters, ○ is much larger than ×: these sizes make the two look alike. */
+.ask-cell.is-yes, .ask-cell.is-unsure { font-size: 15px; line-height: 20px; }
+.ask-cell.is-no { font-size: 17px; line-height: 20px; }
 .ask-body .ask-cell.is-open { border-color: var(--accent-fg); box-shadow: 0 0 0 2px var(--accent-fg); }
 .ask-body .ask-cell.is-yes, .ask-sign.is-yes { color: var(--success-fg); background: var(--success-subtle); }
 .ask-body .ask-cell.is-no, .ask-sign.is-no { color: var(--danger-fg); background: var(--danger-subtle); }
@@ -239,7 +245,10 @@
 .ask-parts small { color: var(--fg-muted); }
 .ask-passages { display: grid; gap: 4px; width: 100%; margin: 0; padding: 0; list-style: none; }
 .ask-passages button { width: 100%; padding: 6px 10px; font: inherit; text-align: left; color: var(--fg-default); background: var(--warn-subtle); border: 1px solid var(--border-default); border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
-.ask-doc-text { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.ask-doc-toggle { margin-top: 4px; }
+.ask-doc-text { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+/* A workbook can be 150,000 characters. Only the blocks in view are laid out, so that the panel resizes at once. */
+.ask-doc-text > div { content-visibility: auto; contain-intrinsic-size: auto 800px; }
 .ask-doc-text mark { color: var(--fg-default); background: var(--warn-subtle); border-bottom: 2px solid var(--warn-fg); }
 @container ask (min-width: 900px) {
   .ask-main.has-detail.is-docs { grid-template-columns: minmax(0, 1fr) var(--pane-width, minmax(320px, 420px)); }
