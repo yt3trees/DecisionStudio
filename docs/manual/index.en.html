@@ -866,6 +866,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         </div>
         <p>Home is the first screen when you open the app without an address. From other screens, choose Home under Workspace in the Sidebar.</p>
         <p>If you are not sure what this screen is for, press "?" next to its title. A picture in three steps opens. "Ask in bulk", "From past decisions" and "AI watch" have the same button.</p>
+        <p><strong>Confirmations and errors.</strong> A delete confirmation names what would be deleted in its title and opens with Cancel chosen, so pressing Enter deletes nothing. Of the notes at the bottom right, a success goes away after a few seconds (not while the pointer is on it), but an error stays until you press its ✕. On a screen with a bar pinned to the bottom, the note sits above that bar instead of covering its buttons. When something cannot be opened, the reason and "Try again" appear where you are instead of sending you back to the start.</p>
         <h3 id="home-ask">Put files down and ask</h3>
         <ol>
           <li><strong>Put them down.</strong> Drop Excel, CSV or documents on the dashed box, or use "Choose files". Several files are fine, up to 50 MB in total. "Paste text" or Ctrl+V gives text instead.</li>
@@ -1014,6 +1015,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>To read that one workbook as a document, set "Read this workbook as" to "One document (all sheets)" and press "Read again (answers are cleared)". When its cells are laid out like a specification, a button to read it as a document is offered. When reading it as a list leaves no rows, it is read as a document automatically.</li>
           <li>Up to 5,000 items are read. The screen says when there were more.</li>
           <li>"Recent" reopens earlier work with its answers.</li>
+          <li>While something opens, the previous screen stays for up to a second. If it cannot be opened, the reason and "Try again" appear in its place. For a file another app has open, close it there and try again.</li>
         </ul>
         <p>Questions that need every row of a table checked, such as "Does every field have a length?", are easily answered wrong. Use a spreadsheet formula for those.</p>
         <p><strong>Excel read as a document</strong>: the visible sheets are read in order, each with its name. Merged cells, tables, cells with several lines, formula results, dates (as 2026-06-01) and text in shapes such as text boxes (at the end of each sheet) are read. So are rows hidden by a filter and rows or columns collapsed in a group. Hidden sheets, rows and columns and struck-out text are not read, and the text says so. Text inside pictures, comments and notes, print headers and footers, charts, SmartArt and <code>.xls</code> files are not read. Two tables side by side are read as the same lines. Password-protected, damaged, picture-only and empty workbooks are left out with the reason.</p>
@@ -2411,6 +2413,7 @@ foreach ($item in $data) { $item }</code></pre>
           <li>If a step fails, “Try again” continues from there. Steps that succeeded are not repeated.</li>
           <li>Steps use the pipeline as it was when it ran, even if you edited it later. If a script file has changed since, its content is shown again and needs a new approval.</li>
           <li>Running the same input again replaces the older waiting item. If the same input was already decided with the same version of the profile, it is not queued again.</li>
+          <li>When the list or an item cannot be loaded, the reason and "Try again" appear in its place, instead of an empty list or a prompt to select something.</li>
         </ul>
         <p>The screen opens with Live items only, and the sidebar count covers Live only. Use the switch at the top to see Mock runs. When the side shown is empty and the other has waiting items, a button such as “Show 3 Mock item(s)” switches to it. Items are stored in <code>history\reviews\</code> and stay there when run history is cleared or older runs drop out of the last 100. Only a person can confirm or approve: AI chat and MCP can read the list and its items, nothing more. Runs of a portable version are not queued.</p>
 

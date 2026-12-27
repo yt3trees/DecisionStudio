@@ -617,7 +617,10 @@ public sealed class AskTests(BrowserFixture fixture)
         await s.Page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Dark });
         var chooser = await s.Page.RunAndWaitForFileChooserAsync(() => s.Page.Locator("[data-act=pick]").ClickAsync());
         await chooser.SetFilesAsync(new FilePayload { Name = "photo.bin", MimeType = "application/octet-stream", Buffer = [1, 2, 3] });
-        await Expect(s.Page.Locator("#toast")).ToContainTextAsync("この種類のファイルは読めません");
+        // The failure stays where the file was dropped, with the reason and a way to try again.
+        await Expect(s.Page.Locator(".ask-failed")).ToContainTextAsync("「photo.bin」を開けませんでした。");
+        await Expect(s.Page.Locator(".ask-failed")).ToContainTextAsync("この種類のファイルは読めません");
+        await Expect(s.Page.Locator(".ask-failed [data-act=retryOpen]")).ToBeVisibleAsync();
 
         await PasteAsync(s, List);
         await AskAsync(s, "解約を考えていそうですか?", 1);

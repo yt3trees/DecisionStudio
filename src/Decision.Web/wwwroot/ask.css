@@ -9,6 +9,10 @@
 .ask-bad { color: var(--danger-fg); }
 .ask-none { color: var(--fg-muted); }
 .ask-empty { padding: 32px 8px; color: var(--fg-muted); text-align: center; }
+.ask-failed p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.ask-failed strong { color: var(--fg-default); }
+.ask-failed .ask-drop-actions { margin-top: 16px; }
+.ask-recent .ask-note { margin-bottom: 8px; }
 .is-drop-target .ask-drop { border-color: var(--accent-fg); background: var(--accent-subtle); }
 
 /* Nothing open */

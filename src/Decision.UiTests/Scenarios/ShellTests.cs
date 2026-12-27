@@ -255,6 +255,30 @@ public sealed class ShellTests(BrowserFixture fixture)
     }
 
     [UiFact]
+    public async Task DeleteConfirmation_OpensOnCancel_AndErrorsStayUntilClosed()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+
+        // The title names what would be deleted, and Cancel is the chosen button,
+        // so pressing Enter cannot delete anything.
+        await s.EvalAsync<bool>("confirmDeleteProfile('Sample/engineering/bug-triage'), true");
+        await Expect(s.Page.Locator("#confirmModalTitle")).ToContainTextAsync("Sample/engineering/bug-triage");
+        await s.Page.WaitForFunctionAsync("() => document.activeElement?.id === 'confirmModalCancelBtn'");
+        await s.Page.Keyboard.PressAsync("Enter");
+        await s.Page.ExpectModalClosedAsync("confirmModal");
+        await Expect(s.Page.TreeProfile("Sample/engineering/bug-triage")).ToBeVisibleAsync();
+
+        // An error does not vanish on a timer; it stays until its close button is pressed.
+        await s.EvalAsync<bool>("showToast('boom', true), true");
+        await Expect(s.Page.Locator("#toast")).ToBeVisibleAsync();
+        Assert.True(await s.EvalAsync<bool>("showToast._until === 0"));
+        await s.Page.Locator("#toastClose").ClickAsync();
+        await Expect(s.Page.Locator("#toast")).ToBeHiddenAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task McpModal_ShowsTheSnippetForTheOpenProfile()
     {
         await using var s = await AppSession.StartAsync(fixture);

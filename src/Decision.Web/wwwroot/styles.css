@@ -1149,6 +1149,10 @@ button.swatch.active { border-color: var(--fg-default); }
   position: fixed;
   right: 20px;
   bottom: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: min(520px, calc(100vw - 40px));
   background: var(--bg-elevated);
   border: 1px solid var(--accent-fg);
   color: var(--fg-default);
@@ -1740,6 +1744,11 @@ input[data-pick] {
 .toast {
   background: var(--bg-elevated); border: 1px solid var(--border-default); border-radius: 12px;
   box-shadow: var(--shadow-float); font-weight: 500;
+}
+.toast #toastText { overflow-wrap: anywhere; }
+.toast-close {
+  flex: none; border: 0; background: none; color: inherit; cursor: pointer;
+  font: inherit; line-height: 1; padding: 2px;
 }
 .empty-state { background: var(--bg-subtle); border: 1px dashed var(--border-default); border-radius: var(--radius-panel); margin: 18px 12px; }
 

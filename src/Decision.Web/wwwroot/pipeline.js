@@ -816,14 +816,14 @@ output_records = rows`
   }
 
   function confirmDeletePipelineKey(key) {
-    openConfirmModal(t('common.delete'), t('pipe.deleteConfirm', { key }), async () => {
+    openConfirmModal(t('pipe.deleteTitle', { key }), t('pipe.deleteConfirm'), async () => {
       const res = await api(`/api/pipelines/${encodeURIComponent(key)}`, { method: 'DELETE' });
       pState.pipelines = res.pipelines || [];
       if (key === pState.currentKey) enterPipelineEmptyState();
       else renderPipelineSelect();
       showToast(t('pipe.toastDeleted', { key }));
       notifyWindowsTaskCleanup(res);
-    });
+    }, { destructive: true });
   }
 
   async function loadPipelineRunsList() {
@@ -1623,7 +1623,7 @@ output_records = rows`
         showToast(t('pipe.newOnlyMemoryError', { msg: e.message }), true);
       }
       renderNewOnlyPanel();
-    }, { okLabel: t('pipe.newOnlyForget'), okVariant: 'danger' });
+    }, { okLabel: t('pipe.newOnlyForget'), okVariant: 'danger', destructive: true });
   }
 
   function enableNewOnlyFromSchedule() {
@@ -2028,13 +2028,13 @@ output_records = rows`
       return;
     }
     const key = pState.currentKey;
-    openConfirmModal(t('common.delete'), t('pipe.deleteConfirm', { key }), async () => {
+    openConfirmModal(t('pipe.deleteTitle', { key }), t('pipe.deleteConfirm'), async () => {
       const res = await api(`/api/pipelines/${encodeURIComponent(key)}`, { method: 'DELETE' });
       pState.pipelines = res.pipelines || [];
       enterPipelineEmptyState();
       showToast(t('pipe.toastDeleted', { key }));
       notifyWindowsTaskCleanup(res);
-    });
+    }, { destructive: true });
   }
 
   /* File / Folder pickers */
@@ -11538,7 +11538,7 @@ output_records = rows`
       if (snapshot !== buildRawSnapshot() || winBusy) return showToast(t('pipe.win_changed'), true);
       if (!remove && dirty && !await saveCurrentPipeline()) return;
       if (key === pipelineSaveKey()) await loadWindowsTask(operation, revision);
-    }, { okLabel: label, okVariant: remove ? 'danger' : 'primary', html: lines.map(esc).join('<br>') });
+    }, { okLabel: label, okVariant: remove ? 'danger' : 'primary', destructive: remove, html: lines.map(esc).join('<br>') });
   }
 
 

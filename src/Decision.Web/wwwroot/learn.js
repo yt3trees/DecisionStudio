@@ -524,12 +524,12 @@
   }
 
   function remove(id, name) {
-    openConfirmModal(t('learn.removeTitle'), t('learn.removeText', { name }), async () => {
+    openConfirmModal(t('learn.removeTitle', { name }), t('learn.removeText', { name }), async () => {
       const mine = S;
       try { await call('/' + encodeURIComponent(id), 'DELETE'); } catch (e) { showToast(explain(e), true); }
       const list = await call('').catch(() => mine.list);
       if (mine === S) { mine.list = list; render(); }
-    }, { okLabel: t('learn.remove') });
+    }, { okLabel: t('learn.remove'), destructive: true });
   }
 
   const root = $('learnWorkspace');

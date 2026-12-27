@@ -2,7 +2,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const PAGE = 200, TRY = 20;
-  const S = { work: null, rows: [], answers: {}, seq: 0, run: null, recent: null, loading: false };
+  const S = { work: null, rows: [], answers: {}, seq: 0, run: null, recent: null, recentError: null, openError: null, loading: false, loadingSlow: false, loadingTimer: 0 };
 
   /* What belongs to the open work and is forgotten with it. */
   const fresh = () => ({
@@ -48,8 +48,9 @@
     if (!key) { showStart(); return; }
     if (S.work?.id === key) { renderAll(); return; }
     const seq = ++S.seq;
+    const name = S.recent?.find(w => w.id === key)?.name || '';
     leaveWork();
-    S.loading = true;
+    startLoading();
     renderAll();
     try {
       const view = await call('/api/ask/' + encodeURIComponent(key));
@@ -57,9 +58,11 @@
       takeView(view);
     } catch (e) {
       if (seq !== S.seq) return;
-      showToast(e.message, true);
-      showStart();
-      if (state.view === 'ask') syncHash(true);
+      // Stay where the failure happened, with the reason and a way to try again,
+      // instead of landing back on the start screen as if nothing was opened.
+      S.loading = false;
+      S.openError = { key, name, msg: e.message };
+      renderAll();
     }
   }
 
@@ -67,11 +70,23 @@
     S.run?.abort();
     S.finding?.controller.abort();
     S.bulk?.controller.abort();
-    Object.assign(S, fresh(), { work: null, rows: [], answers: {}, run: null, loading: false });
+    clearTimeout(S.loadingTimer);
+    Object.assign(S, fresh(), { work: null, rows: [], answers: {}, run: null, loading: false, loadingSlow: false, openError: null });
+  }
+
+  /* A load that finishes within a second never replaces the screen: the old one stays
+     (out of reach) and the new one takes its place, so nothing flickers. */
+  function startLoading() {
+    S.loading = true;
+    S.loadingSlow = false;
+    clearTimeout(S.loadingTimer);
+    S.loadingTimer = setTimeout(() => { S.loadingSlow = true; renderAll(); }, 1000);
   }
 
   function takeView(view) {
+    clearTimeout(S.loadingTimer);
     S.loading = false;
+    S.openError = null;
     S.work = view.work;
     if (view.rows) S.rows = view.rows;
     S.answers = view.answers || {};
@@ -88,23 +103,38 @@
       S.sample = there;
       document.querySelector('#askBody [data-act=sample]')?.classList.toggle('hidden', !there);
     });
+    loadRecent(seq);
+  }
+
+  function loadRecent(seq = S.seq) {
+    S.recentError = null;
     call('/api/ask').then(r => {
       if (seq !== S.seq) return;
       S.recent = r.items || [];
       renderRecent();
-    }).catch(e => { if (seq === S.seq) showToast(e.message, true); });
+    }).catch(e => {
+      if (seq !== S.seq) return;
+      S.recentError = e.message;
+      renderRecent();
+    });
   }
 
   async function startFrom(what) {
     const seq = ++S.seq;
     leaveWork();
-    S.loading = true;
+    startLoading();
     renderAll();
     try {
       let files = null;
       if (what.files?.length) {
         files = await handOver.readFiles(what.files);
-        if (!files) { if (seq === S.seq) showStart(); return; }
+        if (!files) {
+          if (seq !== S.seq) return;
+          S.loading = false;
+          S.openError = { what, name: what.files[0]?.name || '', msg: t('ask.openFailedHint') };
+          renderAll();
+          return;
+        }
       }
       if (!files && !what.text?.trim() && !what.sample) { if (seq === S.seq) showStart(); return; }
       const view = await post('/api/ask', { files, text: files ? null : what.text, sample: what.sample, lang: getLang() });
@@ -123,8 +153,10 @@
       }
     } catch (e) {
       if (seq !== S.seq) return;
-      showToast(e.message, true);
-      showStart();
+      S.loading = false;
+      if (S.work) { showToast(e.message, true); renderAll(); return; } // It opened; only what followed failed.
+      S.openError = { what, name: what.files?.[0]?.name || '', msg: e.message };
+      renderAll();
     }
   }
 
@@ -135,9 +167,23 @@
   function renderAll() {
     if (state.view !== 'ask') return;
     const host = $('askBody');
+    if (S.loading && !S.loadingSlow && host.innerHTML.trim()) { host.inert = true; host.setAttribute('aria-busy', 'true'); return; }
+    host.inert = false;
     renderActions();
     window.renderChatContext?.();
+    host.removeAttribute('aria-busy');
     if (S.loading) { host.innerHTML = `<div class="ask-empty" role="status">${esc(t('ask.loading'))}</div>`; host.dataset.work = ''; return; }
+    if (!S.work && S.openError) {
+      host.dataset.work = '';
+      const f = S.openError;
+      host.innerHTML = `<div class="ask-empty ask-failed" role="alert">
+        <p><strong>${esc(f.name ? t('ask.openFailed', { name: f.name }) : t('ask.openFailedPlain'))}</strong></p>
+        <p>${esc(f.msg)}</p>
+        <div class="ask-drop-actions"><button type="button" class="btn btn-default" data-act="retryOpen">${esc(t('common.retry'))}</button>
+          <button type="button" class="btn btn-ghost" data-act="another">${esc(t('ask.backToStart'))}</button></div>
+      </div>`;
+      return;
+    }
     if (!S.work) {
       host.dataset.work = '';
       host.innerHTML = `<div class="ask-start">
@@ -214,8 +260,9 @@
     const host = $('askRecent');
     if (!host) return;
     const items = S.recent;
-    if (!items) { host.innerHTML = ''; return; }
-    host.innerHTML = `<h2>${esc(t('ask.start.recent'))}</h2>` + (items.length ? '<ul>' + items.map(w => `<li>
+    const failed = S.recentError ? `<div class="ask-note is-warn" role="alert"><p>${esc(t('ask.recentFailed'))} ${esc(S.recentError)}</p><button type="button" class="btn btn-default btn-sm" data-act="retryRecent">${esc(t('common.retry'))}</button></div>` : '';
+    if (!items) { host.innerHTML = failed; return; }
+    host.innerHTML = `<h2>${esc(t('ask.start.recent'))}</h2>` + failed + (items.length ? '<ul>' + items.map(w => `<li>
       <button type="button" class="ask-recent-open" data-act="open" data-id="${esc(w.id)}"><b>${esc(w.name)}</b><small>${esc(t('ask.recent.meta', { n: num(w.count), q: w.questions, date: new Date(w.updatedAt).toLocaleString(getLang(), { dateStyle: 'short', timeStyle: 'short' }) }))}</small></button>
       <button type="button" class="btn btn-ghost btn-sm" data-act="delete" data-id="${esc(w.id)}" aria-label="${esc(t('ask.recent.delete', { name: w.name }))}">✕</button></li>`).join('') + '</ul>'
       : `<p class="ask-hint">${esc(t('ask.start.none'))}</p>`);
@@ -849,13 +896,13 @@
 
   function removeQuestion(name) {
     const q = questionOf(name);
-    openConfirmModal(t('ask.col.removeTitle'), t('ask.col.removeMessage', { q: q.instructions }), () => queue(work => {
+    openConfirmModal(t('ask.col.removeTitle', { q: q.instructions.length > 40 ? q.instructions.slice(0, 40) + '…' : q.instructions }), t('ask.col.removeMessage', { q: q.instructions }), () => queue(work => {
       if (S.sort === name) S.sort = '';
       if (S.filter?.q === name) S.filter = null;
       S.check = null;
       if (S.openQ === name) { S.open = null; S.openQ = null; }
       return saveQuestions(work, work.questions.filter(x => x.name !== name));
-    }), { okLabel: t('ask.col.remove') });
+    }), { okLabel: t('ask.col.remove'), destructive: true });
   }
 
   function editQuestion(name) {
@@ -1727,14 +1774,16 @@
     badPrev: () => goToCell(neighbour(-1)),
     badNext: () => goToCell(neighbour(1)),
     pick: () => handOver.pickFiles(startFiles),
+    retryOpen: () => { const f = S.openError; if (f?.key) openAskView(f.key); else if (f?.what) startFrom(f.what); },
+    retryRecent: () => loadRecent(),
     open: el => navigateTo('ask', el.dataset.id),
     delete: el => {
       const item = S.recent.find(w => w.id === el.dataset.id);
-      openConfirmModal(t('ask.recent.deleteTitle'), t('ask.recent.deleteMessage', { name: item.name }), async () => {
+      openConfirmModal(t('ask.recent.deleteTitle', { name: item.name }), t('ask.recent.deleteMessage', { name: item.name }), async () => {
         await call('/api/ask/' + encodeURIComponent(item.id), { method: 'DELETE' });
         S.recent = S.recent.filter(w => w !== item);
         renderRecent();
-      });
+      }, { destructive: true });
     },
     toggleAdd: () => {
       S.addOpen = $('askAdd').classList.contains('hidden');

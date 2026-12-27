@@ -443,13 +443,106 @@ async function api(url, options = {}) {
   return data;
 }
 
+/* Errors stay until closed: a reason that vanishes in 3.4 seconds is a reason nobody read.
+   Only success goes away on its own, and not while the pointer (or the keyboard) is on it.
+   The note sits above any bar pinned to the bottom of the screen (the review desk and
+   its kin): an error that stays must not cover the button that fixes it. The bar is
+   redrawn after the note appears, so placement is redone while the note is up. */
+function placeToast() {
+  const el = document.getElementById('toast');
+  if (!el || el.classList.contains('hidden')) return;
+  let bottom = 20;
+  el.style.bottom = bottom + 'px';
+  for (let i = 0; i < 3; i++) {
+    const tr = el.getBoundingClientRect();
+    let lift = bottom;
+    for (const bar of document.querySelectorAll('.rev-desk, .learn-desk, .ask-decide, .ask-detail:not(.hidden)')) {
+      const r = bar.getBoundingClientRect();
+      if (r.width && r.height && r.left < tr.right && r.right > tr.left && r.top < tr.bottom && r.bottom > tr.top)
+        lift = Math.max(lift, innerHeight - r.top + 12);
+    }
+    // A bar that fills the screen still leaves the note readable at the top.
+    lift = Math.min(lift, Math.max(20, innerHeight - tr.height - 8));
+    if (lift === bottom) break;
+    bottom = lift;
+    el.style.bottom = bottom + 'px';
+  }
+}
+
+function watchToast() {
+  unwatchToast();
+  let queued = false;
+  const again = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      if (document.getElementById('toast').classList.contains('hidden')) unwatchToast();
+      else placeToast();
+    });
+  };
+  showToast._again = again;
+  showToast._obs = new MutationObserver(again);
+  showToast._obs.observe(document.body, { childList: true, subtree: true });
+  addEventListener('resize', again);
+  addEventListener('scroll', again, { capture: true, passive: true });
+}
+
+function unwatchToast() {
+  showToast._obs?.disconnect();
+  showToast._obs = null;
+  if (showToast._again) {
+    removeEventListener('resize', showToast._again);
+    removeEventListener('scroll', showToast._again, { capture: true });
+    showToast._again = null;
+  }
+}
+
+function hideToast() {
+  document.getElementById('toast').classList.add('hidden');
+  unwatchToast();
+}
+
 function showToast(msg, isError = false) {
   const el = document.getElementById('toast');
-  el.textContent = msg;
+  if (!showToast._wired) {
+    showToast._wired = true;
+    const hold = () => { // Pause the countdown where it is.
+      if (!showToast._until) return;
+      showToast._left = Math.max(0, showToast._until - Date.now());
+      showToast._until = 0;
+      clearTimeout(showToast._t);
+    };
+    const resume = () => {
+      if (!showToast._left || el.classList.contains('hidden')) return;
+      showToast._until = Date.now() + showToast._left;
+      showToast._left = 0;
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(hideToast, showToast._until - Date.now());
+    };
+    el.addEventListener('pointerenter', hold);
+    el.addEventListener('pointerleave', resume);
+    el.addEventListener('focusin', hold);
+    el.addEventListener('focusout', resume);
+    document.getElementById('toastClose').addEventListener('click', () => {
+      clearTimeout(showToast._t);
+      showToast._until = showToast._left = 0;
+      hideToast();
+    });
+  }
+  document.getElementById('toastText').textContent = msg;
   el.style.borderColor = isError ? 'var(--danger-fg)' : 'var(--accent-fg)';
+  el.setAttribute('role', isError ? 'alert' : 'status');
+  el.setAttribute('aria-live', isError ? 'assertive' : 'polite');
   el.classList.remove('hidden');
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.classList.add('hidden'), 3400);
+  // A new note under a resting pointer (or the keyboard) waits like a held one.
+  const held = !isError && (el.matches(':hover') || el.contains(document.activeElement));
+  showToast._left = held ? 3400 : 0;
+  showToast._until = isError || held ? 0 : Date.now() + 3400;
+  placeToast();
+  watchToast();
+  if (!isError && !held) showToast._t = setTimeout(hideToast, 3400);
 }
 
 function esc(str) {
@@ -1813,7 +1906,7 @@ async function submitFolderModal(e) {
 
 function confirmDeleteFolder(path, scope = 'profile') {
   openConfirmModal(
-    t('folder.deleteTitle'),
+    t('folder.deleteTitle', { path }),
     t(scope === 'pipeline' ? 'pipe.folderDeleteMessage' : 'folder.deleteMessage', { path }),
     async () => {
       if (scope === 'pipeline') {
@@ -1825,7 +1918,7 @@ function confirmDeleteFolder(path, scope = 'profile') {
       await loadTree(true);
       showToast(t('toast.folderDeleted', { path }));
     },
-    { okLabel: t('folder.deleteOk') }
+    { okLabel: t('folder.deleteOk'), destructive: true }
   );
 }
 
@@ -2019,14 +2112,15 @@ async function submitTransferProfileModal(e) {
 
 function confirmDeleteProfile(key) {
   openConfirmModal(
-    t('profile.deleteTitle'),
-    t('profile.deleteMessage', { key }),
+    t('profile.deleteTitle', { key }),
+    t('profile.deleteMessage'),
     async () => {
       await api(`/api/profiles/${encodeKeyPath(key)}`, { method: 'DELETE' });
       if (state.selectedKey === key) state.selectedKey = null;
       await loadTree(true);
       showToast(t('toast.deleted', { key }));
-    }
+    },
+    { destructive: true }
   );
 }
 
@@ -2057,7 +2151,10 @@ function openConfirmModal(title, message, callback, opts = {}) {
     altBtn.classList.toggle('hidden', !opts.altLabel);
   }
   document.getElementById('confirmModal').classList.remove('hidden');
-  setTimeout(() => okBtn.focus(), 20);
+  // A deletion opens with Cancel chosen, so Enter (or a held Enter) cannot confirm it.
+  // Sending and saving keep the old behaviour: the button that goes on is chosen.
+  const first = opts.destructive ? document.getElementById('confirmModalCancelBtn') : okBtn;
+  setTimeout(() => first.focus(), 20);
 }
 
 function cancelConfirmModal() {
@@ -2082,6 +2179,11 @@ async function executeConfirmModal(useAlt = false) {
     showToast(err.message, true);
   }
 }
+
+// Holding Enter down must not press through the dialog into whatever is behind it.
+document.getElementById('confirmModal').addEventListener('keydown', e => {
+  if (e.repeat && e.key === 'Enter') e.preventDefault();
+});
 
 new MutationObserver(() => {
   const modal = document.getElementById('confirmModal');
@@ -6609,7 +6711,7 @@ function confirmClearHistory() {
     await api('/api/history', { method: 'DELETE' });
     showToast(t('toast.historyCleared'));
     if (isHistoryVisible()) await loadHistory();
-  }, { okLabel: t('history.clear') });
+  }, { okLabel: t('history.clear'), destructive: true });
 }
 
 /* Remote Desktop calm mode: the desktop host sets html.remote-session itself; this lets a browser (or a session the host

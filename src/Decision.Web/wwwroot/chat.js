@@ -1480,12 +1480,12 @@ async function openChatSession(chatId) {
 }
 
 function deleteChatSession(chatId, title) {
-  openConfirmModal(t('chat.deleteSessionTitle'), t('chat.deleteSessionMessage', { title }), async () => {
+  openConfirmModal(t('chat.deleteSessionTitle', { title: title.length > 40 ? title.slice(0, 40) + '…' : title }), t('chat.deleteSessionMessage', { title }), async () => {
     await api(`/api/chat/sessions/${encodeURIComponent(chatId)}`, { method: 'DELETE' });
     if (chat.chatId === chatId) newChat();
     chat.view = 'chat';
     await showChatSessions();
-  });
+  }, { destructive: true });
 }
 
 /* ---------- Log ---------- */

@@ -8,7 +8,7 @@
   const list = names => names.map(n => esc(n)).join(currentLang === 'ja' ? '、' : ', ');
 
   /* ---------- Inbox ---------- */
-  const inbox = { entries: [], mode: 'live', closed: false, q: '', sel: null, shown: null, batch: null, profile: null, choice: null, comment: '', addTest: false, changing: false, noting: false, busy: false, openLive: 0, openMock: 0, seq: 0 };
+  const inbox = { entries: [], mode: 'live', closed: false, q: '', sel: null, shown: null, batch: null, profile: null, choice: null, comment: '', addTest: false, changing: false, noting: false, busy: false, openLive: 0, openMock: 0, seq: 0, loadError: null, openError: null };
   const entryKey = e => e.runId + ':' + e.id;
   const selected = () => inbox.entries.find(e => entryKey(e) === inbox.sel) || null;
   const visible = () => {
@@ -31,7 +31,7 @@
     if (inbox.closed) query.set('all', 'true');
     const res = await api('/api/reviews?' + query);
     if (seq !== inbox.seq) return false;
-    Object.assign(inbox, { entries: res.entries, openLive: res.openLive, openMock: res.openMock });
+    Object.assign(inbox, { entries: res.entries, openLive: res.openLive, openMock: res.openMock, loadError: null });
     renderBadge();
     return true;
   }
@@ -44,7 +44,12 @@
       const first = autoSelect && (visible().find(e => e.status === 'pending') || visible()[0]);
       if (first) await openEntry(entryKey(first));
       else { inbox.sel = null; inbox.shown = null; inbox.batch = null; render(); }
-    } catch (e) { showToast(e.message, true); }
+    } catch (e) {
+      // The reason stays where the list should be, with a way to try again,
+      // instead of an empty list that looks like nothing is waiting.
+      inbox.loadError = e.message;
+      render();
+    }
   }
 
   /* The wording of a reason comes from the profile as it was when the record was judged. */
@@ -63,6 +68,7 @@
     if (!entry) return;
     if (reset && inbox.sel !== key) Object.assign(inbox, { choice: null, comment: '', addTest: false, changing: false, noting: false });
     inbox.sel = key;
+    inbox.openError = null;
     // Never leave another item's buttons on screen while this one loads: they would act on the new selection.
     if (inbox.shown !== key) { inbox.batch = null; inbox.shown = key; render(); }
     try {
@@ -76,7 +82,7 @@
     } catch (e) {
       if (inbox.sel !== key) return;
       inbox.batch = null;
-      showToast(e.message, true);
+      inbox.openError = { key, msg: e.message }; // Shown in the detail pane, not as a passing note.
     }
     render();
   }
@@ -102,14 +108,17 @@
       b.setAttribute('aria-pressed', String(on));
     });
     const rows = visible();
+    const failed = inbox.loadError ? '<div class="rev-empty rev-failed" role="alert"><strong>' + esc(t('rev.loadFailed')) + '</strong><p>' + esc(inbox.loadError)
+      + '</p><button type="button" class="btn btn-default btn-sm" data-retry="load">' + esc(t('common.retry')) + '</button></div>' : '';
     if (!rows.length) {
+      if (failed) { host.innerHTML = failed; return; }
       const other = inbox.q ? null : inbox.mode === 'live' && inbox.openMock ? { mode: 'mock', n: inbox.openMock, title: 'rev.emptyMock', button: 'rev.showMock' }
         : inbox.mode === 'mock' && inbox.openLive ? { mode: 'live', n: inbox.openLive, title: 'rev.emptyLive', button: 'rev.showLive' } : null;
       host.innerHTML = '<div class="rev-empty"><strong>' + esc(other ? t(other.title, { n: other.n }) : t('rev.empty')) + '</strong><p>' + esc(t('rev.emptyHint')) + '</p>'
         + (other ? '<button type="button" class="btn btn-default btn-sm" data-show-mode="' + other.mode + '">' + esc(t(other.button, { n: other.n })) + '</button>' : '') + '</div>';
       return;
     }
-    host.innerHTML = rows.map(e => {
+    host.innerHTML = failed + rows.map(e => {
       const key = entryKey(e);
       const act = { connector: 'pipe.actConnector', script: 'pipe.actScript', agent: 'pipe.actAgent', llm: 'pipe.actLlm', profile: 'pipe.actProfile' }[e.actionType];
       const sub = e.kind === 'approval' ? (act ? t(act) : e.actionType) + ' · ' + t('rev.records', { n: e.recordCount })
@@ -138,7 +147,16 @@
     // Drawing again would break off a word that is still being converted (IME): compositionend draws it.
     if (composing && host.contains(document.activeElement)) { late = true; return; }
     const entry = selected();
-    if (!entry || !inbox.batch) { host.innerHTML = '<div class="rev-empty"><p>' + esc(t('rev.pick')) + '</p></div>'; return; }
+    if (!entry || !inbox.batch) {
+      const failed = entry && inbox.openError?.key === inbox.sel
+        ? { title: t('rev.openFailed', { title: entry.title }), msg: inbox.openError.msg, act: 'retry-open' }
+        : inbox.loadError ? { title: t('rev.loadFailed'), msg: inbox.loadError, act: 'retry-load' } : null;
+      host.innerHTML = failed
+        ? '<div class="rev-empty rev-failed" role="alert"><strong>' + esc(failed.title) + '</strong><p>' + esc(failed.msg)
+          + '</p><button type="button" class="btn btn-default btn-sm" data-act="' + failed.act + '">' + esc(t('common.retry')) + '</button></div>'
+        : '<div class="rev-empty"><p>' + esc(t('rev.pick')) + '</p></div>';
+      return;
+    }
     const head = title => '<header class="rev-head"><div><h2>' + esc(title) + '</h2><p class="muted small">' + esc(inbox.batch.pipelineName || inbox.batch.pipelineKey) + ' · ' + esc(when(inbox.batch.timestamp)) + '</p></div>'
       + '<div class="rev-head-actions">' + statusChip(entry.status, entry.kind) + '<button type="button" class="btn btn-ghost btn-sm" data-act="pipeline">' + esc(t('rev.openPipeline')) + '</button></div></header>'
       + (inbox.batch.mode === 'live' ? '' : '<p class="rev-note">' + esc(t('rev.mockNote')) + '</p>');
@@ -252,6 +270,8 @@
   }
 
   async function act(kind) {
+    if (kind === 'retry-load') return void reload();
+    if (kind === 'retry-open') return void openEntry(inbox.sel, false);
     const entry = selected();
     if (!entry || !inbox.batch || inbox.busy) return;
     if (kind === 'pipeline') return void navigateTo('pipeline', inbox.batch.pipelineKey, 'edit');
@@ -399,6 +419,7 @@
   }
 
   $('reviewList').addEventListener('click', e => {
+    if (e.target.closest('[data-retry]')) return void reload();
     const show = e.target.closest('[data-show-mode]');
     if (show) return void showMode(show.dataset.showMode);
     const row = e.target.closest('[data-key]');

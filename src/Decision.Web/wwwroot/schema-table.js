@@ -94,18 +94,18 @@ window.schemaTable = (() => {
     commit({ path: [...path, 'field' + n], field: 'name', select: true });
   }
 
-  const ask = (needed, title, message, ok, run, cancel) => needed ? openConfirmModal(title, message, run, { okLabel: ok, onCancel: cancel }) : run();
+  const ask = (needed, title, message, ok, run, cancel, destructive = false) => needed ? openConfirmModal(title, message, run, { okLabel: ok, onCancel: cancel, destructive }) : run();
 
   function remove(path) {
     const { group, node, key } = find(path), inside = Object.keys(groupOf(node)?.properties || {}).length;
-    ask(inside > 0, t('step5.remove'), t('step5.removeGroup', { name: key, n: inside }), t('step5.remove'), () => {
+    ask(inside > 0, t('step5.removeTitle', { name: key }), t('step5.removeGroup', { name: key, n: inside }), t('step5.remove'), () => {
       delete group.properties[key];
       if (group.required) group.required = group.required.filter(x => x !== key);
       if (!group.required?.length) delete group.required;
       const p = state.doc.profile;
       if (!Object.keys(p.inputSchema.properties).length && Object.keys(p.inputSchema).every(k => ['type', 'properties'].includes(k))) delete p.inputSchema;
       commit({});
-    });
+    }, null, true);
   }
 
   function setType(path, to) {

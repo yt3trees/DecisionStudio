@@ -20,6 +20,8 @@
 .rev-row-sub { font-size: 12px; color: var(--fg-muted); overflow-wrap: anywhere; }
 .rev-empty { padding: 28px 18px; color: var(--fg-muted); font-size: 13px; text-align: center; }
 .rev-empty strong { color: var(--fg-default); }
+.rev-failed p { overflow-wrap: anywhere; }
+.rev-failed .btn { margin-top: 8px; }
 .rev-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; }
 .rev-head h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .rev-head p { margin: 2px 0 0; }
