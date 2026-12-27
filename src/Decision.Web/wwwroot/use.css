@@ -129,9 +129,10 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-detail dd { margin: 0; overflow-wrap: anywhere; }
 
 .use-decide { padding: 2px 0 14px; border-bottom: 1px solid var(--border-default); }
-.use-decide .rev-choices { margin-top: 6px; }
 .use-decide + .use-verdict { border-top: 0; }
 .use-read dl { margin: 0; }
+/* The bar to decide with goes to the edges of the detail (padding of .use-detail) and of the page (padding of .workspace). */
+.use-detail > .rev-desk { bottom: -14px; margin: 12px -14px -16px; }
 
 /* The picked result beside the list. It keeps its place while the list moves, and scrolls by itself when it is long. */
 .pipe-use.is-split:not(.hidden) { display: grid; grid-template: "top top" auto "main side" 1fr / minmax(0, 1fr) clamp(330px, 36cqw, 600px); align-items: start; gap: 16px; }
@@ -140,6 +141,7 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .use-side.is-one { grid-area: side; position: sticky; top: calc(var(--page-head-h, 0px) + 12px); max-height: calc(100vh - var(--page-head-h, 0px) - 26px); overflow: auto; border: 1px solid var(--border-default); border-radius: var(--radius-panel); outline: none; }
 .use-side.is-one:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
 .use-side.is-one > .use-detail { padding: 14px 16px; }
+.use-side.is-one > .use-detail > .rev-desk { bottom: 0; margin: 14px -16px -14px; }
 .use-side.is-one > .muted { padding: 24px 16px; text-align: center; }
 .use-side.is-one .use-spot { border: 0; background: none; }
 .use-one h2 { margin: 0 0 6px; font-size: 15px; overflow-wrap: anywhere; }

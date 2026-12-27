@@ -55,27 +55,26 @@ public sealed class UseResultsTests(BrowserFixture fixture)
         Assert.True(await s.EvalAsync<bool>("document.querySelector('.use-card').offsetHeight < 60"));
         await ShotAsync(s, "use-results");
 
-        // Nothing is chosen for the person, and a comment stays while another one is looked at.
-        await Expect(Use(s, "settle")).ToBeDisabledAsync();
+        // A comment is folded away until asked for, and stays while another one is looked at.
+        await Expect(s.Page.Locator("#useComment")).ToHaveCountAsync(0);
+        await Use(s, "desk-note").ClickAsync();
         await s.Page.Locator("#useComment").FillAsync("電話で確認した");
         await lines.Nth(1).ClickAsync();
-        await Expect(s.Page.Locator("#useComment")).ToHaveValueAsync("");
+        await Expect(s.Page.Locator("#useComment")).ToHaveCountAsync(0);
         await lines.First.ClickAsync();
         await Expect(s.Page.Locator("#useComment")).ToHaveValueAsync("電話で確認した");
 
-        // Kept: nothing runs. The next one opens with nothing chosen, so a double click cannot decide it too.
-        await pane.Locator("input[value=look]").CheckAsync();
-        await Expect(pane.Locator("input[value=look]")).ToBeFocusedAsync();
-        Assert.Contains("Chosen but not confirmed: route \"look\"", await s.EvalAsync<string>("useChatContext()"));
-        await Use(s, "settle").DblClickAsync();
+        // Going with the AI is one press and runs nothing. A double click cannot decide the next one too.
+        await Use(s, "desk-keep").DblClickAsync();
         await Expect(pane.Locator("h2").First).ToHaveTextAsync("mail-02.txt");
         await Expect(lines).ToHaveCountAsync(1);
-        await Expect(Use(s, "settle")).ToBeDisabledAsync();
+        Assert.Equal("pending", Batch(s).GetProperty("items")[1].GetProperty("status").GetString());
         var first = Batch(s).GetProperty("items")[0];
         Assert.Equal(("resolved", "look", "電話で確認した"), (first.GetProperty("status").GetString(), first.GetProperty("finalRoute").GetString(), first.GetProperty("comment").GetString()));
-        Assert.Equal("pending", Batch(s).GetProperty("items")[1].GetProperty("status").GetString());
 
         // Changed: its step waits for approval instead of running, and all of them are listed again.
+        await Use(s, "desk-change").ClickAsync();
+        await Expect(Use(s, "settle")).ToBeDisabledAsync();
         await Expect(pane.Locator(".rev-choice[data-tone=success]")).ToContainTextAsync("承認待ちに追加: 台帳に書く");
         await pane.Locator("input[value=auto]").CheckAsync();
         await Use(s, "settle").ClickAsync();
@@ -102,7 +101,8 @@ public sealed class UseResultsTests(BrowserFixture fixture)
         s.AllowProblem("409");
         await CheckAsync(s);
         var pane = s.Page.Locator(".use-side.is-one");
-        await pane.Locator("input[value=look]").CheckAsync();
+        await Use(s, "desk-change").ClickAsync();
+        await pane.Locator("input[value=auto]").CheckAsync();
 
         // Someone else is faster.
         var runId = Batch(s).GetProperty("runId").GetString();
@@ -130,7 +130,9 @@ public sealed class UseResultsTests(BrowserFixture fixture)
         await using var s = await NewOnlyTests.StartAsync(fixture, newOnly: true);
         await CheckAsync(s);
         var pane = s.Page.Locator(".use-side.is-one");
+        await Use(s, "desk-change").ClickAsync();
         await pane.Locator("input[value=auto]").CheckAsync();
+        await Use(s, "desk-note").ClickAsync();
         await s.Page.Locator("#useAddTest").CheckAsync();
         await Use(s, "settle").ClickAsync();
         await Expect(s.Page.Locator("#toast")).ToContainTextAsync("「問い合わせの仕分け」のテストに追加しました。");
@@ -171,8 +173,7 @@ public sealed class UseResultsTests(BrowserFixture fixture)
         await Expect(open).ToContainTextAsync("mail-01.txt");
         Assert.True(await s.EvalAsync<bool>("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.use-main').scrollWidth <= document.querySelector('.use-main').clientWidth"));
         await ShotAsync(s, "use-narrow-dark");
-        await open.Locator("input[value=look]").CheckAsync();
-        await Use(s, "settle").ClickAsync();
+        await Use(s, "desk-keep").ClickAsync();
         await Expect(open).ToContainTextAsync("mail-02.txt");
 
         // Room for the pane again, as when the chat is closed.
@@ -189,6 +190,7 @@ public sealed class UseResultsTests(BrowserFixture fixture)
     {
         await using var s = await NewOnlyTests.StartAsync(fixture, newOnly: false);
         await CheckAsync(s);
+        await Use(s, "desk-note").ClickAsync();
         await s.Page.Locator("#useComment").FocusAsync();
         var kept = await s.Page.EvaluateAsync<bool>("""
             async () => {

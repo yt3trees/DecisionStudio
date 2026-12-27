@@ -8,7 +8,7 @@
   const list = names => names.map(n => esc(n)).join(currentLang === 'ja' ? '、' : ', ');
 
   /* ---------- Inbox ---------- */
-  const inbox = { entries: [], mode: 'live', closed: false, q: '', sel: null, shown: null, batch: null, choice: null, comment: '', addTest: false, busy: false, openLive: 0, openMock: 0, seq: 0 };
+  const inbox = { entries: [], mode: 'live', closed: false, q: '', sel: null, shown: null, batch: null, profile: null, choice: null, comment: '', addTest: false, changing: false, noting: false, busy: false, openLive: 0, openMock: 0, seq: 0 };
   const entryKey = e => e.runId + ':' + e.id;
   const selected = () => inbox.entries.find(e => entryKey(e) === inbox.sel) || null;
   const visible = () => {
@@ -47,20 +47,32 @@
     } catch (e) { showToast(e.message, true); }
   }
 
+  /* The wording of a reason comes from the profile as it was when the record was judged. */
+  const profiles = new Map();
+  async function judgedProfile(item) {
+    const id = item.profileKey + '|' + (item.profileHash || '');
+    if (item.profileHash && !profiles.has(id)) {
+      try { profiles.set(id, (await api('/api/versions/profile/' + keyPath(item.profileKey) + '?hash=' + encodeURIComponent(item.profileHash))).definition || null); }
+      catch (e) { if (e.status === 404) profiles.set(id, null); } // That version is gone: the current wording is the best there is.
+    }
+    return profiles.get(id) || window.kitPipeline?.getProfileByKey(item.profileKey) || null;
+  }
+
   async function openEntry(key, reset = true) {
     const entry = inbox.entries.find(e => entryKey(e) === key);
     if (!entry) return;
-    if (reset && inbox.sel !== key) Object.assign(inbox, { choice: null, comment: '', addTest: false });
+    if (reset && inbox.sel !== key) Object.assign(inbox, { choice: null, comment: '', addTest: false, changing: false, noting: false });
     inbox.sel = key;
     // Never leave another item's buttons on screen while this one loads: they would act on the new selection.
     if (inbox.shown !== key) { inbox.batch = null; inbox.shown = key; render(); }
     try {
       const batch = await api('/api/reviews/' + encodeURIComponent(entry.runId));
       if (inbox.sel !== key) return;
-      inbox.batch = batch;
       const item = batch.items.find(i => i.id === entry.id);
-      // A failed decision can only continue with the same route.
-      if (item?.status === 'failed') inbox.choice = item.finalRoute;
+      const profile = item ? await judgedProfile(item) : null;
+      if (inbox.sel !== key) return;
+      Object.assign(inbox, { batch, profile });
+      if (item && locked(item)) inbox.choice = item.finalRoute;
     } catch (e) {
       if (inbox.sel !== key) return;
       inbox.batch = null;
@@ -111,12 +123,6 @@
 
   const section = (title, body) => '<section class="rev-sec"><h3>' + esc(title) + '</h3>' + body + '</section>';
 
-  function answerText(a) {
-    if (a.kind === 'boolean') return a.probability == null ? '-' : Math.round(a.probability * 100) + '%';
-    if (a.kind === 'score') return [a.level, a.score == null ? '' : '(' + Number(a.score).toFixed(2) + ')'].filter(Boolean).join(' ');
-    return a.value ?? '-';
-  }
-
   function resultsHtml(results) {
     if (!results?.length) return '';
     return section(t('rev.results'), '<ul class="rev-results">' + results.map(r => {
@@ -126,8 +132,11 @@
     }).join('') + '</ul>');
   }
 
+  let composing = false, late = false; // late: something was to be drawn in the meantime.
   function renderDetail() {
     const host = $('reviewDetail');
+    // Drawing again would break off a word that is still being converted (IME): compositionend draws it.
+    if (composing && host.contains(document.activeElement)) { late = true; return; }
     const entry = selected();
     if (!entry || !inbox.batch) { host.innerHTML = '<div class="rev-empty"><p>' + esc(t('rev.pick')) + '</p></div>'; return; }
     const head = title => '<header class="rev-head"><div><h2>' + esc(title) + '</h2><p class="muted small">' + esc(inbox.batch.pipelineName || inbox.batch.pipelineKey) + ' · ' + esc(when(inbox.batch.timestamp)) + '</p></div>'
@@ -138,9 +147,14 @@
     host.innerHTML = approval ? approvalHtml(approval, head) : item ? itemHtml(item, head) : '';
   }
 
+  /** The bar that stays at the bottom: what was opened, then the buttons, with the one that goes on at the right end. */
+  const barHtml = (body, buttons) => '<div class="rev-desk">' + (body ? '<div class="rev-desk-body">' + body + '</div>' : '') + '<div class="rev-foot">' + buttons + '</div></div>';
+  const barBtn = (attr, act, label, cls = 'btn-default', off = false) => '<button type="button" class="btn ' + cls + '" ' + attr + '="' + act + '"' + (off ? ' disabled' : '') + '>' + esc(label) + '</button>';
+  /** Comment and test are optional: closed until asked for. Once open they stay, so that nothing written is out of sight. */
+  const noteBtn = (attr, draft, off) => draft.noting ? '' : '<button type="button" class="btn btn-ghost" aria-expanded="false" ' + attr + '="desk-note"' + (off ? ' disabled' : '') + '>' + esc(t('rev.note')) + '</button>';
   const commentHtml = (value, prefix = 'review') => '<label class="rev-comment"><span>' + esc(t('rev.comment')) + '</span><textarea id="' + prefix + 'Comment" class="input" rows="2">' + esc(value) + '</textarea></label>';
   const errorHtml = msg => msg ? '<p class="rev-note is-error" role="alert">' + esc(msg) + '</p>' : '';
-  const processingHtml = () => '<div class="rev-foot"><button type="button" class="btn btn-default" data-act="reset">' + esc(t('rev.reset')) + '</button><span class="muted small">' + esc(t('rev.resetHint')) + '</span></div>';
+  const processingHtml = () => barHtml('', '<span class="muted small">' + esc(t('rev.resetHint')) + '</span>' + barBtn('data-act', 'reset', t('rev.reset')));
 
   function canBeTest(item, rec) { return !item.parentActionId && !rec.truncated && !!findProfileInTree(state.tree, item.profileKey); }
 
@@ -148,13 +162,17 @@
     const rec = inbox.batch.records[item.recordIndex];
     const exec = item.parentActionId ? [...(rec.chainedResults || [])].reverse().find(c => c.actionId === item.parentActionId)?.execution : rec.execution;
     const route = id => item.routes.find(r => r.id === id);
-    const ai = route(item.aiRoute);
+    const ai = route(item.aiRoute), words = window.plainWords, answers = exec?.answers || [];
+    const why = exec ? words.whyRoute(exec, inbox.profile) : [];
+    const todo = words.routeParts(ai?.description).todo;
+    const long = item.parentActionId ? '' : words.longNote(rec);
     let html = head(rec.source) + errorHtml(item.errorMessage)
       + '<p class="rev-ai"><span>' + esc(t('rev.aiSaid')) + '</span> <span class="badge badge-' + esc(ai?.color || 'info') + '">' + esc(item.aiRouteLabel) + '</span> <span class="muted small">' + esc(item.profileName) + '</span>'
       + (item.profileHash ? ' <button type="button" class="link-btn" data-act="version">' + esc(t('rev.version')) + ' ' + esc(item.profileHash.slice(0, 7)) + '</button>' : '') + '</p>'
-      + (ai?.description ? '<p class="rev-desc">' + esc(ai.description) + '</p>' : '')
+      + (todo && !why.some(x => x.text === todo) ? '<p class="rev-desc">' + esc(todo) + '</p>' : '')
+      + (why.length ? section(t('use.why'), words.reasonsHtml(why) + (long ? '<p class="muted small">' + esc(long) + '</p>' : '')) : '')
       + section(t('rev.input'), '<pre class="code-pre rev-input">' + esc(pretty(rec.contextText)) + '</pre>')
-      + section(t('rev.answers'), '<dl class="rev-answers">' + (exec?.answers || []).map(a => '<div><dt>' + esc(a.name) + '</dt><dd>' + esc(answerText(a)) + '</dd></div>').join('') + '</dl>');
+      + (answers.length ? '<details class="rev-sec"><summary>' + esc(t('use.answers')) + '</summary>' + words.answersHtml(answers, inbox.profile) + '</details>' : '');
     if (item.status === 'processing') return html + processingHtml();
     return html + (isOpen(item.status) ? decideHtml(item, rec, inbox, { busy: inbox.busy }) : decidedHtml(item));
   }
@@ -165,22 +183,34 @@
     return (final ? section(t('rev.decided'), '<p><span class="badge badge-' + esc(final.color) + '">' + esc(final.label) + '</span> ' + esc(item.comment || '') + '</p>') : '') + resultsHtml(item.actionResults);
   }
 
-  /** The person's choice for an open item: draft is { choice, comment, addTest }. The Use side (use.js) shows the same with its own ids and data attribute. */
-  function decideHtml(item, rec, draft, { prefix = 'review', attr = 'data-act', busy = false } = {}) {
-    const options = [item.routes.find(r => r.id === item.aiRoute), ...item.routes.filter(r => r.id !== item.aiRoute)].filter(Boolean);
-    const locked = item.status === 'failed' && !!item.finalRoute && item.finalRoute !== item.aiRoute;
-    let html = resultsHtml(item.actionResults) + '<fieldset class="rev-choices"><legend>' + esc(t('rev.choose')) + '</legend>' + options.map(r => {
-      const keep = r.id === item.aiRoute;
-      const now = r.actions.filter(a => !a.needsApproval).map(a => a.description || a.id);
-      const waits = r.actions.filter(a => a.needsApproval).map(a => a.description || a.id);
-      const hint = keep ? esc(t('rev.keepHint')) : !r.actions.length ? esc(t('rev.noActions'))
-        : [now.length ? esc(t('rev.runsNow', { list: '\x00' })).replace('\x00', () => list(now)) : '', waits.length ? esc(t('rev.waits', { list: '\x00' })).replace('\x00', () => list(waits)) : ''].filter(Boolean).join('<br>');
-      return '<label class="rev-choice" data-tone="' + esc(r.color) + '"><input type="radio" name="' + prefix + 'Route" value="' + esc(r.id) + '"' + (draft.choice === r.id ? ' checked' : '') + (busy || locked && r.id !== item.finalRoute ? ' disabled' : '') + '>'
-        + '<span><strong>' + esc(t(keep ? 'rev.keep' : 'rev.change', { route: r.label })) + '</strong><span class="muted small">' + hint + '</span></span></label>';
-    }).join('') + '</fieldset>' + commentHtml(draft.comment, prefix);
-    const testable = canBeTest(item, rec);
-    html += '<label class="rev-test"' + (testable ? '' : ' title="' + esc(t('rev.addTestNo')) + '"') + '><input type="checkbox" id="' + prefix + 'AddTest"' + (testable ? '' : ' disabled') + (draft.addTest && testable ? ' checked' : '') + '> ' + esc(t('rev.addTest')) + '</label>';
-    return html + '<div class="rev-foot"><button type="button" class="btn btn-primary" ' + attr + '="settle"' + (draft.choice && !busy ? '' : ' disabled') + '>' + esc(t(item.status === 'failed' ? 'rev.retry' : 'rev.settle')) + '</button></div>';
+  /** A decision whose steps failed can only go on with the same route: they may already have run. */
+  const locked = item => item.status === 'failed' && !!item.finalRoute && item.finalRoute !== item.aiRoute;
+
+  /** What a person decides for an open item: draft is { choice, comment, addTest, changing, noting }. Going with the AI runs nothing, so it is one press.
+      Another result is chosen first, with what it runs, and confirmed after that. The Use side (use.js) shows the same with its own ids and data attribute. */
+  const decideHtml = (item, rec, draft, options) => resultsHtml(item.actionResults) + deskHtml(item, rec, draft, options);
+
+  function deskHtml(item, rec, draft, { prefix = 'review', attr = 'data-act', busy = false } = {}) {
+    const stuck = locked(item), changing = stuck || draft.changing;
+    const others = item.routes.filter(r => r.id !== item.aiRoute);
+    let body = '';
+    if (changing) {
+      body += '<fieldset class="rev-choices"><legend>' + esc(t('rev.choose')) + '</legend>' + others.map(r => {
+        const now = r.actions.filter(a => !a.needsApproval).map(a => a.description || a.id);
+        const waits = r.actions.filter(a => a.needsApproval).map(a => a.description || a.id);
+        const hint = !r.actions.length ? esc(t('rev.noActions'))
+          : [now.length ? esc(t('rev.runsNow', { list: '\x00' })).replace('\x00', () => list(now)) : '', waits.length ? esc(t('rev.waits', { list: '\x00' })).replace('\x00', () => list(waits)) : ''].filter(Boolean).join('<br>');
+        return '<label class="rev-choice" data-tone="' + esc(r.color) + '"><input type="radio" name="' + prefix + 'Route" value="' + esc(r.id) + '"' + (draft.choice === r.id ? ' checked' : '') + (busy || stuck && r.id !== item.finalRoute ? ' disabled' : '') + '>'
+          + '<span><strong>' + esc(t('rev.change', { route: r.label })) + '</strong><span class="muted small">' + hint + '</span></span></label>';
+      }).join('') + '</fieldset>';
+    }
+    if (draft.noting) {
+      const testable = canBeTest(item, rec);
+      body += commentHtml(draft.comment, prefix) + '<label class="rev-test"' + (testable ? '' : ' title="' + esc(t('rev.addTestNo')) + '"') + '><input type="checkbox" id="' + prefix + 'AddTest"' + (testable ? '' : ' disabled') + (draft.addTest && testable ? ' checked' : '') + '> ' + esc(t('rev.addTest')) + '</label>';
+    }
+    return barHtml(body, (changing ? '' : '<p class="rev-keeps">' + esc(t('rev.keeps', { route: item.aiRouteLabel })) + '</p>') + noteBtn(attr, draft, busy)
+      + (changing ? (stuck ? '' : barBtn(attr, 'desk-back', t('rev.back'), 'btn-default', busy)) + barBtn(attr, 'settle', t(stuck ? 'rev.retry' : 'rev.settle'), 'btn-primary', !draft.choice || busy)
+        : (others.length ? barBtn(attr, 'desk-change', t('rev.other'), 'btn-default', busy) : '') + barBtn(attr, 'desk-keep', t('rev.asAi'), 'btn-primary', busy)));
   }
 
   /** Saves the choice, tells what came of it, and returns the batch as it is now. addCase(key, record, route, name) keeps the decision as a test. */
@@ -205,15 +235,29 @@
       + section(t('rev.script'), '<pre class="code-pre rev-input">' + esc(a.scriptPreview || '') + '</pre>') + resultsHtml(a.actionResults);
     if (a.status === 'processing') return html + processingHtml();
     if (!isOpen(a.status)) return html + (a.comment ? section(t('rev.decided'), '<p>' + esc(a.comment) + '</p>') : '');
-    const off = inbox.busy ? ' disabled' : '';
-    return html + commentHtml(inbox.comment) + '<div class="rev-foot"><button type="button" class="btn btn-primary" data-act="approve"' + off + '>' + esc(t(a.status === 'failed' ? 'rev.retry' : 'rev.approve')) + '</button>'
-      + '<button type="button" class="btn btn-default" data-act="reject"' + off + '>' + esc(t('rev.reject')) + '</button></div>';
+    return html + approvalDesk(a);
+  }
+
+  const approvalDesk = a => barHtml(inbox.noting ? commentHtml(inbox.comment) : '', noteBtn('data-act', inbox, inbox.busy)
+    + barBtn('data-act', 'reject', t('rev.reject'), 'btn-default', inbox.busy) + barBtn('data-act', 'approve', t(a.status === 'failed' ? 'rev.retry' : 'rev.approve'), 'btn-primary', inbox.busy));
+
+  /** Opens or closes a part of the bar, and hands the focus to what replaced the button. The rest of the detail stays as it was scrolled and opened. */
+  function turnDesk(change, focus) {
+    Object.assign(inbox, change);
+    const { items, approvals, records } = inbox.batch, id = selected().id, item = items.find(i => i.id === id);
+    const bar = $('reviewDetail').querySelector('.rev-desk');
+    bar.outerHTML = item ? deskHtml(item, records[item.recordIndex], inbox) : approvalDesk(approvals.find(a => a.id === id));
+    $('reviewDetail').querySelector('.rev-desk ' + focus)?.focus({ preventScroll: true });
+    window.renderChatContext?.();
   }
 
   async function act(kind) {
     const entry = selected();
     if (!entry || !inbox.batch || inbox.busy) return;
     if (kind === 'pipeline') return void navigateTo('pipeline', inbox.batch.pipelineKey, 'edit');
+    if (kind === 'desk-change') return turnDesk({ changing: true, choice: null }, 'input[type=radio]:not(:disabled)');
+    if (kind === 'desk-back') return turnDesk({ changing: false, choice: null }, '[data-act="desk-change"]');
+    if (kind === 'desk-note') return turnDesk({ noting: true }, 'textarea');
     const item = inbox.batch.items.find(i => i.id === entry.id);
     if (kind === 'version') return openVersions('profile', item.profileKey, item.profileHash);
     const approval = inbox.batch.approvals.find(a => a.id === entry.id);
@@ -224,8 +268,9 @@
     try {
       let failed = null;
       if (kind === 'reset') await post('reset', { id: entry.id });
-      else if (kind === 'settle') {
-        ({ failed } = await settle(entry.runId, item, inbox, (key, rec, expectedRoute, name) => window.kitAddCases(key, [{ rec, expectedRoute }], name)));
+      else if (kind === 'settle' || kind === 'desk-keep') {
+        const draft = kind === 'settle' ? inbox : { ...inbox, choice: item.aiRoute };
+        ({ failed } = await settle(entry.runId, item, draft, (key, rec, expectedRoute, name) => window.kitAddCases(key, [{ rec, expectedRoute }], name)));
       } else {
         const batch = await post('approve', { approvalId: entry.id, approve: kind === 'approve', scriptPreview: approval.scriptPreview });
         const done = batch.approvals.find(a => a.id === entry.id);
@@ -250,13 +295,13 @@
   }
 
   // For the Use side, where the same items are decided beside the results.
-  window.reviewDesk = { isOpen, decideHtml, decidedHtml, settle };
+  window.reviewDesk = { isOpen, locked, decideHtml, decidedHtml, settle };
   window.openReviewsView = () => { render(); reload(); };
   window.reviewChatContext = () => {
     if (state.view !== 'reviews') return null;
     const e = selected();
     return 'filter=' + (inbox.mode || 'live+mock') + '; open live=' + inbox.openLive + ', mock=' + inbox.openMock
-      + (e ? '; selected ' + e.kind + ' runId=' + e.runId + '; id=' + e.id + '; pipeline=' + e.pipelineKey + '; status=' + e.status + '; title=' + e.title : '; nothing selected');
+      + (e ? '; selected ' + e.kind + ' runId=' + e.runId + '; id=' + e.id + '; pipeline=' + e.pipelineKey + '; status=' + e.status + '; title=' + e.title + (inbox.choice ? '; chosen but not confirmed: route ' + inbox.choice : '') : '; nothing selected');
   };
 
   /* ---------- Version history ---------- */
@@ -359,7 +404,19 @@
     const row = e.target.closest('[data-key]');
     if (row) openEntry(row.dataset.key);
   });
-  $('reviewDetail').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act); });
+  $('reviewDetail').addEventListener('click', e => {
+    const b = e.target.closest('[data-act]');
+    if (!b || b.disabled) return;
+    if (e.detail > 1 && b.closest('.rev-desk')) return; // The second press of a double click would decide the next one.
+    act(b.dataset.act);
+  });
+  $('reviewDetail').addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter' && e.target.closest('.rev-desk [data-act]')) e.preventDefault(); }); // So would holding the key down.
+  $('reviewDetail').addEventListener('compositionstart', () => { composing = true; });
+  $('reviewDetail').addEventListener('compositionend', e => {
+    composing = false;
+    if (e.target.id === 'reviewComment') inbox.comment = e.target.value;
+    if (late) { late = false; renderDetail(); }
+  });
   $('reviewDetail').addEventListener('input', e => { if (e.target.id === 'reviewComment') inbox.comment = e.target.value; });
   $('reviewDetail').addEventListener('change', e => {
     if (e.target.name === 'reviewRoute') {

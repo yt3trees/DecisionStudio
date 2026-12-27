@@ -46,7 +46,7 @@
       memoryAsked: 0,
       placed: '',           // the run whose results were opened: the first one to look at is picked once
       batch: null,          // { runId, data, loading } what this run left for a person, as Reviews has it
-      drafts: new Map(),    // review item -> { choice, comment, addTest } not confirmed yet
+      drafts: new Map(),    // review item -> { choice, comment, addTest, changing, noting } not confirmed yet
       deciding: '',         // recordId whose decision is being saved
       spot: false,          // the spot check is open
       spotAt: 0
@@ -288,7 +288,7 @@
     return `<section class="home-card use-spot use-detail"><div class="use-head"><h2>${esc(t('use.spotTitle', { i: use.spotAt + 1, k: s.ids.length }))}</h2>
       <span class="use-out">${btn('spot-close', t('use.spotClose'), 'home-link')}</span></div>
       <p>${tag(g.label, g.color)} <b>${esc(title)}</b> ${rest.map(x => `<span class="muted">${esc(x)}</span>`).join(' ')}</p>
-      <ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${reasonText(x)}</span></li>`).join('')}</ul>${longHtml(r)}
+      ${reasonsHtml(reasons(r).map(x => ({ ...x, sure: null })))}${longHtml(r)}
       ${inputHtml(r, profile)}
       ${verdictHtml(r, g, groups)}
       ${s.marks[r.recordId] && !v ? `<p class="use-hint">${esc(t(s.marks[r.recordId] === 'ok' ? 'use.spotWasRight' : 'use.spotWasWrong'))}</p>` : ''}
@@ -564,9 +564,9 @@
 
   function draftOf(item) {
     const key = `${use.batch.runId}:${item.id}`;
-    if (!use.drafts.has(key)) use.drafts.set(key, { choice: null, comment: '', addTest: false });
+    if (!use.drafts.has(key)) use.drafts.set(key, { choice: null, comment: '', addTest: false, changing: false, noting: false });
     const draft = use.drafts.get(key);
-    if (item.status === 'failed') draft.choice = item.finalRoute; // It can only go on with the same result.
+    if (desk().locked(item)) draft.choice = item.finalRoute; // It can only go on with the same result.
     return draft;
   }
 
@@ -591,16 +591,17 @@
     } catch (e) { showToast(t('use.testFailed', { msg: e.message }), true); }
   }
 
-  /** Confirms the choice for the open result the way Reviews does, then goes on with the next one that waits. */
-  async function decide() {
+  /** Confirms the open result the way Reviews does, then goes on with the next one that waits. keep: as the AI judged it, which runs nothing more. */
+  async function decide(keep = false) {
     const mine = use, run = currentRun(), r = openRecord(), item = r && itemOf(r), draft = openDraft();
-    if (!draft?.choice || mine.deciding || item.status === 'processing') return;
+    const choice = keep ? item?.aiRoute : draft?.choice;
+    if (!draft || !choice || mine.deciding || item.status === 'processing') return;
     const id = r.recordId, order = records(run).map(x => x.r.recordId), at = order.indexOf(id);
     mine.deciding = id;
     render();
     let next = '';
     try {
-      const { batch, failed: broke } = await desk().settle(run.runId, item, draft, keepAsTest);
+      const { batch, failed: broke } = await desk().settle(run.runId, item, { ...draft, choice }, keepAsTest);
       if (mine.batch?.runId === run.runId) mine.batch = { runId: run.runId, data: batch, loading: false };
       await takeDecided(run, [batch.records[item.recordIndex]]);
       if (!broke) {
@@ -634,10 +635,20 @@
     if (!item) return waitsForPerson(r) && !use.batch?.loading ? elsewhere(t('use.decideElsewhere')) : '';
     if (item.status === 'processing') return elsewhere(t('use.decideRunning'));
     if (desk().isOpen(item.status)) {
-      return `<section class="use-decide">${item.errorMessage ? `<p class="rev-note is-error" role="alert">${esc(item.errorMessage)}</p>` : ''}
-        ${desk().decideHtml(item, use.batch.data.records[item.recordIndex], draftOf(item), { prefix: 'use', attr: 'data-use', busy: !!use.deciding })}</section>`;
+      // Not wrapped: the bar with the buttons stays in sight only within its parent, which has to be the whole detail.
+      return `${item.errorMessage ? `<p class="rev-note is-error" role="alert">${esc(item.errorMessage)}</p>` : ''}
+        ${desk().decideHtml(item, use.batch.data.records[item.recordIndex], draftOf(item), { prefix: 'use', attr: 'data-use', busy: !!use.deciding })}`;
     }
     return `<section class="use-decide">${item.status === 'resolved' ? '' : `<p class="use-hint">${esc(t('rev.st.' + item.status))}</p>`}${desk().decidedHtml(item)}</section>`;
+  }
+
+  /** Opens or closes a part of the bar, and hands the focus to what replaced the button. */
+  function turnDesk(change, focus) {
+    const draft = openDraft();
+    if (!draft || use.deciding) return;
+    Object.assign(draft, change);
+    render();
+    box.querySelector(`.rev-desk ${focus}`)?.focus({ preventScroll: true });
   }
 
   /** Steps that a decision made here has queued. They are approved in Reviews, one by one. */
@@ -725,7 +736,7 @@
     return judged.get(id) || K().getProfileByKey(key);
   }
 
-  const { same, schemaAt, plainValue, answerText, certainty, routeReasons, branchReasons, lead, fact, routeParts, yesNoTag, reasonText } = window.plainWords;
+  const { same, schemaAt, plainValue, answerText, certainty, routeReasons, whyRoute, branchReasons, reasonsHtml, answersHtml, lead, fact, routeParts, yesNoTag, reasonText } = window.plainWords;
 
   /** Why a record got its result: [{ by: 'calc' | 'ai' | '', text }], the most telling one first. */
   function reasons(r) {
@@ -738,10 +749,7 @@
     }
     if (!ex) return [{ by: '', text: r.note || '' }];
     const profile = judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey);
-    const why = routeReasons(ex, profile);
-    if (why.length) return why;
-    const about = ex.routeDescription || profile?.routes?.find(x => x.id === ex.route)?.description;
-    return [{ by: '', text: routeParts(about).when || about || t('use.otherwise') }];
+    return whyRoute(ex, profile);
   }
 
   /* How a person tells the records apart: the pinned columns, else the file and the start of its text. */
@@ -782,7 +790,6 @@
   /* ---------- Drawing ---------- */
   const btn = (act, label, cls = 'btn btn-default', attrs = '') => `<button type="button" class="${cls}" data-use="${act}" ${attrs}>${esc(label)}</button>`;
   const tag = (label, color) => `<span class="home-tag is-${COLORS.includes(color) ? color : 'info'}">${esc(label)}</span>`;
-  const by = x => x.by ? `<span class="use-by">${esc(t(x.by === 'calc' ? 'use.byCalc' : 'use.byAi'))}</span>` : '';
   const shortTime = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 
   function dropHtml() {
@@ -1012,24 +1019,22 @@
     const profile = ex ? judgedProfile(ex, ex.profileKey || r.profileKey || ps().pipeline.profileKey) : null;
     const answers = ex?.errorKind ? [] : ex?.answers || [];
     const path = filePath(r), wrote = written(r), item = itemOf(r);
+    const deciding = !isTrial(currentRun()) && !!item && desk().isOpen(item.status) && item.status !== 'processing';
     const reading = use.split && !!item && desk().isOpen(item.status); // Whoever decides reads it: not folded away.
     const [title, ...rest] = cells(r).map(clip);
     return `<div class="use-detail">
       ${use.split ? `<header class="use-one"><h2>${esc(title)}</h2><p>${tag(g.label, g.color)} ${rest.map(x => `<span class="muted">${esc(x)}</span>`).join(' ')}</p></header>` : ''}
       ${total > 1 ? `<div class="use-walk">${btn('prev', t('use.prev'), 'home-link', at ? '' : 'disabled')}<span>${at + 1} / ${total}</span>${btn('next', t('use.next1'), 'home-link', at < total - 1 ? '' : 'disabled')}</div>` : ''}
-      <h3>${esc(t('use.why'))}</h3><ul class="use-reasons">${reasons(r).map(x => `<li>${by(x)}<span>${reasonText(x)}${x.sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(x.sure * 100) + '%' }))}</small>`}</span></li>`).join('')}</ul>${longHtml(r)}
+      <h3>${esc(t('use.why'))}</h3>${reasonsHtml(reasons(r))}${longHtml(r)}
       ${window.inputMatch.recordHtml(ex, profile?.inputSchema)}
-      ${deskHtml(r)}
+      ${reading || deciding ? '' : deskHtml(r)}
       ${verdictHtml(r, g, groups)}
       ${reading ? `<div class="use-read"><h3>${esc(t('use.input'))}</h3>${inputHtml(r, profile)}</div>` : ''}
       ${wrote.length ? `<div class="use-wrote"><h3>${esc(t('use.wrote'))}</h3>${valuesHtml(wrote)}</div>` : ''}
-      ${answers.length ? `<details><summary>${esc(t('use.answers'))}</summary><ul class="use-reasons">${answers.map(a => {
-        const q = profile?.questions?.find(x => same(x.name, a.name));
-        const sure = certainty(a);
-        return `<li><span>${q?.instructions ? `<small>${esc(q.instructions)}</small>` : ''}${esc(answerText(q, a))}${sure == null ? '' : `<small>${esc(t('use.sure', { p: Math.round(sure * 100) + '%' }))}</small>`}</span></li>`;
-      }).join('')}</ul></details>` : ''}
+      ${answers.length ? `<details><summary>${esc(t('use.answers'))}</summary>${answersHtml(answers, profile)}</details>` : ''}
       ${reading ? '' : `<details><summary>${esc(t('use.input'))}</summary>${inputHtml(r, profile)}</details>`}
-      <div class="home-actions">${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}${btn('judgement', t('use.judgement'), 'home-link')}</div></div>`;
+      <div class="home-actions">${path ? btn('open-file', t('use.openFile'), 'home-link', `data-path="${esc(path)}"`) : ''}${btn('judgement', t('use.judgement'), 'home-link')}</div>
+      ${deciding ? deskHtml(r) : ''}</div>`;
   }
 
   function rowHtml({ r, g, sure }, groups, at, total) {
@@ -1270,7 +1275,7 @@
       : active?.name === 'useRoute' ? `[name="useRoute"][value="${CSS.escape(active.value)}"]`
       : active?.dataset.use ? `[data-use="${active.dataset.use}"]` + (active.dataset.id != null ? `[data-id="${CSS.escape(active.dataset.id)}"]` : '') : '';
     const caret = active?.selectionStart;
-    const paneAt = box.querySelector('.use-side.is-one')?.scrollTop || 0;
+    const paneAt = box.querySelector('.use-side.is-one')?.scrollTop || 0, deskAt = box.querySelector('.rev-desk-body')?.scrollTop || 0;
     const named = s => `${s.dataset.id || ''} ${s.textContent}`;
     const opened = [...box.querySelectorAll('details[open] > summary')].map(named);
     box.innerHTML = next;
@@ -1279,6 +1284,8 @@
     if (el) { el.focus({ preventScroll: true }); if (caret != null) el.setSelectionRange?.(caret, caret); }
     const pane = box.querySelector('.use-side.is-one');
     if (pane && drawnOne === use.open) pane.scrollTop = paneAt;
+    const choices = box.querySelector('.rev-desk-body');
+    if (choices && drawnOne === use.open) choices.scrollTop = deskAt;
     drawnOne = use.open;
     window.settleArrival?.();
     window.renderChatContext?.();
@@ -1680,6 +1687,7 @@
   box.addEventListener('click', async e => {
     const b = e.target.closest('[data-use]');
     if (!b || b.disabled) return;
+    if (e.detail > 1 && b.closest('.rev-desk')) return; // The second press of a double click would decide the next one.
     const id = b.dataset.id;
     b.closest('.use-more')?.removeAttribute('open');
     switch (b.dataset.use) {
@@ -1720,6 +1728,10 @@
       case 'discard': K().discard(); return render();
       case 'filter': Object.assign(use, { filter: id, limit: PAGE, spot: false }); return render();
       case 'settle': return void decide();
+      case 'desk-keep': return void decide(true);
+      case 'desk-change': return turnDesk({ changing: true, choice: null }, 'input[type=radio]:not(:disabled)');
+      case 'desk-back': return turnDesk({ changing: false, choice: null }, '[data-use="desk-change"]');
+      case 'desk-note': return turnDesk({ noting: true }, 'textarea');
       case 'more': use.limit += PAGE; return render();
       case 'open': use.open = use.open === id && !use.split ? '' : id; use.picking = ''; use.spot = false; return render();
       case 'right': return void right(id);
@@ -1764,6 +1776,7 @@
     if (e.target.id === 'useFolder') use.editing = e.target.value;
     if (e.target.id === 'usePaste') use.paste = e.target.value;
   });
+  box.addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter' && e.target.closest('.rev-desk [data-use]')) e.preventDefault(); }); // So would holding the key down.
   box.addEventListener('keydown', e => {
     if (e.target.id !== 'useFolder' || e.isComposing) return;
     if (e.key === 'Enter') saveFolder(use.editing);
