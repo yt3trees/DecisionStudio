@@ -113,6 +113,9 @@
 
 /* Table */
 .ask-main { display: grid; flex: 1 0 0px; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: 12px; min-height: 320px; }
+/* The divider of the detail: the same as the result panes elsewhere (styles.css), only where the two stand side by side. */
+.ask-main { position: relative; }
+.ask-main > .inspector-resizer { display: none; left: -12px; width: 12px; }
 .ask-grid-wrap { container: ask-grid / inline-size; min-width: 0; min-height: 0; }
 .ask-grid { overflow: auto; max-height: 100%; border: 1px solid var(--border-default); border-radius: 10px; }
 .ask-grid table { width: 100%; border-collapse: separate; border-spacing: 0; }
@@ -162,7 +165,8 @@
 .ask-detail:not(.hidden) { position: fixed; z-index: 45; left: 0; right: 0; bottom: 0; max-height: 62vh; border-radius: 12px 12px 0 0; background: var(--bg-elevated); box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3); }
 .ask-main.has-detail { min-height: calc(62vh + 320px); padding-bottom: 62vh; }
 @container ask (min-width: 900px) {
-  .ask-main.has-detail { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); min-height: 320px; padding-bottom: 0; }
+  .ask-main.has-detail { grid-template-columns: minmax(0, 1fr) var(--pane-width, minmax(280px, 340px)); min-height: 320px; padding-bottom: 0; }
+  .ask-main.has-detail > .inspector-resizer { display: block; }
   .ask-detail:not(.hidden) { position: static; max-height: none; min-height: 0; border-radius: 10px; background: var(--bg-subtle); box-shadow: none; }
 }
 
@@ -193,8 +197,8 @@
 .ask-q-tools { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 4px; }
 .ask-grid:not(.is-matrix) .ask-q-tools { justify-content: flex-start; margin-left: -6px; }
 .ask-col-no { margin-top: 2px; padding: 0 6px; font: inherit; line-height: 1.5; color: var(--danger-fg); background: var(--danger-subtle); border: 1px solid transparent; border-radius: 6px; cursor: pointer; white-space: nowrap; }
-/* Keeps its place, so that the headings do not grow with the first ×. */
-.ask-col-no[hidden] { display: inline-block; visibility: hidden; }
+/* Keeps its height, so that the headings do not grow with the first ×. It takes no width: the trash button stays centred. */
+.ask-col-no[hidden] { display: inline-block; visibility: hidden; width: 0; margin-right: -4px; padding: 0; border-width: 1px 0; overflow: hidden; }
 .ask-col-no[aria-pressed="true"] { border-color: var(--danger-fg); }
 .ask-doc-line { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .ask-doc-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; flex: 1; min-width: 0; overflow: hidden; padding: 0; font: inherit; font-size: 13px; line-height: 16px; text-align: left; color: inherit; background: none; border: 0; cursor: pointer; overflow-wrap: anywhere; }
@@ -238,7 +242,7 @@
 .ask-doc-text { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .ask-doc-text mark { color: var(--fg-default); background: var(--warn-subtle); border-bottom: 2px solid var(--warn-fg); }
 @container ask (min-width: 900px) {
-  .ask-main.has-detail.is-docs { grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); }
+  .ask-main.has-detail.is-docs { grid-template-columns: minmax(0, 1fr) var(--pane-width, minmax(320px, 420px)); }
 }
 @media (max-width: 640px) {
   .ask-grid.is-matrix { scroll-padding-left: 134px; }

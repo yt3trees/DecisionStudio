@@ -236,6 +236,7 @@
         <div id="askNotes" class="ask-notes"></div>
         <div class="ask-main">
           <div class="ask-grid-wrap"><div id="askGrid" class="ask-grid"></div></div>
+          <div class="inspector-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="askDetail" aria-valuemin="300" aria-label="${esc(t('ask.detail.resize'))}" title="${esc(t('ask.detail.resize'))}"></div>
           <aside id="askDetail" class="ask-detail hidden" aria-label="${esc(t('ask.detail'))}"></aside>
         </div>
       </div>`;
@@ -248,6 +249,7 @@
         handOver.dropZone($('askChecklist'), files => readList(files[0]));
       }
       new ResizeObserver(fitColumns).observe(host.querySelector('.ask-main'));
+      setupInspectorResizer(host.querySelector('.ask-main > .inspector-resizer'));
       renderInfo();
     }
     renderInfoNotice();

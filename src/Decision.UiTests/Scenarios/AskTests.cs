@@ -243,6 +243,19 @@ public sealed class AskTests(BrowserFixture fixture)
         Assert.Equal(before.GetProperty("head").GetInt32(), after.GetProperty("head").GetInt32());
         Assert.True(after.GetProperty("page").GetInt32() <= 0, after.ToString());
 
+        // The divider widens the detail; a double click puts it back.
+        const string detailWidth = "document.getElementById('askDetail').offsetWidth";
+        var usual = await s.EvalAsync<int>(detailWidth);
+        var divider = s.Page.Locator(".ask-main > .inspector-resizer");
+        var grip = (await divider.BoundingBoxAsync())!;
+        await s.Page.Mouse.MoveAsync(grip.X + grip.Width / 2, grip.Y + grip.Height / 2);
+        await s.Page.Mouse.DownAsync();
+        await s.Page.Mouse.MoveAsync(grip.X - 150, grip.Y + grip.Height / 2, new() { Steps = 5 });
+        await s.Page.Mouse.UpAsync();
+        Assert.InRange(await s.EvalAsync<int>(detailWidth), usual + 100, usual + 180);
+        await divider.DblClickAsync();
+        Assert.Equal(usual, await s.EvalAsync<int>(detailWidth));
+
         // The field is the same one: what is typed in it survives being folded.
         await s.Page.Locator("#askAddToggle").ClickAsync();
         await Expect(s.Page.Locator("#askQuestion")).ToBeFocusedAsync();
