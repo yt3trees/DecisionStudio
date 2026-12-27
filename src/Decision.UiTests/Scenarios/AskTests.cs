@@ -172,6 +172,9 @@ public sealed class AskTests(BrowserFixture fixture)
         await s.Page.Locator(".ask-col-no:visible").ClickAsync();
         await Expect(s.Page.Locator("#askGrid tbody tr")).ToHaveCountAsync(10);
         await s.Page.Locator("[data-act=clear]").ClickAsync();
+        await s.Page.Locator(".ask-tile").Filter(new() { HasTextRegex = new("^？あり 8$") }).ClickAsync();
+        await Expect(s.Page.Locator("#askGrid tbody tr")).ToHaveCountAsync(8);
+        await s.Page.Locator(".ask-tile").Filter(new() { HasTextRegex = new("^すべて 30$") }).ClickAsync();
 
         // The names stay in view while the items scroll sideways, inside the table only.
         Assert.True(await s.EvalAsync<bool>("""
@@ -187,6 +190,7 @@ public sealed class AskTests(BrowserFixture fixture)
         await s.Page.Locator("#askDetail [data-act=close]").ClickAsync();
 
         // A pasted list of items: what does not fit under 20 columns is said before and stays in the box.
+        await s.Page.Locator("#askAddToggle").ClickAsync();
         await s.Page.Locator("#askChecklist summary").ClickAsync();
         await PasteItemsAsync(s, 0, "question", string.Join('\n', Enumerable.Range(1, 10).Select(i => $"追加{i}: 追加の質問 {i}? (はい: 条件{i}、いいえ: なし)")));
         await Expect(s.Page.Locator("[data-act=addList]")).ToHaveTextAsync("この 8 個を入れる");
@@ -197,6 +201,49 @@ public sealed class AskTests(BrowserFixture fixture)
         await Expect(Field(s, 1, "label")).ToHaveValueAsync("追加10");
         await Expect(Field(s, 1, "whenTrue")).ToHaveValueAsync("条件10");
         Assert.Contains("not added as questions yet", await s.EvalAsync<string>("askChatContext()"));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task OnceAnswered_TheTableTakesTheScreen_AndOpeningACellMovesNothing()
+    {
+        await using var s = await AppSession.StartAsync(fixture, viewportWidth: 1280, viewportHeight: 720);
+        await FixedAnswersAsync(s);
+        await OpenContractsAsync(s);
+        await Expect(s.Page.Locator("#askQuestion")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#askAddToggle")).ToBeHiddenAsync();
+        await s.Page.Locator("[data-act=run]").ClickAsync();
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
+        await Expect(s.Page.Locator("#askQuestion")).ToBeHiddenAsync();
+
+        const string measure = """
+            (() => { const g = document.getElementById('askGrid'), w = document.querySelector('.workspace'), box = g.getBoundingClientRect();
+            return JSON.stringify({ rows: [...g.querySelectorAll('tbody tr')].map(x => x.getBoundingClientRect()).filter(x => x.bottom <= box.bottom + 1).length,
+              row: Math.max(...[...g.querySelectorAll('tbody tr')].map(x => x.offsetHeight)), head: g.querySelector('thead').offsetHeight,
+              cols: [...g.querySelectorAll('thead th')].map(x => x.offsetWidth), page: w.scrollHeight - w.clientHeight, table: g.scrollHeight - g.clientHeight,
+              bar: document.querySelector('.ask-bar').offsetHeight, sideways: g.scrollWidth - g.clientWidth }); })()
+            """;
+        var before = JsonDocument.Parse(await s.EvalAsync<string>(measure)).RootElement;
+        Assert.True(before.GetProperty("row").GetInt32() <= 40, before.ToString());
+        Assert.True(before.GetProperty("rows").GetInt32() >= 11, before.ToString());
+        Assert.True(before.GetProperty("page").GetInt32() <= 0 && before.GetProperty("table").GetInt32() > 0, before.ToString()); // Only the table scrolls.
+        Assert.True(before.GetProperty("bar").GetInt32() <= 40, before.ToString()); // One line.
+        await s.Page.Locator(".ask-cell").Nth(14).ClickAsync();
+        await Expect(s.Page.Locator("#askDetail")).ToBeVisibleAsync();
+        var after = JsonDocument.Parse(await s.EvalAsync<string>(measure)).RootElement;
+        Assert.Equal(before.GetProperty("cols").ToString(), after.GetProperty("cols").ToString());
+        Assert.Equal(before.GetProperty("head").GetInt32(), after.GetProperty("head").GetInt32());
+        Assert.True(after.GetProperty("page").GetInt32() <= 0, after.ToString());
+
+        // The field is the same one: what is typed in it survives being folded.
+        await s.Page.Locator("#askAddToggle").ClickAsync();
+        await Expect(s.Page.Locator("#askQuestion")).ToBeFocusedAsync();
+        await s.Page.Locator("#askQuestion").FillAsync("途中の質問");
+        await s.Page.Locator("#askAddToggle").ClickAsync();
+        await Expect(s.Page.Locator("#askQuestion")).ToBeHiddenAsync();
+        await s.Page.Locator("#askAddToggle").ClickAsync();
+        await Expect(s.Page.Locator("#askQuestion")).ToHaveValueAsync("途中の質問");
         await s.AssertNoProblemsAsync();
     }
 
@@ -490,7 +537,8 @@ public sealed class AskTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#askGrid tbody tr")).ToHaveCountAsync(1);
         await Expect(cells.Nth(0)).ToHaveTextAsync("○");
         await Expect(cells.Nth(1)).ToContainTextAsync("？");
-        await Expect(s.Page.Locator("#askGrid .ask-row-counts")).ToContainTextAsync("2 つに分けて判定");
+        await Expect(s.Page.Locator("#askGrid .ask-row-counts")).ToContainTextAsync("2 分割");
+        await Expect(s.Page.Locator("#askGrid .ask-row-counts")).ToHaveAttributeAsync("title", "2 つに分けて判定");
         await Expect(s.Page.Locator("#askGrid .ask-partly")).ToHaveCountAsync(0);
 
         await cells.Nth(0).ClickAsync();

@@ -14,7 +14,7 @@ Object.assign(I18N.en, {
   'explain.ask.q2': 'Will they come back?',
   'explain.ask.unsure': 'Unsure',
   'explain.ask.rows': 'Waited 15 minutes to pay|Yes|Unsure\nThe staff were so kind|No|Yes\nI will not come again|Yes|No',
-  'explain.ask.notes': 'Where the AI was unsure, it says so, and you can check those first.\nWith documents such as contracts, you get a table of documents by points to check (○ × ?).\nBefore the check starts, you see which columns go to the AI and can leave some out.',
+  'explain.ask.notes': 'Where the AI was unsure, it says so, and you can check those first.\nWith documents such as contracts, you get a table of documents by points to check. ○ is yes, × is no, ？ means the AI was unsure, － means no answer.\nBefore the check starts, you see which columns go to the AI and can leave some out.',
 
   'explain.learn.title': 'Hand your usual sorting over to the AI, as far as it proves itself',
   'explain.learn.s1': 'Give it a list people have judged',
@@ -55,7 +55,7 @@ Object.assign(I18N.ja, {
   'explain.ask.q2': 'また来てくれそうですか?',
   'explain.ask.unsure': '迷い',
   'explain.ask.rows': '会計で 15 分待った|はい|迷い\n店員さんが親切だった|いいえ|はい\nもう行きません|はい|いいえ',
-  'explain.ask.notes': 'AI が迷ったものには印が付くので、そこから見直せます。\n契約書などの文書を置くと、「書類 × 確認したいこと」の ○×？ の表になります。\nチェックを始める前に、AI に送る列を確かめて、外せます。',
+  'explain.ask.notes': 'AI が迷ったものには印が付くので、そこから見直せます。\n契約書などの文書を置くと、「書類 × 確認したいこと」の表になります。○ は「はい」、× は「いいえ」、？ は AI が迷ったもの、－ は答えなしです。\nチェックを始める前に、AI に送る列を確かめて、外せます。',
 
   'explain.learn.title': 'いつもの仕分けを、確かめながら AI に任せる画面です',
   'explain.learn.s1': '人が判断した一覧を渡す',

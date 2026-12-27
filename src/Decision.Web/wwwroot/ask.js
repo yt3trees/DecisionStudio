@@ -9,7 +9,8 @@
     errors: {}, filter: null, sort: '', open: null, shown: PAGE, pending: [], math: [], note: '', sent: null,
     other: null, check: null, saved: null, mock: false, progress: null, queue: Promise.resolve(),
     // Documents against items: the open cell, the cell the keyboard is on, and passages found by the writing AI.
-    vague: [], items: [], openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 640000, shownCell: ''
+    vague: [], items: [], openQ: null, at: null, finds: {}, finding: null, findError: {}, writer: null, textLimit: 640000, shownCell: '',
+    addOpen: null // The field for a new question: null = folded once there are answers.
   });
   Object.assign(S, fresh());
 
@@ -160,7 +161,7 @@
       host.dataset.work = mark;
       host.innerHTML = `<div class="ask-open">
         <div id="askInfo" class="ask-info"></div>
-        <form class="ask-add" data-form="add">
+        <form id="askAdd" class="ask-add" data-form="add">
           <label for="askQuestion">${esc(t('ask.add.label'))}</label>
           <div class="ask-add-line">
             <input id="askQuestion" type="text" maxlength="500" autocomplete="off" placeholder="${esc(t('ask.add.placeholder'))}">
@@ -173,10 +174,14 @@
           ${checklistHtml()}
         </form>
         <form id="askVague" class="ask-note ask-vague is-warn hidden" data-form="vague"></form>
-        <div id="askRun" class="ask-run"></div>
-        <div id="askSummary" class="ask-summary"></div>
+        <div class="ask-bar">
+          <div id="askRun" class="ask-run"></div>
+          <div id="askSummary" class="ask-band"></div>
+          <div id="askTools" class="ask-tools"></div>
+          <button id="askAddToggle" type="button" class="btn btn-default btn-sm hidden" data-act="toggleAdd" aria-controls="askAdd">${esc(t('ask.add.open'))}</button>
+        </div>
+        <div id="askGroups" class="ask-groups"></div>
         <div id="askNotes" class="ask-notes"></div>
-        <div id="askLegend"></div>
         <div class="ask-main">
           <div class="ask-grid-wrap"><div id="askGrid" class="ask-grid"></div></div>
           <aside id="askDetail" class="ask-detail hidden" aria-label="${esc(t('ask.detail'))}"></aside>
@@ -190,6 +195,7 @@
         renderListCount();
         handOver.dropZone($('askChecklist'), files => readList(files[0]));
       }
+      new ResizeObserver(fitColumns).observe(host.querySelector('.ask-main'));
       renderInfo();
     }
     renderInfoNotice();
@@ -273,9 +279,21 @@
   const allRows = () => S.rows.map((_, i) => i);
   const remaining = () => S.work.questions.length ? allRows().filter(i => !answeredAll(i)) : [];
 
+  /** Once there are answers the table comes first. The field is only hidden, never drawn again, and stays while something is typed in it. */
+  function renderAdd() {
+    const form = $('askAdd'), toggle = $('askAddToggle');
+    const settled = !!S.run || Object.keys(S.answers).length > 0;
+    const typed = !!$('askQuestion').value.trim() || S.items.some(i => !itemTable.blank(i));
+    const open = !settled || (S.addOpen ?? typed);
+    form.classList.toggle('hidden', !open);
+    toggle.classList.toggle('hidden', !settled);
+    toggle.setAttribute('aria-expanded', String(open));
+  }
+
   function renderRun() {
     const host = $('askRun');
     if (!host) return;
+    renderAdd();
     const busy = !!S.run;
     $('askQuestion').disabled = busy;
     if ($('askKind')) $('askKind').disabled = busy;
@@ -300,9 +318,7 @@
     let html = '';
     if (!S.work.questions.length) {
       html = `<span class="ask-hint">${esc(t(S.pending.length ? 'ask.thinking' : 'ask.run.firstHint'))}</span>`;
-    } else if (!left) {
-      html = `<span class="ask-done">${esc(t('ask.run.done'))}</span>`;
-    } else {
+    } else if (left) {
       const label = started ? t('ask.run.rest', { n: num(left) }) : left > TRY ? t('ask.run.try') : t('ask.run.all', { n: num(left) });
       const judge = window.activeJudgeName?.() || PROVIDER_NAMES[state.providerSettings?.provider] || PROVIDER_NAMES.copilot;
       html = `<button type="button" class="btn btn-primary" data-act="run">${esc(label)}</button><span class="ask-judge-note">${esc(t('ask.run.byJudge', { ai: judge }))}</span>`;
@@ -311,9 +327,25 @@
       + (S.mock ? `<span class="ask-warn">${esc(t('ask.run.mock'))}</span>` : '');
   }
 
-  function tile(filter, label, tone = '') {
+  function tile(filter, label, tone = '', hint = '') {
     const on = JSON.stringify(S.filter) === JSON.stringify(filter);
-    return `<button type="button" class="ask-tile ${tone}" data-act="filter" data-filter="${esc(JSON.stringify(filter))}" aria-pressed="${on}">${esc(label)}</button>`;
+    return `<button type="button" class="ask-tile ${tone}" data-act="filter" data-filter="${esc(JSON.stringify(filter))}" aria-pressed="${on}" ${hint ? `title="${esc(hint)}"` : ''}>${esc(label)}</button>`;
+  }
+
+  /** The one line above the table: how far it is, and what to list. */
+  function bandHtml(done, total, filters, detail = '') {
+    const all = done === total;
+    return `<b class="${all ? 'ask-done' : ''}" ${detail ? `title="${esc(detail)}"` : ''}>${esc(t('ask.sum.answered', { total: num(total), done: num(done) }))}</b>`
+      + (detail ? `<span class="ask-total kit-sr">${esc(detail)}</span>` : '')
+      + (filters ? `<div class="ask-filters" role="group" aria-label="${esc(t('ask.sum.filters'))}"><button type="button" class="ask-tile" data-act="clear" aria-pressed="${!S.filter}">${esc(t('ask.sum.all', { n: num(total) }))}</button>${filters}</div>` : '')
+      + spotOffer();
+  }
+
+  /** Draws and puts the focus back on the button that had it. */
+  function drawBand(host, html) {
+    const had = host.contains(document.activeElement) ? document.activeElement.dataset : null;
+    host.innerHTML = html;
+    if (had) [...host.querySelectorAll('button')].find(b => b.dataset.act === had.act && b.dataset.filter === had.filter)?.focus();
   }
 
   function renderSummary() {
@@ -321,11 +353,11 @@
     if (!host) return;
     const w = S.work;
     if (isMatrix()) { renderMatrixSummary(host); return; }
-    if (!w.questions.length || !Object.keys(S.answers).length && !Object.keys(S.errors).length) { host.innerHTML = ''; return; }
+    const groupHost = $('askGroups');
+    if (!w.questions.length || !Object.keys(S.answers).length && !Object.keys(S.errors).length) { host.innerHTML = groupHost.innerHTML = ''; return; }
     const rows = allRows();
     const done = rows.filter(answeredAll).length;
     const look = rows.filter(worthALook).length;
-    const focused = host.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
     const groups = w.questions.map(q => {
       const answers = rows.map(i => answerOf(i, q)).filter(Boolean);
       if (!answers.length) return '';
@@ -342,11 +374,8 @@
       const unsure = answers.filter(a => a.unsure).length;
       return `<div class="ask-group"><span title="${esc(q.instructions)}">${esc(q.instructions)}</span>${tiles}${unsure ? tile({ q: q.name, unsure: true }, t('ask.sum.unsure', { n: num(unsure) }), 'is-warn') : ''}</div>`;
     }).join('');
-    host.innerHTML = `<div class="ask-band"><b>${esc(t('ask.sum.answered', { total: num(rows.length), done: num(done) }))}</b>
-        ${look ? tile({ look: true }, t('ask.sum.look', { n: num(look) }), 'is-warn') : done ? `<span>${esc(t('ask.sum.nothing'))}</span>` : ''}
-        ${S.filter ? `<span class="ask-hint">${esc(t('ask.sum.showing', { n: num(visible().length) }))}</span><button type="button" class="btn btn-ghost btn-sm" data-act="clear">${esc(t('ask.sum.clear'))}</button>` : ''}
-      </div>${groups}`;
-    if (focused) [...host.querySelectorAll('[data-filter]')].find(b => b.dataset.filter === focused)?.focus();
+    drawBand(host, bandHtml(done, rows.length, tile({ look: true }, t('ask.sum.look', { n: num(look) }), look ? 'is-warn' : '')));
+    drawBand(groupHost, groups);
   }
 
   function matches(i) {
@@ -354,7 +383,8 @@
     if (!f) return true;
     if (f.look) return worthALook(i);
     if (f.bad) return S.work.questions.some(q => cellState(i, q).cls === 'no');
-    if (f.state) { const column = questionOf(f.q); return !!column && cellState(i, column).cls === f.state; }
+    if (f.wrong) return markedWrong(i);
+    if (f.state) return S.work.questions.some(q => (!f.q || q.name === f.q) && cellState(i, q).cls === f.state);
     const q = questionOf(f.q);
     const a = q && answerOf(i, q);
     if (!a) return false;
@@ -405,8 +435,8 @@
     if (!host) return;
     const matrix = isMatrix();
     host.classList.toggle('is-matrix', matrix);
-    renderLegend();
-    if (matrix) { renderMatrix(host); return; }
+    renderOrder();
+    if (matrix) { renderMatrix(host); fitColumns(); return; }
     const w = S.work;
     const rows = visible();
     const focused = host.contains(document.activeElement) ? document.activeElement.closest('tr[data-row]')?.dataset.row : null;
@@ -423,7 +453,24 @@
       </tr></thead><tbody>${rows.slice(0, S.shown).map(rowHtml).join('')}</tbody></table>`
       + (rows.length ? '' : `<p class="ask-empty">${esc(t('ask.noRows'))}</p>`)
       + (rows.length > S.shown ? `<button type="button" class="btn btn-default ask-more" data-act="more">${esc(t('ask.more', { n: num(Math.min(PAGE, rows.length - S.shown)) }))}</button>` : '');
+    fitColumns();
     if (focused != null) host.querySelector(`tr[data-row="${focused}"]`)?.focus();
+  }
+
+  /** The widths come from the room without the detail, so that opening it moves neither a column nor the height of the headings. */
+  function fitColumns() {
+    const main = document.querySelector('#askBody .ask-main'), table = $('askGrid')?.querySelector('table');
+    if (!main?.clientWidth || !table) return;
+    const room = main.clientWidth - 18; // The border and the scroll bar of the table.
+    if (!table.matches('.ask-matrix')) { table.style.minWidth = room + 'px'; return; }
+    const [doc, ...cols] = table.querySelectorAll('col');
+    const name = window.innerWidth <= 640 ? 128 : 260;
+    const least = cols.map(c => c.dataset.wide ? 110 : 70);
+    const free = room - name - least.reduce((a, b) => a + b, 0);
+    const more = Math.max(0, Math.min(54, Math.floor(free / cols.length)));
+    doc.style.width = name + 'px';
+    cols.forEach((c, n) => { c.style.width = least[n] + more + 'px'; });
+    table.style.width = name + least.reduce((a, b) => a + b + more, 0) + 'px';
   }
 
   /** While answering only the cells of the row change; the table is not drawn again. */
@@ -579,19 +626,21 @@
           : `<button type="button" class="btn btn-default btn-sm" data-act="suggest" data-q="${esc(crowded.q.name)}" ${o?.busy ? 'disabled' : ''}>${esc(t(o?.busy ? 'ask.other.thinking' : 'ask.other.suggest'))}</button>`)
         + '</div>');
     }
-    if (!S.run) html.push(spotHtml());
+    if (!S.run && S.check) html.push(spotHtml());
     const focused = host.contains(document.activeElement) ? document.activeElement.closest('[data-act]') : null;
     host.innerHTML = html.join('');
     if (focused) host.querySelector(`[data-act="${focused.dataset.act}"]`)?.focus();
   }
 
+  function spotOffer() {
+    if (S.run || S.check) return '';
+    const sure = sureRows().length, label = t('ask.spot.offer', { n: num(sure) });
+    return sure && !remaining().length || sure >= 5
+      ? `<button type="button" class="btn btn-ghost btn-sm" data-act="spot" title="${esc(label)}" aria-label="${esc(label)}">${esc(t('ask.spot.short'))}</button>` : '';
+  }
+
   function spotHtml() {
     const c = S.check;
-    if (!c) {
-      const sure = sureRows().length;
-      return sure && !remaining().length || sure >= 5
-        ? `<div class="ask-spot-offer"><button type="button" class="btn btn-default btn-sm" data-act="spot">${esc(t('ask.spot.offer', { n: num(sure) }))}</button></div>` : '';
-    }
     const i = c.rows[c.at];
     if (i == null) {
       const wrong = S.work.questions.filter(q => c.rows.some(r => c.said[r]?.[q.name] === false));
@@ -617,7 +666,9 @@
       [rows[i], rows[j]] = [rows[j], rows[i]];
     }
     S.check = { rows: rows.slice(0, 5).sort((a, b) => a - b), at: 0, said: {} };
+    renderSummary();
     renderNotes();
+    $('askNotes').querySelector('.ask-spot [data-act=right]')?.focus();
   }
 
   async function judge(name, right) {
@@ -889,6 +940,7 @@
     S.errors = {};
     S.note = '';
     S.check = null;
+    S.addOpen = null;
     S.progress = { done: 0, total: limit || remaining().length };
     let dirty = false, timer = null;
     const refresh = () => {
@@ -1052,8 +1104,8 @@
   }
 
   const rowCountText = i => {
-    const c = rowCounts(i);
-    return [c.no ? '× ' + c.no : '', c.unsure ? '？ ' + c.unsure : ''].filter(Boolean).join('  ');
+    const c = rowCounts(i), parts = partCount(i);
+    return [c.no ? '× ' + c.no : '', c.unsure ? '？ ' + c.unsure : '', parts ? t('ask.parts.short', { n: parts }) : ''].filter(Boolean).join('  ');
   };
 
   function cellAttributes(i, q) {
@@ -1104,10 +1156,10 @@
         <button type="button" data-act="remove" data-q="${esc(q.name)}" ${S.run ? 'disabled' : ''}>${esc(t('ask.col.remove'))}</button>
       </div></details></div></th>`;
     const row = i => `<tr data-row="${i}" class="${S.open === i ? 'is-open' : ''}">
-      <th scope="row" class="ask-doc"><button type="button" class="ask-doc-name" data-act="doc" data-row="${i}" title="${esc(docName(i))}">${esc(docName(i))}</button>
-        <span class="ask-row-counts">${esc(rowCountText(i))}${partCount(i) ? ' · ' + esc(t('ask.parts.row', { n: partCount(i) })) : ''}</span>${partlyRead(i) ? `<span class="ask-partly" title="${esc(partlyText(i))}">⚠ ${esc(partlyText(i))}</span>` : ''}</th>
+      <th scope="row" class="ask-doc"><div class="ask-doc-line"><button type="button" class="ask-doc-name" data-act="doc" data-row="${i}" title="${esc(docName(i))}">${esc(docName(i))}</button>
+        <span class="ask-row-counts" ${partCount(i) ? `title="${esc(t('ask.parts.row', { n: partCount(i) }))}"` : ''}>${esc(rowCountText(i))}</span>${partlyRead(i) ? `<span class="ask-partly" title="${esc(partlyText(i))}"><span aria-hidden="true">⚠</span><span class="kit-sr">${esc(partlyText(i))}</span></span>` : ''}</div></th>
       ${w.questions.map(q => matrixCell(i, q)).join('')}${S.pending.map(() => '<td class="ask-a"><span class="ask-none">…</span></td>').join('')}</tr>`;
-    host.innerHTML = `<table class="ask-matrix"><thead><tr><th scope="col" class="ask-doc">${esc(t('ask.grid.document'))}</th>
+    host.innerHTML = `<table class="ask-matrix"><colgroup><col>${w.questions.map(q => `<col ${q.kind === 'boolean' ? '' : 'data-wide="1"'}>`).join('')}${S.pending.map(() => '<col data-wide="1">').join('')}</colgroup><thead><tr><th scope="col" class="ask-doc">${esc(t('ask.grid.document'))}</th>
         ${w.questions.map(head).join('')}
         ${S.pending.map(p => `<th scope="col" class="ask-q"><div class="ask-q-head"><span>${esc(p.text)}</span><small role="status">${esc(t('ask.thinking'))}</small></div></th>`).join('')}
       </tr></thead><tbody>${rows.slice(0, S.shown).map(row).join('')}</tbody></table>`
@@ -1150,7 +1202,7 @@
     openRow(i);
     markOpenCell();
     const button = cellButton(i, q);
-    if (button) setAt(button);
+    if (button) { setAt(button); button.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } // The detail may have covered it.
     window.renderChatContext?.();
     const work = S.work;
     const writer = await handOver.writingAi().catch(() => null);
@@ -1358,14 +1410,12 @@
     }
   }
 
-  function renderLegend() {
-    const host = $('askLegend');
-    if (!host) return;
+  function renderOrder() {
+    const host = $('askTools');
     if (!isMatrix()) { host.innerHTML = ''; host.dataset.drawn = ''; return; }
     const q = S.sort && S.sort !== 'bad' && questionOf(S.sort);
     const option = (value, label) => `<option value="${esc(value)}" ${S.sort === value ? 'selected' : ''}>${esc(label)}</option>`;
-    const html = `<p class="ask-legend"><span><b class="ask-sign is-yes">○</b> ${esc(t('ask.yes'))}</span><span><b class="ask-sign is-no">×</b> ${esc(t('ask.no'))}</span><span><b class="ask-sign is-unsure">？</b> ${esc(t('ask.grid.unsure'))}</span><span><b class="ask-sign is-failed">－</b> ${esc(t('ask.grid.noAnswer'))}</span></p>
-      <label class="ask-order">${esc(t('ask.grid.order'))}<select id="askSort">${option('', t('ask.grid.orderOriginal'))}${option('bad', t('ask.grid.orderBad'))}${q ? option(S.sort, t('ask.grid.orderColumn', { q: headingOf(q) })) : ''}</select></label>`;
+    const html = `<label class="ask-order">${esc(t('ask.grid.order'))}<select id="askSort">${option('', t('ask.grid.orderOriginal'))}${option('bad', t('ask.grid.orderBad'))}${q ? option(S.sort, t('ask.grid.orderColumn', { q: headingOf(q) })) : ''}</select></label>`;
     if (host.dataset.drawn === html) return; // Keeps the focus of the select.
     const had = host.contains(document.activeElement);
     host.innerHTML = html;
@@ -1375,20 +1425,21 @@
 
   function renderMatrixSummary(host) {
     const w = S.work;
-    if (!w.questions.length) { host.innerHTML = ''; return; }
+    if (!w.questions.length) { host.innerHTML = $('askGroups').innerHTML = ''; return; }
     const rows = allRows(), counts = tableCounts();
-    const done = rows.filter(answeredAll).length, look = rows.filter(worthALook).length;
-    const bad = rows.filter(i => w.questions.some(q => cellState(i, q).cls === 'no')).length;
+    const done = rows.filter(answeredAll).length;
+    const having = cls => rows.filter(i => w.questions.some(q => cellState(i, q).cls === cls)).length;
     const started = rows.some(i => S.answers[i]) || Object.keys(S.errors).length > 0;
     const partly = rows.filter(partlyRead).length;
-    const focused = host.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
-    host.innerHTML = `<div class="ask-band"><b>${esc(t('ask.sum.answered', { total: num(rows.length), done: num(done) }))}</b>
-        <span class="ask-total">${esc(t('ask.grid.total', { docs: num(rows.length), items: num(w.questions.length), cells: num(rows.length * w.questions.length) }))}${started ? ' ' + esc(t('ask.grid.totalBad', { no: num(counts.no), unsure: num(counts.unsure) })) : ''}</span>
-        ${look ? tile({ look: true }, t('ask.sum.look', { n: num(look) }), 'is-warn') : done ? `<span>${esc(t('ask.sum.nothing'))}</span>` : ''}
-        ${bad ? tile({ bad: true }, t('ask.grid.badDocs', { n: num(bad) })) : ''}
-        ${S.filter ? `<span class="ask-hint">${esc(t('ask.sum.showing', { n: num(visible().length) }))}</span><button type="button" class="btn btn-ghost btn-sm" data-act="clear">${esc(t('ask.sum.clear'))}</button>` : ''}
-      </div>${partly ? `<p class="ask-warn">${esc(t('ask.grid.partlyCount', { n: num(partly) }))}</p>` : ''}`;
-    if (focused) [...host.querySelectorAll('[data-filter]')].find(b => b.dataset.filter === focused)?.focus();
+    const unsure = having('unsure'), failed = having('failed'), wrong = rows.filter(markedWrong).length;
+    const mark = (filter, key, n, tone = '') => tile(filter, t(key, { n: num(n) }), tone, t(key + 'Hint'));
+    const total = t('ask.grid.total', { docs: num(rows.length), items: num(w.questions.length), cells: num(rows.length * w.questions.length) })
+      + (started ? ' ' + t('ask.grid.totalBad', { no: num(counts.no), unsure: num(counts.unsure) }) : '');
+    drawBand(host, bandHtml(done, rows.length, started ? mark({ state: 'unsure' }, 'ask.sum.hasUnsure', unsure, unsure ? 'is-warn' : '')
+      + mark({ bad: true }, 'ask.sum.hasNo', having('no'))
+      + (failed ? mark({ state: 'failed' }, 'ask.sum.hasFailed', failed) : '')
+      + (wrong ? mark({ wrong: true }, 'ask.sum.hasWrong', wrong) : '') : '', total));
+    $('askGroups').innerHTML = partly ? `<p class="ask-warn">${esc(t('ask.grid.partlyCount', { n: num(partly) }))}</p>` : '';
     // The counts in the headings follow the answers without the table being drawn again.
     for (const button of $('askGrid')?.querySelectorAll('[data-column]') || []) {
       const q = questionOf(button.dataset.column);
@@ -1489,6 +1540,11 @@
         renderRecent();
       });
     },
+    toggleAdd: () => {
+      S.addOpen = $('askAdd').classList.contains('hidden');
+      renderAdd();
+      if (S.addOpen) { $('askAdd').scrollIntoView({ block: 'nearest' }); $('askQuestion').focus(); }
+    },
     another: () => navigateTo('ask'),
     excel, every: everyTime,
     example: el => { const input = $('askQuestion'); input.value = t('ask.ex' + el.dataset.n); input.focus(); },
@@ -1518,7 +1574,7 @@
     addOptions,
     asIs: el => askAsIs(el.dataset.q),
     spot: startSpot,
-    spotClose: () => { S.check = null; renderNotes(); },
+    spotClose: () => { S.check = null; renderNotes(); renderSummary(); },
     right: el => judge(el.dataset.q, true),
     wrong: el => judge(el.dataset.q, false),
     useIt: () => navigateTo('pipeline', S.saved.pipelineKey, 'use')
