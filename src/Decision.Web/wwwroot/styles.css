@@ -810,6 +810,7 @@ button.btn-link:hover { text-decoration: underline; }
 .modal-body { padding: 16px; overflow-y: auto; }
 .modal-footer {
   display: flex;
+  flex-wrap: wrap; /* Three long buttons do not fit a small dialog: the first one must not be cut off. */
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
