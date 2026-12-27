@@ -70,7 +70,7 @@ public sealed class AskTests(BrowserFixture fixture)
     });
 
     /// <summary>The writing AI is a fixed reply: no test may call a model.</summary>
-    private static async Task<List<string>> FakeFindAsync(AppSession s)
+    private static async Task<List<string>> FakeFindAsync(AppSession s, Func<int, Task<string?>>? problem = null)
     {
         var sent = new List<string>();
         await s.EvalAsync<bool>("(handOver.writingAi = async () => ({ engine: 'claude', model: '' }), true)");
@@ -78,6 +78,11 @@ public sealed class AskTests(BrowserFixture fixture)
         {
             sent.Add(route.Request.PostData ?? "");
             var body = JsonDocument.Parse(route.Request.PostData!).RootElement;
+            if (problem is not null && await problem(sent.Count) is { } reason)
+            {
+                await route.FulfillAsync(new() { Status = 400, ContentType = "application/json", Body = JsonSerializer.Serialize(new { code = "findFailed", error = reason }) });
+                return;
+            }
             await route.FulfillAsync(new()
             {
                 ContentType = "application/json",
@@ -143,8 +148,12 @@ public sealed class AskTests(BrowserFixture fixture)
         Assert.Contains("passages found", context);
         Assert.DoesNotContain("受託する", context); // The documents themselves stay out of the chat.
 
-        await s.Page.Locator("#askDetail [data-act=cellWrong]").ClickAsync();
-        await Expect(s.Page.Locator(".ask-cell.is-open")).ToHaveAttributeAsync("aria-label", new Regex("違うと確認済み"));
+        // The user gives the answer; the one the AI did not give is kept as "wrong".
+        var second = s.Page.Locator("#askGrid tbody tr").Nth(1).Locator(".ask-cell").Nth(1);
+        var aiSaysYes = (await s.Page.Locator("#askDetail .ask-answer").InnerTextAsync()).Contains("はい (");
+        await s.Page.Locator($"#askDetail [data-act=say][data-v={(aiSaysYes ? "false" : "true")}]").ClickAsync();
+        await Expect(second).ToHaveAttributeAsync("aria-label", new Regex("違うと確認済み"));
+        await second.ClickAsync();
         await s.Page.Keyboard.PressAsync("Escape");
         await Expect(s.Page.Locator("#askDetail")).ToBeHiddenAsync();
         await Expect(s.Page.Locator(".ask-cell:focus")).ToHaveAttributeAsync("aria-label", new Regex("^業務委託契約書-02-.+ / 契約期間:"));
@@ -244,6 +253,162 @@ public sealed class AskTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#askQuestion")).ToBeHiddenAsync();
         await s.Page.Locator("#askAddToggle").ClickAsync();
         await Expect(s.Page.Locator("#askQuestion")).ToHaveValueAsync("途中の質問");
+        await s.AssertNoProblemsAsync();
+    }
+
+    private static async Task<List<string>> OpenUnsureAsync(AppSession s)
+    {
+        await FixedAnswersAsync(s);
+        await OpenContractsAsync(s);
+        await s.Page.Locator("[data-act=run]").ClickAsync();
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
+        await s.Page.Locator(".ask-tile").Filter(new() { HasTextRegex = new("^？あり 8$") }).ClickAsync();
+        // The fixed answers never reach the server, so the marks are kept here.
+        var marks = new List<string>();
+        await s.Page.RouteAsync(new Regex("/api/ask/[^/]+/marks$"), async route =>
+        {
+            marks.Add(route.Request.PostData ?? "");
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = """{"saved":true}""" });
+        });
+        return marks;
+    }
+
+    [UiFact]
+    public async Task TheUnsureOnesAreAnsweredOneAfterAnother_AndNextFollowsTheFilter()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        var marks = await OpenUnsureAsync(s);
+        await s.Page.Locator(".ask-doc-name").First.ClickAsync();
+        var detail = s.Page.Locator("#askDetail");
+        await Expect(detail).ToContainTextAsync("あと 8 件");
+        await Expect(detail.Locator("[data-act=badNext]")).ToHaveTextAsync("次の ？");
+        // The passage, the answer, the next one, in this order.
+        Assert.True(await s.EvalAsync<bool>("""
+            (() => { const y = q => document.querySelector('#askDetail ' + q); const before = (a, b) => !!(y(a).compareDocumentPosition(y(b)) & 4);
+            return before('.ask-find', '.ask-judge') && before('.ask-judge', '[data-act=badNext]') && before('[data-act=badNext]', '.ask-doc-text'); })()
+            """));
+
+        // The AI leans to yes: "yes" is kept as right, "no" as wrong, and the next ？ opens by itself.
+        await detail.Locator("[data-act=say][data-v=true]").ClickAsync();
+        await Expect(detail.Locator(".ask-doc-title")).ToContainTextAsync("-06-"); // It has a × too: that one is passed over.
+        await Expect(s.Page.Locator(".ask-cell.is-open")).ToHaveTextAsync("？");
+        await Expect(detail.Locator("[data-act=say][data-v=true]")).ToBeFocusedAsync();
+        await detail.Locator("[data-act=say][data-v=false]").ClickAsync();
+        await Expect(detail.Locator(".ask-doc-title")).ToContainTextAsync("-10-");
+        Assert.Collection(marks,
+            m => Assert.Equal("""{"row":1,"question":"q3","right":true}""", m),
+            m => Assert.Equal("""{"row":5,"question":"q3","right":false}""", m));
+        await Expect(s.Page.Locator(".ask-cell.is-marked-right")).ToHaveCountAsync(1);
+        await Expect(s.Page.Locator(".ask-cell.is-marked-wrong")).ToHaveCountAsync(1);
+
+        // One put off comes back at the end.
+        await detail.Locator("[data-act=badNext]").ClickAsync();
+        for (var left = 6; left > 1; left--)
+        {
+            await Expect(detail).ToContainTextAsync($"あと {left} 件");
+            await detail.Locator("[data-act=say][data-v=true]").ClickAsync();
+        }
+        await Expect(detail.Locator(".ask-doc-title")).ToContainTextAsync("-10-");
+        await detail.Locator("[data-act=say][data-v=true]").ClickAsync();
+        await Expect(s.Page.Locator("#toast")).ToContainTextAsync("すべて確かめました");
+
+        await s.Page.Locator(".ask-tile").Filter(new() { HasTextRegex = new("^×あり") }).ClickAsync();
+        await s.Page.Locator(".ask-doc-name").First.ClickAsync();
+        await Expect(detail.Locator("[data-act=badNext]")).ToHaveTextAsync("次の ×");
+        await detail.Locator("[data-act=badNext]").ClickAsync();
+        await Expect(s.Page.Locator(".ask-cell.is-open")).ToHaveTextAsync("×");
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task CategoriesAndLevelsAreAnsweredWithTheirOwnChoices_AndTheAnswerStaysInView()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.Page.RouteAsync(new Regex("/api/ask/[^/]+/run-stream$"), route => route.FulfillAsync(new()
+        {
+            ContentType = "application/x-ndjson",
+            Body = """
+                {"type":"row","data":{"row":0,"answers":{"topic":{"kind":"choice","value":"料金","confidence":0.5,"unsure":true},"rush":{"kind":"score","value":"低","confidence":0.5,"unsure":true}}}}
+                {"type":"done","data":{"counts":{"answered":1,"failed":0},"stopped":false,"elapsedMs":100}}
+
+                """
+        }));
+        var marks = new List<string>();
+        await s.Page.RouteAsync(new Regex("/api/ask/[^/]+/marks$"), async route =>
+        {
+            marks.Add(route.Request.PostData ?? "");
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = """{"saved":true}""" });
+        });
+        await s.OpenAsync("#/ask");
+        var chooser = await s.Page.RunAndWaitForFileChooserAsync(() => s.Page.Locator("[data-act=pick]").ClickAsync());
+        await chooser.SetFilesAsync(new FilePayload { Name = "メモ.txt", MimeType = "text/plain", Buffer = System.Text.Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("料金が高いという話\n", 300))) });
+        await Expect(s.Page.Locator(".ask-name")).ToContainTextAsync("メモ.txt");
+        Assert.True(await s.EvalAsync<bool>("""
+            questionTakers.ask([{ name: 'topic', kind: 'choice', instructions: '何の話?', options: [{ value: '料金' }, { value: '接客' }, { value: 'その他' }] },
+              { name: 'rush', kind: 'score', instructions: '急ぎ?', levels: [{ label: '低' }, { label: '中' }, { label: '高' }] }], '')
+            """));
+        await s.Page.Locator("[data-act=run]").ClickAsync();
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await Expect(s.Page.Locator(".ask-done")).ToBeVisibleAsync();
+        await s.Page.Locator(".ask-cell").First.ClickAsync();
+        var say = s.Page.Locator("#askDetail [data-act=say]");
+        await Expect(say).ToHaveTextAsync(["料金", "接客", "その他"]);
+        Assert.True(await s.EvalAsync<bool>("""
+            (() => { const d = document.getElementById('askDetail'), b = d.getBoundingClientRect();
+            return [0, 600, d.scrollHeight].every(y => { d.scrollTop = y; const r = d.querySelector('.ask-decide').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; }); })()
+            """));
+        await say.Nth(1).ClickAsync();
+        await Expect(say).ToHaveTextAsync(["低", "中", "高"]);
+        await say.Nth(0).ClickAsync();
+        await Expect(s.Page.Locator("#toast")).ToContainTextAsync("すべて確かめました");
+        Assert.Collection(marks,
+            m => Assert.Equal("""{"row":0,"question":"topic","right":false}""", m),
+            m => Assert.Equal("""{"row":0,"question":"rush","right":true}""", m));
+        await s.Page.Locator(".ask-cell").First.ClickAsync();
+        await Expect(say.Nth(1)).ToHaveAttributeAsync("aria-pressed", "true");
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task ThePassagesOfAllUnsureOnes_AreLookedForOnce_AfterTheNumberIsConfirmed()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        s.AllowProblem("http 400|status of 400");
+        await OpenUnsureAsync(s);
+        var hold = new TaskCompletionSource();
+        var sent = await FakeFindAsync(s, async n =>
+        {
+            if (n == 9) await hold.Task; // The retry is stopped while it waits.
+            return n == 2 ? "混み合っています" : null;
+        });
+        var all = s.Page.Locator("#askSummary [data-act=findAll]");
+        await Expect(all).ToHaveTextAsync("？の 8 件分の箇所を探す");
+        await all.ClickAsync();
+        await Expect(s.Page.Locator("#confirmModal .send-facts")).ToContainTextAsync("Claude Code");
+        await Expect(s.Page.Locator("#confirmModal .send-facts")).ToContainTextAsync("？ 8 件 (書類 8 件)");
+        await s.Page.CancelConfirmAsync();
+        Assert.Empty(sent);
+
+        await all.ClickAsync();
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await Expect(s.Page.Locator("#askGroups")).ToContainTextAsync("7 件分を探しました。1 件は探せませんでした");
+        Assert.Equal(8, sent.Count);
+        Assert.All(sent, b => Assert.Contains("\"question\":\"q3\"", b));
+
+        // The reason stays with the cell, and the passage of the others is there before the answer.
+        await s.Page.Locator(".ask-doc-name").First.ClickAsync();
+        await Expect(s.Page.Locator("#askDetail .ask-passages")).ToContainTextAsync("業務委託契約書");
+        await s.Page.Locator("#askDetail [data-act=badNext]").ClickAsync();
+        await Expect(s.Page.Locator("#askDetail .ask-find [role=alert]")).ToContainTextAsync("混み合っています");
+
+        await Expect(all).ToHaveTextAsync("？の 1 件分の箇所を探す");
+        await all.ClickAsync();
+        await s.Page.Locator("#confirmModalOkBtn").ClickAsync();
+        await s.Page.Locator("#askSummary [data-act=stopFindAll]").ClickAsync();
+        await Expect(s.Page.Locator("#askGroups")).ToContainTextAsync("探すのをやめました");
+        hold.SetResult();
+        Assert.Equal(9, sent.Count);
         await s.AssertNoProblemsAsync();
     }
 
