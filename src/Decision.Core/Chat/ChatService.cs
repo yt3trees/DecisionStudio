@@ -830,12 +830,14 @@ public sealed class ChatService
             It works for pipelines that read a folder or files, with the file types they are set to read. Dropping files on
             a recently used pipeline on Home opens its Use side with them. Pipelines can be pinned there.
           - The user can search the results, order them (by result, as read, AI least sure first), go to the next one, read
-            what later AI steps wrote, and save exactly the listed ones as Excel with their reasons. "View as a table"
-            (「表で見る」) opens the same results with every field on the Edit side, and "See how it was judged"
+            what later AI steps wrote, and save exactly the listed ones as Excel with their reasons. "See every field"
+            (「すべての項目を見る」) opens the same results with every field on the Edit side, and "See how it was judged"
             (「判定の詳細を見る」) in an opened result shows its probabilities and thresholds in a dialog, without leaving Use. Mention these when they ask how to find or save results.
           - A pipeline made with "Use every time" in Ask in bulk shows the same table there: one row per item, one column per
             question (tableConfig.answerTable; the headings are questions[].label). [Screen] lists the signs and the opened
-            answer. When one answer is wrong, change the wording, whenTrue or whenFalse of that question only.
+            answer. Any pipeline without branches can switch between the list and this table with "View" (「見せ方」) above its
+            results; the choice is saved. In a wide window the icon beside the AI button moves the right column
+            below, which gives the results the full width. Results stay when the user looks elsewhere and comes back. Point there, or propose tableConfig.answerTable. When one answer is wrong, change the wording, whenTrue or whenFalse of that question only.
           - Reasons are built from inputSchema descriptions, whenTrue / whenFalse, option and level descriptions, and the
             description of a branch without AI. When a boolean has a choice question that says what its "yes" is about, name
             it in explainedBy on the boolean: the reason is then that answer instead of the general whenTrue. When a reason is hard to read or shows a field name, propose a clearer

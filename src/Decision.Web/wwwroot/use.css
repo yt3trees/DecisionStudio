@@ -6,7 +6,7 @@
 .pipe-sides .mode-btn.active, [data-color-mode="light"] .pipe-sides .mode-btn.active { background: var(--accent-emphasis); color: var(--fg-on-emphasis); }
 .pipe-sides .mode-btn:focus-visible, .pipe-use :is(button, summary, input, select):focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
 
-.is-use :is(.page-meta, .pipeline-shell, #pipelineDirtyBadge), .is-use .page-actions > :not(.chat-head-trigger) { display: none !important; }
+.is-use :is(.page-meta, .pipeline-shell, #pipelineDirtyBadge), .is-use .page-actions > :not(.chat-head-trigger, .use-side-btn) { display: none !important; }
 /* Centered only on very wide windows: below that the switch must not move when the side changes. */
 .is-use { --use-gutter: max(16px, calc((100cqw - 1680px) / 2)); }
 .is-use .page-head { flex-wrap: nowrap; padding-inline: var(--use-gutter); }
@@ -29,6 +29,12 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 .pipe-use progress { flex: 1; min-width: 120px; height: 8px; accent-color: var(--accent-fg); }
 .use-lead { color: var(--fg-muted); }
 .use-lead h2 { display: none; }
+/* Below the work, each part starts with a line of its own, and what is asked of the AI is a box apart. */
+.use-main > section.use-overview { padding-top: 24px; border-top: 1px solid var(--border-default); }
+.use-side { margin-top: 8px; padding: 18px 20px; background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-panel); }
+.use-side-btn { display: none; }
+.use-side-fill { fill: none; }
+.use-side-btn[aria-pressed="true"] .use-side-fill { fill: currentColor; }
 .use-hint { color: var(--fg-muted); font-size: 12.5px; }
 .pipe-use .use-warn { margin-top: 10px; color: var(--warn-fg); }
 .use-bad { color: var(--danger-fg); font-weight: 600; }
@@ -57,6 +63,9 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 
 .use-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
 .use-head h2 { margin: 0; }
+.use-faces { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.use-faces .mode-switch { display: inline-flex; }
+.use-faces .mode-btn { white-space: nowrap; }
 .use-out { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-left: auto; }
 .use-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; }
 .use-tools > .input { flex: 0 1 340px; min-width: 0; }
@@ -173,18 +182,19 @@ html.is-using.is-live :is(.workspace, .page-head) { box-shadow: none; }
 
 /* Room for a second column: what it is and what to ask for move beside the work. */
 @container workspace (min-width: 1080px) {
-  .pipe-use:not(.hidden) { display: grid; grid-template: "main lead" auto "main side" 1fr / minmax(0, 1fr) clamp(260px, 24cqw, 380px); gap: 24px 40px; }
-  .use-main { grid-area: main; }
-  .use-lead { grid-area: lead; }
-  .use-lead h2 { display: block; color: var(--fg-default); }
-  .use-side { grid-area: side; }
-  :is(.use-lead, .use-side) h2 { font-size: 13.5px; }
+  .pipe-use:not(.hidden, .is-side-below) { display: grid; grid-template: "main lead" auto "main side" 1fr / minmax(0, 1fr) clamp(260px, 24cqw, 380px); gap: 24px 40px; }
+  .pipe-use:not(.is-side-below) .use-main { grid-area: main; }
+  .pipe-use:not(.is-side-below) .use-lead { grid-area: lead; }
+  .pipe-use:not(.is-side-below) .use-lead h2 { display: block; color: var(--fg-default); }
+  .is-use .use-side-btn { display: inline-flex; }
+  .pipe-use:not(.is-side-below) .use-side { grid-area: side; margin: 0; padding: 0; background: none; border: 0; }
+  .pipe-use:not(.is-side-below) :is(.use-lead, .use-side) h2 { font-size: 13.5px; }
   /* Quiet lines, not boxes: beside the work they must not outweigh it. */
-  .use-side .use-chips { flex-direction: column; gap: 0; margin-inline: -8px; }
-  .use-side .chat-example { width: 100%; margin: 0; padding: 6px 8px; border-color: transparent; border-radius: 8px; background: none; color: var(--fg-muted); font-size: 13px; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 4px; }
-  .use-side .chat-example:hover { background: var(--bg-hover); color: var(--fg-default); }
-  .use-side :is(.use-meanings, .use-after), .use-side :is(.use-meanings, .use-after) li { display: block; }
-  .use-side :is(.use-meanings li > div, .use-after .home-tag + p) { margin-top: 5px; }
+  .pipe-use:not(.is-side-below) .use-side .use-chips { flex-direction: column; gap: 0; margin-inline: -8px; }
+  .pipe-use:not(.is-side-below) .use-side .chat-example { width: 100%; margin: 0; padding: 6px 8px; border-color: transparent; border-radius: 8px; background: none; color: var(--fg-muted); font-size: 13px; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 4px; }
+  .pipe-use:not(.is-side-below) .use-side .chat-example:hover { background: var(--bg-hover); color: var(--fg-default); }
+  .pipe-use:not(.is-side-below) :is(.use-side :is(.use-meanings, .use-after), .use-side :is(.use-meanings, .use-after) li) { display: block; }
+  .pipe-use:not(.is-side-below) .use-side :is(.use-meanings li > div, .use-after .home-tag + p) { margin-top: 5px; }
 }
 
 /* What each result means and what comes last, side by side, so that a wide window is not left half empty. */

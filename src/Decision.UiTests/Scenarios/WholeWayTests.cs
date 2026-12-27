@@ -114,13 +114,35 @@ public sealed class WholeWayTests(BrowserFixture fixture)
         await use.Locator(".ask-col-no").ClickAsync();
         await Expect(rows).ToHaveCountAsync(3);
 
-        // The editor names the columns the same way, and the table can be switched off there.
+        // The switch over the results changes how they look and saves that, without judging again.
+        var faces = use.Locator("[data-use=face]");
+        await Expect(faces).ToHaveTextAsync(["一覧", "○ × の表", "言葉の表"]);
+        await Expect(faces.Nth(1)).ToHaveAttributeAsync("aria-pressed", "true");
+        async Task<string> SavedAsync() => await s.EvalAsync<string>(
+            $"fetch('/api/pipelines/{key}').then(r => r.json()).then(d => (d.document || d).pipeline.tableConfig?.answerTable || '')");
+        // It saves by itself, so nothing may flash up as unsaved or changed on the way, however slow saving is.
+        await s.Page.RouteAsync("**/api/pipelines/**", async r => { if (r.Request.Method == "PUT") await Task.Delay(400); await r.FallbackAsync(); });
+        await s.EvalAsync<bool>("(window.flashed = [], new MutationObserver(() => { const b = document.getElementById('pipeUse'); if (b.querySelector('.use-dirty') || b.textContent.includes('分け方を変えました')) flashed.push(1); }).observe(document.getElementById('pipeUse'), { childList: true, subtree: true }), true)");
+        await s.Page.RunAndWaitForResponseAsync(() => faces.Nth(0).ClickAsync(), r => r.Request.Method == "PUT" && r.Url.Contains("/api/pipelines/"));
+        await Expect(use.Locator(".use-list > li")).ToHaveCountAsync(3);
+        await Expect(use.Locator(".ask-matrix")).ToHaveCountAsync(0);
+        await Expect(faces.Nth(0)).ToBeFocusedAsync();
+        await Expect(use.Locator(".use-dirty")).ToHaveCountAsync(0);
+        await Expect(use).Not.ToContainTextAsync("分け方を変えました");
+        Assert.Equal("", await SavedAsync());
+        await s.Page.RunAndWaitForResponseAsync(() => faces.Nth(1).ClickAsync(), r => r.Request.Method == "PUT" && r.Url.Contains("/api/pipelines/"));
+        await Expect(rows).ToHaveCountAsync(3);
+        await Expect(use.Locator(".use-dirty")).ToHaveCountAsync(0);
+        await Expect(use).Not.ToContainTextAsync("分け方を変えました");
+        Assert.Equal("marks", await SavedAsync());
+        Assert.Equal(0, await s.EvalAsync<int>("flashed.length"));
+
+        // The editor names the columns the same way.
         await use.Locator("[data-use=table]").ClickAsync();
         await Expect(s.Page.Locator("#batchResultsWrap thead")).ToContainTextAsync("解除");
         // A heading written later also stands over this earlier run.
         await s.EvalAsync<bool>("(kitPipeline.getProfileByKey(kitPipeline.state.pipeline.profileKey).questions[1].label = '終わり方', clearHandedRecords(), true)");
         await Expect(s.Page.Locator("#batchResultsWrap thead")).ToContainTextAsync("終わり方");
-        Assert.Equal("", await s.EvalAsync<string>("(setAnswerTable(''), kitPipeline.state.pipeline.tableConfig.answerTable || '')"));
         await s.AssertNoProblemsAsync();
     }
 

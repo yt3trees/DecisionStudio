@@ -84,6 +84,40 @@ public sealed class UseTests(BrowserFixture fixture)
 
     /// <summary>The flow in one row, a list for each kind of record, and the single last step only in the flow.</summary>
     [UiFact]
+    public async Task TheRightColumn_CanMoveBelowTheResults_AndStaysThere()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        await s.Page.SetViewportSizeAsync(1600, 1000);
+        await s.OpenAsync("#/use/" + Key);
+        var main = s.Page.Locator("#pipeUse .use-main");
+        var side = s.Page.Locator("#pipeUse .use-side");
+        var move = s.Page.Locator("#useSideBtn");
+        async Task<bool> BesideAsync()
+        {
+            var (m, a) = ((await main.BoundingBoxAsync())!, (await side.BoundingBoxAsync())!);
+            return a.X >= m.X + m.Width;
+        }
+
+        await Expect(move).ToHaveAttributeAsync("aria-pressed", "true");
+        Assert.True(await BesideAsync());
+        var before = (await main.BoundingBoxAsync())!.Width;
+        await move.ClickAsync();
+        await Expect(move).ToHaveAttributeAsync("aria-pressed", "false");
+        Assert.False(await BesideAsync());
+        Assert.True((await main.BoundingBoxAsync())!.Width > before + 250);
+
+        // The next visit keeps it, and a narrow window has nothing to move.
+        await s.Page.ReloadAsync();
+        await Expect(move).ToHaveAttributeAsync("aria-pressed", "false");
+        await s.Page.SetViewportSizeAsync(1000, 900);
+        await Expect(move).ToBeHiddenAsync();
+        await s.Page.SetViewportSizeAsync(1600, 1000);
+        await move.ClickAsync();
+        Assert.True(await BesideAsync());
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
     public async Task ThePageShowsTheFlow_AndSortsByKindOfRecord()
     {
         await using var s = await AppSession.StartAsync(fixture, viewportWidth: 1980, viewportHeight: 1060, openOnUseSide: true);
@@ -302,6 +336,47 @@ public sealed class UseTests(BrowserFixture fixture)
 
         await s.Page.Locator(".use-line").First.ClickAsync();
         await Expect(s.Page.Locator(".use-item.is-open [data-use=wrong]")).ToBeVisibleAsync();
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task TheResults_AreStillThere_AfterLookingElsewhere()
+    {
+        await using var s = await AppSession.StartAsync(fixture, openOnUseSide: true);
+        var sent = await MockBehindLiveAsync(s);
+        await CheckAllAsync(s, Key, 24);
+        var judged = sent.Count;
+        await s.Page.Locator(".use-tile").Nth(1).ClickAsync();
+        var listed = await s.Page.Locator(".use-line").CountAsync();
+        Assert.InRange(listed, 1, 23);
+        await s.Page.Locator(".use-line").First.ClickAsync();
+
+        // Another pipeline has its own page, without these results.
+        await s.EvalAsync<bool>("navigateTo('pipeline', 'Sample/multi-branch-triage-sample')");
+        await Expect(s.Page.Locator("#pipeUse [data-use=run]").First).ToBeVisibleAsync();
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(0);
+        await s.EvalAsync<bool>("navigateTo('home')");
+        await s.EvalAsync<bool>($"navigateTo('pipeline', '{Key}')");
+        await Expect(s.Page.Locator(".use-tile").First).ToContainTextAsync("24");
+        await Expect(s.Page.Locator(".use-line")).ToHaveCountAsync(listed);
+        await Expect(s.Page.Locator(".use-item.is-open")).ToHaveCountAsync(1);
+        await Expect(s.Page.Locator("#pipeUse")).Not.ToContainTextAsync("分け方を変えました");
+
+        // The Edit side keeps them as well.
+        await s.EvalAsync<bool>($"navigateTo('pipeline', '{Key}', 'edit')");
+        await s.EvalAsync<bool>("navigateTo('pipeline', 'Sample/multi-branch-triage-sample', 'edit')");
+        await s.EvalAsync<bool>($"navigateTo('pipeline', '{Key}', 'edit')");
+        await Expect(s.Page.Locator("#batchResultsTbody tr[data-record-idx]")).Not.ToHaveCountAsync(0);
+
+        // And when the page is loaded again. (The server judged with Mock.)
+        await s.Page.RouteAsync("**/api/pipeline-runs/*", async route =>
+        {
+            var response = await route.FetchAsync();
+            await route.FulfillAsync(new() { Response = response, Body = Regex.Replace(await response.TextAsync(), "\"mode\"\\s*:\\s*\"mock\"", "\"mode\":\"live\"") });
+        });
+        await s.OpenAsync("#/use/" + Key);
+        await Expect(s.Page.Locator(".use-tile").First).ToContainTextAsync("24");
+        Assert.Equal(judged, sent.Count);
         await s.AssertNoProblemsAsync();
     }
 
@@ -662,6 +737,7 @@ public sealed class UseTests(BrowserFixture fixture)
             var response = await route.FetchAsync();
             await route.FulfillAsync(new() { Response = response, Body = Regex.Replace(await response.TextAsync(), "\"mode\"\\s*:\\s*\"mock\"", "\"mode\":\"live\"") });
         });
+        await s.Page.AddInitScriptAsync("sessionStorage.clear()"); // As after starting the app again.
         await s.OpenAsync("#/use/" + Key);
         await Expect(s.Page.Locator("[data-use=last]")).ToHaveCountAsync(2);
         await Expect(s.Page.Locator(".use-hint:has([data-use=last])").First).ToContainTextAsync("24 件");

@@ -14,6 +14,7 @@
   function blank(key) {
     return {
       key,
+      run: null,            // the results on this page
       phase: '',            // '' | 'read' | 'judge' | 'recheck'
       total: 0,
       abort: null,
@@ -88,7 +89,7 @@
   async function refresh() {
     const mine = use;
     mine.memorySig = '';
-    await Promise.all([K().reloadProfiles(profileKeys()), countFiles(true), newOnly() ? loadMemory() : null]);
+    await Promise.all([K().reloadProfiles(profileKeys()), countFiles(true), newOnly() ? loadMemory() : null, bringBack(mine).then(readReviews)]);
     mine.loaded = true;
     if (mine === use) render();
   }
@@ -97,9 +98,43 @@
   const drawable = () => use.overdue || use.loaded && ps().ownRunsLoaded && (ps().pipeline.input?.sourceType !== 'connector' || !!ps().connectors)
     && (!newOnly() || use.memory !== undefined);
 
+  /* Coming back to a pipeline shows its results as they were left: opened, filtered, marked right or wrong. */
+  const left = new Map();
+  const PLACE = ['run', 'filter', 'query', 'sort', 'open', 'q', 'limit', 'verdicts', 'trialRun', 'ranDrop', 'dropRun', 'stopped', 'sig', 'partial', 'error', 'engineError'];
+
+  /* The page was loaded again since: the run is read from the history. */
+  const SHOWN = 'ds.useRun';
+  function shownRuns() {
+    try { return JSON.parse(sessionStorage.getItem(SHOWN)) || {}; } catch { return {}; }
+  }
+  function noteRun() {
+    const run = use.run = currentRun();
+    if (!run?.runId || isTrial(run) || running() || shownRuns()[use.key] === run.runId) return;
+    try { sessionStorage.setItem(SHOWN, JSON.stringify({ ...shownRuns(), [use.key]: run.runId })); } catch { /* private window */ }
+  }
+  async function bringBack(mine) {
+    const id = shownRuns()[mine.key];
+    if (id && !ps().runResult) await window.loadSavedPipelineRun(id, true, () => mine === use && !ps().runResult && !running());
+  }
+
+  /** What people decided meanwhile, in Pending review. */
+  async function readReviews() {
+    const run = currentRun();
+    if (!run?.runId || running() || !(run.records.some(waitsForPerson) || K().pendingSteps().length)) return;
+    try {
+      const now = await api(`/api/pipeline-runs/${encodeURIComponent(run.runId)}`), byId = new Map(now.records.map(r => [r.recordId, r]));
+      for (const r of run.records) if (byId.get(r.recordId)?.review) r.review = byId.get(r.recordId).review;
+      run.postActionResults = now.postActionResults;
+    } catch { /* deleted from the history: it stays as it was */ }
+  }
+
   /** Another pipeline was opened: read what its page shows, then draw it once. */
   function open() {
+    // The files handed over are let go; that there were some is enough.
+    if (use.key) left.set(use.key, { ...Object.fromEntries(PLACE.map(k => [k, use[k]])), ranDrop: use.ranDrop && [] });
+    const before = left.get(ps().currentKey);
     const mine = use = blank(ps().currentKey);
+    if (before?.run && before.run === currentRun()) for (const k of PLACE) mine[k] = before[k];
     setTimeout(() => { if (mine === use && !drawable()) { mine.overdue = true; render(); } }, PATIENCE);
     refresh();
   }
@@ -192,19 +227,32 @@
   const markOffered = () => { try { localStorage.setItem(OFFERED, JSON.stringify({ ...offered(), [ps().currentKey]: true })); } catch { /* private window */ } };
 
   function offerHtml(run) {
-    if (!run?.records?.length || running() || newOnly() || use.drop || run.oneOff || isTrial(run) || K().isDirty()) return '';
+    if (!run?.records?.length || running() || newOnly() || use.drop || run.oneOff || isTrial(run) || unsaved()) return '';
     if (!['folder', 'connector'].includes(ps().pipeline.input?.sourceType || 'folder') || offered()[ps().currentKey]) return '';
     if (liveRuns().filter(r => !r.oneOff).length < 2) return '';
     return `<div class="use-offer"><div><b>${esc(t('use.offer'))}</b><p class="use-hint">${esc(t('use.offerBody'))}</p></div>
       <div class="home-actions">${btn('offer-yes', t('use.offerYes'), 'btn btn-default btn-sm')}${btn('offer-no', t('use.offerNo'), 'home-link')}</div></div>`;
   }
 
+  /* A change made here is saved at once. Until that is done it is not "unsaved": the notice would only flash.
+     Where other changes were waiting already, it joins them and the user saves. Returns whether it was saved. */
+  let savingNow = false;
+  const unsaved = () => K().isDirty() && !savingNow;
+  async function applyAndSave(next) {
+    const alone = !K().isDirty();
+    savingNow = alone;
+    try {
+      window.chatPipelineBridge.applyProposal(ps().currentKey, next, false);
+      render();
+      return alone && !!(await window.saveCurrentPipeline());
+    } finally { savingNow = false; render(); }
+  }
+
   async function turnOnNewOnly() {
     const mine = use;
     const next = window.chatPipelineBridge.getContext().pipeline;
     next.input = { ...next.input, newOnly: { enabled: true, ...(next.input.newOnly?.keyField ? { keyField: next.input.newOnly.keyField } : {}) } };
-    window.chatPipelineBridge.applyProposal(ps().currentKey, next, false);
-    if (!(await window.saveCurrentPipeline()) || mine !== use) return;
+    if (!(await applyAndSave(next)) || mine !== use) return;
     markOffered();
     // Only what is judged next time changed, not how: the results on screen still stand.
     const run = currentRun();
@@ -509,10 +557,30 @@
   /* ---------- The table of answers: the same one as in Ask in bulk, for flows made there ---------- */
 
   /** 'marks' (a circle or a cross), 'words', or '' for the list. Only where every record gets the same questions. */
+  const canTable = () => !branches().length && profileKeys().length === 1;
   const tableKind = () => {
     const kind = ps().pipeline.tableConfig?.answerTable;
-    return ['marks', 'words'].includes(kind) && !branches().length && profileKeys().length === 1 ? kind : '';
+    return ['marks', 'words'].includes(kind) && canTable() ? kind : '';
   };
+
+  /** The switch between the list and the tables, right where the results are. Signs need a yes/no question. */
+  function facesHtml(run) {
+    if (!canTable() || !run.questionColumns?.length) return '';
+    const now = tableKind(), signs = now === 'marks' || columnsOf(run).some(q => q.kind === 'boolean');
+    return `<span class="use-faces" title="${esc(t('use.faceHint'))}"><span class="muted">${esc(t('use.face'))}</span><span class="mode-switch" role="group" aria-label="${esc(t('use.face'))}">${['', ...(signs ? ['marks'] : []), 'words'].map(v =>
+      `<button type="button" id="useFace-${v || 'list'}" class="mode-btn${v === now ? ' active' : ''}" data-use="face" data-id="${v}" aria-pressed="${v === now}">${esc(t('use.face.' + (v || 'list')))}</button>`).join('')}</span></span>`;
+  }
+
+  /** Kept with the pipeline, so it opens the same way next time. Other unsaved changes are not saved along with it. */
+  async function setFace(kind) {
+    if (kind === tableKind()) return;
+    const next = window.chatPipelineBridge.getContext().pipeline;
+    next.tableConfig = { ...next.tableConfig };
+    if (kind) next.tableConfig.answerTable = kind; else delete next.tableConfig.answerTable;
+    Object.assign(use, { open: '', q: '', picking: '' });
+    await applyAndSave(next);
+  }
+
   const sortOf = () => use.sort || (tableKind() ? 'order' : 'group');
   const NO = 'no:'; // A filter on one column: the records with a cross there.
 
@@ -654,9 +722,12 @@
   }
 
   /* ---------- What was judged against what is defined now ---------- */
+  /** The editor and saving reorder the fields and fill in empty ones as null: that changes nothing about how it judges. */
+  const meant = (_key, v) => v === null ? undefined
+    : typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1)) : v;
   function signature() {
     const { tableConfig, schedule: _, name, description, ...pipe } = ps().pipeline;
-    return { pipe: JSON.stringify(pipe), profiles: JSON.stringify(profileKeys().map(k => K().getProfileByKey(k))) };
+    return { pipe: JSON.stringify(pipe, meant), profiles: JSON.stringify(profileKeys().map(k => K().getProfileByKey(k))) };
   }
   function changedSince(run) {
     if (!run?.runId || profileKeys().some(k => !K().getProfileByKey(k))) return ''; // Still loading.
@@ -1048,7 +1119,7 @@
       : t('use.results');
     return `<section class="use-results"><div class="use-head"><h2>${esc(heading)}</h2>${fresh?.changedCount ? `<span class="muted">${esc(t('use.changedCount', { n: num(fresh.changedCount) }))}</span>` : ''}${run.oneOff ? `<span class="use-by">${esc(t('history.oneOff'))}</span>` : ''}
       <span class="muted">${esc(at ? t('use.resultsLead', { n: run.records.length, at: shortTime(at) }) : '')}</span>
-      <span class="use-out">${btn('table', t('use.table'), 'home-link', `title="${esc(t('use.inEditHint'))}"`)}${btn('excel', list.length < run.records.length ? t('use.excelSome', { n: list.length }) : t('use.excel'), 'btn btn-default', list.length ? '' : 'disabled')}</span></div>
+      ${facesHtml(run)}<span class="use-out">${btn('table', t('use.table'), 'home-link', `title="${esc(t('use.inEditHint'))}"`)}${btn('excel', list.length < run.records.length ? t('use.excelSome', { n: list.length }) : t('use.excel'), 'btn btn-default', list.length ? '' : 'disabled')}</span></div>
       ${table ? bandHtml(run, groups) : `<div class="use-tiles" role="group" aria-label="${esc(t('use.results'))}">${tile('', t('use.all'), run.records.length)}${groups.filter(g => g.n).map(g => tile(g.id, g.label, g.n, g.color)).join('')}</div>`}
       ${cut.length ? `<p class="use-long">⚠ ${esc(t('use.long.count', { n: num(cut.length) }))} ${esc(window.plainWords.longNote(cut[0]))}</p>` : ''}
       ${toolsHtml(run, list)}
@@ -1141,12 +1212,24 @@
     return run ? `<details class="use-about"><summary>${esc(t('use.overview'))}</summary><div class="use-overview">${body}</div></details>` : `<section class="use-overview">${body}</section>`;
   }
 
+  /* Beside the work, or below it when the results need the width. The same for every pipeline in this browser. */
+  const SIDE = 'ds.useSideBelow';
+  let sideBelow = false;
+  try { sideBelow = localStorage.getItem(SIDE) === '1'; } catch { /* private window */ }
+  const sideBtn = document.getElementById('useSideBtn');
+  sideBtn.addEventListener('click', moveSide);
+  function moveSide() {
+    sideBelow = !sideBelow;
+    try { localStorage.setItem(SIDE, sideBelow ? '1' : '0'); } catch { /* private window */ }
+    render();
+  }
+
   /* The work in the middle; what it is and what to ask for beside it, or above and below it when there is no room. */
   function draw() {
     const run = currentRun(), desc = ps().pipeline.description, meanings = meaningsHtml(run);
     return (desc ? `<section class="use-lead"><h2>${esc(t('use.about'))}</h2><p>${esc(desc)}</p></section>` : '')
       + '<div class="use-main">'
-      + (K().isDirty() ? `<div class="use-dirty"><span>${esc(t('use.dirty'))}</span>${btn('save', t('use.save'), 'btn btn-default btn-sm')}${btn('discard', t('use.discard'), 'home-link')}</div>` : '')
+      + (unsaved() ? `<div class="use-dirty"><span>${esc(t('use.dirty'))}</span>${btn('save', t('use.save'), 'btn btn-default btn-sm')}${btn('discard', t('use.discard'), 'home-link')}</div>` : '')
       + startHtml(run) + problemHtml() + rulesHtml() + nothingNewHtml(run) + matchHtml(run) + changedHtml(run) + afterHtml(run) + spotHtml(run) + resultsHtml(run) + offerHtml(run) + restHtml(run) + (run ? '' : meanings)
       + `</div><div class="use-side">${daysHtml()}${run ? meanings : ''}<section><h2 class="ai-mark">${esc(t('use.ask'))}</h2><div class="use-chips">${[1, 2, 3, 4].map(n => btn('ask', t('use.ask' + n), 'chat-example', `data-n="${n}"`)).join('')}</div></section></div>`;
   }
@@ -1156,6 +1239,9 @@
     // The look is over: the next visit to Edit shows its diagram again.
     if (lookedIn && (on || lookedIn !== ps().currentKey)) { lookedIn = ''; K().toggleResultsSize(false); }
     root.classList.toggle('is-use', on);
+    box.classList.toggle('is-side-below', sideBelow);
+    sideBtn.setAttribute('aria-pressed', String(!sideBelow));
+    sideBtn.title = t(sideBelow ? 'use.sideBeside' : 'use.sideBelow');
     document.documentElement.classList.toggle('is-using', on);
     if (on && box.classList.contains('hidden')) box.innerHTML = html = ''; // Left over from the last visit.
     box.classList.toggle('hidden', !on);
@@ -1177,6 +1263,7 @@
     // Until then the previous page stays, out of reach, instead of a half-filled one.
     box.inert = !drawable();
     if (box.inert) return;
+    noteRun();
     const next = draw();
     if (next === html) return void window.settleArrival?.();
     html = next;
@@ -1438,6 +1525,7 @@
     });
     const listed = records(run), narrowed = filterLabel(run);
     if (narrowed) out.push(`Only these are listed: ${narrowed} (${listed.length} of ${run.records.length})`);
+    if (canTable()) out.push(`Results are shown as: ${{ marks: 'a table of ○ × ？', words: 'a table of answers in words' }[tableKind()] || 'a list with one result each'} (switched with "${t('use.face')}" above the results)`);
     if (tableKind()) {
       const columns = columnsOf(run);
       out.push(`Shown as a table of items against questions, as in Ask in bulk${tableKind() === 'marks' ? ' (○ yes, × no, ？ unsure, － no answer)' : ''}: ${columns.map(q => `${q.name} = ${q.heading}`).join(', ')}`);
@@ -1527,8 +1615,7 @@
     openConfirmModal(t('use.reviewTitle'), '', async () => {
       if (!isUse() || ps().currentKey !== key || JSON.stringify(await read()) !== JSON.stringify(before)) return showToast(t('use.reviewStale'), true);
       if (pipeline) {
-        window.chatPipelineBridge.applyProposal(key, cloneJson(after), false);
-        if (!(await window.saveCurrentPipeline())) return;
+        if (!(await applyAndSave(cloneJson(after)))) return;
         use.issues = [];
       } else {
         const res = await api(`/api/profiles/${encodeKeyPath(p.profileKey)}`, { method: 'PUT', body: JSON.stringify(after) });
@@ -1581,11 +1668,9 @@
     path = path.trim().replace(/^"|"$/g, '');
     use.editing = null;
     if (path && path !== ps().pipeline.input.folderPath) {
-      const wasDirty = K().isDirty();
       const next = window.chatPipelineBridge.getContext().pipeline;
       next.input.folderPath = path;
-      window.chatPipelineBridge.applyProposal(ps().currentKey, next, false);
-      if (!wasDirty) await window.saveCurrentPipeline();
+      await applyAndSave(next);
       Object.assign(use, { count: null, counted: false });
       await countFiles();
     }
@@ -1632,6 +1717,7 @@
       case 'fix': return void tell(t('use.fixText', { msg: use.issues?.length ? use.issues.join(' / ') : use.error }));
       case 'save': await window.saveCurrentPipeline(); return render();
       case 'discard': K().discard(); return render();
+      case 'face': return void setFace(id);
       case 'filter': use.filter = tableKind() && use.filter === id ? '' : id; use.limit = PAGE; return render();
       case 'cell': case 'row': {
         const [record, q] = b.dataset.use === 'row' ? [id, use.q] : [id.slice(0, id.lastIndexOf('|')), id.slice(id.lastIndexOf('|') + 1)];

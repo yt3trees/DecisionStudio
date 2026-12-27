@@ -852,6 +852,24 @@ output_records = rows`
     window.renderUse?.();
   }
 
+  /* The results of each pipeline looked at since the app started, so that they are still there on coming back. */
+  const keptRuns = new Map();
+  const KEPT_RUNS = 12;
+  function keepRun() {
+    const key = pState.currentKey;
+    keptRuns.delete(key);
+    // Not while it is still running, and not for a pipeline that was just deleted or renamed.
+    if (!key || !pState.runResult || pState.abortController || isForeignRun() || !pState.pipelines.some(d => d.pipelineKey === key)) return;
+    keptRuns.set(key, { run: pState.runResult, session: pState.sessionRun, ids: pState.sessionRunIds, tab: pState.drawerOpen ? pState.activeSubTab : '' });
+    if (keptRuns.size > KEPT_RUNS) keptRuns.delete(keptRuns.keys().next().value);
+  }
+  function bringBackRun() {
+    const kept = keptRuns.get(pState.currentKey);
+    if (!kept) return;
+    Object.assign(pState, { runResult: kept.run, currentRunId: kept.run.runId || '', sessionRun: kept.session, sessionRunIds: kept.ids });
+    if (kept.tab) switchPipelineSubTab(kept.tab);
+  }
+
   /** Another pipeline was opened: nothing of the previous one's runs may stay selected. */
   function resetPipelineRuns() {
     pState.currentRunId = '';
@@ -1189,6 +1207,7 @@ output_records = rows`
   }
 
   function fillNewPipelineDraftState() {
+    keepRun();
     pState.inlineFiles = [];
     pState.currentKey = '';
     pState.pipeline = createBlankPipeline();
@@ -1254,6 +1273,7 @@ output_records = rows`
   }
 
   function fillPipelineState(doc) {
+    keepRun();
     if (doc.pipelineKey !== pState.currentKey) pState.inlineFiles = []; // They were picked for the other pipeline.
     pState.currentKey = doc.pipelineKey;
     pState.pipeline = cloneJson(doc.pipeline);
@@ -1287,6 +1307,7 @@ output_records = rows`
     pState.sel = { kind: 'step', step: 'decision' };
     applyOpenStepsToDom();
     switchPipelineSubTab('setup');
+    bringBackRun();
     document.getElementById('pipelineMetaMenu')?.removeAttribute('open');
     renderPipelineSelect();
     renderPipelineForm();
@@ -2333,12 +2354,13 @@ output_records = rows`
     pState.abortController?.abort();
   }
 
-  async function loadSavedPipelineRun(runId, quiet = false) {
+  /** wanted: for a run brought back unasked. Says whether it is still wanted once it is here; when it is gone, nothing is said. */
+  async function loadSavedPipelineRun(runId, quiet = false, wanted = null) {
     const openedKey = pState.currentKey;
     try {
       // "Current session" goes back to the last run made here, or to no result.
       const run = runId ? await api(`/api/pipeline-runs/${encodeURIComponent(runId)}`) : pState.sessionRun;
-      if (openedKey !== pState.currentKey) return;
+      if (openedKey !== pState.currentKey || wanted && !wanted()) return;
       pState.runResult = run;
       pState.currentRunId = run?.runId || '';
       pState.trail = null;
@@ -2366,7 +2388,7 @@ output_records = rows`
       switchPipelineSubTab('results');
       if (runId && !quiet) showToast(t('pipe.toastLoadedRun', { id: run.runId }));
     } catch (e) {
-      showToast(e.message, true);
+      if (!wanted) showToast(e.message, true);
     }
   }
 
@@ -2905,17 +2927,7 @@ output_records = rows`
       <div class="pipe-col-group-title">${esc(t('pipe.colShowQuestions'))}</div>
       ${qCols.map(q => item(`q:${q.name}`, columnName(q, q.name))).join('')}
       ${hasChained ? `<div class="pipe-col-group-title">${esc(t('pipe.colShowChained'))}</div>${item('meta:chained', t('pipe.colChained'))}` : ''}
-      <label class="pipe-col-group-title" for="pipeAnswerTable">${esc(t('pipe.answerTable'))}</label>
-      <select id="pipeAnswerTable" class="input-sm" onchange="setAnswerTable(this.value)">${['', 'marks', 'words'].map(v => `<option value="${v}" ${v === (pState.pipeline.tableConfig?.answerTable || '') ? 'selected' : ''}>${esc(t('pipe.answerTable.' + (v || 'list')))}</option>`).join('')}</select>
     `;
-  }
-
-  /** How the Use side shows the results: one result per record, or every answer in a table. */
-  function setAnswerTable(value) {
-    pState.pipeline.tableConfig = pState.pipeline.tableConfig || {};
-    if (value) pState.pipeline.tableConfig.answerTable = value;
-    else delete pState.pipeline.tableConfig.answerTable;
-    updatePipelineDirtyUi();
   }
 
   function toggleColumnVisibility(colKey, visible) {
@@ -12063,6 +12075,7 @@ output_records = rows`
       const previous = editor?.actionPath ? getActionByPath(editor.actionPath) : null;
       withFormSyncSuspended(() => {
         const previousKey = pState.currentKey;
+        if (previousKey !== cleanKey) keepRun();
         pState.currentKey = cleanKey;
         pState.pipeline = next;
         if (previousKey !== cleanKey) {
@@ -12692,7 +12705,6 @@ output_records = rows`
     exportPipelineCsv,
     exportPipelineXlsx,
     clearHandedRecords,
-    setAnswerTable,
     exportPipelineJson,
     askPipelineAi,
     focusMemoOnOpen,
