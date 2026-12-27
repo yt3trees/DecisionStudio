@@ -443,13 +443,106 @@ async function api(url, options = {}) {
   return data;
 }
 
+/* Errors stay until closed: a reason that vanishes in 3.4 seconds is a reason nobody read.
+   Only success goes away on its own, and not while the pointer (or the keyboard) is on it.
+   The note sits above any bar pinned to the bottom of the screen (the review desk and
+   its kin): an error that stays must not cover the button that fixes it. The bar is
+   redrawn after the note appears, so placement is redone while the note is up. */
+function placeToast() {
+  const el = document.getElementById('toast');
+  if (!el || el.classList.contains('hidden')) return;
+  let bottom = 20;
+  el.style.bottom = bottom + 'px';
+  for (let i = 0; i < 3; i++) {
+    const tr = el.getBoundingClientRect();
+    let lift = bottom;
+    for (const bar of document.querySelectorAll('.rev-desk, .learn-desk, .ask-decide, .ask-detail:not(.hidden)')) {
+      const r = bar.getBoundingClientRect();
+      if (r.width && r.height && r.left < tr.right && r.right > tr.left && r.top < tr.bottom && r.bottom > tr.top)
+        lift = Math.max(lift, innerHeight - r.top + 12);
+    }
+    // A bar that fills the screen still leaves the note readable at the top.
+    lift = Math.min(lift, Math.max(20, innerHeight - tr.height - 8));
+    if (lift === bottom) break;
+    bottom = lift;
+    el.style.bottom = bottom + 'px';
+  }
+}
+
+function watchToast() {
+  unwatchToast();
+  let queued = false;
+  const again = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      if (document.getElementById('toast').classList.contains('hidden')) unwatchToast();
+      else placeToast();
+    });
+  };
+  showToast._again = again;
+  showToast._obs = new MutationObserver(again);
+  showToast._obs.observe(document.body, { childList: true, subtree: true });
+  addEventListener('resize', again);
+  addEventListener('scroll', again, { capture: true, passive: true });
+}
+
+function unwatchToast() {
+  showToast._obs?.disconnect();
+  showToast._obs = null;
+  if (showToast._again) {
+    removeEventListener('resize', showToast._again);
+    removeEventListener('scroll', showToast._again, { capture: true });
+    showToast._again = null;
+  }
+}
+
+function hideToast() {
+  document.getElementById('toast').classList.add('hidden');
+  unwatchToast();
+}
+
 function showToast(msg, isError = false) {
   const el = document.getElementById('toast');
-  el.textContent = msg;
+  if (!showToast._wired) {
+    showToast._wired = true;
+    const hold = () => { // Pause the countdown where it is.
+      if (!showToast._until) return;
+      showToast._left = Math.max(0, showToast._until - Date.now());
+      showToast._until = 0;
+      clearTimeout(showToast._t);
+    };
+    const resume = () => {
+      if (!showToast._left || el.classList.contains('hidden')) return;
+      showToast._until = Date.now() + showToast._left;
+      showToast._left = 0;
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(hideToast, showToast._until - Date.now());
+    };
+    el.addEventListener('pointerenter', hold);
+    el.addEventListener('pointerleave', resume);
+    el.addEventListener('focusin', hold);
+    el.addEventListener('focusout', resume);
+    document.getElementById('toastClose').addEventListener('click', () => {
+      clearTimeout(showToast._t);
+      showToast._until = showToast._left = 0;
+      hideToast();
+    });
+  }
+  document.getElementById('toastText').textContent = msg;
   el.style.borderColor = isError ? 'var(--danger-fg)' : 'var(--accent-fg)';
+  el.setAttribute('role', isError ? 'alert' : 'status');
+  el.setAttribute('aria-live', isError ? 'assertive' : 'polite');
   el.classList.remove('hidden');
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.classList.add('hidden'), 3400);
+  // A new note under a resting pointer (or the keyboard) waits like a held one.
+  const held = !isError && (el.matches(':hover') || el.contains(document.activeElement));
+  showToast._left = held ? 3400 : 0;
+  showToast._until = isError || held ? 0 : Date.now() + 3400;
+  placeToast();
+  watchToast();
+  if (!isError && !held) showToast._t = setTimeout(hideToast, 3400);
 }
 
 function esc(str) {
@@ -624,6 +717,8 @@ function handleCommand(cmd) {
       return onProfileScreen() && state.doc && saveCurrentProfile();
     case 'search': {
       setSidebarCollapsed(false);
+      sidebarSearchForced = true;
+      updateSidebarSearchVisibility();
       const input = document.getElementById('treeFilterInput');
       input.focus();
       input.select();
@@ -692,7 +787,6 @@ function toggleSidebar() {
 function focusPlayground() {
   if (state.view !== 'profile') navigateTo('profile');
   switchMode('try');
-  document.getElementById('runInput').open = true;
   const ta = document.getElementById('playContextText');
   ta.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   ta.focus();
@@ -1389,6 +1483,7 @@ function showView(view) {
     state.sidebarSearch[state.sidebarList] = search.value;
     state.sidebarList = view;
     search.value = state.sidebarSearch[view];
+    sidebarSearchForced = false;
   }
   showEmptyState(state.profileEmpty);
   document.getElementById('pipelineWorkspace')?.classList.toggle('hidden', view !== 'pipeline');
@@ -1404,7 +1499,6 @@ function showView(view) {
     document.getElementById(v + 'Workspace')?.classList.toggle('hidden', view !== v);
     document.getElementById(v + 'NavBtn')?.classList.toggle('active', view === v);
   }
-  document.getElementById('integrationMenuBtn')?.classList.toggle('active', view === 'connectors' || view === 'guard');
   renderSidebarChrome();
   if (view === 'profile' && state.doc) {
     const p = state.doc.profile;
@@ -1446,6 +1540,44 @@ function renderSidebarChrome() {
   search.setAttribute('aria-label', ph);
   search.dataset.i18nPlaceholder = search.dataset.i18nAriaLabel = list === 'pipeline' ? 'search.pipelinesPlaceholder' : 'search.placeholder';
   renderSidebarList();
+}
+
+/* The search box earns its row only on a long list; Ctrl+K opens it anyway, and a typed
+   filter keeps it open so the list is never filtered by a box nobody can see. */
+let sidebarSearchForced = false;
+
+function sidebarListCount() {
+  if (state.sidebarList === 'pipeline') {
+    const p = window.kitPipeline?.state;
+    if (!p) return 0;
+    const draft = p.initialized && !p.starting && !p.currentKey && !p.emptyState ? 1 : 0;
+    return (p.pipelines?.length || 0) + draft;
+  }
+  const count = nodes => (nodes || []).reduce((n, node) => n + (node.kind === 'folder' ? count(node.children) : 1), 0);
+  return count(state.tree);
+}
+
+function updateSidebarSearchVisibility() {
+  const label = document.getElementById('sidebarSearch');
+  const input = document.getElementById('treeFilterInput');
+  if (!label || !input) return;
+  label.classList.toggle('hidden', !(sidebarSearchForced || input.value.trim() !== '' || sidebarListCount() > 10));
+}
+window.updateSidebarSearchVisibility = updateSidebarSearchVisibility;
+
+function onSidebarSearchInput(ev) {
+  if (ev?.isComposing) return; // compositionend calls this again: nothing is redrawn while a word is being converted.
+  renderSidebarList();
+  updateSidebarSearchVisibility();
+}
+
+function onSidebarSearchBlur() {
+  // Closing at once would move the list under the click that took the focus away.
+  setTimeout(() => {
+    if (document.activeElement === document.getElementById('treeFilterInput')) return;
+    sidebarSearchForced = false;
+    updateSidebarSearchVisibility();
+  }, 200);
 }
 
 function renderSidebarList() {
@@ -1646,6 +1778,7 @@ function renderTree() {
   const nodes = mode === 'all' ? state.tree : filterUsage(state.tree);
   container.innerHTML = renderTreeNodes(nodes, 0, filter) ||
     `<div class="muted small" style="padding:14px;">${esc(t('tree.noMatch'))}</div>`;
+  updateSidebarSearchVisibility();
 }
 
 function nodeMatchesFilter(node, filter) {
@@ -1814,7 +1947,7 @@ async function submitFolderModal(e) {
 
 function confirmDeleteFolder(path, scope = 'profile') {
   openConfirmModal(
-    t('folder.deleteTitle'),
+    t('folder.deleteTitle', { path }),
     t(scope === 'pipeline' ? 'pipe.folderDeleteMessage' : 'folder.deleteMessage', { path }),
     async () => {
       if (scope === 'pipeline') {
@@ -1826,7 +1959,7 @@ function confirmDeleteFolder(path, scope = 'profile') {
       await loadTree(true);
       showToast(t('toast.folderDeleted', { path }));
     },
-    { okLabel: t('folder.deleteOk') }
+    { okLabel: t('folder.deleteOk'), destructive: true }
   );
 }
 
@@ -2020,14 +2153,15 @@ async function submitTransferProfileModal(e) {
 
 function confirmDeleteProfile(key) {
   openConfirmModal(
-    t('profile.deleteTitle'),
-    t('profile.deleteMessage', { key }),
+    t('profile.deleteTitle', { key }),
+    t('profile.deleteMessage'),
     async () => {
       await api(`/api/profiles/${encodeKeyPath(key)}`, { method: 'DELETE' });
       if (state.selectedKey === key) state.selectedKey = null;
       await loadTree(true);
       showToast(t('toast.deleted', { key }));
-    }
+    },
+    { destructive: true }
   );
 }
 
@@ -2058,7 +2192,10 @@ function openConfirmModal(title, message, callback, opts = {}) {
     altBtn.classList.toggle('hidden', !opts.altLabel);
   }
   document.getElementById('confirmModal').classList.remove('hidden');
-  setTimeout(() => okBtn.focus(), 20);
+  // A deletion opens with Cancel chosen, so Enter (or a held Enter) cannot confirm it.
+  // Sending and saving keep the old behaviour: the button that goes on is chosen.
+  const first = opts.destructive ? document.getElementById('confirmModalCancelBtn') : okBtn;
+  setTimeout(() => first.focus(), 20);
 }
 
 function cancelConfirmModal() {
@@ -2084,6 +2221,11 @@ async function executeConfirmModal(useAlt = false) {
   }
 }
 
+// Holding Enter down must not press through the dialog into whatever is behind it.
+document.getElementById('confirmModal').addEventListener('keydown', e => {
+  if (e.repeat && e.key === 'Enter') e.preventDefault();
+});
+
 new MutationObserver(() => {
   const modal = document.getElementById('confirmModal');
   if (modal?.classList.contains('hidden') && state.confirmOnCancel) cancelConfirmModal();
@@ -2108,7 +2250,6 @@ async function selectProfile(key, opts = {}) {
     state.lastExecution = null;
     state.lastSuiteResult = null;
     state.suiteInputs = [];
-    document.getElementById('runInput').open = true;
     document.getElementById('gateImpact').open = false;
     markDirty(false);
     showEmptyState(false);
@@ -2536,12 +2677,41 @@ function flashElement(el) {
   el.classList.add('flash-update');
 }
 
-function playInputChanged() {
+function playInputChanged(ev) {
+  if (ev?.isComposing) return; // compositionend calls this again: nothing is redrawn while a word is being converted.
   state.selectedCaseIndex = -1;
   state.lastExecution = null;
   renderQuickTestButtons();
   renderFlowDiagram();
   renderExecutionSummary();
+}
+
+// The input rests at three rows and grows while the caret is in it. Nothing moves while a button is held down:
+// a click on the run button, the threshold or a flow node lands where it was aimed, and the input folds after it.
+function setupTryInput() {
+  const card = document.querySelector('.try-card');
+  const input = document.getElementById('playContextText');
+  let pressed = false;
+  // The window losing focus is not leaving the input: activeElement stays, and so does the size.
+  const sync = () => { if (!pressed) card.classList.toggle('is-open', document.activeElement === input); };
+  const later = () => setTimeout(sync);
+  input.addEventListener('focus', later);
+  input.addEventListener('blur', later);
+  document.addEventListener('pointerdown', () => { pressed = true; }, true);
+  for (const type of ['pointerup', 'pointercancel']) {
+    document.addEventListener(type, () => { pressed = false; later(); }, true);
+  }
+}
+
+// Test cases pick the input, so they sit with it in Try. The other modes and full screen show them on the flow.
+function placeCaseToolbar() {
+  const bar = document.getElementById('caseToolbar');
+  const beside = state.profileMode === 'try' && !state.flowFocused;
+  const home = document.getElementById(beside ? 'tryHead' : 'flowCanvasStage');
+  if (bar.parentElement === home) return;
+  if (beside) home.querySelector('.try-title').after(bar);
+  else home.prepend(bar);
+  if (state.doc) renderQuickTestButtons(); // Moving it resets the scroll: bring the selected case back into view.
 }
 
 function shortPercent(value) {
@@ -2681,7 +2851,6 @@ function renderVerdict(exec) {
   const mode = exec?.mode === 'live' ? 'Live' : 'Mock';
   document.getElementById('runSource').textContent = exec
     ? [tc?.id, mode, gateChanged() ? t('impact.preview') : exec.latencyMs + ' ms'].filter(Boolean).join(' · ') : '';
-  document.getElementById('inputPreview').textContent = document.getElementById('playContextText').value.slice(0, 100);
   document.getElementById('inspectorJson').textContent = exec ? JSON.stringify(exec, null, 2) : '';
   const reason = explainRoute(exec);
   document.getElementById('resultReason').textContent = reason?.text || exec?.errorMessage || '';
@@ -3124,7 +3293,6 @@ function selectQuickCase(index) {
   }
   const caseRes = state.lastSuiteResult?.cases?.[index];
   state.lastExecution = tc && state.suiteInputs[index] === caseInput(tc) ? caseRes?.execution || null : null;
-  document.getElementById('runInput').open = true;
   renderQuickTestButtons();
   renderFlowDiagram();
   renderExecutionSummary();
@@ -3684,7 +3852,8 @@ function toggleFlowFocus(on = !state.flowFocused) {
   btn.title = t(btn.dataset.i18nTitle);
   btn.setAttribute('aria-label', btn.title);
   document.querySelector('.canvas-card').classList.toggle('flow-focused', on);
-  for (const item of document.querySelectorAll('.sidebar, .page-head, .editor-area, #inspector, #runBar, #runExtra')) item.inert = on;
+  for (const item of document.querySelectorAll('.sidebar, .page-head, .editor-area, #inspector, #tab-try')) item.inert = on;
+  placeCaseToolbar();
   if (on) toggleFlowCollapsed(false);
   else renderFlowDiagram();
 }
@@ -3902,7 +4071,7 @@ function renderTestCasesTable() {
           </select>
         </td>
         <td><span class="test-actual-route truncate badge-${esc(actual?.color || 'idle')}" title="${actualLabel}">${actualLabel}</span></td>
-        <td class="mono">${prob}</td>
+        <td class="mono test-prob">${prob}</td>
         <td>
           <span class="badge ${badgeClass}">${esc(status.toUpperCase())}</span>
         </td>
@@ -4142,7 +4311,7 @@ function renderQuestionsEditor() {
             <div class="row-editor-item">
               <input class="input-sm mono" placeholder="${esc(t('q.optionValuePh'))}" value="${esc(o.value || '')}" oninput="updateChoiceOptionRow(${i},${oi},'value',this.value)" />
               <input class="input-sm" placeholder="${esc(t('q.optionDescPh'))}" value="${esc(o.description || '')}" oninput="updateChoiceOptionRow(${i},${oi},'description',this.value)" />
-              <button class="btn btn-ghost btn-sm" type="button" title="${esc(t('q.removeOption'))}" onclick="removeChoiceOptionRow(${i},${oi})">✕</button>
+              <button class="btn btn-ghost btn-sm" type="button" title="${esc(t('q.removeOption'))}" aria-label="${esc(t('q.removeOption'))}" onclick="removeChoiceOptionRow(${i},${oi})">✕</button>
             </div>
           `).join('')}
         </div>`;
@@ -4158,7 +4327,7 @@ function renderQuestionsEditor() {
             <div class="row-editor-item">
               <input class="input-sm mono" placeholder="${esc(t('q.levelLabelPh'))}" value="${esc(lv.label || '')}" oninput="updateScoreLevelRow(${i},${li},'label',this.value)" />
               <input class="input-sm" placeholder="${esc(t('q.levelDescPh'))}" value="${esc(lv.description || '')}" oninput="updateScoreLevelRow(${i},${li},'description',this.value)" />
-              <button class="btn btn-ghost btn-sm" type="button" title="${esc(t('q.removeLevel'))}" onclick="removeScoreLevelRow(${i},${li})">✕</button>
+              <button class="btn btn-ghost btn-sm" type="button" title="${esc(t('q.removeLevel'))}" aria-label="${esc(t('q.removeLevel'))}" onclick="removeScoreLevelRow(${i},${li})">✕</button>
             </div>
           `).join('')}
         </div>`;
@@ -5551,12 +5720,13 @@ function switchMode(name) {
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
     btn.tabIndex = active ? 0 : -1;
   });
-  document.querySelectorAll('.editor-area > .tab-panel').forEach(panel => {
+  document.querySelectorAll('.profile-body .tab-panel').forEach(panel => {
     panel.classList.toggle('active', panel.id === `tab-${name}`);
   });
   // Editing needs room: the flow shrinks, but stays visible next to the result.
   document.querySelector('.canvas-card')?.classList.toggle('is-compact', name === 'editor');
   document.getElementById('profileWorkspace')?.setAttribute('data-mode', name);
+  placeCaseToolbar();
   if (!state.flowFocused) applyFlowCollapsedForMode(name);
   document.getElementById('resultPeek')?.classList.toggle('hidden', name !== 'try' || !state.lastExecution);
   if (name === 'history') mountHistory('profile');
@@ -5592,8 +5762,6 @@ function fillMcpModal() {
 }
 
 function openMcpModal() {
-  const integrationMenu = document.getElementById('integrationMenu');
-  if (integrationMenu) integrationMenu.open = false;
   fillMcpModal();
   document.getElementById('mcpModal').classList.remove('hidden');
   window.resetMcpRegister?.();
@@ -6189,6 +6357,7 @@ window.addEventListener('DOMContentLoaded', () => {
   updateFlowCollapseButton();
   setupSidebarResizer();
   setupProfileFlowResize();
+  setupTryInput();
   showProfileStep(1);
   document.querySelectorAll('.inspector-resizer').forEach(setupInspectorResizer);
   setupModalA11y();
@@ -6593,7 +6762,7 @@ function confirmClearHistory() {
     await api('/api/history', { method: 'DELETE' });
     showToast(t('toast.historyCleared'));
     if (isHistoryVisible()) await loadHistory();
-  }, { okLabel: t('history.clear') });
+  }, { okLabel: t('history.clear'), destructive: true });
 }
 
 /* Remote Desktop calm mode: the desktop host sets html.remote-session itself; this lets a browser (or a session the host
