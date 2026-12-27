@@ -21,8 +21,11 @@
     recent: null,
     asked: [],             // recent work of "Ask in bulk"
     available: [],         // sample lists that are on this PC
+    listed: 0,             // rows under "Recently used"
+    samplesOpen: false,    // the folded sample lists were opened
     consult: false,        // the "build with the AI" panel is open
     files: [],             // waiting in the drop box
+    oneFile: false,        // there was a single file, shown without folding
     pasting: false,        // the drop box holds pasted text instead
     items: [],             // rows of the item table, when the questions are written there
     itemMode: false,
@@ -216,6 +219,14 @@
     $('homeDropEmpty').classList.toggle('hidden', ready);
     $('homeDropReady').classList.toggle('hidden', !ready);
     $('homePaste').classList.toggle('hidden', !home.pasting);
+    // One file is its own line. Several are one line with the total, and the list opens on a press.
+    const box = $('homeFileBox'), one = home.files.length === 1;
+    box.classList.toggle('hidden', !home.files.length);
+    $('homeFileCount').classList.toggle('hidden', one);
+    $('homeFileCount').textContent = t('home.drop.count', { n: home.files.length.toLocaleString(), size: formatBytes(home.files.reduce((n, f) => n + f.size, 0)) });
+    if (one) box.open = true;
+    else if (home.oneFile || !home.files.length) box.open = false;
+    home.oneFile = one;
     setHtml($('homeFiles'), home.files.map((f, i) => `<li><b>${esc(f.name)}</b><span>${esc(formatBytes(f.size))}</span>`
       + `<button type="button" data-home="unfile" data-i="${i}" aria-label="${esc(t('home.drop.remove', { name: f.name }))}" title="${esc(t('home.drop.remove', { name: f.name }))}">✕</button></li>`).join(''));
     setHtml($('homeQuestionExamples'), [1, 2, 3].map(n => `<button type="button" data-home="ex-question" data-n="${n}">${esc(t('home.q.ex' + n))}</button>`).join(''));
@@ -385,9 +396,15 @@
     }
   ];
 
+  /* One line once three things of one's own are listed above. Not before that list is there: the cards would fold under the pointer. */
   function drawWorkSamples() {
     const there = WORK_SAMPLES.filter(x => home.available.includes(x.sample));
-    $('homeWorkSamples').classList.toggle('hidden', !there.length);
+    const fold = home.listed >= 3;
+    $('homeWorkSamples').classList.toggle('hidden', !there.length || !home.recent);
+    $('homeWorkTitle').classList.toggle('hidden', fold);
+    $('homeWorkFold').classList.toggle('hidden', !fold);
+    $('homeWorkFold').setAttribute('aria-expanded', String(home.samplesOpen));
+    $('homeWorkBody').classList.toggle('hidden', fold && !home.samplesOpen);
     setHtml($('homeWorkSampleList'), there.map(x => `<button class="home-example" type="button" data-home="work" data-id="${x.id}"><b>${esc(t(`home.work.${x.id}.title`))}</b><span>${esc(t(`home.work.${x.id}.body`))}</span></button>`).join(''));
   }
 
@@ -475,6 +492,8 @@
     $('homeRecentHint').classList.toggle('hidden', !rows.some(r => r.includes('data-key=')));
     $('homeRecentList').innerHTML = (waiting ? `<button type="button" data-home="reviews"><b>${esc(t('home.waiting', { n: waiting }))}</b></button>` : '')
       + rows.join('');
+    home.listed = rows.length;
+    drawWorkSamples();
     renderSamples();
   }
 
@@ -708,6 +727,7 @@
         q.focus();
         break;
       }
+      case 'work-fold': home.samplesOpen = !home.samplesOpen; drawWorkSamples(); break;
       case 'work': openWorkSample(b.dataset.id); break;
       case 'consult': openConsult(!home.consult); break;
       case 'learn': navigateTo('learn'); break;
