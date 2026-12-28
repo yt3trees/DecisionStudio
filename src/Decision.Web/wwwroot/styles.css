@@ -2208,7 +2208,7 @@ input[data-pick] {
 
 /* Core UX (header / flow / run) */
 :root {
-  --flow-node: #292929;
+  --flow-node: var(--color-surfaceSecondary);
   --flow-line: #3d3d3d;
   --flow-arrow-muted: #525252;
   --flow-track: #363636;
@@ -2222,7 +2222,7 @@ input[data-pick] {
   --flow-purple-stroke: #a78bfa; --flow-purple-fill: #292336; --flow-purple-text: #c4b5fd;
 }
 [data-color-mode="light"] {
-  --flow-node: #ffffff;
+  --flow-node: var(--color-surface);
   --flow-line: #d4d4d4;
   --flow-arrow-muted: #a3a3a3;
   --flow-track: #e5e5e5;
@@ -3321,7 +3321,7 @@ html.is-live #profileWorkspace { --live-note-space: 26px; }
 
 .pc-node {
   display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 240px; padding: 10px 12px;
-  border-radius: 12px; border: 1.5px solid var(--border-strong); background: var(--bg-subtle); color: var(--fg-default);
+  border-radius: 12px; border: 1.5px solid var(--border-strong); background-color: var(--flow-node); color: var(--fg-default);
   text-align: left; cursor: pointer; position: relative; font: inherit; transition: border-color .12s, box-shadow .12s;
 }
 .pc-node:hover { border-color: var(--accent-fg); }
@@ -3433,7 +3433,7 @@ html.is-live #profileWorkspace { --live-note-space: 26px; }
 .pc-col-chips { min-width: 200px; }
 .pc-chips-title { font-size: 12px; color: var(--fg-muted); padding: 3px 10px; border: 1px dashed var(--border-muted); border-radius: 999px; background: var(--bg-subtle); }
 .pc-chips { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 4px; }
-.pc-chip { display: flex; align-items: center; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-subtle); overflow: hidden; min-width: 210px; }
+.pc-chip { display: flex; align-items: center; border: 1px solid var(--border-default); border-radius: 10px; background-color: var(--flow-node); overflow: hidden; min-width: 210px; }
 .pc-chip.is-ghost { border-style: dashed; }
 .pc-chip.is-selected { border-color: var(--accent-fg); box-shadow: 0 0 0 2px var(--accent-subtle); }
 .pc-chip-main { flex: 1; display: flex; align-items: center; gap: 7px; padding: 6px 10px; background: none; border: 0; color: var(--fg-default); font: inherit; font-size: 12px; cursor: pointer; text-align: left; min-width: 0; }
@@ -3637,7 +3637,7 @@ html.is-live #profileWorkspace { --live-note-space: 26px; }
 .pc-node.is-accent { --node-c: color-mix(in srgb, var(--accent-fg) 65%, var(--border-strong)); }
 .pc-node.is-warn { --node-c: var(--warn-fg); }
 .pc-act { --node-c: var(--lane, var(--border-strong)); }
-.pc-node:hover { border-color: var(--node-c); background: var(--bg-elevated); box-shadow: 0 0 0 1px color-mix(in srgb, var(--node-c) 45%, transparent), 0 6px 16px rgba(0, 0, 0, .25); }
+.pc-node:hover { border-color: var(--node-c); background-color: var(--flow-node); background-image: linear-gradient(var(--state-controlHover), var(--state-controlHover)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--node-c) 45%, transparent); }
 .pc-node.is-selected, .pc-node.is-selected:hover { border-color: var(--node-c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--node-c) 35%, transparent); }
 .pc-trunk .pc-node.is-selected { --node-c: var(--accent-fg); }
 
@@ -4506,11 +4506,11 @@ html.is-live .workspace.is-scrolled .page-head { box-shadow: inset 0 3px 0 var(-
 .pc-branch-cond-pill {
   display: inline-flex; flex-direction: column; align-items: center; gap: 2px;
   max-width: 252px; padding: 5px 11px; border-radius: 12px;
-  border: 1.5px solid var(--lane); background: var(--bg-subtle);
+  border: 1.5px solid var(--lane); background-color: var(--flow-node);
   color: var(--fg-default); font: inherit; cursor: pointer; text-align: center;
   transition: box-shadow 120ms, border-color 120ms;
 }
-.pc-branch-cond-pill:hover { background: var(--bg-elevated); }
+.pc-branch-cond-pill:hover { background-color: var(--flow-node); background-image: linear-gradient(var(--state-controlHover), var(--state-controlHover)); }
 .pc-branch-cond-pill.is-selected { box-shadow: 0 0 0 3px var(--accent-subtle); border-color: var(--accent-fg); }
 .pc-branch-cond-pill.is-trail { outline: 2px solid var(--success-fg); outline-offset: 3px; }
 .pc-branch-cond-top { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: center; }
@@ -4521,7 +4521,7 @@ html.is-live .workspace.is-scrolled .page-head { box-shadow: inset 0 3px 0 var(-
 .pc-node.pc-branch-node { width: 252px; }
 .pc-node.is-ai {
   --node-c: color-mix(in srgb, var(--purple-fg) 70%, var(--border-strong));
-  background: color-mix(in srgb, var(--purple-subtle) 55%, var(--bg-subtle));
+  background-color: color-mix(in srgb, var(--purple-subtle) 55%, var(--flow-node));
 }
 .pc-node.is-ai .pc-node-kicker { color: var(--purple-fg); font-weight: 600; }
 .pc-trunk .pc-node.is-ai.is-selected { --node-c: var(--purple-fg); }
