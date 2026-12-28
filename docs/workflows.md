@@ -30,6 +30,6 @@ Edit the questions, thresholds, and route order in the profile. The first matchi
 
 Open **Edit** on the pipeline. Preprocessing can extract fields or calculate totals. If those results already determine an outcome, a branch can skip AI. Each route can write files or call another profile.
 
-![Pipeline editor with conditional branches](images/pipeline-branches-en.png)
+![Pipeline editor with conditional branches](images/pipeline-expenses-en.png)
 
 Press **F1** in the app to open the [manual](manual/index.en.html).

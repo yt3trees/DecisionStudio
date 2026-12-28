@@ -2,9 +2,15 @@
 
 English | [日本語](README.ja.md) · [Download for Windows](https://github.com/yt3trees/DecisionStudio/releases) · [User guide](docs/workflows.md)
 
-Decision Studio checks spreadsheets and documents with AI, then routes each item according to your rules. The app runs on your computer and sends the data needed for live decisions to the AI provider you choose.
+Decision Studio checks spreadsheets and documents with AI, then routes each item according to your rules. For expense claims, it can compare receipt totals and use AI to assess the stated business purpose, then route each claim for approval, review, or return.
+
+![An expense pipeline checks receipt totals, combines the results with AI answers, and applies the profile’s rules to route each claim.](docs/images/overview.svg)
+
+A **pipeline** defines the steps from input to output. A **profile** defines the questions and decision rules. You can test a profile independently and reuse it across pipelines.
 
 ## Ask questions about your data
+
+The app runs on your computer and sends the data needed for live decisions to the AI provider you choose.
 
 1. Drop an Excel file, CSV, or PDF on Home, or paste text.
 2. Write one question per line and select **Get the answers**.
@@ -14,15 +20,11 @@ Decision Studio checks spreadsheets and documents with AI, then routes each item
 
 Select **Use every time** to save the questions and routing rules for future runs.
 
-## How decisions work
-
-A **pipeline** takes data from input to output. At the decision step it calls a **profile**, which defines the questions and rules. Multiple pipelines can share a profile.
-
-![An expense pipeline checks receipt totals, combines the results with AI answers, and applies the profile’s rules to route each claim.](docs/images/overview.svg)
+## Edit rules and workflows
 
 | Adjust decision rules in a profile | Edit the steps in a pipeline |
 |---|---|
-| [![Questions, thresholds, and the selected route](docs/images/screenshot.png)](docs/images/screenshot.png) | [![Pipeline inputs, branches, and follow-up actions](docs/images/pipeline-branches-en.png)](docs/images/pipeline-branches-en.png) |
+| [![Questions, thresholds, and the selected route](docs/images/profile-inquiry-en.png)](docs/images/profile-inquiry-en.png) | [![Pipeline inputs, branches, and follow-up actions](docs/images/pipeline-expenses-en.png)](docs/images/pipeline-expenses-en.png) |
 
 ## Installation and guides
 

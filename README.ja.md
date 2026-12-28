@@ -2,9 +2,15 @@
 
 [English](README.md) | 日本語　·　[Windows 版をダウンロード](https://github.com/yt3trees/DecisionStudio/releases)　·　[使い方](docs/workflows.ja.md)
 
-Decision Studio は、一覧や文書を AI でチェックし、決めたルールに沿って振り分けるアプリです。手元の PC で動き、判定に使うデータは選んだ AI に送られます。
+Decision Studio は、表や文書を AI でチェックし、あらかじめ決めたルールに沿って振り分けるアプリです。たとえば経費精算では、領収書との金額照合と AI による申請理由のチェックを組み合わせ、申請を「承認」「要確認」「差し戻し」に分けられます。
+
+![経費精算の流れ。前処理で金額を照合し、AI の回答と照合結果をプロファイルのルールで判定して、申請を振り分けます。](docs/images/overview-ja.svg)
+
+入力から出力までの手順を**パイプライン**、判定に使う設問とルールをまとめたものを**プロファイル**と呼びます。プロファイルは単体でテストでき、複数のパイプラインで使い回せます。
 
 ## まずは質問する
+
+アプリは手元の PC で動きます。判定に使うデータは、選んだ AI に送られます。
 
 1. ホームに Excel、CSV、PDF などをドロップするか、文章を貼り付けます。
 2. 知りたいことを 1 行に 1 つずつ書き、「質問する」を押します。
@@ -14,15 +20,11 @@ Decision Studio は、一覧や文書を AI でチェックし、決めたルー
 
 同じチェックを繰り返すなら、「毎回使う」で質問と振り分け方を保存できます。
 
-## 判定の仕組み
-
-**パイプライン**は、入力を読み込んでから結果を書き出すまでの手順です。途中の判定に使う設問とルールを**プロファイル**にまとめます。同じプロファイルを複数のパイプラインで使えます。
-
-![経費精算の流れ。前処理で金額を照合し、AI の回答と照合結果をプロファイルのルールで判定して、申請を振り分けます。](docs/images/overview-ja.svg)
+## 判定基準と処理の流れを編集する
 
 | プロファイルで判定基準を調整 | パイプラインで処理の流れを編集 |
 |---|---|
-| [![設問としきい値、判定結果](docs/images/screenshot-ja.png)](docs/images/screenshot-ja.png) | [![入力から条件分岐、後続処理までのフロー](docs/images/pipeline-branches-ja.png)](docs/images/pipeline-branches-ja.png) |
+| [![設問としきい値、判定結果](docs/images/profile-inquiry-ja.png)](docs/images/profile-inquiry-ja.png) | [![入力から条件分岐、後続処理までのフロー](docs/images/pipeline-expenses-ja.png)](docs/images/pipeline-expenses-ja.png) |
 
 ## インストールと使い方
 
