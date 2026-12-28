@@ -4,23 +4,25 @@ English | [日本語](README.ja.md)
 
 Treat AI judgement calls as testable config files, not prompts.
 
-Declare small decisions such as "is this command safe to run?" or "should this ticket be escalated?" in JSON. Tune them in a visual flow editor, lock their behavior down with unit tests, and then call them from Claude Code / GitHub Copilot (MCP), a CLI, or PowerShell.
+A **pipeline** defines the steps from reading data to exporting results. At the decision step, it uses a **profile** that defines the questions and rules. You can reuse the same profile across multiple pipelines.
 
-![Decision Studio](docs/images/screenshot.png)
+![An expense pipeline reads a CSV file. The profile combines receipt checks and AI answers to route each claim for return, review, or approval. The pipeline then exports the results.](docs/images/overview.svg)
+
+Profiles are stored as JSON. Tune them in the visual flow editor, verify their behavior with unit tests, and call them directly from Claude Code / GitHub Copilot (MCP), the CLI, or PowerShell.
 
 ## Why
 
-Ask an agent to "stop if this looks dangerous" in free text and both the criteria and the output format drift from run to run. Decision Studio breaks a judgement down into a fixed shape:
+Ask an agent to "stop if this looks dangerous" in free text and both the criteria and the output format drift from run to run.
 
-```text
-input ──> questions (answered in parallel, with probabilities) ──> threshold gate ──> route (first match, top to bottom)
-```
+The AI answers a fixed set of questions about the input in parallel. Decision Studio checks the answers against your rules in order and selects the first matching route.
 
 - Three question kinds: `boolean` (yes/no probability), `choice` (classification), `score` (ordered levels)
 - Routes such as `block` / `review` / `allow` are picked by a threshold plus a "review zone" just below it (`warnBand`)
 - Answers come from the GitHub Copilot SDK `decisions.ask` API as structured probabilities, not prose
 
 Test cases that pass only barely are reported as `WARN`, so you notice decisions that work by luck.
+
+![Decision Studio](docs/images/screenshot.png)
 
 ## Features
 

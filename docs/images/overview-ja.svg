@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="556" viewBox="0 0 1120 556" role="img" aria-labelledby="title">
+<title id="title">Decision Studio のパイプラインと判定プロファイルの関係。経費精算の例。</title>
+<g font-family="Segoe UI, Hiragino Sans, BIZ UDPGothic, Noto Sans JP, Yu Gothic UI, sans-serif">
+<rect x="0" y="0" width="1120" height="556" rx="16" fill="#141414" stroke="#141414"/>
+<rect x="18" y="18" width="1084" height="216" rx="12" fill="#1e1e20" stroke="#39393c"/>
+<text x="40" y="59" font-size="26" font-weight="700" fill="#f3f3f3" text-anchor="start">パイプライン</text>
+<text x="223" y="58" font-size="19" font-weight="400" fill="#a8a8ad" text-anchor="start">入力から出力までの手順を決める</text>
+<text x="1078" y="58" font-size="18" font-weight="500" fill="#a8a8ad" text-anchor="end">例　経費精算</text>
+<rect x="40" y="83" width="184" height="128" rx="10" fill="#28282b" stroke="#49494c"/>
+<g transform="translate(53 102) scale(.86)">
+<path d="M1 6h10l3 3h13v15H1z M1 13h26" fill="none" stroke="#f3f3f3" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="85" y="122" font-size="21" font-weight="700" fill="#f3f3f3" text-anchor="start">入力</text>
+<text x="132" y="160" font-size="17" font-weight="400" fill="#f3f3f3" text-anchor="middle">申請データを</text>
+<text x="132" y="186" font-size="17" font-weight="400" fill="#f3f3f3" text-anchor="middle">CSV から読み込む</text>
+<path d="M230 147h17m-6-6 6 6-6 6" fill="none" stroke="#a8a8ad" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="254" y="83" width="184" height="128" rx="10" fill="#28282b" stroke="#49494c"/>
+<g transform="translate(267 102) scale(.86)">
+<path d="M2 7h5m6 0h13M2 21h13m6 0h5 M7 4h6v6H7z M15 18h6v6h-6z" fill="none" stroke="#f3f3f3" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="299" y="122" font-size="21" font-weight="700" fill="#f3f3f3" text-anchor="start">前処理</text>
+<text x="346" y="160" font-size="17" font-weight="400" fill="#f3f3f3" text-anchor="middle">申請額と領収書の</text>
+<text x="346" y="186" font-size="17" font-weight="400" fill="#f3f3f3" text-anchor="middle">金額を照合する</text>
+<path d="M444 147h17m-6-6 6 6-6 6" fill="none" stroke="#a8a8ad" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="468" y="83" width="184" height="128" rx="10" fill="#302b40" stroke="#bda8fc"/>
+<g transform="translate(481 102) scale(.86)">
+<path d="M14 1l13 13-13 13L1 14z M9 14l4 4 6-8" fill="none" stroke="#bda8fc" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="513" y="122" font-size="21" font-weight="700" fill="#bda8fc" text-anchor="start">判定</text>
+<text x="560" y="160" font-size="17" font-weight="400" fill="#f3f3f3" text-anchor="middle">プロファイルを使い</text>
+<text x="560" y="186" font-size="17" font-weight="400" fill="#f3f3f3" text-anchor="middle">1 件ずつ判定する</text>
+<path d="M658 147h17m-6-6 6 6-6 6" fill="none" stroke="#a8a8ad" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="682" y="83" width="184" height="128" rx="10" fill="#28282b" stroke="#49494c"/>
+<g transform="translate(695 102) scale(.86)">
+<path d="M3 14h7q4 0 4-4t4-4h8m-4-4 4 4-4 4 M10 14q4 0 4 4t4 4h8m-4-4 4 4-4 4" fill="none" stroke="#f3f3f3" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="727" y="122" font-size="21" font-weight="700" fill="#f3f3f3" text-anchor="start">後続処理</text>
+<text x="774" y="160" font-size="17" font-weight="400" fill="#f3f3f3" text-anchor="middle">判定結果ごとに</text>
+<text x="774" y="186" font-size="17" font-weight="400" fill="#f3f3f3" text-anchor="middle">申請を振り分ける</text>
+<path d="M872 147h17m-6-6 6 6-6 6" fill="none" stroke="#a8a8ad" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="896" y="83" width="184" height="128" rx="10" fill="#28282b" stroke="#49494c"/>
+<g transform="translate(909 102) scale(.86)">
+<path d="M2 3h24v22H2z M2 10h24M2 17h24 M10 10v15" fill="none" stroke="#f3f3f3" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="941" y="122" font-size="21" font-weight="700" fill="#f3f3f3" text-anchor="start">出力</text>
+<text x="988" y="160" font-size="17" font-weight="400" fill="#f3f3f3" text-anchor="middle">結果を一覧で確認し</text>
+<text x="988" y="186" font-size="17" font-weight="400" fill="#f3f3f3" text-anchor="middle">Excel などに書き出す</text>
+<path d="M560 211v63" fill="none" stroke="#bda8fc" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="18" y="274" width="1084" height="264" rx="12" fill="#1e1e20" stroke="#bda8fc"/>
+<rect x="556" y="270" width="8" height="8" rx="4" fill="#bda8fc" stroke="#bda8fc"/>
+<text x="40" y="317" font-size="26" font-weight="700" fill="#bda8fc" text-anchor="start">プロファイル</text>
+<text x="223" y="316" font-size="19" font-weight="400" fill="#f3f3f3" text-anchor="start">何を調べ、どの条件で判定するかを決める</text>
+<text x="1078" y="316" font-size="17" font-weight="500" fill="#bda8fc" text-anchor="end">単体テストで判定を確認できる</text>
+<rect x="40" y="342" width="345" height="80" rx="8" fill="#28282b" stroke="#49494c"/>
+<text x="56" y="371" font-size="17" font-weight="600" fill="#a8a8ad" text-anchor="start">AI への設問</text>
+<text x="56" y="401" font-size="18" font-weight="400" fill="#f3f3f3" text-anchor="start">業務に関係する支出か？</text>
+<rect x="40" y="434" width="345" height="80" rx="8" fill="#28282b" stroke="#49494c"/>
+<text x="56" y="463" font-size="17" font-weight="600" fill="#a8a8ad" text-anchor="start">前処理の結果</text>
+<text x="56" y="493" font-size="18" font-weight="400" fill="#f3f3f3" text-anchor="start">申請額と領収書の金額が一致したか</text>
+<path d="M385 382h22v92h-22M407 428h21m-6-6 6 6-6 6" fill="none" stroke="#a8a8ad" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="434" y="363" width="312" height="130" rx="10" fill="#28282b" stroke="#49494c"/>
+<text x="590" y="399" font-size="21" font-weight="700" fill="#f3f3f3" text-anchor="middle">ルールとしきい値</text>
+<text x="590" y="436" font-size="18" font-weight="400" fill="#f3f3f3" text-anchor="middle">条件を上から順に調べ、</text>
+<text x="590" y="463" font-size="18" font-weight="400" fill="#f3f3f3" text-anchor="middle">最初に合ったルートを選ぶ</text>
+<path d="M746 428h49M771 367v122M771 367h24M771 489h24" fill="none" stroke="#a8a8ad" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M789 361l6 6-6 6" fill="none" stroke="#a8a8ad" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="802" y="343" width="278" height="48" rx="8" fill="#28282b" stroke="#49494c"/>
+<g transform="translate(818 356)">
+<path d="M19 19v-5q0-8-8-8H2m5-5-5 5 5 5" fill="none" stroke="#ff6b6f" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="854" y="374" font-size="19" font-weight="700" fill="#ff6b6f" text-anchor="start">差し戻し</text>
+<path d="M789 422l6 6-6 6" fill="none" stroke="#a8a8ad" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="802" y="404" width="278" height="48" rx="8" fill="#28282b" stroke="#49494c"/>
+<g transform="translate(818 417)">
+<path d="M11 1a10 10 0 1 0 .01 0M11 6v6m0 4v.4" fill="none" stroke="#ffa056" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="854" y="435" font-size="19" font-weight="700" fill="#ffa056" text-anchor="start">要確認</text>
+<path d="M789 483l6 6-6 6" fill="none" stroke="#a8a8ad" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="802" y="465" width="278" height="48" rx="8" fill="#28282b" stroke="#49494c"/>
+<g transform="translate(818 478)">
+<path d="M2 11l6 6L20 4" fill="none" stroke="#4ad968" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="854" y="496" font-size="19" font-weight="700" fill="#4ad968" text-anchor="start">承認</text>
+</g>
+</svg>
