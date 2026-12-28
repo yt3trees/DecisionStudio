@@ -10,6 +10,8 @@ Decision Studio checks spreadsheets and documents with AI, then routes each item
 2. Write one question per line and select **Get the answers**.
 3. Check the provider, columns, and item count before you start. Each question gets its own column so you can compare answers across rows.
 
+![Home with an expense claims CSV and two questions entered on separate lines](docs/images/start.png)
+
 Select **Use every time** to save the questions and routing rules for future runs.
 
 ## How decisions work
