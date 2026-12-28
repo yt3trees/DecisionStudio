@@ -132,7 +132,7 @@ class Shots:
 shots = Shots()
 def _faces():
     layers, base, count = [], {}, {}
-    for n in ('front', 'blue', 'yellow'):
+    for n in ('review', 'results'):
         im = Image.open(HERE / f'cards/{n}.png').convert('RGBA'); base[n] = len(layers)
         layers += [im.crop((x, y, x + 1024, y + 608)) for y in range(0, im.height, 608) for x in range(0, im.width, 1024)]; count[n] = len(layers) - base[n]
     a = np.stack([np.asarray(i) for i in layers]).astype('f4') / 255; rgb = np.where(a[..., :3] <= .04045, a[..., :3] / 12.92, ((a[..., :3] + .055) / 1.055) ** 2.4); a[..., :3] = rgb

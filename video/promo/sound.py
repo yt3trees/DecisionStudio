@@ -6,18 +6,20 @@ render.py が cues.json を書いてから呼ぶ。効果音はすべてここ�
 """
 import json, subprocess, sys, wave
 from pathlib import Path
+from timing import END, sec
 import numpy as np
 
 HERE = Path(__file__).resolve().parent; OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / 'output/promo'
-SR, BAR, START, END = 48000, 60 / 108 * 4, .167, 149.
+SR = 48000
 rng = np.random.default_rng(7); N = round(END * SR); at = lambda s: round(s * SR)
 raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(HERE.parent / 'Launch Theme.mp3'), '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], capture_output=True, check=True).stdout
 song = np.frombuffer(raw, np.float32).reshape(-1, 2)
 
 # ---------- 曲 ----------
-# 原曲の 0〜60 小節のあと、最後の盛り上がりの 81〜84 小節、最後の和音の 89 小節へ飛ぶ。和音が 65 小節目 = 締めのロゴに重なる。つなぎはキックの直前で短く重ねる。
-cut = lambda b: at(START + b * BAR - .012); fade = at(.03); ramp = np.linspace(0, np.pi / 2, fade)[:, None]; music = song[:cut(61) + fade].astype('f8')
-for a, z in ((cut(81), cut(85) + fade), (cut(89), len(song))): part = song[a:z].astype('f8'); music[-fade:] = music[-fade:] * np.cos(ramp) + part[:fade] * np.sin(ramp); music = np.concatenate([music, part[fade:]])
+# 69〜76 小節を省き、キックの直前で短くクロスフェードする。
+a, b, fade = at(sec(69) - .012), at(sec(77) - .012), at(.03)
+ramp = np.linspace(0, np.pi / 2, fade)[:, None]
+music = np.concatenate([song[:a], song[a:a+fade]*np.cos(ramp) + song[b:b+fade]*np.sin(ramp), song[b+fade:]])
 music = np.pad(music, ((0, max(0, N - len(music))), (0, 0)))[:N] * .62
 
 # ---------- 音の部品 ----------

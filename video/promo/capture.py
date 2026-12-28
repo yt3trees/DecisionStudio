@@ -61,7 +61,7 @@ try:
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         ctx = b.new_context(viewport=dict(width=1280, height=720), device_scale_factor=3, locale='ja-JP', color_scheme=a.theme)
-        ctx.add_init_script("localStorage.setItem('decision.tourSeen','done');localStorage.setItem('decision.sidebarCollapsed','1');" + STREAM)
+        ctx.add_init_script("if (location.protocol === 'http:') { localStorage.setItem('decision.tourSeen','done');localStorage.setItem('decision.sidebarCollapsed','1'); }" + STREAM)
         p = ctx.new_page(); p.set_default_timeout(8000)
         p.on('pageerror', lambda e: print('pageerror', str(e)[:200]))
         # 外へは出さない。文章を書く AI の一覧は「ない」と答える。
@@ -90,6 +90,9 @@ try:
         b.close()
 finally:
     proc.terminate(); proc.wait()
+    if 'pipe-ask.ask' in BOX:
+        flow_boxes = {k: BOX.pop(k) for k in list(BOX) if k.startswith('pipe-')}
+        (OUT / 'pipe-boxes.json').write_text(json.dumps(flow_boxes, ensure_ascii=False, indent=0), 'utf8')
     f = OUT / f'boxes-{a.port}.json'
     old = json.loads(f.read_text('utf8')) if f.exists() else {}
     f.write_text(json.dumps({**old, **BOX}, ensure_ascii=False, indent=0), 'utf8')
