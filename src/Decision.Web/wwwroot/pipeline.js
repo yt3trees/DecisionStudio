@@ -1550,6 +1550,9 @@ output_records = rows`
     setVal('pipeFilePathsInput', (inp.filePaths || []).join('\n'));
     setVal('pipePrevRouteFilter', inp.previousRouteFilter || '');
     setVal('pipeConcurrency', String(pipelineConcurrency(p)));
+    setVal('pipeImageReadMode', inp.imageReadMode || 'local');
+    setVal('pipeImageAiEngine', inp.imageAiEngine || 'claude');
+    renderPipelineImageModeUi();
 
     const pre = p.preprocess || {};
     setChecked('pipePreEnabled', !!pre.enabled);
@@ -1599,6 +1602,40 @@ output_records = rows`
   }
 
   /* ---- Only what is new (input.newOnly) ---- */
+
+  function renderPipelineImageModeUi() {
+    const mode = document.getElementById('pipeImageReadMode')?.value || 'local';
+    const srcType = pState.pipeline?.input?.sourceType || 'folder';
+    document.getElementById('pipeImageReadSection')?.classList.toggle('hidden', !['folder', 'files'].includes(srcType));
+    document.getElementById('pipeImageAiEngineWrap')?.classList.toggle('hidden', mode !== 'ai');
+    const warnHost = document.getElementById('pipeOcrWarnHost');
+    if (!warnHost) return;
+    if (mode !== 'local' || !window.imageUi) { warnHost.innerHTML = ''; return; }
+    window.imageUi.getOcrStatus().then(st => {
+      if (!st || (document.getElementById('pipeImageReadMode')?.value || 'local') !== 'local') { warnHost.innerHTML = ''; return; }
+      if (!st.hasJapanese && getLang() === 'ja') {
+        warnHost.innerHTML = window.imageUi.warningBannerHtml('ocr_no_japanese_pack', {
+          fallbackAttr: 'onclick="switchPipelineImageModeToAi()"',
+          fallbackLabel: 'AI 読み取りに切り替える'
+        });
+      } else {
+        warnHost.innerHTML = '';
+      }
+    });
+  }
+
+  function onPipelineImageModeChanged() {
+    renderPipelineImageModeUi();
+    syncPipelineFromForm();
+  }
+
+  function switchPipelineImageModeToAi() {
+    setVal('pipeImageReadMode', 'ai');
+    onPipelineImageModeChanged();
+  }
+
+  window.onPipelineImageModeChanged = onPipelineImageModeChanged;
+  window.switchPipelineImageModeToAi = switchPipelineImageModeToAi;
 
   function syncNewOnlyFromForm(input) {
     const box = document.getElementById('pipeNewOnly');
@@ -1719,6 +1756,9 @@ output_records = rows`
     p.input.filePaths = fileLines;
     p.input.previousRunId = document.getElementById('pipePrevRunId')?.value || '';
     p.input.previousRouteFilter = document.getElementById('pipePrevRouteFilter')?.value.trim() || '';
+    const imgMode = document.getElementById('pipeImageReadMode')?.value || 'local';
+    p.input.imageReadMode = imgMode === 'local' ? undefined : imgMode;
+    p.input.imageAiEngine = imgMode === 'ai' ? (document.getElementById('pipeImageAiEngine')?.value || 'claude') : undefined;
     syncNewOnlyFromForm(p.input);
     const concEl = document.getElementById('pipeConcurrency');
     if (concEl) p.concurrency = pipelineConcurrency({ concurrency: concEl.value });
@@ -1829,6 +1869,7 @@ output_records = rows`
     document.querySelectorAll('.pipe-src-panel').forEach(panel => {
       panel.classList.toggle('hidden', panel.id !== `pipeSrcPanel-${srcType}`);
     });
+    renderPipelineImageModeUi();
     renderConnectorInputPanel();
     if (srcType === 'script') {
       const preChk = document.getElementById('pipePreEnabled');
@@ -2142,8 +2183,10 @@ output_records = rows`
   function inlineFilesToSend() {
     const type = pState.pipeline.input?.sourceType || 'folder';
     if (!pState.inlineFiles.length || !['folder', 'files'].includes(type)) return null;
-    // Word and PDF files are read on the server, so they keep their bytes in the file list too. So do workbooks read as documents.
-    const kept = pState.pipeline.input?.expandStructuredFiles === false ? /\.(pdf|docx|docm|xlsx|xlsm)$/i : /\.(pdf|docx|docm)$/i;
+    // Word, PDF and image files are read on the server, so they keep their bytes in the file list too. So do workbooks read as documents.
+    const kept = pState.pipeline.input?.expandStructuredFiles === false
+      ? /\.(pdf|docx|docm|xlsx|xlsm|png|jpe?g|webp|bmp|gif|tiff?)$/i
+      : /\.(pdf|docx|docm|png|jpe?g|webp|bmp|gif|tiff?)$/i;
     return pState.inlineFiles.map(({ data, text, ...f }) => (type === 'folder' || kept.test(f.name)) && data != null ? { ...f, data } : { ...f, text });
   }
 

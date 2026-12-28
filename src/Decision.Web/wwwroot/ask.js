@@ -139,7 +139,15 @@
         }
       }
       if (!files && !what.text?.trim() && !what.sample) { if (seq === S.seq) showStart(); return; }
-      const view = await post('/api/ask', { files, text: files ? null : what.text, sample: what.sample, lang: getLang() });
+      const view = await post('/api/ask', {
+        files,
+        text: files ? null : what.text,
+        sample: what.sample,
+        lang: getLang(),
+        imageReadMode: what.imageReadMode || null,
+        imageAiEngine: what.imageAiEngine || null,
+        imageAiModel: what.imageAiModel || null
+      });
       if (seq !== S.seq) return;
       takeView(view);
       if (state.view === 'ask') syncHash();
@@ -635,12 +643,18 @@
     const rows = visible();
     const at = rows.indexOf(i);
     const focused = host.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+    const docFile = S.work.kind === 'documents' ? textOf(S.rows[i]?.fileName) : '';
+    const previewHtml = docFile && window.imageUi?.isPreviewable(docFile)
+      ? window.imageUi.previewBoxHtml(workUrl('/preview?file=' + encodeURIComponent(docFile)), docFile)
+      : '';
     host.innerHTML = `<header><h2>${esc(t('ask.row', { n: i + 1 }))}</h2>
         <button type="button" class="btn btn-default btn-sm" data-act="prev" ${at > 0 ? '' : 'disabled'}>${esc(t('ask.detail.prev'))}</button>
         <button type="button" class="btn btn-default btn-sm" data-act="next" ${at >= 0 && at < rows.length - 1 ? '' : 'disabled'}>${esc(t('ask.detail.next'))}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-act="close">${esc(t('ask.detail.close'))}</button></header>
+      ${previewHtml}
       ${S.work.questions.map(q => answerDetail(i, q)).join('')}
       <dl>${S.work.columns.map(c => `<dt>${esc(columnName(c.name))}</dt><dd>${esc(textOf(S.rows[i][c.name]))}</dd>`).join('')}</dl>`;
+    window.imageUi?.mountPreviews(host);
     if (focused) host.querySelector(`[data-act="${focused}"]:not(:disabled)`)?.focus();
   }
 
@@ -731,6 +745,9 @@
     const host = $('askNotes');
     if (!host) return;
     const html = [];
+    if (S.work?.ocrWarning && window.imageUi) {
+      html.push(window.imageUi.warningBannerHtml(S.work.ocrWarning));
+    }
     if (S.saved) {
       html.push(`<div class="ask-note is-ok"><p>${esc(t('ask.every.saved', { folder: S.saved.folderPath }))}${S.saved.wroteFile && S.work.kind === 'table' ? ' ' + esc(t('ask.every.savedCsv')) : ''}</p>
         <button type="button" class="btn btn-primary btn-sm" data-act="useIt">${esc(t('ask.every.open'))}</button></div>`);
@@ -1540,6 +1557,7 @@
     host.innerHTML = `<header><h2>${esc(headingOf(q))}</h2>${left ? `<span class="ask-hint">${esc(t('ask.cell.left', { n: num(left) }))}</span>` : ''}
         <button type="button" class="btn btn-ghost btn-sm" data-act="close">${esc(t('ask.detail.close'))}</button></header>
       <p class="ask-doc-title">${esc(docName(i))}</p>
+      ${window.imageUi?.isPreviewable(docName(i)) ? window.imageUi.previewBoxHtml(workUrl('/preview?file=' + encodeURIComponent(docName(i))), docName(i), { open: true }) : ''}
       <p class="ask-full">${esc(q.instructions)}</p>${standardHtml(q)}
       ${partlyRead(i) || a?.unread ? `<p class="ask-warn">${partlyRead(i) ? esc(partlyText(i)) + ' ' : ''}${a?.unread ? esc(unreadText(a)) : ''}</p>` : ''}
       <section class="ask-find">${findHtml(i, q)}</section>
@@ -1553,6 +1571,7 @@
       <button type="button" class="btn btn-default btn-sm ask-doc-toggle" data-act="body" aria-expanded="${S.bodyRow === i}">${esc(S.bodyRow === i ? t('ask.body.hide') : t('ask.body.show', { n: num(contentOf(i).length) }))}</button>
       ${S.bodyRow === i ? `<div class="ask-doc-text">${markedText(i, S.finds[key], a?.parts)}</div>` : ''}`;
     S.shownCell = key;
+    window.imageUi?.mountPreviews(host);
     host.scrollTop = top;
     if (had) {
       const buttons = [...host.querySelectorAll('button:not(:disabled)')];

@@ -40,6 +40,13 @@ internal static class AskEndpoints
         }));
 
         api.MapGet("/ask/{id}", (string id, AskService ask) => Run(() => Results.Ok(ask.Get(id))));
+        api.MapGet("/ask/{id}/preview", (string id, string? file, int? page, HttpContext http, AskService ask) => Run(() =>
+        {
+            var path = ask.GetStagedFilePath(id, file ?? string.Empty);
+            var pageNumber = page ?? 1;
+            if (pageNumber < 1) return Results.BadRequest(new { error = "page must be 1 or more." });
+            return DecisionWebApp.PreviewFile(path, pageNumber, http);
+        }));
         api.MapDelete("/ask/{id}", (string id, AskService ask) => Run(() => Results.Ok(new { deleted = ask.Delete(id) })));
         api.MapPut("/ask/{id}", (string id, AskUpdateRequest request, AskService ask) => Run(() => Results.Ok(ask.Update(id, request))));
 
@@ -114,6 +121,16 @@ internal static class AskEndpoints
             return failure;
         }
     }
+
+    internal static string? ImageContentType(string? extension) => extension?.ToLowerInvariant() switch
+    {
+        ".png" => "image/png",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".gif" => "image/gif",
+        ".webp" => "image/webp",
+        ".bmp" => "image/bmp",
+        _ => null
+    };
 
     private static async Task<IResult> RunAsync(Func<Task<IResult>> run)
     {

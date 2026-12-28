@@ -1,0 +1,53 @@
+{
+  "profileId": "scanned-receipt-check-ja",
+  "cases": [
+    {
+      "id": "normal-invoice",
+      "name": "通常請求書は承認",
+      "contextKind": "text",
+      "contextText": "請求書 請求元: 株式会社青葉システム 登録番号: T1234567890123 ご請求金額合計 55,000円 通常通り月末までにお振込みください。",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasSuspiciousRequest", "probability": 0.05, "confidence": 0.95 },
+        { "kind": "boolean", "name": "isHighAmount", "probability": 0.04, "confidence": 0.96 },
+        { "kind": "boolean", "name": "hasInvoiceRegNumber", "probability": 0.96, "confidence": 0.96 }
+      ],
+      "expectedRoute": "approve"
+    },
+    {
+      "id": "suspicious-account-change",
+      "name": "不審な口座変更は保留",
+      "contextKind": "text",
+      "contextText": "請求書 至急対応依頼 口座変更のため本日中に新規個人口座へ至急振込をお願いします。電話確認不要。",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasSuspiciousRequest", "probability": 0.95, "confidence": 0.95 },
+        { "kind": "boolean", "name": "isHighAmount", "probability": 0.1, "confidence": 0.9 },
+        { "kind": "boolean", "name": "hasInvoiceRegNumber", "probability": 0.9, "confidence": 0.9 }
+      ],
+      "expectedRoute": "hold"
+    },
+    {
+      "id": "high-amount-invoice",
+      "name": "50万円以上は上長承認",
+      "contextKind": "text",
+      "contextText": "請求書 登録番号: T9876543210987 ご請求金額合計 1,210,000円",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasSuspiciousRequest", "probability": 0.05, "confidence": 0.95 },
+        { "kind": "boolean", "name": "isHighAmount", "probability": 0.95, "confidence": 0.95 },
+        { "kind": "boolean", "name": "hasInvoiceRegNumber", "probability": 0.95, "confidence": 0.95 }
+      ],
+      "expectedRoute": "approve_manager"
+    },
+    {
+      "id": "missing-reg-number",
+      "name": "登録番号なしは経理確認",
+      "contextKind": "text",
+      "contextText": "領収書 合計金額 32,000円 ご飲食代 インボイス登録番号の記載なし",
+      "mockAnswers": [
+        { "kind": "boolean", "name": "hasSuspiciousRequest", "probability": 0.05, "confidence": 0.95 },
+        { "kind": "boolean", "name": "isHighAmount", "probability": 0.05, "confidence": 0.95 },
+        { "kind": "boolean", "name": "hasInvoiceRegNumber", "probability": 0.05, "confidence": 0.95 }
+      ],
+      "expectedRoute": "check_invoice_reg"
+    }
+  ]
+}

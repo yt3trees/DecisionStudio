@@ -60,6 +60,10 @@ public sealed class AskWork
     public int TextLimit { get; set; }
     /// <summary>Raised when the rows are read again, so a run that started before cannot write onto the new rows.</summary>
     public int Revision { get; set; }
+    /// <summary>"local" (default), "ai" or "off": how images and scanned PDFs were read.</summary>
+    public string? ImageReadMode { get; set; }
+    /// <summary>An OCR note about how images and scanned pages were read (e.g. ocr_no_japanese_pack).</summary>
+    public string? OcrWarning { get; set; }
 }
 
 public sealed record AskPart(int Start, int Length, string Kind, double? Probability, string? Value, double? Confidence);
@@ -107,6 +111,12 @@ public sealed class AskCreateRequest
     public string? Sheet { get; set; }
     public int? HeaderRow { get; set; }
     public string? Lang { get; set; }
+    /// <summary>"local" (default), "ai" or "off": how images and scanned PDFs are read.</summary>
+    public string? ImageReadMode { get; set; }
+    /// <summary>"claude" or "copilot" for image reading in "ai" mode.</summary>
+    public string? ImageAiEngine { get; set; }
+    /// <summary>The model for image reading in "ai" mode.</summary>
+    public string? ImageAiModel { get; set; }
 }
 
 public sealed class AskUpdateRequest

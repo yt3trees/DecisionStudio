@@ -2909,12 +2909,30 @@ function renderRunStamp(exec) {
 
 /* Local Single File & Folder / Multi-File Batch Execution */
 async function loadSingleLocalFile(inputEl) {
-  const file = inputEl.files?.[0];
-  inputEl.value = '';
+  const file = inputEl?.files?.[0];
+  if (inputEl) inputEl.value = '';
   if (!file) return;
+  await loadSingleFileObject(file);
+}
+
+async function loadSingleFileObject(file) {
   try {
-    const text = await file.text();
+    let text = '';
     const isJson = file.name.toLowerCase().endsWith('.json');
+    if (window.imageUi?.isExtractable(file.name)) {
+      const extracted = await window.imageUi.extractFile(file, { imageReadMode: 'local' });
+      if (extracted?.problem) {
+        throw new Error(extracted.problem);
+      }
+      text = extracted?.text || '';
+      if (extracted?.warningCode === 'ocr_no_japanese_pack') {
+        showToast(getLang() === 'ja'
+          ? 'Windows 日本語 OCR パックが未導入です (設定 > 時刻と言語 > 言語と地域 > 日本語 > OCR から導入、または AI 読み取りを利用できます)'
+          : 'Windows Japanese OCR language pack is not installed.', true);
+      }
+    } else {
+      text = await file.text();
+    }
     document.getElementById('playContextKind').value = isJson ? 'json' : 'text';
     document.getElementById('playContextText').value = text;
     playInputChanged();
@@ -2924,6 +2942,20 @@ async function loadSingleLocalFile(inputEl) {
     showToast(t('toast.fileLoadError', { msg: err.message }), true);
   }
 }
+
+document.addEventListener('DOMContentLoaded', () => {
+  const area = document.getElementById('playContextText');
+  if (!area) return;
+  area.addEventListener('dragover', e => {
+    if (Array.from(e.dataTransfer?.types || []).includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
+  });
+  area.addEventListener('drop', e => {
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    e.preventDefault();
+    loadSingleFileObject(file);
+  });
+});
 
 function getBatchFilterSettings() {
   const minKbVal = document.getElementById('batchMinSizeKb').value;
@@ -3009,7 +3041,7 @@ async function runBrowserBatchFiles(fileList, inputEl) {
   if (inputEl) inputEl.value = '';
 
   const cfg = getBatchFilterSettings();
-  const binaryExts = new Set(['.exe', '.dll', '.pdb', '.bin', '.zip', '.7z', '.gz', '.tar', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.bmp', '.pdf', '.docx', '.xlsx', '.pptx', '.mp3', '.mp4', '.wav']);
+  const binaryExts = new Set(['.exe', '.dll', '.pdb', '.bin', '.zip', '.7z', '.gz', '.tar', '.ico', '.pptx', '.mp3', '.mp4', '.wav']);
   const cutoffMs = cfg.modifiedWithinHours ? Date.now() - cfg.modifiedWithinHours * 3600 * 1000 : null;
   const keywordLower = cfg.contentContains ? cfg.contentContains.toLowerCase() : null;
 
@@ -3063,11 +3095,22 @@ async function runBrowserBatchFiles(fileList, inputEl) {
     }
 
     try {
-      let text = await file.text();
-      if (text.includes('\u0000')) {
-        skippedCount++;
-        state.batchItems.push({ relativePath: relPath, sizeBytes: file.size, status: 'skipped', skipReasonKey: 'batch.skipNul' });
-        continue;
+      let text = '';
+      if (window.imageUi?.isExtractable(fileName)) {
+        const extracted = await window.imageUi.extractFile(file, { imageReadMode: 'local' });
+        if (extracted?.problem || !extracted?.text?.trim()) {
+          skippedCount++;
+          state.batchItems.push({ relativePath: relPath, sizeBytes: file.size, status: 'skipped', skipReasonKey: 'batch.skipBinary', skipReasonParams: { ext } });
+          continue;
+        }
+        text = extracted.text;
+      } else {
+        text = await file.text();
+        if (text.includes('\u0000')) {
+          skippedCount++;
+          state.batchItems.push({ relativePath: relPath, sizeBytes: file.size, status: 'skipped', skipReasonKey: 'batch.skipNul' });
+          continue;
+        }
       }
       if (keywordLower && !text.toLowerCase().includes(keywordLower)) {
         filteredOutCount++;

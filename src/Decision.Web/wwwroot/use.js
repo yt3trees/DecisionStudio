@@ -1136,6 +1136,16 @@
   }
 
   const longHtml = r => { const note = window.plainWords.longNote(r); return note ? `<p class="use-hint">${esc(note)}</p>` : ''; };
+  function previewUrlFor(r) {
+    const src = String(r?.source || r?.fields?.fileName || '').trim();
+    if (!src || !window.imageUi?.isPreviewable(src)) return '';
+    const params = new URLSearchParams({ source: src });
+    if (use.drop?.folder) params.set('quickFolder', use.drop.folder);
+    else if (ps().currentKey) params.set('pipelineKey', ps().currentKey);
+    else return '';
+    return '/api/pipelines/preview?' + params.toString();
+  }
+
   /** inTable: the table beside it already shows every answer, so only what it cannot show is left. */
   function detailHtml(r, g, groups, at, total, inTable = false) {
     const ex = verdictOf(r);
@@ -1145,9 +1155,12 @@
     const deciding = !isTrial(currentRun()) && !!item && desk().isOpen(item.status) && item.status !== 'processing';
     const reading = use.split && deciding; // Whoever decides reads it: not folded away.
     const [title, ...rest] = cells(r).map(clip);
+    const previewUrl = previewUrlFor(r);
+    const previewName = String(r?.fields?.fileName || r?.source || '');
     return `<div class="use-detail">
       ${use.split && !inTable ? `<header class="use-one"><h2>${esc(title)}</h2><p>${tag(g.label, g.color)} ${rest.map(x => `<span class="muted">${esc(x)}</span>`).join(' ')}</p></header>` : ''}
       ${total > 1 ? `<div class="use-walk">${btn('prev', t('use.prev'), 'home-link', at ? '' : 'disabled')}<span>${at + 1} / ${total}</span>${btn('next', t('use.next1'), 'home-link', at < total - 1 ? '' : 'disabled')}</div>` : ''}
+      ${previewUrl ? window.imageUi.previewBoxHtml(previewUrl, previewName, { open: true }) : ''}
       ${inTable && !deciding && !failed(r) && !r.review ? '' : `<h3>${esc(t('use.why'))}</h3>${reasonsHtml(reasons(r))}`}${longHtml(r)}
       ${window.inputMatch.recordHtml(ex, profile?.inputSchema)}
       ${reading || deciding ? '' : deskHtml(r)}
@@ -1373,7 +1386,7 @@
   }
 
   /* The way from what is read to what is left behind, in at most four steps. Only names the pipeline and its profiles already have. */
-  const KINDS = { xlsx: 'Excel', xlsm: 'Excel', xls: 'Excel', docx: 'Word', pptx: 'PowerPoint', pdf: 'PDF', csv: 'CSV', json: 'JSON', eml: 'EML' };
+  const KINDS = { xlsx: 'Excel', xlsm: 'Excel', xls: 'Excel', docx: 'Word', pptx: 'PowerPoint', pdf: 'PDF', csv: 'CSV', json: 'JSON', eml: 'EML', png: 'PNG', jpg: 'JPEG', jpeg: 'JPEG', webp: 'WebP', bmp: 'BMP', tif: 'TIFF', tiff: 'TIFF' };
   function flowSteps() {
     const { input = {}, preprocess: pre = {}, profileKey } = ps().pipeline;
     const type = input.sourceType || 'folder', script = type === 'script', parts = branches();
@@ -1441,8 +1454,9 @@
   function draw() {
     const run = currentRun(), desc = ps().pipeline.description, results = shown(run);
     const spot = spotHtml(run), table = !!tableKind(), beside = results && use.split && use.spot && !table; // The card itself; its start and its outcome stay above the list.
+    const ocrWarn = run?.ocrWarning && window.imageUi ? window.imageUi.warningBannerHtml(run.ocrWarning) : '';
     const top = (unsaved() ? `<div class="use-dirty"><span>${esc(t('use.dirty'))}</span>${btn('save', t('use.save'), 'btn btn-default btn-sm')}${btn('discard', t('use.discard'), 'home-link')}</div>` : '')
-      + startHtml(run) + problemHtml() + rulesHtml() + nothingNewHtml(run) + matchHtml(run) + changedHtml(run) + afterHtml(run) + (beside ? '' : spot);
+      + startHtml(run) + ocrWarn + problemHtml() + rulesHtml() + nothingNewHtml(run) + matchHtml(run) + changedHtml(run) + afterHtml(run) + (beside ? '' : spot);
     if (results) {
       return `<div class="use-top">${top}</div><div class="use-main">${resultsHtml(run)}${offerHtml(run)}${restHtml(run)}${daysHtml()}${meaningsHtml(true)}</div>${use.split && !table ? sideHtml(run, beside ? spot : '') : ''}`;
     }
@@ -1514,6 +1528,7 @@
     const choices = box.querySelector('.rev-desk-body');
     if (choices && drawnOne === use.open) choices.scrollTop = deskAt;
     drawnOne = use.open;
+    window.imageUi?.mountPreviews(box);
     window.settleArrival?.();
     window.renderChatContext?.();
   }

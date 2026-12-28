@@ -14,8 +14,7 @@ public sealed partial class PipelineExecutionService
     private static readonly HashSet<string> BinaryExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".exe", ".dll", ".pdb", ".bin", ".zip", ".7z", ".gz", ".tar",
-        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp",
-        ".pdf", ".docx", ".xlsx", ".pptx", ".mp3", ".mp4", ".wav", ".avi"
+        ".ico", ".pdf", ".docx", ".xlsx", ".pptx", ".mp3", ".mp4", ".wav", ".avi"
     };
 
     private readonly DecisionProfileStore _profileStore;
@@ -141,6 +140,7 @@ public sealed partial class PipelineExecutionService
         IReadOnlySet<string> fileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // Remembered records must not use up maxRecords before the new ones are reached.
         var readLimit = newOnly is null ? maxRecords : Math.Max(maxRecords, NewOnlyReadLimit);
+        var ocrWarning = new OcrWarningHolder();
 
         try
         {
@@ -260,7 +260,7 @@ public sealed partial class PipelineExecutionService
                     .ToList();
                 fileNames = InputFileNames(null, diskPaths);
 
-                var (inline, unreadDocuments) = await ReadInlineDocumentsAsync(inlineFiles ?? [], input, logs, cancellationToken);
+                var (inline, unreadDocuments) = await ReadInlineDocumentsAsync(inlineFiles ?? [], input, logs, ocrWarning, cancellationToken);
                 skipped += unreadDocuments;
 
                 if (pre.Enabled)
@@ -320,7 +320,7 @@ public sealed partial class PipelineExecutionService
                         var info = new FileInfo(filePath);
                         if (IsDocument(info.Extension, input))
                         {
-                            if (ReadInputDocument(filePath, info.Name, logs, cancellationToken) is { } document) AddDocumentRecord(rawRecords, info.Name, info.Name, info.Length, document);
+                            if (await ReadInputDocumentAsync(filePath, info.Name, input, logs, cancellationToken, ocrWarning) is { } document) AddDocumentRecord(rawRecords, info.Name, info.Name, info.Length, document);
                             else skipped++;
                             continue;
                         }
@@ -390,86 +390,118 @@ public sealed partial class PipelineExecutionService
                 {
                     var maxSize = input.MaxSizeBytes is > 0 ? input.MaxSizeBytes.Value : 5L * 1024 * 1024;
                     var keyword = string.IsNullOrWhiteSpace(input.ContentContains) ? null : input.ContentContains.Trim();
+                    // Reading images and scanned PDFs can be slow: read a small window of files at once but keep the order.
+                    var readConcurrency = ImageReadModes.Parse(input.ImageReadMode) == ImageReadMode.Ai ? 2 : 4;
 
-                    foreach (var filePath in matchedFiles)
+                    for (var start = 0; start < matchedFiles.Count && rawRecords.Count < maxRecords; start += readConcurrency)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        if (rawRecords.Count >= maxRecords)
+                        var batchCount = Math.Min(readConcurrency, matchedFiles.Count - start);
+                        var batch = new string[batchCount];
+                        var infos = new FileInfo[batchCount];
+                        var relPaths = new string[batchCount];
+                        var workbookFlags = new bool[batchCount];
+                        var documentFlags = new bool[batchCount];
+                        var reads = new DocumentTextResult?[batchCount];
+                        for (var i = 0; i < batchCount; i++)
                         {
-                            break;
+                            var filePath = matchedFiles[start + i];
+                            batch[i] = filePath;
+                            var info = new FileInfo(filePath);
+                            infos[i] = info;
+                            relPaths[i] = Path.GetRelativePath(fullFolder, filePath).Replace('\\', '/');
+                            // A workbook is read only when the pipeline asks for workbooks by name: row by row, or as one document.
+                            var named = DocumentText.IsWorkbook(info.Extension)
+                                && (input.SearchPattern ?? string.Empty).Contains("*" + info.Extension, StringComparison.OrdinalIgnoreCase);
+                            var workbook = named && input.ExpandStructuredFiles;
+                            workbookFlags[i] = workbook;
+                            documentFlags[i] = DocumentText.CanReadDocumentOrImage(info.Extension) || (named && !workbook);
                         }
 
-                        var relPath = Path.GetRelativePath(fullFolder, filePath).Replace('\\', '/');
-                        var info = new FileInfo(filePath);
-                        // A workbook is read only when the pipeline asks for workbooks by name: row by row, or as one document.
-                        var named = DocumentText.IsWorkbook(info.Extension)
-                            && (input.SearchPattern ?? string.Empty).Contains("*" + info.Extension, StringComparison.OrdinalIgnoreCase);
-                        var workbook = named && input.ExpandStructuredFiles;
-                        var isDocument = DocumentText.CanRead(info.Extension) || (named && !workbook);
-                        if (!isDocument && !workbook && BinaryExtensions.Contains(info.Extension))
+                        await ForEachBoundedAsync(batchCount, readConcurrency, async (i, token) =>
                         {
-                            skipped++;
-                            logs.Add(Log("warn", "input", $"Skipped binary extension: {relPath}"));
-                            continue;
-                        }
+                            if (!documentFlags[i] || infos[i].Length > maxSize) return;
+                            token.ThrowIfCancellationRequested();
+                            reads[i] = await ReadInputDocumentAsync(batch[i], relPaths[i], input, logs, token, ocrWarning);
+                        }, cancellationToken);
 
-                        if (info.Length > maxSize)
+                        for (var i = 0; i < batchCount; i++)
                         {
-                            skipped++;
-                            logs.Add(Log("warn", "input", $"Skipped size limit: {relPath} ({info.Length:N0} bytes)"));
-                            continue;
-                        }
-
-                        if (workbook)
-                        {
-                            try
+                            if (rawRecords.Count >= maxRecords)
                             {
-                                var first = rawRecords.Count;
-                                foreach (var row in TableReader.Read([filePath], null, null, readLimit, cancellationToken).Rows)
-                                {
-                                    row.TryAdd("source", relPath); // As for the rows of a CSV file.
-                                    rawRecords.Add(row);
-                                }
-
-                                newOnly?.Filter(rawRecords, first, fileNames);
+                                break;
                             }
-                            // Each reader has its own exception types; one damaged workbook must not stop the others.
-                            catch (Exception ex) when (ex is not OperationCanceledException)
+
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var filePath = batch[i];
+                            var relPath = relPaths[i];
+                            var info = infos[i];
+                            var workbook = workbookFlags[i];
+                            var isDocument = documentFlags[i];
+                            if (!isDocument && !workbook && BinaryExtensions.Contains(info.Extension))
                             {
                                 skipped++;
-                                logs.Add(Log("warn", "input", $"Skipped workbook: {relPath}: {ex.Message}"));
+                                logs.Add(Log("warn", "input", $"Skipped binary extension: {relPath}"));
+                                continue;
                             }
 
-                            continue;
-                        }
+                            if (info.Length > maxSize)
+                            {
+                                skipped++;
+                                logs.Add(Log("warn", "input", $"Skipped size limit: {relPath} ({info.Length:N0} bytes)"));
+                                continue;
+                            }
 
-                        if (!isDocument && await HasNulByteAsync(filePath, info.Length, cancellationToken))
-                        {
-                            skipped++;
-                            logs.Add(Log("warn", "input", $"Skipped binary NUL bytes: {relPath}"));
-                            continue;
-                        }
+                            if (workbook)
+                            {
+                                try
+                                {
+                                    var first = rawRecords.Count;
+                                    foreach (var row in TableReader.Read([filePath], null, null, readLimit, cancellationToken).Rows)
+                                    {
+                                        row.TryAdd("source", relPath); // As for the rows of a CSV file.
+                                        rawRecords.Add(row);
+                                    }
 
-                        var document = isDocument ? ReadInputDocument(filePath, relPath, logs, cancellationToken) : null;
-                        if (isDocument && document is null)
-                        {
-                            skipped++;
-                            continue;
-                        }
+                                    newOnly?.Filter(rawRecords, first, fileNames);
+                                }
+                                // Each reader has its own exception types; one damaged workbook must not stop the others.
+                                catch (Exception ex) when (ex is not OperationCanceledException)
+                                {
+                                    skipped++;
+                                    logs.Add(Log("warn", "input", $"Skipped workbook: {relPath}: {ex.Message}"));
+                                }
 
-                        // Spreadsheets saved as CSV in Japan are Shift_JIS.
-                        var rawText = document?.Text ?? Chat.TextFileCodec.Decode(await File.ReadAllBytesAsync(filePath, cancellationToken)).Text;
-                        if (keyword is not null && !rawText.Contains(keyword, StringComparison.OrdinalIgnoreCase))
-                        {
-                            filteredOut++;
-                            continue;
-                        }
+                                continue;
+                            }
 
-                        var before = rawRecords.Count;
-                        if (document is not null) AddDocumentRecord(rawRecords, relPath, info.Name, info.Length, document);
-                        else AppendTextContentRecords(rawRecords, relPath, info.Name, info.Extension, info.Length, rawText, input.ExpandStructuredFiles);
-                        // Filtered as it is read, so that reading stops once enough new records are in.
-                        newOnly?.Filter(rawRecords, before, fileNames);
+                            if (!isDocument && await HasNulByteAsync(filePath, info.Length, cancellationToken))
+                            {
+                                skipped++;
+                                logs.Add(Log("warn", "input", $"Skipped binary NUL bytes: {relPath}"));
+                                continue;
+                            }
+
+                            var document = isDocument ? reads[i] : null;
+                            if (isDocument && document is null)
+                            {
+                                skipped++;
+                                continue;
+                            }
+
+                            // Spreadsheets saved as CSV in Japan are Shift_JIS.
+                            var rawText = document?.Text ?? Chat.TextFileCodec.Decode(await File.ReadAllBytesAsync(filePath, cancellationToken)).Text;
+                            if (keyword is not null && !rawText.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                            {
+                                filteredOut++;
+                                continue;
+                            }
+
+                            var before = rawRecords.Count;
+                            if (document is not null) AddDocumentRecord(rawRecords, relPath, info.Name, info.Length, document);
+                            else AppendTextContentRecords(rawRecords, relPath, info.Name, info.Extension, info.Length, rawText, input.ExpandStructuredFiles);
+                            // Filtered as it is read, so that reading stops once enough new records are in.
+                            newOnly?.Filter(rawRecords, before, fileNames);
+                        }
                     }
                 }
             }
@@ -583,7 +615,8 @@ public sealed partial class PipelineExecutionService
                 FilteredOutCount = filteredOut,
                 SkippedCount = skipped,
                 LlmCostUsd = llmCostUsd,
-                LlmErrorCount = llmErrorCount
+                LlmErrorCount = llmErrorCount,
+                OcrWarning = ocrWarning.Code
             };
         }
         catch (Exception ex)
@@ -764,6 +797,7 @@ public sealed partial class PipelineExecutionService
         List<string> columns;
         var filteredOutCount = 0;
         var skippedCount = 0;
+        string? ocrWarning = null;
 
         if (request.PreloadedRecords is { Count: > 0 })
         {
@@ -777,6 +811,7 @@ public sealed partial class PipelineExecutionService
             logs.AddRange(preResult.Logs);
             filteredOutCount = preResult.FilteredOutCount;
             skippedCount = preResult.SkippedCount;
+            ocrWarning = preResult.OcrWarning;
 
             if (!preResult.Success)
             {
@@ -796,6 +831,7 @@ public sealed partial class PipelineExecutionService
                     DurationMs = sw.ElapsedMilliseconds,
                     FilteredOutCount = filteredOutCount,
                     SkippedCount = skippedCount,
+                    OcrWarning = ocrWarning,
                     Logs = logs,
                     ErrorMessage = preResult.ErrorMessage
                 };
@@ -835,6 +871,7 @@ public sealed partial class PipelineExecutionService
             TotalRecords = inputRecords.Count,
             FilteredOutCount = filteredOutCount,
             SkippedCount = skippedCount,
+            OcrWarning = ocrWarning,
             Logs = logs
         };
 
@@ -1084,6 +1121,7 @@ public sealed partial class PipelineExecutionService
         List<string> columns;
         var filteredOutCount = 0;
         var skippedCount = 0;
+        string? ocrWarning = null;
 
         if (request.PreloadedRecords is { Count: > 0 })
         {
@@ -1097,6 +1135,7 @@ public sealed partial class PipelineExecutionService
             logs.AddRange(preResult.Logs);
             filteredOutCount = preResult.FilteredOutCount;
             skippedCount = preResult.SkippedCount;
+            ocrWarning = preResult.OcrWarning;
 
             if (!preResult.Success)
             {
@@ -1114,6 +1153,7 @@ public sealed partial class PipelineExecutionService
                     DurationMs = sw.ElapsedMilliseconds,
                     FilteredOutCount = filteredOutCount,
                     SkippedCount = skippedCount,
+                    OcrWarning = ocrWarning,
                     Logs = logs,
                     ErrorMessage = preResult.ErrorMessage
                 };
@@ -1194,6 +1234,7 @@ public sealed partial class PipelineExecutionService
             TotalRecords = inputRecords.Count,
             FilteredOutCount = filteredOutCount,
             SkippedCount = skippedCount,
+            OcrWarning = ocrWarning,
             Logs = logs
         };
 

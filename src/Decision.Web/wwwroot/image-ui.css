@@ -1,0 +1,174 @@
+/* Shared styles for image/PDF OCR mode controls, language-pack guidance banner, and original previews */
+
+.ocr-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.25));
+  background: var(--bg-subtle, rgba(128, 128, 128, 0.06));
+  font-size: 12.5px;
+}
+
+.ocr-mode-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.ocr-mode-bar .ocr-mode-label {
+  font-weight: 600;
+  color: var(--text-muted, inherit);
+}
+
+.ocr-warn-banner {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--warn-border, rgba(217, 155, 42, 0.5));
+  background: var(--warn-bg, rgba(217, 155, 42, 0.1));
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.ocr-warn-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.ocr-warn-banner p {
+  margin: 4px 0;
+}
+
+.ocr-warn-banner ul {
+  margin: 4px 0 0 18px;
+  padding: 0;
+}
+
+.ocr-warn-banner li {
+  margin: 2px 0;
+}
+
+.img-preview-box {
+  margin: 10px 0;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.25));
+  border-radius: 8px;
+  background: var(--bg-subtle, rgba(128, 128, 128, 0.04));
+  overflow: hidden;
+}
+
+.img-preview-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  user-select: none;
+}
+
+.img-preview-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 60%;
+}
+
+.img-preview-body {
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.18));
+}
+
+.img-preview-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.img-preview-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 80px;
+  max-height: 360px;
+  overflow: auto;
+  background: rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  padding: 4px;
+}
+
+.img-preview-img {
+  max-width: 100%;
+  max-height: 348px;
+  object-fit: contain;
+  cursor: zoom-in;
+  border-radius: 4px;
+}
+
+.img-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.img-lightbox.hidden {
+  display: none;
+}
+
+.img-lightbox-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.img-lightbox-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  max-width: 92vw;
+  max-height: 92vh;
+  background: var(--bg-panel, #1e1e1e);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.15));
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.img-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+}
+
+.img-lightbox-canvas {
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.img-lightbox-canvas img {
+  max-width: 88vw;
+  max-height: 82vh;
+  object-fit: contain;
+}

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
+using SkiaSharp;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.Exceptions;
@@ -10,8 +11,11 @@ namespace Decision.Core.Work;
 /// <summary>
 /// The text of one document. Problem is a code the screen translates: scanned (no text inside), locked or unreadable.
 /// Truncated: the document was too long and Text holds its beginning.
+/// WarningCode: a note about how the text was read (ocr_no_japanese_pack). OcrPages: pages read through image OCR.
+/// FromCache: the text came from the OCR cache and no file was read again.
 /// </summary>
-public sealed record DocumentTextResult(string Text, int? Pages = null, string? Problem = null, bool Truncated = false);
+public sealed record DocumentTextResult(string Text, int? Pages = null, string? Problem = null, bool Truncated = false,
+    string? WarningCode = null, int OcrPages = 0, bool FromCache = false);
 
 /// <summary>Reads the text out of documents that are not plain text (Word, PDF, and Excel workbooks written as documents).</summary>
 public static partial class DocumentText
@@ -29,8 +33,15 @@ public static partial class DocumentText
     private const string RestNotRead = "(これより後は長すぎるため読み込んでいません / the rest was not read)";
     private const string PageIsImage = "(このページは画像のため読み取れていません / this page is an image and was not read)";
 
-    public static bool CanRead(string? extension) =>
-        extension?.ToLowerInvariant() is ".docx" or ".docm" or ".pdf";
+    public static bool CanRead(string? extension, bool includeImages = false) =>
+        extension?.ToLowerInvariant() is ".docx" or ".docm" or ".pdf" || (includeImages && IsImage(extension));
+
+    /// <summary>Word, PDF and image files: what can be read with ReadAsync.</summary>
+    public static bool CanReadDocumentOrImage(string? extension) => CanRead(extension, includeImages: true);
+
+    /// <summary>Images the OCR readers know (.png, .jpg, .jpeg, .webp, .bmp, .tif, .tiff).</summary>
+    public static bool IsImage(string? extension) =>
+        extension?.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".tif" or ".tiff";
 
     /// <summary>
     /// Read takes workbooks too, but a workbook is just as often a list. So CanRead leaves them out, and each caller
@@ -58,7 +69,81 @@ public static partial class DocumentText
         }
     }
 
-    private static DocumentTextResult Finish(string text, int? pages, bool truncated)
+    /// <summary>
+    /// Reads Word, PDF, Excel-as-document and image files. Images go through Windows OCR (local) or the writing AI
+    /// (ai); scanned PDF pages are rendered and read only when the page has almost no text and carries an image.
+    /// </summary>
+    public static async Task<DocumentTextResult> ReadAsync(string path, DocumentReadOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        options ??= new DocumentReadOptions();
+        var extension = Path.GetExtension(path);
+        try
+        {
+            if (IsImage(extension)) return await ReadImageFileAsync(path, options, cancellationToken);
+            if (extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return await ReadPdfAsync(path, options, cancellationToken);
+            return Read(path, cancellationToken);
+        }
+        catch (PdfDocumentEncryptedException)
+        {
+            return new(string.Empty, Problem: "locked");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return new(string.Empty, Problem: "unreadable");
+        }
+    }
+
+    private static async Task<byte[]> ReadAllBytesSharedAsync(string path, CancellationToken cancellationToken)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var bytes = new byte[stream.Length];
+        await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken);
+        return bytes;
+    }
+
+    private static async Task<DocumentTextResult> ReadImageFileAsync(string path, DocumentReadOptions options, CancellationToken cancellationToken)
+    {
+        if (options.ImageMode == ImageReadMode.Off) return new(string.Empty, Problem: "image_disabled");
+
+        var bytes = await ReadAllBytesSharedAsync(path, cancellationToken);
+        var cache = new OcrCacheStore(options.CacheDirectory);
+        var key = cache.KeyFor(bytes, options, "image");
+        if (key is not null && cache.TryRead(key, out var cached))
+        {
+            return new DocumentTextResult(cached.Text, cached.Pages ?? 1, cached.Problem, cached.Truncated,
+                cached.WarningCode, cached.OcrPages, FromCache: true);
+        }
+
+        var reader = options.ImageReader ?? CompositeImageTextReader.Shared;
+        var read = await reader.ReadImageAsync(bytes, Path.GetFileName(path), options, cancellationToken);
+        if (read.Problem is not null)
+        {
+            return new(string.Empty, Problem: read.Problem, WarningCode: read.WarningCode, OcrPages: 0);
+        }
+
+        var done = Finish(read.Text, 1, truncated: false, read.WarningCode, ocrPages: 1, read.FromCache);
+        if (key is not null)
+        {
+            cache.Write(key, new OcrCacheEntry
+            {
+                Text = done.Text,
+                Problem = done.Problem,
+                WarningCode = done.WarningCode,
+                EngineUsed = read.EngineUsed,
+                OcrPages = done.OcrPages,
+                Pages = done.Pages,
+                Truncated = done.Truncated
+            });
+        }
+
+        return done;
+    }
+
+    private static DocumentTextResult Finish(string text, int? pages, bool truncated, string? warningCode = null, int ocrPages = 0, bool fromCache = false)
     {
         text = ExtraBlankLines().Replace(text.Replace("\r", string.Empty), "\n\n").Trim('\n', ' ');
         if (text.Length > MaxChars)
@@ -67,7 +152,8 @@ public static partial class DocumentText
             truncated = true;
         }
 
-        return new(truncated ? text + "\n\n" + RestNotRead : text, pages, Truncated: truncated);
+        return new(truncated ? text + "\n\n" + RestNotRead : text, pages, Truncated: truncated,
+            WarningCode: warningCode, OcrPages: ocrPages, FromCache: fromCache);
     }
 
     [GeneratedRegex("\n{3,}")]
@@ -103,6 +189,179 @@ public static partial class DocumentText
 
         return found ? Finish(text.ToString(), count, truncated) : new(string.Empty, count, "scanned");
     }
+
+    private static async Task<DocumentTextResult> ReadPdfAsync(string path, DocumentReadOptions options, CancellationToken cancellationToken)
+    {
+        var bytes = await ReadAllBytesSharedAsync(path, cancellationToken);
+        using var document = PdfDocument.Open(bytes);
+        var count = document.NumberOfPages;
+        if (count == 0) return new(string.Empty, 0, "unreadable");
+
+        var cache = new OcrCacheStore(options.CacheDirectory);
+        var cacheKey = options.ImageMode == ImageReadMode.Off
+            ? null
+            : cache.KeyFor(bytes, options, $"pdf:{options.MaxImagePages}");
+        if (cacheKey is not null && cache.TryRead(cacheKey, out var cached))
+        {
+            return new DocumentTextResult(cached.Text, cached.Pages ?? count, cached.Problem, cached.Truncated,
+                cached.WarningCode, cached.OcrPages, FromCache: true);
+        }
+
+        var timeBudget = options.ImageMode == ImageReadMode.Ai
+            ? TimeSpan.FromMinutes(10)
+            : options.ImageMode == ImageReadMode.Local
+                ? TimeSpan.FromMinutes(5)
+                : PdfTimeBudget;
+        var clock = Stopwatch.StartNew();
+        var text = new StringBuilder();
+        var found = false;
+        var truncated = false;
+        var ocrPages = 0;
+        var attempts = 0;
+        string? warningCode = null;
+        string? lastError = null;
+        var reader = options.ImageReader ?? CompositeImageTextReader.Shared;
+
+        for (var number = 1; number <= count; number++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (number > MaxPdfPages || text.Length > MaxChars || clock.Elapsed > timeBudget)
+            {
+                truncated = true;
+                break;
+            }
+
+            var page = document.GetPage(number);
+            var pageText = PageText(page);
+            var isImagePage = pageText.Trim().Length < 20 && PageHasImage(page);
+            if (isImagePage)
+            {
+                if (options.ImageMode == ImageReadMode.Off)
+                {
+                    var hadText = pageText.Length > 0;
+                    if (!hadText) pageText = PageIsImage;
+                    if (hadText) found = true;
+                    if (pageText.Length > 0) text.Append(pageText).Append("\n\n");
+                    continue;
+                }
+
+                if (attempts >= options.MaxImagePages)
+                {
+                    truncated = true;
+                    break;
+                }
+
+                attempts++;
+                var rendered = RenderPdfPageToPng(bytes, number - 1, options.ImageMode);
+                if (rendered is null)
+                {
+                    lastError = "unreadable";
+                    continue;
+                }
+
+                ImageReadResult result;
+                try
+                {
+                    result = await reader.ReadImageAsync(rendered, $"page-{number}.png", options, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    result = new ImageReadResult(string.Empty, Problem: "unreadable");
+                }
+
+                if (result.WarningCode is not null) warningCode ??= result.WarningCode;
+                if (result.Problem is null && !string.IsNullOrWhiteSpace(result.Text))
+                {
+                    ocrPages++;
+                    found = true;
+                    text.Append(result.Text.Trim()).Append("\n\n");
+                }
+                else
+                {
+                    lastError = result.Problem ?? "scanned";
+                }
+
+                continue;
+            }
+
+            if (pageText.Length > 0)
+            {
+                found = true;
+                text.Append(pageText).Append("\n\n");
+            }
+        }
+
+        if (!found)
+        {
+            if (options.ImageMode == ImageReadMode.Off) return new(string.Empty, count, "scanned");
+            return new(string.Empty, count, lastError ?? "scanned", WarningCode: warningCode, OcrPages: ocrPages);
+        }
+
+        var done = Finish(text.ToString(), count, truncated, warningCode, ocrPages);
+        if (cacheKey is not null && ocrPages > 0 && done.Problem is null)
+        {
+            cache.Write(cacheKey, new OcrCacheEntry
+            {
+                Text = done.Text,
+                Problem = done.Problem,
+                WarningCode = done.WarningCode,
+                OcrPages = done.OcrPages,
+                Pages = done.Pages,
+                Truncated = done.Truncated
+            });
+        }
+
+        return done;
+    }
+
+    private static bool PageHasImage(Page page)
+    {
+        try { return page.GetImages().Any(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
+    }
+
+    /// <summary>
+    /// Renders one 0-based page of a PDF to PNG at 150 DPI for a screen preview, together with the total page count.
+    /// Returns a null image when the page is out of range or the PDF cannot be read.
+    /// </summary>
+    public static (byte[]? Png, int Pages) RenderPdfPagePreview(byte[] pdfBytes, int pageIndex)
+    {
+        var pages = 0;
+        try
+        {
+            using var document = PdfDocument.Open(pdfBytes);
+            pages = document.NumberOfPages;
+            if (pageIndex < 0 || pageIndex >= pages) return (null, pages);
+            return (RenderPdfPageToPng(pdfBytes, pageIndex, ImageReadMode.Local, dpiOverride: 150), pages);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return (null, pages);
+        }
+    }
+
+#pragma warning disable CA1416 // PDFtoImage supports Windows, Linux and macOS; the project is platform-neutral only for the TFM.
+    private static byte[]? RenderPdfPageToPng(byte[] pdfBytes, int pageIndex, ImageReadMode mode, int? dpiOverride = null)
+    {
+        try
+        {
+            var dpi = dpiOverride ?? (mode == ImageReadMode.Ai ? 150 : 200);
+            using var bitmap = PDFtoImage.Conversion.ToImage(pdfBytes, page: pageIndex, password: null,
+                options: new PDFtoImage.RenderOptions { Dpi = dpi });
+            if (bitmap is null) return null;
+            using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            return data?.ToArray();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+#pragma warning restore CA1416
 
     private sealed record Glyph(string Value, double Left, double Right, double Y, double Size);
 

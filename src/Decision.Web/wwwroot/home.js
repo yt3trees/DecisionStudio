@@ -229,6 +229,9 @@
     home.oneFile = one;
     setHtml($('homeFiles'), home.files.map((f, i) => `<li><b>${esc(f.name)}</b><span>${esc(formatBytes(f.size))}</span>`
       + `<button type="button" data-home="unfile" data-i="${i}" aria-label="${esc(t('home.drop.remove', { name: f.name }))}" title="${esc(t('home.drop.remove', { name: f.name }))}">✕</button></li>`).join(''));
+    const hasVisual = home.files.some(f => window.imageUi?.isPreviewable(f.name));
+    $('homeOcrModeBar')?.classList.toggle('hidden', !hasVisual);
+    updateHomeOcrWarning(hasVisual);
     setHtml($('homeQuestionExamples'), [1, 2, 3].map(n => `<button type="button" data-home="ex-question" data-n="${n}">${esc(t('home.q.ex' + n))}</button>`).join(''));
     const on = home.itemMode;
     for (const id of ['homeQuestions', 'homeQuestionExamples']) $(id).classList.toggle('hidden', on);
@@ -307,12 +310,47 @@
     drawIntake();
   }
 
+  function homeOcrMode() {
+    return document.querySelector('input[name="homeOcrMode"]:checked')?.value || 'local';
+  }
+
+  function updateHomeOcrWarning(hasVisual) {
+    const host = $('homeOcrWarn');
+    if (!host) return;
+    if (!hasVisual || homeOcrMode() !== 'local' || !window.imageUi) {
+      host.innerHTML = '';
+      return;
+    }
+    window.imageUi.getOcrStatus().then(st => {
+      if (!st || !home.files.some(f => window.imageUi.isPreviewable(f.name)) || homeOcrMode() !== 'local') {
+        host.innerHTML = '';
+        return;
+      }
+      if (!st.hasJapanese && getLang() === 'ja') {
+        host.innerHTML = window.imageUi.warningBannerHtml('ocr_no_japanese_pack', {
+          fallbackAttr: 'data-home="ocr-ai"',
+          fallbackLabel: 'AI 読み取りに切り替える'
+        });
+      } else {
+        host.innerHTML = '';
+      }
+    });
+  }
+
   async function ask() {
     const text = pastedText(), asked = home.itemMode ? { items: itemRows.asked() } : { questions: questionLines() };
     if (!home.files.length && !text) { dropError(t('home.drop.empty')); $('homePaste').focus(); return; }
     if (home.itemMode && itemRows.unfinished() >= 0) { const i = itemRows.unfinished(); dropError(t('items.noQuestion')); itemRows.focus(i); return; }
+    const hasVisual = home.files.some(f => window.imageUi?.isPreviewable(f.name));
+    const ocrOpts = hasVisual
+      ? (() => {
+          const mode = homeOcrMode();
+          const ai = mode === 'ai' ? window.imageUi.currentAiChoice() : { engine: null, model: null };
+          return { imageReadMode: mode, imageAiEngine: ai.engine, imageAiModel: ai.model };
+        })()
+      : {};
     // Only opens the screen with them; no row is sent to an AI until the user confirms there (the questions are, to tidy them).
-    if (await handOver.open('ask', home.files.length ? { files: home.files, ...asked } : { text, ...asked })) clearIntake();
+    if (await handOver.open('ask', home.files.length ? { files: home.files, ...ocrOpts, ...asked } : { text, ...asked })) clearIntake();
   }
 
   /* ---------- Sample lists to try "Ask in bulk" with. Their questions are data of the sample, not words of the screen. ---------- */
@@ -711,6 +749,10 @@
   };
 
   /* ---------- Events ---------- */
+  document.addEventListener('change', e => {
+    if (e.target?.name === 'homeOcrMode') updateHomeOcrWarning(home.files.some(f => window.imageUi?.isPreviewable(f.name)));
+  });
+
   document.addEventListener('click', e => {
     const b = e.target.closest?.('#homeWorkspace [data-home]');
     if (!b || b.disabled) return;
@@ -721,6 +763,11 @@
       case 'unfile': home.files.splice(i, 1); drawIntake(); if (home.files.length) focusQuestions(); else $('homeDrop').querySelector('button').focus(); break;
       case 'clear': clearIntake(); $('homeDrop').querySelector('button').focus(); break;
       case 'ask': ask(); break;
+      case 'ocr-ai': {
+        const radio = document.querySelector('input[name="homeOcrMode"][value="ai"]');
+        if (radio) { radio.checked = true; updateHomeOcrWarning(true); }
+        break;
+      }
       case 'items': switchItems(); break;
       case 'ex-question': {
         const q = $('homeQuestions'), line = t('home.q.ex' + b.dataset.n);

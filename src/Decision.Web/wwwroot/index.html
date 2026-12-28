@@ -33,6 +33,7 @@
   <link rel="stylesheet" href="/ask.css?v=uds3" />
   <link rel="stylesheet" href="/learn.css?v=uds1" />
   <link rel="stylesheet" href="/guard.css?v=uds1" />
+  <link rel="stylesheet" href="/image-ui.css?v=1" />
 </head>
 <body>
   <div id="appShell" class="app-shell">
@@ -953,6 +954,28 @@
                   </div>
                 </div>
 
+                <div id="pipeImageReadSection" class="pipe-new-only" style="margin-top:12px">
+                  <div class="form-grid-2">
+                    <label class="field">
+                      <span data-i18n="pipe.imageReadMode">Image &amp; scanned PDF reading</span>
+                      <select id="pipeImageReadMode" class="input" onchange="onPipelineImageModeChanged()">
+                        <option value="local" data-i18n="pipe.imageModeLocal">Local OCR (Windows, free)</option>
+                        <option value="ai" data-i18n="pipe.imageModeAi">Read with AI (Claude / Copilot)</option>
+                        <option value="off" data-i18n="pipe.imageModeOff">Do not read images</option>
+                      </select>
+                    </label>
+                    <label id="pipeImageAiEngineWrap" class="field hidden">
+                      <span data-i18n="pipe.imageAiEngine">AI engine for images</span>
+                      <select id="pipeImageAiEngine" class="input" onchange="syncPipelineFromForm()">
+                        <option value="claude">Claude Code</option>
+                        <option value="copilot">GitHub Copilot</option>
+                      </select>
+                    </label>
+                  </div>
+                  <p class="muted small" data-i18n="pipe.imageReadHint"></p>
+                  <div id="pipeOcrWarnHost"></div>
+                </div>
+
                 <div class="pipe-new-only" style="margin-top:12px">
                   <label class="checkbox-inline">
                     <input id="pipeNewOnly" type="checkbox" onchange="onNewOnlyChanged()" />
@@ -1371,6 +1394,12 @@
                 <summary id="homeFileCount"></summary>
                 <ul id="homeFiles" class="home-files"></ul>
               </details>
+              <div id="homeOcrModeBar" class="ocr-mode-bar hidden">
+                <span class="ocr-mode-label" data-i18n="home.ocr.label">Image / PDF reading:</span>
+                <label><input type="radio" name="homeOcrMode" value="local" checked /> <span data-i18n="home.ocr.local">Local OCR (free)</span></label>
+                <label><input type="radio" name="homeOcrMode" value="ai" /> <span data-i18n="home.ocr.ai">AI (for tables &amp; handwriting)</span></label>
+              </div>
+              <div id="homeOcrWarn"></div>
               <textarea id="homePaste" class="home-input hidden" rows="4" data-i18n-aria-label="home.paste.label" data-i18n-placeholder="home.paste.placeholder"></textarea>
               <label for="homeQuestions" data-i18n="home.q.label">What do you want to know?</label>
               <textarea id="homeQuestions" class="home-input" rows="3" data-i18n-placeholder="home.q.placeholder"></textarea>
@@ -2409,6 +2438,7 @@
   <script>applyI18n();</script>
   <script src="/pick-list.js?v=1"></script>
   <script src="/plain-words.js?v=4"></script>
+  <script src="/image-ui.js?v=1"></script>
   <script src="/app.js?v=uds1"></script>
   <script src="/schema-table.js?v=2"></script>
   <script src="/code-format.js?v=fmt2"></script>

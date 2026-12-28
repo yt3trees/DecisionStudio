@@ -43,6 +43,7 @@ public sealed partial class AskService(
         var id = WorkFolder.NewId();
         var files = request.Files is { Count: > 0 } given ? given : null;
         var text = request.Text?.Trim();
+        var readOptions = BuildReadOptions(request.ImageReadMode, request.ImageAiEngine, request.ImageAiModel);
         try
         {
             TableData table;
@@ -50,12 +51,12 @@ public sealed partial class AskService(
             if (files is not null)
             {
                 paths = await folder.StageAsync(id, files, cancellationToken);
-                table = Read(paths, request.Sheet, request.HeaderRow, cancellationToken);
+                table = await ReadAsync(paths, request.Sheet, request.HeaderRow, readOptions, cancellationToken);
             }
             else if (!string.IsNullOrWhiteSpace(request.Sample))
             {
                 paths = await folder.StageAsync(id, SampleFiles(request.Sample), cancellationToken);
-                table = Read(paths, request.Sheet, request.HeaderRow, cancellationToken);
+                table = await ReadAsync(paths, request.Sheet, request.HeaderRow, readOptions, cancellationToken);
             }
             else if (!string.IsNullOrEmpty(text))
             {
@@ -69,7 +70,7 @@ public sealed partial class AskService(
             // A cover page alone has no rows below its headings: such a workbook is a document, not an empty list.
             if (table is { Rows.Count: 0, Kind: "table" } && IsOneWorkbook(paths))
             {
-                table = Read(paths, null, null, cancellationToken, asDocuments: true);
+                table = await ReadAsync(paths, null, null, readOptions, cancellationToken, asDocuments: true);
             }
 
             if (table.Rows.Count == 0)
@@ -86,7 +87,9 @@ public sealed partial class AskService(
                 CreatedAt = now,
                 UpdatedAt = now,
                 Files = paths.Select(p => Path.GetFileName(p)).ToList(),
-                TextLimit = MaxTextPerDocument
+                TextLimit = MaxTextPerDocument,
+                ImageReadMode = CanonicalImageReadMode(request.ImageReadMode),
+                OcrWarning = table.WarningCode
             };
             Apply(work, table, request.HeaderRow);
             folder.Save(id, table.Rows, RowsFile);
@@ -102,6 +105,33 @@ public sealed partial class AskService(
 
     private static bool IsOneWorkbook(IReadOnlyList<string> files) => files.Count == 1 && DocumentText.IsWorkbook(Path.GetExtension(files[0]));
 
+    /// <summary>Images are cached beside the ask work (history/ocr-cache), the same place the pipeline uses.</summary>
+    private string OcrCacheDirectory
+    {
+        get
+        {
+            var askDir = Path.GetFullPath(folder.Directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var parent = Path.GetDirectoryName(askDir) ?? askDir;
+            return Path.Combine(parent, "ocr-cache");
+        }
+    }
+
+    private DocumentReadOptions BuildReadOptions(string? imageReadMode, string? aiEngine = null, string? aiModel = null) => new()
+    {
+        ImageMode = ImageReadModes.Parse(imageReadMode),
+        AiEngine = aiEngine,
+        AiModel = aiModel,
+        CacheDirectory = OcrCacheDirectory,
+        AiRunner = ai
+    };
+
+    private static string CanonicalImageReadMode(string? value) => ImageReadModes.Parse(value) switch
+    {
+        ImageReadMode.Ai => "ai",
+        ImageReadMode.Off => "off",
+        _ => "local"
+    };
+
     private static TableData Read(IReadOnlyList<string> paths, string? sheet, int? headerRow, CancellationToken cancellationToken, bool asDocuments = false)
     {
         try
@@ -113,6 +143,44 @@ public sealed partial class AskService(
             // Workbook and text readers each have their own exception types; all of them mean the same to the user.
             throw new AskException("unreadable", ex.Message);
         }
+    }
+
+    private static async Task<TableData> ReadAsync(IReadOnlyList<string> paths, string? sheet, int? headerRow,
+        DocumentReadOptions readOptions, CancellationToken cancellationToken, bool asDocuments = false)
+    {
+        try
+        {
+            return await TableReader.ReadAsync(paths, string.IsNullOrWhiteSpace(sheet) ? null : sheet, headerRow, MaxRows, readOptions, cancellationToken, asDocuments);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or AskException))
+        {
+            throw new AskException("unreadable", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Resolves a file staged in ask/&lt;id&gt;/files/. Throws for a missing file or any name that would leave that folder.
+    /// </summary>
+    public string GetStagedFilePath(string id, string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) throw new AskException("badPath", "A file name is required.");
+        var name = fileName.Trim();
+        if (Path.IsPathRooted(name) || name.Replace('\\', '/').Contains('/') || name is "." or "..")
+        {
+            throw new AskException("badPath", $"Not a staged file name: {fileName}");
+        }
+
+        var filesDir = Path.GetFullPath(Path.Combine(folder.PathOf(id), "files"))
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var full = Path.GetFullPath(Path.Combine(filesDir, name));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!full.StartsWith(filesDir + Path.DirectorySeparatorChar, comparison))
+        {
+            throw new AskException("badPath", $"Not a staged file: {fileName}");
+        }
+
+        if (!File.Exists(full)) throw new FileNotFoundException($"Staged file not found: {fileName}");
+        return full;
     }
 
     /// <summary>Only files under the samples/ folder beside pipelines/ may be named.</summary>

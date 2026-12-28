@@ -73,6 +73,11 @@ public sealed partial class AskService
     };
 
     private const string DocumentPattern = "*.docx;*.docm;*.pdf;*.xlsx;*.xlsm;*.txt;*.md;*.log;*.json;*.xml;*.html;*.htm;*.eml;*.yml;*.yaml;*.csv";
+    private const string ImagePattern = "*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff";
+
+    /// <summary>Files images may be read with when this work has images among its files.</summary>
+    private static string DocumentPatternFor(AskWork work) =>
+        work.Files.Any(f => DocumentText.IsImage(Path.GetExtension(f))) ? DocumentPattern + ";" + ImagePattern : DocumentPattern;
 
     public AskPipelineResult MakePipeline(string id, AskPipelineRequest request)
     {
@@ -102,6 +107,7 @@ public sealed partial class AskService
         if (!own) WriteInbox(view, Path.Combine(DataDirectory, "inbox", slug));
 
         var documents = work.Kind == "documents";
+        var documentPattern = DocumentPatternFor(work);
         profiles.SaveProfile(key, profile, tests);
         pipelines.SavePipeline(key, new PipelineDefinition
         {
@@ -115,13 +121,14 @@ public sealed partial class AskService
             {
                 SourceType = "folder",
                 FolderPath = folderPath,
-                SearchPattern = documents ? DocumentPattern : "*.csv;*.xlsx;*.xlsm",
+                SearchPattern = documents ? documentPattern : "*.csv;*.xlsx;*.xlsm",
                 ExcludePattern = "~$*",
                 ExpandStructuredFiles = !documents, // Off, a workbook is one document.
                 MaxRecords = MaxRows,
                 MaxSizeBytes = 50L * 1024 * 1024,
                 MaxCharsPerRecord = MaxTextPerValue,
-                SplitLong = true
+                SplitLong = true,
+                ImageReadMode = string.IsNullOrWhiteSpace(work.ImageReadMode) ? null : work.ImageReadMode
             },
             // Only the chosen columns go into the template, so the others never reach the model.
             Preprocess = new PipelinePreprocessConfig
@@ -327,12 +334,13 @@ public sealed partial class AskService
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
         if (work.Kind == "documents")
         {
+            var pattern = DocumentPatternFor(work).Split(';');
             foreach (var row in view.Rows!)
             {
                 var file = PipelineExecutionService.SafeFileName(RecordTemplateRenderer.FormatValue(row.GetValueOrDefault(TableReader.FileNameColumn)));
                 var original = Path.Combine(folder.PathOf(work.Id), "files", file);
                 if (work.Files.Contains(file, StringComparer.OrdinalIgnoreCase) && File.Exists(original)
-                    && DocumentPattern.Split(';').Contains("*" + Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
+                    && (pattern.Contains("*" + Path.GetExtension(file), StringComparer.OrdinalIgnoreCase) || DocumentText.IsImage(Path.GetExtension(file))))
                 {
                     File.Copy(original, PipelineExecutionService.FreePath(directory, file));
                     continue;

@@ -264,6 +264,26 @@ public sealed class PipelineInputConfig
     [JsonPropertyName("newOnly")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PipelineNewOnlyConfig? NewOnly { get; set; }
+
+    /// <summary>How images and scanned PDF pages are read: "local" (default), "ai", or "off".</summary>
+    [JsonPropertyName("imageReadMode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ImageReadMode { get; set; }
+
+    /// <summary>The AI engine for image reading in "ai" mode: "claude" or "copilot".</summary>
+    [JsonPropertyName("imageAiEngine")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ImageAiEngine { get; set; }
+
+    /// <summary>The model for image reading in "ai" mode.</summary>
+    [JsonPropertyName("imageAiModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ImageAiModel { get; set; }
+
+    /// <summary>How many image or scanned PDF pages are sent to OCR at most. Default 50.</summary>
+    [JsonPropertyName("maxImagePages")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxImagePages { get; set; }
 }
 
 public sealed class PipelineNewOnlyConfig
@@ -830,6 +850,11 @@ public sealed class PipelinePreprocessResult
     [JsonPropertyName("llmErrorCount")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int LlmErrorCount { get; set; }
+
+    /// <summary>An OCR note about how images and scanned pages were read (e.g. ocr_no_japanese_pack).</summary>
+    [JsonPropertyName("ocrWarning")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OcrWarning { get; set; }
 }
 
 public sealed class PipelineChainedResult
@@ -1143,6 +1168,11 @@ public sealed class PipelineRunResult
     [JsonPropertyName("oneOff")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OneOff { get; set; }
+
+    /// <summary>An OCR note about how images and scanned pages were read (e.g. ocr_no_japanese_pack).</summary>
+    [JsonPropertyName("ocrWarning")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OcrWarning { get; set; }
 
     /// <summary>How many records were judged at the same time in this run.</summary>
     [JsonPropertyName("concurrency")]

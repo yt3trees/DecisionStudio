@@ -59,6 +59,7 @@ public sealed partial class PipelineExecutionService
                 FilteredOutCount = pre.FilteredOutCount,
                 SkippedCount = pre.SkippedCount,
                 DurationMs = pre.DurationMs,
+                OcrWarning = pre.OcrWarning,
                 Logs = pre.Logs,
                 ErrorMessage = pre.Success ? "No records were read from the input." : pre.ErrorMessage ?? "Reading the input failed."
             };
@@ -81,6 +82,7 @@ public sealed partial class PipelineExecutionService
         var result = await ExecutePipelineAsync(request, cancellationToken);
         result.FilteredOutCount = pre.FilteredOutCount;
         result.SkippedCount = pre.SkippedCount;
+        result.OcrWarning ??= pre.OcrWarning;
         result.Logs.InsertRange(0, pre.Logs);
         return result;
     }

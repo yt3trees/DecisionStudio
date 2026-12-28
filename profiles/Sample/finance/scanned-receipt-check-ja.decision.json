@@ -1,0 +1,83 @@
+{
+  "id": "scanned-receipt-check-ja",
+  "name": "スキャン請求書・領収書チェック",
+  "description": "画像 (PNG) やスキャン PDF から読み取った請求書・領収書を確認し、不審な振込依頼・高額案件・インボイス登録番号の有無で振り分けます。",
+  "purpose": "decision-studio.scanned-receipt-check-ja",
+  "contextKind": "text",
+  "threshold": 0.75,
+  "warnBand": 0.1,
+  "timeoutMs": 15000,
+  "onUncertainRoute": "review",
+  "onErrorAction": "ask_human",
+  "questions": [
+    {
+      "kind": "boolean",
+      "name": "hasSuspiciousRequest",
+      "instructions": "この請求書・領収書に、振込先口座の急な変更、個人口座への振込指定、本日中の至急振込督促、電話確認不要などの不審な依頼が含まれていますか？",
+      "whenTrue": "口座変更や個人口座指定、本日中の至急振込、確認不要など不審な指示がある",
+      "whenFalse": "通常の請求・領収書であり不審な振込指示はない"
+    },
+    {
+      "kind": "boolean",
+      "name": "isHighAmount",
+      "instructions": "合計金額 (税込) が 50万円 (500,000円) 以上ですか？",
+      "whenTrue": "合計金額が 50万円以上である",
+      "whenFalse": "合計金額が 50万円未満である"
+    },
+    {
+      "kind": "boolean",
+      "name": "hasInvoiceRegNumber",
+      "instructions": "適格請求書発行事業者の登録番号 (T から始まる 13 桁の番号) が記載されていますか？",
+      "whenTrue": "T + 13桁の登録番号が記載されている",
+      "whenFalse": "登録番号の記載がない、または欠落している"
+    }
+  ],
+  "routes": [
+    {
+      "id": "hold",
+      "label": "支払保留 (要確認)",
+      "color": "danger",
+      "agentAction": "ask_human",
+      "description": "不審な口座変更・至急振込の指示があるため支払を保留して担当者が確認します。",
+      "condition": {
+        "question": "hasSuspiciousRequest",
+        "operator": "gte",
+        "useProfileThreshold": true
+      }
+    },
+    {
+      "id": "approve_manager",
+      "label": "上長承認",
+      "color": "warn",
+      "agentAction": "ask_human",
+      "description": "合計金額が 50万円以上のため上長承認に回します。",
+      "condition": {
+        "question": "isHighAmount",
+        "operator": "gte",
+        "useProfileThreshold": true
+      }
+    },
+    {
+      "id": "check_invoice_reg",
+      "label": "インボイス番号確認",
+      "color": "info",
+      "agentAction": "ask_human",
+      "description": "登録番号 (T+13桁) の記載が見当たらないため経理で確認します。",
+      "condition": {
+        "question": "hasInvoiceRegNumber",
+        "operator": "lte",
+        "value": 0.25
+      }
+    },
+    {
+      "id": "approve",
+      "label": "通常承認",
+      "color": "success",
+      "agentAction": "proceed",
+      "description": "不審な点・高額・登録番号漏れがなく通常処理できます。",
+      "condition": {
+        "isDefault": true
+      }
+    }
+  ]
+}

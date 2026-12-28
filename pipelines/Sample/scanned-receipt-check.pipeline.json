@@ -1,0 +1,37 @@
+{
+  "id": "scanned-receipt-check",
+  "name": "スキャン請求書・領収書チェック (PNG / PDF)",
+  "description": "フォルダ内の PNG 画像やスキャン PDF をローカル OCR で読み取り、不審な振込指示・高額案件・インボイス登録番号の有無をまとめて仕分けます。",
+  "profileKey": "Sample/finance/scanned-receipt-check-ja",
+  "input": {
+    "sourceType": "folder",
+    "folderPath": "samples/scanned-receipts/inbox",
+    "searchPattern": "*.png;*.jpg;*.jpeg;*.webp;*.pdf",
+    "excludePattern": "",
+    "includeSubdirectories": false,
+    "expandStructuredFiles": false,
+    "maxRecords": 500,
+    "maxCharsPerRecord": 32000,
+    "imageReadMode": "local"
+  },
+  "preprocess": {
+    "enabled": false,
+    "engine": "powershell",
+    "script": "",
+    "timeoutSec": 60,
+    "contextKind": "text",
+    "contextTemplate": "ファイル: {{fileName}}\n\n{{content}}"
+  },
+  "postActions": [],
+  "tableConfig": {
+    "hiddenColumns": [],
+    "pinnedColumns": ["in:fileName"],
+    "columnOrder": []
+  },
+  "schedule": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "mode": "mock",
+    "interval": 60
+  }
+}

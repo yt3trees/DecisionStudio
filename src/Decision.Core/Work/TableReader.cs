@@ -21,6 +21,8 @@ public sealed class TableData
     public string? Sheet { get; init; }
     /// <summary>A workbook read as a list whose cells look like a document's.</summary>
     public bool LooksLikeDocument { get; init; }
+    /// <summary>An OCR note about how images and scanned pages were read (e.g. ocr_no_japanese_pack).</summary>
+    public string? WarningCode { get; init; }
 }
 
 /// <summary>
@@ -40,7 +42,7 @@ public static class TableReader
     public static bool CanRead(string path)
     {
         var ext = Path.GetExtension(path).ToLowerInvariant();
-        return DocumentText.IsWorkbook(ext) || Lists.Contains(ext) || Texts.Contains(ext) || DocumentText.CanRead(ext);
+        return DocumentText.IsWorkbook(ext) || Lists.Contains(ext) || Texts.Contains(ext) || DocumentText.CanReadDocumentOrImage(ext);
     }
 
     public static TableData Read(IReadOnlyList<string> paths, string? sheet, int? headerRow, int maxRows, CancellationToken cancellationToken = default, bool asDocuments = false)
@@ -90,6 +92,74 @@ public static class TableReader
             Rows = rows,
             Truncated = rows.Count + problems.Count < paths.Count,
             Problems = problems
+        };
+    }
+
+    /// <summary>
+    /// Reads lists and documents like <see cref="Read"/>, but reads Word, PDF, Excel-as-document and image files
+    /// with <see cref="DocumentText.ReadAsync"/> so scanned pages and images can be OCR'd. Files are read in parallel
+    /// (max 4 for local OCR, 2 for AI) and the rows keep the order of <paramref name="paths"/>.
+    /// </summary>
+    public static async Task<TableData> ReadAsync(IReadOnlyList<string> paths, string? sheet, int? headerRow, int maxRows,
+        DocumentReadOptions? readOptions = null, CancellationToken cancellationToken = default, bool asDocuments = false)
+    {
+        if (paths is not { Count: > 0 }) throw new ArgumentException("No files were given.");
+        foreach (var path in paths)
+        {
+            if (new FileInfo(path).Length > MaxFileBytes) throw new InvalidDataException($"{Path.GetFileName(path)} is larger than 50 MB.");
+        }
+
+        if (paths.Count == 1 && !asDocuments && ReadList(paths[0], sheet, headerRow, maxRows) is { } list) return list;
+
+        var options = readOptions ?? new DocumentReadOptions();
+        var concurrency = options.ImageMode == ImageReadMode.Ai ? 2 : 4;
+        var reads = new (string Text, string? Problem, string? WarningCode)[paths.Count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, paths.Count),
+            new ParallelOptions { MaxDegreeOfParallelism = concurrency, CancellationToken = cancellationToken },
+            async (i, token) =>
+            {
+                var path = paths[i];
+                var ext = Path.GetExtension(path).ToLowerInvariant();
+                if (DocumentText.CanReadDocumentOrImage(ext) || DocumentText.IsWorkbook(ext))
+                {
+                    var read = await DocumentText.ReadAsync(path, options, token);
+                    if (read.Problem is not null) reads[i] = (string.Empty, read.Problem, read.WarningCode);
+                    else if (string.IsNullOrWhiteSpace(read.Text)) reads[i] = (string.Empty, "empty", read.WarningCode);
+                    else reads[i] = (read.Text, null, read.WarningCode);
+                }
+                else if (Texts.Contains(ext) || Lists.Contains(ext))
+                {
+                    var text = TextFileCodec.Decode(await File.ReadAllBytesAsync(path, token)).Text;
+                    reads[i] = string.IsNullOrWhiteSpace(text) ? (string.Empty, "empty", null) : (text, null, null);
+                }
+                else
+                {
+                    reads[i] = (string.Empty, "unsupported", null);
+                }
+            });
+
+        var warningCode = reads.Select(r => r.WarningCode).FirstOrDefault(w => w is not null);
+        var rows = new List<Dictionary<string, object?>>();
+        var problems = new List<(string, string)>();
+        for (var i = 0; i < paths.Count; i++)
+        {
+            if (rows.Count >= maxRows) break;
+            var name = Path.GetFileName(paths[i]);
+            var result = reads[i];
+            if (result.Problem is not null) { problems.Add((name, result.Problem)); continue; }
+            rows.Add(new(StringComparer.OrdinalIgnoreCase) { [FileNameColumn] = name, [ContentColumn] = result.Text });
+        }
+
+        return new TableData
+        {
+            Kind = "documents",
+            Name = paths.Count == 1 ? Path.GetFileName(paths[0]) : $"{Path.GetFileName(paths[0])} +{paths.Count - 1}",
+            Columns = [FileNameColumn, ContentColumn],
+            Rows = rows,
+            Truncated = rows.Count + problems.Count < paths.Count,
+            Problems = problems,
+            WarningCode = warningCode
         };
     }
 

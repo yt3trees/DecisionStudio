@@ -5,8 +5,10 @@ using Decision.Core.Copilot;
 using Decision.Core.Engine;
 using Decision.Core.Models;
 using Decision.Core.Storage;
+using Decision.Core.Work;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Decision.Web
 {
@@ -389,6 +391,137 @@ namespace Decision.Web
             return null;
         }
 
+        // 50 MB of files as base64, plus the JSON around them.
+        private const long DocumentsMaxBody = 72L * 1024 * 1024;
+
+        private static async Task<IResult> ExtractDocumentAsync(HttpContext http, PipelineRunStore runs, IPipelineAiRunner ai, CancellationToken ct)
+        {
+            DocumentExtractRequest? request;
+            try
+            {
+                request = await http.Request.ReadFromJsonAsync<DocumentExtractRequest>(ct);
+            }
+            catch (BadHttpRequestException bad)
+            {
+                return Results.Json(new { error = bad.Message, code = bad.StatusCode == 413 ? "tooLarge" : null }, statusCode: bad.StatusCode);
+            }
+            catch (JsonException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+
+            if (request?.Data is null) return Results.BadRequest(new { error = "data is required." });
+            var rawExt = Path.GetExtension(request.Name ?? string.Empty).ToLowerInvariant();
+            var ext = rawExt.Length is > 1 and <= 10 && rawExt.Skip(1).All(char.IsAsciiLetterOrDigit) ? rawExt : ".bin";
+            var temp = Path.Combine(Path.GetTempPath(), "decision-extract-" + Guid.NewGuid().ToString("N") + ext);
+            try
+            {
+                await File.WriteAllBytesAsync(temp, request.Data, ct);
+                var options = new DocumentReadOptions
+                {
+                    ImageMode = ImageReadModes.Parse(request.ImageReadMode),
+                    AiEngine = request.ImageAiEngine,
+                    AiModel = request.ImageAiModel,
+                    MaxImagePages = request.MaxImagePages is > 0 ? Math.Clamp(request.MaxImagePages.Value, 1, 500) : 50,
+                    CacheDirectory = DefinitionVersionStore.SiblingOfRuns(runs.RootDirectory, "ocr-cache"),
+                    AiRunner = ai
+                };
+                var read = await DocumentText.ReadAsync(temp, options, ct);
+                return Results.Ok(new DocumentExtractResponse
+                {
+                    Text = read.Text,
+                    Pages = read.Pages,
+                    OcrPages = read.OcrPages,
+                    Truncated = read.Truncated,
+                    FromCache = read.FromCache,
+                    WarningCode = read.WarningCode,
+                    Problem = read.Problem
+                });
+            }
+            catch (BadHttpRequestException bad)
+            {
+                return Results.Json(new { error = bad.Message, code = bad.StatusCode == 413 ? "tooLarge" : null }, statusCode: bad.StatusCode);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException or JsonException)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { /* best effort */ }
+            }
+        }
+
+        internal static IResult PreviewFile(string path, int pageNumber, HttpContext http)
+        {
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            if (AskEndpoints.ImageContentType(ext) is { } imageType)
+            {
+                return Results.File(File.ReadAllBytes(path), imageType);
+            }
+
+            if (ext is ".tif" or ".tiff")
+            {
+                using var bitmap = SkiaSharp.SKBitmap.Decode(File.ReadAllBytes(path));
+                if (bitmap is null) return Results.NotFound(new { error = "Could not decode image." });
+                using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 95);
+                return data is null ? Results.NotFound(new { error = "Could not encode preview." }) : Results.File(data.ToArray(), "image/png");
+            }
+
+            if (ext == ".pdf")
+            {
+                var (png, total) = DocumentText.RenderPdfPagePreview(File.ReadAllBytes(path), pageNumber - 1);
+                if (png is null) return Results.NotFound(new { error = "Page not found." });
+                http.Response.Headers["X-Total-Pages"] = total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Results.File(png, "image/png");
+            }
+
+            return Results.NotFound(new { error = "No preview for this file type." });
+        }
+
+        private static string? ResolveInside(string root, string relative)
+        {
+            var trimmed = relative.Trim();
+            if (Path.IsPathRooted(trimmed)) return null;
+            var normalized = trimmed.Replace('\\', '/');
+            var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0 || parts.Any(p => p == "..")) return null;
+            var full = Path.GetFullPath(Path.Combine(root, Path.Combine(parts.Where(p => p != ".").ToArray())));
+            return IsStrictlyInside(root, full) ? full : null;
+        }
+
+        private static string? ResolvePipelineFile(PipelineInputConfig input, PipelineStore store, string source)
+        {
+            var normalized = source.Trim().Replace('\\', '/');
+            foreach (var raw in input.FilePaths ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                var resolved = Path.GetFullPath(store.ResolveInputPath(raw));
+                var resolvedNormalized = resolved.Replace('\\', '/');
+                if (string.Equals(Path.GetFileName(resolved), normalized, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(raw.Replace('\\', '/'), normalized, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(resolvedNormalized, normalized, StringComparison.OrdinalIgnoreCase)
+                    || resolvedNormalized.EndsWith("/" + normalized, StringComparison.OrdinalIgnoreCase))
+                {
+                    return resolved;
+                }
+            }
+
+            return null;
+        }
+
+        private static StringComparison PathComparison =>
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        private static bool IsStrictlyInside(string root, string fullPath)
+        {
+            var rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var target = Path.GetFullPath(fullPath);
+            return target.Length > rootFull.Length
+                && target.StartsWith(rootFull, PathComparison)
+                && target[rootFull.Length] == Path.DirectorySeparatorChar;
+        }
+
         private static void MapEndpoints(WebApplication app)
         {
             var staticFileOptions = new StaticFileOptions
@@ -406,6 +539,27 @@ namespace Decision.Web
 
             var api = app.MapGroup("/api");
             api.MapPost("/windows-task", WindowsPipelineTasks.Handle);
+
+            // Whether the Windows OCR engine can run here, and which languages it has.
+            api.MapGet("/ocr/status", async (CancellationToken ct) =>
+            {
+                var status = await CompositeImageTextReader.Shared.GetStatusAsync(ct);
+                return Results.Ok(new OcrStatusResponse
+                {
+                    Available = status.Available,
+                    Languages = status.Languages,
+                    HasJapanese = status.HasJapanese,
+                    HasEnglish = status.HasEnglish,
+                    Reason = status.Reason
+                });
+            });
+
+            // Reads a file handed over as base64 (Word, PDF, Excel, image) with the same pipeline reading core.
+            api.MapPost("/documents/extract", (HttpContext http, PipelineRunStore runs, IPipelineAiRunner ai, CancellationToken ct) =>
+            {
+                if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = DocumentsMaxBody;
+                return ExtractDocumentAsync(http, runs, ai, ct);
+            });
 
             api.MapGet("/meta", (DecisionProfileStore store, PipelineStore pipelineStore, StorageLocationCoordinator coordinator) =>
                 Results.Ok(BuildMetaPayload(store, pipelineStore, coordinator)));
@@ -927,6 +1081,78 @@ namespace Decision.Web
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
                     return Results.Ok(new { exists = false, count = 0 });
+                }
+            });
+
+            // Preview of an image or a PDF page in a pipeline's input folder or a staged quick-input folder.
+            api.MapGet("/pipelines/preview", (string? pipelineKey, string? source, string? quickFolder, int? page,
+                PipelineStore store, PipelineRunStore runs, HttpContext http) =>
+            {
+                if (string.IsNullOrWhiteSpace(source)) return Results.BadRequest(new { error = "source is required." });
+                var pageNumber = page ?? 1;
+                if (pageNumber < 1) return Results.BadRequest(new { error = "page must be 1 or more." });
+                var trimmedSource = source.Trim();
+                if (Path.IsPathRooted(trimmedSource)
+                    || trimmedSource.Replace('\\', '/').Split('/').Any(part => part == ".."))
+                {
+                    return Results.BadRequest(new { error = "source must be a relative path inside the input folder." });
+                }
+                try
+                {
+                    string allowedRoot;
+                    if (!string.IsNullOrWhiteSpace(quickFolder))
+                    {
+                        var quickRoot = DefinitionVersionStore.SiblingOfRuns(runs.RootDirectory, "quick-input");
+                        var fullQuick = Path.GetFullPath(quickFolder.Trim().Trim('"'));
+                        if (!IsStrictlyInside(quickRoot, fullQuick))
+                        {
+                            return Results.BadRequest(new { error = "quickFolder is outside the staged quick-input folder." });
+                        }
+
+                        allowedRoot = fullQuick;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(pipelineKey))
+                    {
+                        var doc = store.GetPipeline(pipelineKey);
+                        if (doc is null) return Results.NotFound(new { error = $"Pipeline not found: {pipelineKey}" });
+                        var input = doc.Pipeline.Input ?? new PipelineInputConfig();
+                        var sourceType = (input.SourceType ?? "folder").Trim().ToLowerInvariant();
+                        if (sourceType == "files")
+                        {
+                            var match = ResolvePipelineFile(input, store, source);
+                            if (match is null) return Results.NotFound(new { error = "File not found in the pipeline input." });
+                            var directory = Path.GetDirectoryName(Path.GetFullPath(match));
+                            if (string.IsNullOrEmpty(directory)) return Results.BadRequest(new { error = "File has no folder." });
+                            var matchedFull = Path.GetFullPath(match);
+                            if (!IsStrictlyInside(directory, matchedFull))
+                            {
+                                return Results.BadRequest(new { error = "source escapes the input folder." });
+                            }
+
+                            return PreviewFile(matchedFull, pageNumber, http);
+                        }
+
+                        if (string.IsNullOrWhiteSpace(input.FolderPath))
+                        {
+                            return Results.BadRequest(new { error = "The pipeline has no input folder." });
+                        }
+
+                        allowedRoot = store.ResolveInputPath(input.FolderPath);
+                    }
+                    else
+                    {
+                        return Results.BadRequest(new { error = "pipelineKey or quickFolder is required." });
+                    }
+
+                    if (!Directory.Exists(allowedRoot)) return Results.NotFound(new { error = "Input folder not found." });
+                    var target = ResolveInside(allowedRoot, source);
+                    if (target is null) return Results.BadRequest(new { error = "source escapes the input folder." });
+                    if (!File.Exists(target)) return Results.NotFound(new { error = "File not found." });
+                    return PreviewFile(target, pageNumber, http);
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
                 }
             });
 
@@ -1470,6 +1696,33 @@ namespace Decision.Web
 }
 
 public sealed record QuickInputRequest(PipelineDefinition Pipeline, List<QuickInputFile> Files);
+public sealed class OcrStatusResponse
+{
+    [JsonPropertyName("available")] public bool Available { get; init; }
+    [JsonPropertyName("languages")] public IReadOnlyList<string> Languages { get; init; } = [];
+    [JsonPropertyName("hasJapanese")] public bool HasJapanese { get; init; }
+    [JsonPropertyName("hasEnglish")] public bool HasEnglish { get; init; }
+    [JsonPropertyName("reason")][JsonIgnore(Condition = JsonIgnoreCondition.Never)] public string? Reason { get; init; }
+}
+
+public sealed class DocumentExtractResponse
+{
+    [JsonPropertyName("text")] public string Text { get; init; } = string.Empty;
+    [JsonPropertyName("pages")][JsonIgnore(Condition = JsonIgnoreCondition.Never)] public int? Pages { get; init; }
+    [JsonPropertyName("ocrPages")] public int OcrPages { get; init; }
+    [JsonPropertyName("truncated")] public bool Truncated { get; init; }
+    [JsonPropertyName("fromCache")] public bool FromCache { get; init; }
+    [JsonPropertyName("warningCode")][JsonIgnore(Condition = JsonIgnoreCondition.Never)] public string? WarningCode { get; init; }
+    [JsonPropertyName("problem")][JsonIgnore(Condition = JsonIgnoreCondition.Never)] public string? Problem { get; init; }
+}
+
+public sealed record DocumentExtractRequest(
+    string? Name,
+    byte[]? Data,
+    string? ImageReadMode = null,
+    string? ImageAiEngine = null,
+    string? ImageAiModel = null,
+    int? MaxImagePages = null);
 public sealed record McpRegisterRequest(string? Folder, string? Token = null, bool Remove = false);
 public sealed record ScriptCheckRequest(string? Engine, string? Script);
 public sealed record ScriptDependencyCheckRequest(string? Engine, string? Script, bool? Refresh);
