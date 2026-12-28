@@ -771,6 +771,8 @@
                   <button type="button" class="pipe-zoom-btn" data-flow-dir="lr" aria-pressed="false" onclick="setPipelineFlowDir('lr')" data-i18n="pipe.flowDirLr" data-i18n-title="pipe.flowDirLrTitle" title="Left to right">Right</button>
                 </span>
                 <span class="pipe-zoom-sep"></span>
+                <button type="button" id="pipeDetailBtn" class="pipe-zoom-btn pipe-detail-btn" aria-pressed="false" onclick="togglePipelineCanvasDetail()" data-i18n="pipe.flowDetail" data-i18n-title="pipe.flowDetailTitle" title="Show questions, route conditions, and action details on the flow">Detail</button>
+                <span class="pipe-zoom-sep"></span>
                 <button type="button" class="pipe-zoom-btn" onclick="zoomPipelineCanvas(-1)" data-i18n-title="pipe.cvZoomOut" title="Zoom out">−</button>
                 <button type="button" id="pipeZoomLabel" class="pipe-zoom-btn pipe-zoom-label" onclick="resetPipelineZoom()" data-i18n-title="pipe.cvZoomReset" title="Reset to 100%">100%</button>
                 <button type="button" class="pipe-zoom-btn" onclick="zoomPipelineCanvas(1)" data-i18n-title="pipe.cvZoomIn" title="Zoom in">+</button>

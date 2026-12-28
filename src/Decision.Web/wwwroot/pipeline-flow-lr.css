@@ -77,3 +77,29 @@
   & .pc-node.pc-branch-node { width: 200px; }
   & .pc-col { min-width: 0; }
 }
+
+/* Detail mode in left-to-right flow: keep the decision tree vertical-cascade beside the horizontal trunk. */
+.pipe-studio.is-flow-lr.is-detail:is(:not(.is-list), .is-fullscreen) {
+  & .pc-detail-root { flex-direction: row; align-items: flex-start; padding-left: 0; }
+  & .pc-detail-root > .pc-trunk { align-items: center; }
+  & .pc-detail-root > .pc-trunk > .pc-node { width: 172px; }
+  & .pc-detail-root > .pc-trunk > .pc-wire { margin: 0; }
+  & .pc-detail-root > .pc-trunk > .pc-wire::after {
+    left: auto; right: -1px; bottom: auto; top: 50%; transform: translateY(-50%);
+    border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+    border-left: 6px solid var(--border-strong); border-right: 0;
+  }
+  & .pc-detail-root > .pc-dt-wrap { position: relative; margin-left: 28px; }
+  & .pc-detail-root > .pc-dt-wrap::before {
+    content: ''; position: absolute; left: -28px; top: 36px;
+    width: 28px; height: 2px; background: var(--border-strong);
+  }
+  & .pc-detail-root > .pc-dt-wrap::after {
+    content: ''; position: absolute; left: -6px; top: 32px;
+    border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+    border-left: 6px solid var(--border-strong);
+  }
+  & .pc-detail-root > .pc-dt-wrap > .pc-wire.is-spine:first-child { display: none; }
+  /* Restore vertical spine wires inside the decision tree (do not let LR .pc-wire flatten them). */
+  & .pc-dt-wrap .pc-wire.is-spine { width: 2px; height: 24px; margin: 0 0 0 159px; }
+}
