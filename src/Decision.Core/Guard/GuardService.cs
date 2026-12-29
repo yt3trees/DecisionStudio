@@ -150,14 +150,15 @@ public sealed class GuardService(DecisionProfileStore? profiles, DecisionExecuti
     private static (string Text, bool Complete) Describe(GuardCall call, string? lang)
     {
         var complete = true;
-        string Field(string name, int limit)
+        string CutRedacted(string value, int limit)
         {
-            var value = call.ToolInput?[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : string.Empty;
             if (value.Length > limit) complete = false;
             // Cut after hiding secrets, so a secret on the edge is not half shown.
             var hidden = SecretRedactor.Redact(value.Length > limit * 4 ? value[..(limit * 4)] : value);
             return hidden.Length > limit ? hidden[..limit] + " …" : hidden;
         }
+        string Field(string name, int limit) =>
+            CutRedacted(call.ToolInput?[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : string.Empty, limit);
 
         string Label(string ja, string en) => GuardTexts.Pick(lang, ja, en);
         var head = $"{Label("道具", "Tool")}: {call.ToolName}\n{Label("作業フォルダ", "Working folder")}: {call.Cwd}\n";
@@ -167,16 +168,9 @@ public sealed class GuardService(DecisionProfileStore? profiles, DecisionExecuti
             "Write" => $"{Label("書き込むファイル", "File to write")}: {Field("file_path", 500)}\n{Label("内容 (先頭)", "Content (start)")}:\n{Field("content", ContentLimit)}",
             "Edit" => $"{Label("直すファイル", "File to change")}: {Field("file_path", 500)}\n{Label("置き換える前", "Before")}:\n{Field("old_string", ContentLimit)}\n{Label("置き換えた後", "After")}:\n{Field("new_string", ContentLimit)}",
             "WebFetch" => $"{Label("開くアドレス", "Address to open")}: {Field("url", ContentLimit)}\n{Field("prompt", 500)}",
-            _ => SecretRedactor.Redact(Cut(call.ToolInput?.ToJsonString(WorkFolder.Json) ?? "", ref complete))
+            _ => CutRedacted(call.ToolInput?.ToJsonString(WorkFolder.Json) ?? "", ContentLimit)
         };
         return (head + body, complete);
-
-        static string Cut(string value, ref bool complete)
-        {
-            if (value.Length <= ContentLimit) return value;
-            complete = false;
-            return value[..ContentLimit];
-        }
     }
 
     public static GuardLogEntry Entry(GuardCall call, GuardVerdict verdict)

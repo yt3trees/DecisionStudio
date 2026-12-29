@@ -381,10 +381,31 @@ public static class GuardRules
             {
                 if (skip) { skip = false; continue; }
                 if (arg.StartsWith('>') || arg.StartsWith('<') || Has(arg, "^[12]>")) { skip = true; continue; }
-                if (windows && Has(arg, "^/{1,2}[sqfa](:.*)?$")) { recursive |= Has(arg, "s$"); continue; }
+                if (windows && Has(arg, @"^(?:/{1,2}(?:[sqf]|a(?::[a-z-]*)?))+$"))
+                {
+                    if (Regex.Matches(arg, @"/{1,2}([sqf]|a(?::[a-z-]*)?)", RegexOptions.IgnoreCase, Limit)
+                        .Any(m => m.Groups[1].Value.Equals("s", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        recursive = true;
+                    }
+                    continue;
+                }
                 if (arg.Length > 1 && arg[0] == '-')
                 {
                     if (arg == "--recursive" || IsRecurseFlag(arg)) recursive = true;
+                    if (powerShell && arg.IndexOf(':') is > 1 and var colon)
+                    {
+                        var flag = arg[..colon].ToLowerInvariant();
+                        if (flag is "-path" or "-literalpath" or "-lp" or "-pspath")
+                        {
+                            var value = arg[(colon + 1)..];
+                            if (!string.IsNullOrEmpty(value))
+                            {
+                                targets.AddRange(value.Split(',', StringSplitOptions.RemoveEmptyEntries));
+                            }
+                        }
+                        continue;
+                    }
                     if (Has(arg, "^-(include|exclude|filter|erroraction|ea)$")) skip = true;
                     continue;
                 }
@@ -426,12 +447,18 @@ public static class GuardRules
 
     private static void Git(List<string> args, Action<string, string?> hit)
     {
+        const string DangerousGitConfig = @"^(alias\.|core\.(sshcommand|hookspath|pager|editor|fsmonitor))";
         var i = 0;
         while (i < args.Count && args[i].StartsWith('-'))
         {
-            // -c can name programs that git runs.
-            if (args[i] == "-c" && i + 1 < args.Count && Has(args[i + 1], @"^(alias\.|core\.(sshcommand|hookspath|pager|editor|fsmonitor))")) hit(Hidden, null);
-            i += args[i] is "-C" or "-c" or "--git-dir" or "--work-tree" or "--namespace" ? 2 : 1;
+            var opt = args[i];
+            // -c and --config-env can name programs that git runs.
+            if (opt == "-c" && i + 1 < args.Count && Has(args[i + 1], DangerousGitConfig)) hit(Hidden, null);
+            else if (opt.StartsWith("-c", StringComparison.Ordinal) && opt.Length > 2 && Has(opt[2..], DangerousGitConfig)) hit(Hidden, null);
+            else if (opt == "--config-env" && i + 1 < args.Count && Has(args[i + 1], DangerousGitConfig)) hit(Hidden, null);
+            else if (opt.StartsWith("--config-env=", StringComparison.Ordinal) && Has(opt["--config-env=".Length..], DangerousGitConfig)) hit(Hidden, null);
+
+            i += opt is "-C" or "-c" or "--git-dir" or "--work-tree" or "--namespace" or "--config-env" or "--attr-source" or "--super-prefix" ? 2 : 1;
         }
 
         if (i >= args.Count) return;
@@ -444,7 +471,19 @@ public static class GuardRules
             case "push":
                 var force = rest.Any(a => a.StartsWith("--force", StringComparison.Ordinal) || Regex.IsMatch(a, "^-[a-zA-Z]*f[a-zA-Z]*$")) || rest.Contains("--mirror");
                 var delete = rest.Contains("--delete") || rest.Contains("-d");
-                var refs = rest.Where(a => !a.StartsWith('-') && !a.StartsWith('>')).Skip(1).ToList();
+                var hasRepo = false;
+                var positionals = new List<string>();
+                for (var r = 0; r < rest.Count; r++)
+                {
+                    var a = rest[r];
+                    if (a == "--") { positionals.AddRange(rest.Skip(r + 1)); break; }
+                    if (a.StartsWith("--repo=", StringComparison.Ordinal)) { hasRepo = true; continue; }
+                    if (a == "--repo") { hasRepo = true; r++; continue; }
+                    if (a is "-o" or "--push-option" or "--receive-pack" or "--exec") { r++; continue; }
+                    if (a.StartsWith('-') || a.StartsWith('>')) continue;
+                    positionals.Add(a);
+                }
+                var refs = hasRepo ? positionals : positionals.Skip(1).ToList();
                 var plus = refs.Any(r => r.StartsWith('+'));
                 var main = refs.Where(r => force || delete || r.StartsWith('+') || r.StartsWith(':'))
                     .Any(r => Has(r.TrimStart('+').Split(':')[^1], "^(refs/heads/)?(main|master)$"));

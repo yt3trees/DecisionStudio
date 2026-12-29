@@ -260,6 +260,6 @@ public sealed class ExecutionHistoryStore
             return;
         }
 
-        File.WriteAllLines(FilePath, lines[^MaxEntries..], new UTF8Encoding(false));
+        StoreFileLock.WriteAllTextAtomic(FilePath, string.Join(Environment.NewLine, lines[^MaxEntries..]) + Environment.NewLine);
     }
 }

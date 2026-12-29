@@ -806,7 +806,7 @@ public sealed partial class PipelineExecutionService
     private static string SafeName(string id)
     {
         var invalid = Path.GetInvalidFileNameChars();
-        var s = new string((id ?? "agent").Select(c => invalid.Contains(c) ? '-' : c).ToArray());
+        var s = new string((id ?? "agent").Select(c => invalid.Contains(c) || c is '(' or ')' or ',' ? '-' : c).ToArray());
         return string.IsNullOrWhiteSpace(s) ? "agent" : s;
     }
 

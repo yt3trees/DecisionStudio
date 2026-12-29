@@ -91,10 +91,15 @@ public sealed class ChatService
     private readonly ChatLogStore _logs;
     private readonly Func<McpLaunchSpec> _mcp;
     private readonly ChatAuthoring? _authoring;
-    private readonly string _workRoot;
+    private readonly Func<string> _workRoot;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _turnLocks = new();
 
     public ChatService(IEnumerable<IChatAgentBackend> backends, ChatLogStore logs, Func<McpLaunchSpec> mcp, string workRoot, ChatAuthoring? authoring = null)
+        : this(backends, logs, mcp, () => workRoot, authoring)
+    {
+    }
+
+    public ChatService(IEnumerable<IChatAgentBackend> backends, ChatLogStore logs, Func<McpLaunchSpec> mcp, Func<string> workRoot, ChatAuthoring? authoring = null)
     {
         _backends = backends.ToDictionary(b => b.Id, StringComparer.OrdinalIgnoreCase);
         _logs = logs;
@@ -216,7 +221,7 @@ public sealed class ChatService
                 Prompt = prompt,
                 SystemPrompt = direct ? DirectChat.SystemPrompt(_authoring!) : BuildSystemPrompt(),
                 Mcp = direct ? new McpLaunchSpec("", []) : WithFileAccess(_mcp(), chatId),
-                WorkDirectory = Path.Combine(_workRoot, direct ? backend.Id + "-direct" : backend.Id),
+                WorkDirectory = Path.Combine(_workRoot(), direct ? backend.Id + "-direct" : backend.Id),
                 BackendSessionId = backendSessionId,
                 Model = string.IsNullOrWhiteSpace(request.Model) ? null : request.Model.Trim(),
                 Effort = string.IsNullOrWhiteSpace(request.Effort) ? null : request.Effort.Trim(),
@@ -392,7 +397,7 @@ public sealed class ChatService
         return null;
     }
 
-    private string DraftPath(string chatId) => Path.Combine(_workRoot, "drafts", chatId + ".json");
+    private string DraftPath(string chatId) => Path.Combine(_workRoot(), "drafts", chatId + ".json");
 
     /// <summary>Tells the MCP server where attachments and the editor's drafts are, and which outside paths the user named in this chat.</summary>
     private McpLaunchSpec WithFileAccess(McpLaunchSpec spec, string chatId)

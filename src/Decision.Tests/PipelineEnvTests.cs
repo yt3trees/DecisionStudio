@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using Decision.Core.Chat;
 using Decision.Core.Copilot;
@@ -6,6 +7,8 @@ using Decision.Core.Models;
 using Decision.Core.Portable;
 using Decision.Core.Storage;
 using Decision.Mcp;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace Decision.Tests;
@@ -43,6 +46,10 @@ public sealed class PipelineEnvTests : IDisposable
             Assert.DoesNotContain("super-secret-token-123", rawFile);
             Assert.DoesNotContain("another-secret-456", rawFile);
             Assert.Contains("dpapi:", rawFile);
+        }
+        else
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(secretsPath));
         }
 
         var loaded = store.GetSecrets("finance/monthly");
@@ -462,6 +469,110 @@ public sealed class PipelineEnvTests : IDisposable
         {
             Assert.True(doc.RootElement.GetProperty("result").GetProperty("isError").GetBoolean());
         }
+    }
+
+    [Fact]
+    public void PipelineSecretStore_NormalizesDuplicateSlashesAndSuffix_AndMovesOrDeletesNormalizedFolders()
+    {
+        Assert.Equal("ops/job", PipelineSecretStore.NormalizePipelineKey("  /ops//job.pipeline.json/ "));
+        Assert.Equal("ops/sub/job", PipelineSecretStore.NormalizePipelineKey(@"ops\\sub\job.PIPELINE.JSON"));
+        Assert.Equal(string.Empty, PipelineSecretStore.NormalizePipelineKey("/.pipeline.json/"));
+
+        var secretsPath = Path.Combine(_tempDir, "pipeline-secrets-norm.json");
+        File.WriteAllText(secretsPath, """
+            {
+              "version": 1,
+              "pipelines": {
+                "ops//job.pipeline.json": { "TOKEN_A": "plain:alpha" },
+                "ops/job": { "TOKEN_B": "plain:beta" }
+              }
+            }
+            """);
+        var store = new PipelineSecretStore(secretsPath);
+        var loaded = store.GetSecrets("ops/job");
+        Assert.Equal("alpha", loaded["TOKEN_A"]);
+        Assert.Equal("beta", loaded["TOKEN_B"]);
+
+        store.MoveFolder("ops//", "archive//ops/");
+        Assert.Empty(store.GetSecrets("ops/job"));
+        Assert.Equal("alpha", store.GetSecrets("archive/ops/job")["TOKEN_A"]);
+
+        store.DeleteFolder("archive//ops");
+        Assert.Empty(store.GetSecrets("archive/ops/job"));
+    }
+
+    [Fact]
+    public async Task ShortKeyScriptTestAndFolderOps_ResolveAndMoveSecrets()
+    {
+        var profilesDir = Path.Combine(_tempDir, "profiles");
+        var secretsFile = Path.Combine(_tempDir, "pipeline-secrets.json");
+        var settingsFile = Path.Combine(_tempDir, "settings.json");
+        Directory.CreateDirectory(profilesDir);
+
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.UseSetting("ProfilesDir", profilesDir)
+                .UseSetting("SettingsFile", settingsFile)
+                .UseSetting("PipelineSecretsFile", secretsFile)
+                .UseSetting("HistoryFile", Path.Combine(_tempDir, "history.jsonl")));
+        using var client = factory.CreateClient();
+
+        using (var saveRes = await client.PutAsJsonAsync("/api/pipelines/ops/job", new
+        {
+            id = "job",
+            name = "Ops Job",
+            profileKey = "demo/profile",
+            env = new object[] { new { name = "MY_SECRET_TOKEN", secret = true } }
+        }))
+        {
+            saveRes.EnsureSuccessStatusCode();
+        }
+
+        using (var secRes = await client.PutAsJsonAsync("/api/pipelines/secrets/ops/job", new
+        {
+            updates = new Dictionary<string, string?> { ["MY_SECRET_TOKEN"] = "top-secret-xyz-999" },
+            keepSecretNames = new[] { "MY_SECRET_TOKEN" }
+        }))
+        {
+            secRes.EnsureSuccessStatusCode();
+        }
+
+        // Script test with short key "job" (instead of "ops/job") must still resolve the secret and mask it.
+        using (var testRes = await client.PostAsJsonAsync("/api/pipelines/script-test", new
+        {
+            kind = "preprocess",
+            engine = "python",
+            pipelineKey = "job",
+            script = "import os\nv = os.environ.get('MY_SECRET_TOKEN', '')\noutput_records = [{'ok': v == 'top-secret-xyz-999', 'len': len(v), 'echo': v}]"
+        }))
+        {
+            testRes.EnsureSuccessStatusCode();
+            using var doc = JsonDocument.Parse(await testRes.Content.ReadAsStringAsync());
+            var root = doc.RootElement;
+            Assert.True(root.GetProperty("success").GetBoolean(), root.ToString());
+            var rec = root.GetProperty("sampleRecords")[0];
+            Assert.True(rec.GetProperty("ok").GetBoolean(), root.ToString());
+            Assert.Equal("***", rec.GetProperty("echo").GetString());
+        }
+
+        // Folder rename with duplicate slashes must move secrets cleanly.
+        using (var renRes = await client.PostAsJsonAsync("/api/pipeline-folders/rename", new
+        {
+            sourcePath = "ops//",
+            targetPath = "team//ops"
+        }))
+        {
+            renRes.EnsureSuccessStatusCode();
+        }
+        var secretStore = new PipelineSecretStore(secretsFile);
+        Assert.Empty(secretStore.GetSecretNames("ops/job"));
+        Assert.Equal("top-secret-xyz-999", secretStore.GetSecrets("team/ops/job")["MY_SECRET_TOKEN"]);
+
+        // Folder delete with duplicate slashes must delete secrets cleanly.
+        using (var delRes = await client.DeleteAsync("/api/pipeline-folders?path=team//ops&recursive=true"))
+        {
+            delRes.EnsureSuccessStatusCode();
+        }
+        Assert.Empty(secretStore.GetSecretNames("team/ops/job"));
     }
 
     public void Dispose()

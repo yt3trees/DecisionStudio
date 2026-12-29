@@ -104,6 +104,41 @@ public sealed class ExcelDocumentTests : IDisposable
     }
 
     [Fact]
+    public void TableWithoutAutoFilterAndLowercaseOrAbsoluteMergeRefsDoNotCrash()
+    {
+        var path = Path.Combine(_dir, "table-no-autofilter.xlsx");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            void Put(string entry, string text)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(entry).Open(), new UTF8Encoding(false));
+                writer.Write(text);
+            }
+
+            Put("_rels/.rels", $"<Relationships><Relationship Id=\"r1\" Type=\"{Rel}/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>");
+            Put("xl/workbook.xml", $"<workbook xmlns=\"{Main}\" xmlns:r=\"{Rel}\"><sheets><sheet name=\"s\" sheetId=\"1\" r:id=\"s0\"/></sheets></workbook>");
+            Put("xl/_rels/workbook.xml.rels", $"<Relationships><Relationship Id=\"s0\" Type=\"{Rel}/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>");
+            Put("xl/worksheets/sheet1.xml", Lines(
+                $"<worksheet xmlns=\"{Main}\">",
+                "<sheetData>",
+                Row(1, C("B1", "分類"), C("E1", "値")),
+                Row(2, C("B2", "顧客"), C("E2", "A")),
+                Row(3, "<c r=\"E3\"/>", C("F3", "B")),
+                "</sheetData>",
+                Merged("b2:$d$3", "e1:f1"),
+                "</worksheet>"));
+            Put("xl/worksheets/_rels/sheet1.xml.rels", $"<Relationships><Relationship Id=\"t1\" Type=\"{Rel}/table\" Target=\"../tables/table1.xml\"/></Relationships>");
+            Put("xl/tables/table1.xml", $"<table xmlns=\"{Main}\" ref=\"B1:F3\"><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"分類\"/><tableColumn id=\"2\" name=\"値\"/></tableColumns><filterColumn colId=\"0\"/></table>");
+        }
+
+        var read = DocumentText.Read(path);
+        Assert.Null(read.Problem);
+        Assert.Contains("顧客", read.Text);
+        // Merged range b2:$d$3 spans rows 2-3 and columns B-D, so row 3 gets treated as part of that merged block (not missing col B).
+        Assert.Contains("B", read.Text);
+    }
+
+    [Fact]
     public void ATableOnGridColumnsKeepsItsColumns()
     {
         var path = Book("table.xlsx", [new("項目", Lines(

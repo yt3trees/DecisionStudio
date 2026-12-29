@@ -57,7 +57,7 @@ internal static class StoreFileLock
         }
     }
 
-    public static void WriteAllTextAtomic(string filePath, string content)
+    public static void WriteAllTextAtomic(string filePath, string content, bool ownerOnly = false)
     {
         var dir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrWhiteSpace(dir))
@@ -66,9 +66,29 @@ internal static class StoreFileLock
         }
 
         var tempPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         try
         {
-            File.WriteAllText(tempPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            if (ownerOnly && !OperatingSystem.IsWindows())
+            {
+                const UnixFileMode ownerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                var streamOptions = new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    UnixCreateMode = ownerReadWrite
+                };
+                using (var writer = new StreamWriter(tempPath, utf8NoBom, streamOptions))
+                {
+                    writer.Write(content);
+                }
+                File.SetUnixFileMode(tempPath, ownerReadWrite);
+            }
+            else
+            {
+                File.WriteAllText(tempPath, content, utf8NoBom);
+            }
             for (var attempt = 0; ; attempt++)
             {
                 try

@@ -758,7 +758,7 @@ public sealed partial class PipelineExecutionService
             ? request.PipelineKey
             : (storedPipeline?.PipelineKey ?? pipeline.Id);
 
-        ActiveScriptEnv.Value = ResolveScriptEnvironment(pipeline.Env, pipelineKey);
+        ActiveScriptEnv.Value = ResolveScriptEnvironment(pipeline.Env, storedPipeline?.PipelineKey ?? pipelineKey);
 
         // 実行時の AI エンジン指定は、定義の複製に反映する (保存済みの定義や呼び出し元のオブジェクトは変えない)
         pipeline = ApplyAiEngineOverride(pipeline, request.AiEngineOverride);
@@ -1118,7 +1118,8 @@ public sealed partial class PipelineExecutionService
 
         var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
         var runId = $"{DateTimeOffset.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
-        var maxChars = Math.Clamp(pipeline.Input?.MaxCharsPerRecord ?? 32000, 500, 200000);
+        var rawMaxChars = pipeline.Input?.MaxCharsPerRecord ?? 0;
+        var maxChars = Math.Clamp(rawMaxChars <= 0 ? 32000 : rawMaxChars, 500, 200000);
 
         List<PipelineRecord> inputRecords;
         List<string> columns;
@@ -1662,11 +1663,11 @@ public sealed partial class PipelineExecutionService
         CancellationToken cancellationToken = default)
     {
         var prevEnv = ActiveScriptEnv.Value;
-        var envDefs = request.Env
-            ?? (!string.IsNullOrWhiteSpace(request.PipelineKey)
-                ? _pipelineStore.GetPipeline(request.PipelineKey)?.Pipeline.Env
-                : null);
-        ActiveScriptEnv.Value = ResolveScriptEnvironment(envDefs, request.PipelineKey);
+        var storedPipeline = !string.IsNullOrWhiteSpace(request.PipelineKey)
+            ? _pipelineStore.GetPipeline(request.PipelineKey)
+            : null;
+        var envDefs = request.Env ?? storedPipeline?.Pipeline.Env;
+        ActiveScriptEnv.Value = ResolveScriptEnvironment(envDefs, storedPipeline?.PipelineKey ?? request.PipelineKey);
         try
         {
             return await ExecutePostActionCoreAsync(request, cancellationToken);
@@ -1725,11 +1726,29 @@ public sealed partial class PipelineExecutionService
 
         var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
         var concurrency = PipelineConcurrency.Resolve(request.Concurrency);
-        if (matching.Count == 0 && request.ApprovesPending && scopedRecords.Any(r => r.Review is not null))
+        if (matching.Count == 0)
         {
-            throw new ReviewConflictException("Every record was moved to another route in the review inbox.");
+            if (request.ApprovesPending && scopedRecords.Any(r => r.Review is not null))
+            {
+                throw new ReviewConflictException("Every record was moved to another route in the review inbox.");
+            }
+
+            return (new PipelinePostActionRunResult
+            {
+                ActionId = request.Action.Id,
+                ActionType = request.Action.ActionType,
+                ExecutionMode = request.Action.ExecutionMode,
+                RouteId = request.Action.RouteId,
+                TargetRecordCount = 0,
+                Status = "skipped",
+                OutputPreview = "No matching records.",
+                Logs = ["Skipped: no matching records."]
+            }, [], []);
         }
         var approvalId = ClaimApprovalFromRun(request);
+        var beforeSnapshots = approvalId is not null
+            ? matching.ToDictionary(r => (r.RecordId, r.Index), SnapshotRecord)
+            : null;
         PipelinePostActionRunResult actionResult;
         try
         {
@@ -1748,10 +1767,10 @@ public sealed partial class PipelineExecutionService
         }
         catch (Exception ex) when (approvalId is not null)
         {
-            CompleteApprovalFromRun(request.RunId!, approvalId, matching, [], ex.Message);
+            CompleteApprovalFromRun(request.RunId!, approvalId, matching, [], ex.Message, beforeSnapshots);
             throw;
         }
-        if (approvalId is not null) CompleteApprovalFromRun(request.RunId!, approvalId, matching, [actionResult], null);
+        if (approvalId is not null) CompleteApprovalFromRun(request.RunId!, approvalId, matching, [actionResult], null, beforeSnapshots);
 
         var childResults = new List<PipelinePostActionRunResult>();
         if (string.Equals(actionResult.Status, "ok", StringComparison.OrdinalIgnoreCase)

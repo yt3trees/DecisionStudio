@@ -33,6 +33,23 @@ public sealed class TrackerClient
 
     public Uri Root => _root;
 
+    internal static AuthenticationHeaderValue BearerAuth(string token)
+    {
+        var trimmed = token.Trim();
+        if (trimmed.Length == 0 || trimmed.Any(c => c is <= ' ' or > '~'))
+        {
+            throw new TrackerException("The API token contains invalid characters (such as spaces, line breaks, or non-ASCII characters). Check Environment variables.");
+        }
+        try
+        {
+            return new AuthenticationHeaderValue("Bearer", trimmed);
+        }
+        catch (FormatException)
+        {
+            throw new TrackerException("The API token contains invalid characters (such as spaces, line breaks, or non-ASCII characters). Check Environment variables.");
+        }
+    }
+
     public async Task<JsonNode?> JsonAsync(HttpMethod method, string path, JsonNode? body, CancellationToken cancellationToken)
     {
         var text = await TextAsync(method, path, body, "application/json", cancellationToken);
@@ -122,7 +139,7 @@ public static partial class GitHubIssues
     public static bool IsRepository(string value) => RepositoryRegex().IsMatch(value) && !value.EndsWith("/..", StringComparison.Ordinal) && !value.EndsWith("/.", StringComparison.Ordinal);
 
     public static TrackerClient Client(HttpClient http, string baseUrl, string? token) =>
-        new(http, baseUrl, token is null ? null : new AuthenticationHeaderValue("Bearer", token.Trim()));
+        new(http, baseUrl, token is null ? null : TrackerClient.BearerAuth(token));
 
     /// <summary>Newest first. <paramref name="kind"/>: issues, pulls or both.</summary>
     public static async Task<List<Dictionary<string, object?>>> ReadAsync(TrackerClient client, string repository, string kind, string state, string labels,
@@ -214,7 +231,7 @@ public static partial class JiraIssues
     public static TrackerClient Client(HttpClient http, string baseUrl, string email, string token) =>
         new(http, baseUrl, email.Trim().Length > 0
             ? new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{email.Trim()}:{token.Trim()}")))
-            : new AuthenticationHeaderValue("Bearer", token.Trim()));
+            : TrackerClient.BearerAuth(token));
 
     public static async Task<List<Dictionary<string, object?>>> ReadAsync(TrackerClient client, bool cloud, string jql, string extraFields, int max,
         CancellationToken cancellationToken)

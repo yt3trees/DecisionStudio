@@ -106,51 +106,59 @@ public sealed partial class AskService
             throw new AskException("noFolder", request.FolderPath!);
         }
 
-        var slug = FreeSlug(name);
-        var key = "ask/" + slug;
-        var folderPath = own ? request.FolderPath!.Trim().Trim('"') : "inbox/" + slug;
-        var profile = BuildProfile(work, slug, name, request.ReviewWhen, ja);
-        var tests = BuildTests(view, profile);
-        if (!own) WriteInbox(view, Path.Combine(DataDirectory, "inbox", slug));
-
-        var documents = work.Kind == "documents";
-        var documentPattern = DocumentPatternFor(work);
-        profiles.SaveProfile(key, profile, tests);
-        pipelines.SavePipeline(key, new PipelineDefinition
+        string slug;
+        string key;
+        string folderPath;
+        int testCount;
+        lock (_gate)
         {
-            Id = slug,
-            Name = name,
-            Description = ja
-                ? $"フォルダのファイルを読んで、決めた質問に 1 件ずつ答えます。{(documents ? "" : "列の名前は変えないでください。")}"
-                : $"Reads the files in the folder and answers the same questions for each item.{(documents ? "" : " Keep the column names.")}",
-            ProfileKey = key,
-            Input = new PipelineInputConfig
+            slug = FreeSlug(name);
+            key = "ask/" + slug;
+            folderPath = own ? request.FolderPath!.Trim().Trim('"') : "inbox/" + slug;
+            var profile = BuildProfile(work, slug, name, request.ReviewWhen, ja);
+            var tests = BuildTests(view, profile);
+            if (!own) WriteInbox(view, Path.Combine(DataDirectory, "inbox", slug));
+
+            var documents = work.Kind == "documents";
+            var documentPattern = DocumentPatternFor(work);
+            profiles.SaveProfile(key, profile, tests);
+            pipelines.SavePipeline(key, new PipelineDefinition
             {
-                SourceType = "folder",
-                FolderPath = folderPath,
-                SearchPattern = documents ? documentPattern : "*.csv;*.xlsx;*.xlsm",
-                ExcludePattern = "~$*",
-                ExpandStructuredFiles = !documents, // Off, a workbook is one document.
-                MaxRecords = MaxRows,
-                MaxSizeBytes = 50L * 1024 * 1024,
-                MaxCharsPerRecord = MaxTextPerValue,
-                SplitLong = true,
-                ImageReadMode = string.IsNullOrWhiteSpace(work.ImageReadMode) ? null : work.ImageReadMode
-            },
-            // Only the chosen columns go into the template, so the others never reach the model.
-            Preprocess = new PipelinePreprocessConfig
-            {
-                ContextKind = "json",
-                ContextTemplate = "{" + string.Join(", ", work.SendColumns.Select(c => $"{JsonSerializer.Serialize(c, WorkFolder.Json)}: {{{{_value.{c}}}}}")) + "}"
-            },
-            // The Use side shows the same table as this screen.
-            TableConfig = new PipelineTableConfig
-            {
-                PinnedColumns = documents ? ["in:" + TableReader.FileNameColumn] : TellApart(view),
-                AnswerTable = documents ? "marks" : "words"
-            }
-        });
-        return new AskPipelineResult(key, key, folderPath, !own, tests.Cases.Count);
+                Id = slug,
+                Name = name,
+                Description = ja
+                    ? $"フォルダのファイルを読んで、決めた質問に 1 件ずつ答えます。{(documents ? "" : "列の名前は変えないでください。")}"
+                    : $"Reads the files in the folder and answers the same questions for each item.{(documents ? "" : " Keep the column names.")}",
+                ProfileKey = key,
+                Input = new PipelineInputConfig
+                {
+                    SourceType = "folder",
+                    FolderPath = folderPath,
+                    SearchPattern = documents ? documentPattern : "*.csv;*.xlsx;*.xlsm",
+                    ExcludePattern = "~$*",
+                    ExpandStructuredFiles = !documents, // Off, a workbook is one document.
+                    MaxRecords = MaxRows,
+                    MaxSizeBytes = 50L * 1024 * 1024,
+                    MaxCharsPerRecord = MaxTextPerValue,
+                    SplitLong = true,
+                    ImageReadMode = string.IsNullOrWhiteSpace(work.ImageReadMode) ? null : work.ImageReadMode
+                },
+                // Only the chosen columns go into the template, so the others never reach the model.
+                Preprocess = new PipelinePreprocessConfig
+                {
+                    ContextKind = "json",
+                    ContextTemplate = "{" + string.Join(", ", work.SendColumns.Select(c => $"{JsonSerializer.Serialize(c, WorkFolder.Json)}: {{{{_value.{c}}}}}")) + "}"
+                },
+                // The Use side shows the same table as this screen.
+                TableConfig = new PipelineTableConfig
+                {
+                    PinnedColumns = documents ? ["in:" + TableReader.FileNameColumn] : TellApart(view),
+                    AnswerTable = documents ? "marks" : "words"
+                }
+            });
+            testCount = tests.Cases.Count;
+        }
+        return new AskPipelineResult(key, key, folderPath, !own, testCount);
     }
 
     /// <summary>A number alone does not say what a row is about: the first column, and the sent one with the most text.</summary>
@@ -297,9 +305,12 @@ public sealed partial class AskService
         var current = work.Marks.Where(m => m.Sent == sent && work.Questions.Any(q => q.Name.Equals(m.Question, StringComparison.OrdinalIgnoreCase) && Fingerprint(q) == m.Fingerprint));
         foreach (var marks in current.GroupBy(m => m.Row).OrderBy(g => g.Key))
         {
-            // A test judges its text at once: what was answered part by part is no test.
-            if (marks.Any(m => !m.Right) || view.Answers.GetValueOrDefault(marks.Key) is not { } answers
-                || !work.Questions.All(q => answers.TryGetValue(q.Name, out var a) && a.Kind != "refused" && a.Parts is null))
+            // Every question on the row must be confirmed as right, and the answer must come from the full text at once:
+            // part-by-part or truncated single-part answers do not match the full ContextText saved in the test case.
+            if (marks.Any(m => !m.Right)
+                || !work.Questions.All(q => marks.Any(m => m.Right && m.Question.Equals(q.Name, StringComparison.OrdinalIgnoreCase)))
+                || view.Answers.GetValueOrDefault(marks.Key) is not { } answers
+                || !work.Questions.All(q => answers.TryGetValue(q.Name, out var a) && a.Kind != "refused" && a.Parts is null && a.CutAt is null))
             {
                 continue;
             }

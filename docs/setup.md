@@ -17,7 +17,7 @@ Choose a provider under **Settings → Decision engine** and check the connectio
 | OpenAI | API key (`OPENAI_API_KEY`) and optionally a custom `OPENAI_BASE_URL` |
 | Microsoft Foundry | Endpoint (`AZURE_OPENAI_ENDPOINT`), API key (`AZURE_OPENAI_API_KEY`), and deployment name |
 
-The app stores keys entered in Settings in plain text. To keep them out of the settings file, leave the key fields blank and set the environment variables before launch.
+API keys entered in Settings are encrypted with DPAPI on Windows and stored with owner-only (`0600`) file permissions on Linux/macOS. To keep them out of the settings file, leave the key fields blank and set the environment variables before launch.
 
 Batch questions and the **Use** view of a pipeline run live decisions. To check rules before connecting a provider, run profile tests in Mock mode.
 

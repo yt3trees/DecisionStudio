@@ -426,8 +426,9 @@
 
   function saveEdit() {
     const e = S.edit;
-    if (!e) return queue;
+    if (!e || !S.work) return queue;
     return change(2, async mine => {
+      if (mine !== S || !S.work) return null;
       const work = await call(path('/criteria'), 'PUT', {
         instructions: e.instructions, yesLabel: e.yesLabel || null, source: S.work.criteria?.source || 'hand',
         kinds: S.work.classes.map(c => ({ label: c.label, hint: e.hints[c.label] || '' }))
@@ -453,14 +454,21 @@
   }
 
   async function write(kind) {
-    if (S.busy || !S.ai) return;
+    if (S.busy || S.pending || !S.ai || !S.work) return;
     const mine = S, ai = S.ai;
-    await queue;
-    const count = S.work.examples + (kind === 'revise' ? S.work.marked : 0);
-    if (!(await confirmSend(ai.engine, count)) || mine !== S) return;
-    mine.busy = 'draft';
-    mine.abort = new AbortController();
-    mine.error = null;
+    mine.pending = true;
+    try {
+      await queue;
+      if (mine !== S || !S.work) return;
+      const count = S.work.examples + (kind === 'revise' ? S.work.marked : 0);
+      if (!(await confirmSend(ai.engine, count)) || mine !== S || !S.work) return;
+      if (kind === 'revise' && !S.work.marked) return;
+      mine.busy = 'draft';
+      mine.abort = new AbortController();
+      mine.error = null;
+    } finally {
+      mine.pending = false;
+    }
     render();
     await change(kind === 'revise' ? 4 : 2, async () => {
       try {
@@ -476,18 +484,23 @@
   }
 
   async function run() {
-    if (S.busy || !S.work) return;
+    if (S.busy || S.pending || !S.work) return;
     const mine = S;
-    await saveEdit();
-    if (mine !== S || mine.error || !S.work.criteria?.complete) return;
-    const w = S.work;
-    if (!(await confirmSend(undefined, w.test - w.answered + w.errors || w.test)) || mine !== S) return;
-    mine.busy = 'run';
-    mine.stopped = false;
-    mine.error = null;
-    mine.abort = new AbortController();
-    mine.progress = { done: S.work.answered - S.work.errors, total: S.work.test };
-    mine.open = { 3: true };
+    mine.pending = true;
+    try {
+      await saveEdit();
+      if (mine !== S || mine.error || !S.work?.criteria?.complete) return;
+      const w = S.work;
+      if (!(await confirmSend(undefined, w.test - w.answered + w.errors || w.test)) || mine !== S || !S.work) return;
+      mine.busy = 'run';
+      mine.stopped = false;
+      mine.error = null;
+      mine.abort = new AbortController();
+      mine.progress = { done: S.work.answered - S.work.errors, total: S.work.test };
+      mine.open = { 3: true };
+    } finally {
+      mine.pending = false;
+    }
     render();
     let failed = null;
     try {
@@ -501,8 +514,8 @@
         const { value, done: end } = await reader.read();
         rest += decoder.decode(value, { stream: !end });
         const lines = rest.split('\n');
-        rest = lines.pop();
-        for (const text of lines.filter(Boolean)) {
+        rest = end ? '' : lines.pop();
+        for (const text of lines.map(x => x.trim()).filter(Boolean)) {
           const msg = JSON.parse(text);
           if (msg.type === 'error') throw Object.assign(new Error(msg.error), { code: msg.code });
           if (msg.type === 'done') ended = true;

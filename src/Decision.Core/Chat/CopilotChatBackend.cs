@@ -28,7 +28,10 @@ public sealed class CopilotChatBackend : IChatAgentBackend, IAsyncDisposable
     private readonly ConcurrentDictionary<string, LiveSession> _sessions = new();
     private CopilotClient? _client;
 
-    private sealed record LiveSession(CopilotSession Session, string? Model, string? Effort);
+    private sealed record LiveSession(CopilotSession Session, string? Model, string? Effort, string McpKey);
+
+    private static string McpKeyOf(ChatTurnRequest request) =>
+        request.Direct ? "direct" : string.Join("\0", request.Mcp?.Args ?? []);
 
     public string Id => BackendId;
 
@@ -139,10 +142,11 @@ public sealed class CopilotChatBackend : IChatAgentBackend, IAsyncDisposable
     {
         var client = await EnsureClientAsync(cancellationToken);
         var id = request.BackendSessionId;
+        var mcpKey = McpKeyOf(request);
         if (id is not null && _sessions.TryGetValue(id, out var live))
         {
-            if (live.Model == request.Model && live.Effort == request.Effort) return live.Session;
-            // Model or effort changed: reopen the same conversation with the new options.
+            if (live.Model == request.Model && live.Effort == request.Effort && live.McpKey == mcpKey) return live.Session;
+            // Model, effort, or MCP launch args (such as --chat-allow) changed: reopen with the new options.
             _sessions.TryRemove(id, out _);
             await live.Session.DisposeAsync();
         }
@@ -169,7 +173,7 @@ public sealed class CopilotChatBackend : IChatAgentBackend, IAsyncDisposable
             session = await client.CreateSessionAsync(create, cancellationToken);
         }
 
-        _sessions[session.SessionId] = new LiveSession(session, request.Model, request.Effort);
+        _sessions[session.SessionId] = new LiveSession(session, request.Model, request.Effort, mcpKey);
         return session;
     }
 

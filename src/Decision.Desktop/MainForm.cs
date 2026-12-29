@@ -498,6 +498,12 @@ internal sealed partial class MainForm : Form
         });
     }
 
+    private static T? TryJsonValue<T>(JsonNode? node) where T : struct =>
+        node is JsonValue v && v.TryGetValue<T>(out var value) ? value : null;
+
+    private static string? TryJsonString(JsonNode? node) =>
+        node is JsonValue v && v.TryGetValue<string>(out var value) ? value : null;
+
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         JsonNode? request;
@@ -510,18 +516,18 @@ internal sealed partial class MainForm : Form
             return;
         }
 
-        var id = request?["id"]?.GetValue<int>() ?? 0;
-        var type = request?["type"]?.GetValue<string>();
+        var id = TryJsonValue<int>(request?["id"]) ?? 0;
+        var type = TryJsonString(request?["type"]);
         try
         {
             object? result = type switch
             {
-                "openFiles" => OpenFiles(request?["multiple"]?.GetValue<bool>() ?? false),
+                "openFiles" => OpenFiles(TryJsonValue<bool>(request?["multiple"]) ?? false),
                 "pickFolder" => PickFolder(
-                    request?["initial"]?.GetValue<string>(),
-                    request?["allowNewFolder"]?.GetValue<bool>() ?? false,
-                    request?["title"]?.GetValue<string>()),
-                "pickWorkbook" => PickWorkbook(request?["initial"]?.GetValue<string>()),
+                    TryJsonString(request?["initial"]),
+                    TryJsonValue<bool>(request?["allowNewFolder"]) ?? false,
+                    TryJsonString(request?["title"])),
+                "pickWorkbook" => PickWorkbook(TryJsonString(request?["initial"])),
                 _ => throw new InvalidOperationException($"Unknown request: {type}")
             };
             Reply(new { id, result });
@@ -561,6 +567,11 @@ internal sealed partial class MainForm : Form
             var info = new FileInfo(path);
             // Word, PDF and Excel do not survive as text, so their bytes go along for the pipeline to read.
             var isDocument = DocumentText.CanRead(info.Extension) || DocumentText.IsWorkbook(info.Extension);
+            if (isDocument && info.Length > MaxFileBytes)
+            {
+                throw new InvalidOperationException(Strings.FileTooLarge(info.Name, MaxFileBytes / (1024 * 1024)));
+            }
+
             var text = isDocument ? DocumentText.Read(path).Text
                 : info.Length > MaxFileBytes ? ReadPrefix(path, MaxFileBytes)
                 : File.ReadAllText(path);

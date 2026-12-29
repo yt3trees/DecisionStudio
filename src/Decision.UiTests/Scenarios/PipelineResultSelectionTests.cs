@@ -44,5 +44,6 @@ public sealed class PipelineResultSelectionTests(BrowserFixture fixture)
         await Expect(drawer).ToHaveClassAsync(new Regex("is-expanded"));
         await page.Keyboard.PressAsync("Escape");
         await Expect(drawer).Not.ToHaveClassAsync(new Regex("is-expanded"));
+        await s.AssertNoProblemsAsync();
     }
 }

@@ -270,6 +270,7 @@ public sealed partial class PipelineExecutionService
 
         var claimed = batch.Items.First(i => i.Id == request.ItemId);
         var record = batch.Records[claimed.RecordIndex];
+        var before = new Dictionary<int, RecordSnapshot> { [claimed.RecordIndex] = SnapshotRecord(record) };
         var results = new List<PipelinePostActionRunResult>();
         string? error = null;
         if (!string.Equals(claimed.FinalRoute, claimed.AiRoute, StringComparison.OrdinalIgnoreCase))
@@ -291,7 +292,7 @@ public sealed partial class PipelineExecutionService
             item.ErrorMessage = error ?? results.FirstOrDefault(r => r.Status == "error")?.ErrorMessage;
             item.Status = error is not null || results.Any(r => r.Status == "error") ? ReviewStatus.Failed : ReviewStatus.Resolved;
             item.ResolvedAt = DateTimeOffset.Now;
-        });
+        }, before: before);
     }
 
     /// <summary>Runs or rejects one waiting step, using the pipeline as it was when the run queued it.</summary>
@@ -374,6 +375,7 @@ public sealed partial class PipelineExecutionService
         }
 
         var records = targets.Select(i => batch.Records[i]).ToList();
+        var before = targets.ToDictionary(i => i, i => SnapshotRecord(batch.Records[i]));
         var results = new List<PipelinePostActionRunResult>();
         var error = await RunForReviewAsync(batch, async logs => results.Add(await RunSinglePostActionInternalAsync(
             action!, records, batch.Mode, batch.ThresholdOverride, allowUnconfirmedScript: true, VisitedProfiles(batch, records[0]),
@@ -387,7 +389,7 @@ public sealed partial class PipelineExecutionService
             approval.ErrorMessage = error ?? results.FirstOrDefault(r => r.Status == "error")?.ErrorMessage;
             approval.Status = error is not null || results.Any(r => r.Status == "error") ? ReviewStatus.Failed : ReviewStatus.Resolved;
             approval.ResolvedAt = DateTimeOffset.Now;
-        });
+        }, before: before);
     }
 
     /// <summary>Marks an item left in "processing" by a crash as failed, so a person can decide whether to run it again.</summary>
@@ -490,17 +492,21 @@ public sealed partial class PipelineExecutionService
             ? review.Route : aiRoute;
 
     private void CompleteApprovalFromRun(string runId, string approvalId, IReadOnlyCollection<PipelineRecordResult> ran,
-        List<PipelinePostActionRunResult> results, string? error)
+        List<PipelinePostActionRunResult> results, string? error,
+        IReadOnlyDictionary<(string RecordId, int Index), RecordSnapshot>? beforeByKey = null)
     {
         if (Reviews.Get(runId) is not { } batch) return;
         var byKey = ran.ToLookup(r => (r.RecordId, r.Index));
         var indexes = batch.Approvals.First(a => a.Id == approvalId).RecordIndexes
             .Where(i => byKey.Contains((batch.Records[i].RecordId, batch.Records[i].Index))).ToList();
+        var updatedRecords = new Dictionary<int, PipelineRecordResult>();
+        Dictionary<int, RecordSnapshot>? before = beforeByKey is null ? null : new Dictionary<int, RecordSnapshot>();
         foreach (var i in indexes)
         {
-            var updated = byKey[(batch.Records[i].RecordId, batch.Records[i].Index)].First();
-            updated.Review ??= batch.Records[i].Review;
-            batch.Records[i] = updated;
+            var key = (batch.Records[i].RecordId, batch.Records[i].Index);
+            var updated = byKey[key].First();
+            updatedRecords[i] = updated;
+            if (before is not null && beforeByKey!.TryGetValue(key, out var snap)) before[i] = snap;
         }
         CompleteReview(batch, indexes, results, error, fromReview: false, current =>
         {
@@ -513,7 +519,7 @@ public sealed partial class PipelineExecutionService
             // The person may have run the step for some of the records only.
             if (!failed && left.Count > 0) approval.RecordIndexes = left;
             approval.Status = failed ? ReviewStatus.Failed : left.Count > 0 ? ReviewStatus.Pending : ReviewStatus.Resolved;
-        }, updateRun: false);
+        }, updateRun: false, before: before, updatedRecords: updatedRecords);
     }
 
     /// <summary>A person moved the record to a route other than the one this step belongs to.</summary>
@@ -552,17 +558,65 @@ public sealed partial class PipelineExecutionService
         }
     }
 
+    private sealed record RecordSnapshot(Dictionary<string, string> Fields, int ChainedCount);
+
+    private static RecordSnapshot SnapshotRecord(PipelineRecordResult record)
+    {
+        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in record.Fields)
+        {
+            fields[key] = SerializeFieldValue(value);
+        }
+
+        return new RecordSnapshot(fields, record.ChainedResults.Count);
+    }
+
+    private static string SerializeFieldValue(object? value) =>
+        JsonSerializer.Serialize(value);
+
+    private static void MergeRecordChanges(PipelineRecordResult current, PipelineRecordResult after, RecordSnapshot before)
+    {
+        foreach (var (key, value) in after.Fields)
+        {
+            var afterJson = SerializeFieldValue(value);
+            if (!before.Fields.TryGetValue(key, out var beforeJson) || !string.Equals(beforeJson, afterJson, StringComparison.Ordinal))
+            {
+                current.Fields[key] = value;
+            }
+        }
+
+        for (var idx = before.ChainedCount; idx < after.ChainedResults.Count; idx++)
+        {
+            current.ChainedResults.Add(after.ChainedResults[idx]);
+        }
+
+        if (current.Review is null && after.Review is not null)
+        {
+            current.Review = after.Review;
+        }
+    }
+
     private ReviewBatch CompleteReview(ReviewBatch batch, List<int> recordIndexes, List<PipelinePostActionRunResult> results,
-        string? error, bool fromReview, Action<ReviewBatch> settle, bool updateRun = true)
+        string? error, bool fromReview, Action<ReviewBatch> settle, bool updateRun = true,
+        IReadOnlyDictionary<int, RecordSnapshot>? before = null,
+        IReadOnlyDictionary<int, PipelineRecordResult>? updatedRecords = null)
     {
         var completed = Reviews.Update(batch.RunId, current =>
         {
             foreach (var i in recordIndexes)
             {
-                // A decision made while this step ran stays.
-                var decided = current.Records[i].Review;
-                current.Records[i] = batch.Records[i];
-                if (decided is not null) current.Records[i].Review = decided;
+                var after = updatedRecords is not null && updatedRecords.TryGetValue(i, out var rec) ? rec : batch.Records[i];
+                if (before is not null && before.TryGetValue(i, out var snapshot))
+                {
+                    MergeRecordChanges(current.Records[i], after, snapshot);
+                }
+                else
+                {
+                    // A decision made while this step ran stays.
+                    var decided = current.Records[i].Review;
+                    current.Records[i] = after;
+                    if (decided is not null) current.Records[i].Review = decided;
+                }
             }
             settle(current);
 

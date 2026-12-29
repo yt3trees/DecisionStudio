@@ -208,4 +208,48 @@ public sealed class PipelineRunStoreEdgeTests : IDisposable
         Assert.Null(store.GetRun("run1."));
         Assert.Equal("a", store.GetRun(" run1 ")?.PipelineKey);
     }
+
+    [Fact]
+    public void ConcurrentSaveRunFromMultipleInstancesUsesUniqueTempFiles()
+    {
+        var storeA = new PipelineRunStore(_dir);
+        var storeB = new PipelineRunStore(_dir);
+        var errors = new System.Collections.Concurrent.ConcurrentBag<Exception>();
+
+        Parallel.For(0, 40, i =>
+        {
+            try
+            {
+                var store = (i & 1) == 0 ? storeA : storeB;
+                store.SaveRun(new PipelineRunResult { RunId = "shared-run", PipelineKey = "p-" + i });
+            }
+            catch (Exception ex)
+            {
+                errors.Add(ex);
+            }
+        });
+
+        Assert.Empty(errors);
+        Assert.NotNull(storeA.GetRun("shared-run"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task ScriptExecutionService_Timeout_ReturnsSnapshotWithoutCollectionModified()
+    {
+        var svc = new ScriptExecutionService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var result = await svc.RunPostActionAsync(
+            engine: "python",
+            script: "import sys, time\nfor i in range(50):\n    print(f'line {i}', flush=True)\n    time.sleep(0.05)\n",
+            records: [],
+            timeoutSec: 5,
+            cancellationToken: cts.Token);
+
+        Assert.False(result.Success);
+        Assert.Contains("cancelled", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        // Iterating the returned snapshot must never throw InvalidOperationException.
+        var count = result.Logs.ToList().Count;
+        Assert.True(count >= 0);
+    }
 }

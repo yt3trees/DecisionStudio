@@ -460,7 +460,13 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
             catch (OperationCanceledException)
             {
                 try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                try { process.WaitForExit(1000); } catch { /* ignore */ }
                 sw.Stop();
+                List<string> logsSnapshot;
+                lock (logLock)
+                {
+                    logsSnapshot = [.. logs];
+                }
                 var reason = cancellationToken.IsCancellationRequested
                     ? "Script execution cancelled."
                     : $"Script timed out after {clampedTimeout} seconds.";
@@ -468,7 +474,7 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 {
                     Success = false,
                     ExitCode = -1,
-                    Logs = logs,
+                    Logs = logsSnapshot,
                     DurationMs = sw.ElapsedMilliseconds,
                     ErrorMessage = reason
                 };

@@ -901,6 +901,7 @@ public sealed class PipelineBranchTests : IDisposable
         });
 
         Assert.Equal(0, res.TargetRecordCount);
+        Assert.Equal("skipped", res.Status);
     }
 
     [Fact]
@@ -1073,6 +1074,69 @@ public sealed class PipelineBranchTests : IDisposable
         Assert.Empty(run.PostActionResults);
         Assert.False(run.Records[0].Fields.ContainsKey("llmOutput"));
         Assert.Empty(service.Reviews.ListEntries());
+    }
+
+    [Fact]
+    public async Task BranchedPipeline_MaxCharsPerRecordZero_DefaultsTo32000InsteadOf500()
+    {
+        var profiles = new DecisionProfileStore(Path.Combine(_tempDir, "profiles-maxchars"));
+        var pipelines = new PipelineStore(Path.Combine(_tempDir, "pipelines-maxchars"));
+        profiles.SaveProfile("simple", new DecisionProfile
+        {
+            Id = "simple",
+            Name = "Simple",
+            ContextKind = "text",
+            PrimaryQuestion = "ok",
+            Questions = [new DecisionQuestionDef { Kind = "boolean", Name = "ok", Instructions = "OK?" }],
+            Routes = [new DecisionRouteDef { Id = "allow", Label = "Allow", Condition = new DecisionRouteCondition { IsDefault = true } }]
+        });
+
+        var body = new string('a', 2000);
+        var service = new PipelineExecutionService(
+            profiles,
+            new DecisionExecutionService(profiles, new SpyDecisionBackend()),
+            pipelines,
+            new PipelineRunStore(Path.Combine(_tempDir, "runs-maxchars")),
+            new ScriptExecutionService());
+
+        var run = await service.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            PipelineKey = "branched-maxchars",
+            Mode = "live",
+            Pipeline = new PipelineDefinition
+            {
+                Id = "branched-maxchars",
+                Name = "Branched MaxChars",
+                Input = new PipelineInputConfig { MaxCharsPerRecord = 0 },
+                Branches =
+                [
+                    new PipelineBranchDef
+                    {
+                        Id = "b1",
+                        Label = "Main",
+                        ProfileKey = "simple",
+                        ContextTemplate = "{{body}}",
+                        Condition = new DecisionRouteCondition { IsDefault = true }
+                    }
+                ]
+            },
+            PreloadedRecords =
+            [
+                new PipelineRecord
+                {
+                    RecordId = "r1",
+                    Index = 0,
+                    Source = "sample.txt",
+                    ContextKind = "text",
+                    ContextText = "short",
+                    Fields = new Dictionary<string, object?> { ["body"] = body }
+                }
+            ]
+        });
+
+        var rec = Assert.Single(run.Records);
+        Assert.Equal(2000, rec.ContextText.Length);
+        Assert.False(rec.Truncated);
     }
 
     private sealed class SpyDecisionBackend : IDecisionBackend

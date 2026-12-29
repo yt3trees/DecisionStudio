@@ -54,6 +54,7 @@ public sealed class PipelineFlowDirectionTests(BrowserFixture fixture)
         await s.Page.Locator("#pipeFlowDir [data-flow-dir='tb']").ClickAsync();
         (a, b) = (await BoxAsync(cols.Nth(0)), await BoxAsync(cols.Nth(1)));
         Assert.True(b.X >= a.X + a.Width);
+        await s.AssertNoProblemsAsync();
     }
 
     [UiFact]
@@ -72,6 +73,7 @@ public sealed class PipelineFlowDirectionTests(BrowserFixture fixture)
         var outer = await BoxAsync(s.Page.Locator("#pipeCanvas > .pc-fan-wrap > .pc-fan > .pc-col > .pc-col-foot .pc-add").First);
         var inner = await BoxAsync(wrap.Locator(".pc-sub .pc-add").First);
         Assert.True(outer.Width > inner.Width * 1.5, "the outer button shows its label");
+        await s.AssertNoProblemsAsync();
     }
 
     [UiFact]
@@ -95,5 +97,6 @@ public sealed class PipelineFlowDirectionTests(BrowserFixture fixture)
         await s.Page.Locator("#pipeCanvas .pc-add").First.ClickAsync();
         await s.Page.Locator(".pipe-add-menu [data-type=script]").ClickAsync();
         Assert.Equal(before + 1, await s.EvalAsync<int>("window.kitPipeline.state.pipeline.postActions.length"));
+        await s.AssertNoProblemsAsync();
     }
 }

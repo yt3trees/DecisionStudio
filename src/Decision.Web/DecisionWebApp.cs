@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Decision.Core.Chat;
 using Decision.Core.Copilot;
 using Decision.Core.Engine;
 using Decision.Core.Models;
@@ -33,19 +34,22 @@ namespace Decision.Web
         public bool FollowPipelines { get; }
         public bool FollowPipelineRuns { get; }
         public bool FollowHistory { get; }
+        public bool FollowChat { get; }
 
         public StorageLocationCoordinator(
             UserSettingsStore settingsStore,
             string defaultProfilesDir,
             bool followPipelines,
             bool followPipelineRuns,
-            bool followHistory)
+            bool followHistory,
+            bool followChat)
         {
             SettingsStore = settingsStore;
             DefaultProfilesDir = Path.GetFullPath(defaultProfilesDir);
             FollowPipelines = followPipelines;
             FollowPipelineRuns = followPipelineRuns;
             FollowHistory = followHistory;
+            FollowChat = followChat;
         }
     }
 
@@ -88,7 +92,8 @@ namespace Decision.Web
                 defaultProfilesDir,
                 followPipelines: string.IsNullOrWhiteSpace(explicitPipelinesDir),
                 followPipelineRuns: string.IsNullOrWhiteSpace(explicitPipelineRunsDir),
-                followHistory: string.IsNullOrWhiteSpace(explicitHistoryFile));
+                followHistory: string.IsNullOrWhiteSpace(explicitHistoryFile),
+                followChat: string.IsNullOrWhiteSpace(builder.Configuration["ChatDir"]));
 
             builder.Services.AddSingleton(settingsStore);
             builder.Services.AddSingleton(pipelineSecretStore);
@@ -510,6 +515,27 @@ namespace Decision.Web
             return null;
         }
 
+        private static readonly HashSet<string> BlockedOpenFileExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            // Windows executables, installers, scripts, and shortcuts
+            ".exe", ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".ps1xml",
+            ".vbs", ".vbe", ".vb", ".vba", ".js", ".jse", ".wsf", ".wsh", ".ws", ".sct",
+            ".msi", ".msp", ".msu", ".com", ".scr", ".hta", ".pif", ".reg",
+            ".lnk", ".url", ".jar", ".msc", ".cpl", ".scf", ".inf",
+            ".application", ".appref-ms", ".gadget", ".chm",
+            // Cross-platform scripts
+            ".py", ".pyw", ".pyz", ".pyzw",
+            // macOS scripts / installers
+            ".command", ".tool", ".pkg", ".mpkg", ".scpt",
+            // Linux launchers, scripts, and executables
+            ".desktop", ".sh", ".bash", ".zsh", ".fish", ".appimage", ".run", ".bin", ".deb", ".rpm"
+        };
+
+        private static readonly HashSet<string> BlockedOpenBundleExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".app", ".pkg", ".mpkg", ".action", ".workflow", ".scptd"
+        };
+
         private static StringComparison PathComparison =>
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
@@ -576,8 +602,20 @@ namespace Decision.Web
                 PipelineStore pipelineStore,
                 PipelineRunStore pipelineRunStore,
                 ExecutionHistoryStore historyStore,
+                ChatLogStore chatLogStore,
                 StorageLocationCoordinator coordinator) =>
             {
+                var prevProfilesDir = store.RootDirectory;
+                var prevPipelinesDir = pipelineStore.RootDirectory;
+                var prevPipelineRunsDir = pipelineRunStore.RootDirectory;
+                var prevHistoryFile = historyStore.FilePath;
+                var prevChatDir = chatLogStore.Directory;
+                var switchedProfiles = false;
+                var switchedPipelines = false;
+                var switchedRuns = false;
+                var switchedHistory = false;
+                var switchedChat = false;
+
                 try
                 {
                     var resetToDefault = string.IsNullOrWhiteSpace(req.Path);
@@ -589,21 +627,45 @@ namespace Decision.Web
                         return Results.BadRequest(new { error = $"Path points to an existing file: {fullTarget}" });
                     }
 
+                    var targetPipelinesDir = coordinator.FollowPipelines ? PipelineStore.DefaultDirectoryFor(fullTarget) : null;
+                    var targetRunsDir = coordinator.FollowPipelineRuns ? PipelineRunStore.DefaultDirectoryFor(fullTarget) : null;
+                    var targetHistoryFile = coordinator.FollowHistory ? ExecutionHistoryStore.DefaultPathFor(fullTarget) : null;
+                    var targetChatDir = coordinator.FollowChat ? ChatLogStore.DefaultDirectoryFor(fullTarget) : null;
+
+                    if (targetPipelinesDir is not null && File.Exists(targetPipelinesDir))
+                        return Results.BadRequest(new { error = $"Target pipelines path is an existing file: {targetPipelinesDir}" });
+                    if (targetRunsDir is not null && File.Exists(targetRunsDir))
+                        return Results.BadRequest(new { error = $"Target pipeline runs path is an existing file: {targetRunsDir}" });
+                    if (targetHistoryFile is not null && Directory.Exists(targetHistoryFile))
+                        return Results.BadRequest(new { error = $"Target history path is an existing directory: {targetHistoryFile}" });
+                    if (targetChatDir is not null && File.Exists(targetChatDir))
+                        return Results.BadRequest(new { error = $"Target chat directory is an existing file: {targetChatDir}" });
+
                     store.SetRootDirectory(fullTarget);
+                    switchedProfiles = true;
 
-                    if (coordinator.FollowPipelines)
+                    if (targetPipelinesDir is not null)
                     {
-                        pipelineStore.SetRootDirectory(PipelineStore.DefaultDirectoryFor(store.RootDirectory));
+                        pipelineStore.SetRootDirectory(targetPipelinesDir);
+                        switchedPipelines = true;
                     }
 
-                    if (coordinator.FollowPipelineRuns)
+                    if (targetRunsDir is not null)
                     {
-                        pipelineRunStore.SetRootDirectory(PipelineRunStore.DefaultDirectoryFor(store.RootDirectory));
+                        pipelineRunStore.SetRootDirectory(targetRunsDir);
+                        switchedRuns = true;
                     }
 
-                    if (coordinator.FollowHistory)
+                    if (targetHistoryFile is not null)
                     {
-                        historyStore.SetFilePath(ExecutionHistoryStore.DefaultPathFor(store.RootDirectory));
+                        historyStore.SetFilePath(targetHistoryFile);
+                        switchedHistory = true;
+                    }
+
+                    if (targetChatDir is not null)
+                    {
+                        chatLogStore.SetDirectory(targetChatDir);
+                        switchedChat = true;
                     }
 
                     var isSameAsDefault = string.Equals(
@@ -620,6 +682,11 @@ namespace Decision.Web
                 }
                 catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException or JsonException or InvalidDataException)
                 {
+                    if (switchedChat) { try { chatLogStore.SetDirectory(prevChatDir); } catch { } }
+                    if (switchedHistory) { try { historyStore.SetFilePath(prevHistoryFile); } catch { } }
+                    if (switchedRuns) { try { pipelineRunStore.SetRootDirectory(prevPipelineRunsDir); } catch { } }
+                    if (switchedPipelines) { try { pipelineStore.SetRootDirectory(prevPipelinesDir); } catch { } }
+                    if (switchedProfiles) { try { store.SetRootDirectory(prevProfilesDir); } catch { } }
                     return Results.BadRequest(new { error = ex.Message });
                 }
             });
@@ -1033,10 +1100,10 @@ namespace Decision.Web
             {
                 try
                 {
+                    var oldFolder = PipelineStore.ValidateAndNormalizeKey(req.SourcePath);
                     var affected = PipelineKeysUnderFolder(store, req.SourcePath);
                     var target = store.RenameFolder(req.SourcePath, req.TargetPath);
-                    secretStore.MoveFolder(req.SourcePath, target);
-                    var oldFolder = PipelineStore.ValidateAndNormalizeKey(req.SourcePath);
+                    secretStore.MoveFolder(oldFolder, target);
                     foreach (var key in affected) pipelineService.NewOnly.Move(key, target + key[oldFolder.Length..]);
                     var cleanup = cleaner.RemoveForKeys(affected);
                     return Results.Ok(new
@@ -1056,9 +1123,10 @@ namespace Decision.Web
             {
                 try
                 {
+                    var folder = PipelineStore.ValidateAndNormalizeKey(path);
                     var affected = PipelineKeysUnderFolder(store, path);
                     var deleted = store.DeleteFolder(path, recursive ?? false);
-                    if (deleted) secretStore.DeleteFolder(path);
+                    if (deleted) secretStore.DeleteFolder(folder);
                     if (deleted) foreach (var key in affected) pipelineService.NewOnly.Delete(key);
                     var cleanup = deleted ? cleaner.RemoveForKeys(affected) : PipelineTaskCleanup.None;
                     return deleted
@@ -1358,8 +1426,12 @@ namespace Decision.Web
                 var isPre = string.Equals(req.Kind, "preprocess", StringComparison.OrdinalIgnoreCase);
                 var timeout = Math.Clamp(req.TimeoutSec ?? 30, 5, 120);
                 var records = req.Records ?? [];
-                var envDefs = req.Env ?? (!string.IsNullOrWhiteSpace(req.PipelineKey) ? pipelineStore.GetPipeline(req.PipelineKey)?.Pipeline.Env : null);
-                var (envMap, secretValues) = pipelineService.ResolveScriptEnvironmentForTest(envDefs, req.PipelineKey);
+                var storedPipeline = !string.IsNullOrWhiteSpace(req.PipelineKey)
+                    ? pipelineStore.GetPipeline(req.PipelineKey)
+                    : null;
+                var envDefs = req.Env ?? storedPipeline?.Pipeline.Env;
+                var resolvedPipelineKey = storedPipeline?.PipelineKey ?? req.PipelineKey;
+                var (envMap, secretValues) = pipelineService.ResolveScriptEnvironmentForTest(envDefs, resolvedPipelineKey);
                 ScriptRunOutput runOut;
                 if (isPre)
                 {
@@ -1591,12 +1663,23 @@ namespace Decision.Web
                 }
 
                 var reveal = req.Reveal == true;
-                if (!reveal && isFile)
+                if (!reveal)
                 {
-                    var ext = Path.GetExtension(fullPath).ToLowerInvariant();
-                    if (ext is ".exe" or ".bat" or ".cmd" or ".ps1" or ".psm1" or ".vbs" or ".vbe" or ".js" or ".jse" or ".wsf" or ".msi" or ".com" or ".scr" or ".hta" or ".pif" or ".reg")
+                    if (isFile)
                     {
-                        return Results.BadRequest(new { error = $"Opening executable file type ({ext}) is not allowed. Use folder reveal instead." });
+                        var ext = Path.GetExtension(fullPath.TrimEnd('.', ' ')).ToLowerInvariant();
+                        if (BlockedOpenFileExtensions.Contains(ext))
+                        {
+                            return Results.BadRequest(new { error = $"Opening executable file type ({ext}) is not allowed. Use folder reveal instead." });
+                        }
+                    }
+                    else if (isDir)
+                    {
+                        var ext = Path.GetExtension(Path.TrimEndingDirectorySeparator(fullPath).TrimEnd('.', ' ')).ToLowerInvariant();
+                        if (BlockedOpenBundleExtensions.Contains(ext))
+                        {
+                            return Results.BadRequest(new { error = $"Opening executable bundle type ({ext}) is not allowed. Use folder reveal instead." });
+                        }
                     }
                 }
 

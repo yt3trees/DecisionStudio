@@ -410,4 +410,44 @@ public sealed class LearnTests : IDisposable
         Assert.Equal(atOneDoc.TestSuite.Cases.Count, atOneRun.Passed);
         Assert.Equal(0, atOneRun.Failed);
     }
+
+    [Fact]
+    public async Task ChangingInputColumns_ClearsStaleMarksAndKeepsExcludedOutOfExamplesAndTest()
+    {
+        var (service, _, writer, _, _, _) = Make();
+        var work = await service.CreateAsync(Upload());
+        await service.DraftAsync(work.Id, new LearnAiRequest("claude", null));
+        await service.RunAsync(work.Id, "live", (_, _) => Task.CompletedTask);
+
+        // Mark one row as "past", revise so it enters Excluded, then mark another row as "past".
+        work = service.Get(work.Id).Work;
+        var excludedRow = work.Test[0];
+        service.Mark(work.Id, excludedRow, "past");
+        writer.Hint = "止まっていて困っている";
+        work = await service.ReviseAsync(work.Id, new LearnAiRequest("claude", null));
+        Assert.Contains(excludedRow, work.Excluded);
+
+        await service.RunAsync(work.Id, "live", (_, _) => Task.CompletedTask);
+        work = service.Get(work.Id).Work;
+        var staleMarkRow = work.Test[0];
+        service.Mark(work.Id, staleMarkRow, "past");
+        Assert.Single(service.Get(work.Id).Work.Marks);
+
+        // Change input columns while keeping the same decision column (also check that Excluded stays out of Examples even if re-split puts it there).
+        var changed = service.SetColumns(work.Id, new LearnColumnsRequest { DecisionColumn = work.DecisionColumn, InputColumns = ["本文", "担当者"] });
+        Assert.Empty(changed.Marks);
+        Assert.Empty(changed.Answers);
+        Assert.Contains(excludedRow, changed.Excluded);
+        Assert.DoesNotContain(excludedRow, changed.Test);
+        Assert.DoesNotContain(excludedRow, changed.Examples);
+
+        // Even if an excluded row would be placed into Examples by LearnTable.Split under the new input columns, it must be removed.
+        var rows = service.Get(work.Id).Rows;
+        var wouldBeExample = LearnTable.Split(rows, changed.DecisionColumn!, ["本文"]).Examples[0];
+        changed.Excluded.Add(wouldBeExample);
+        new WorkFolder(() => Path.Combine(_dir, "history", "learn")).Save(changed.Id, changed);
+        var resplit = service.SetColumns(changed.Id, new LearnColumnsRequest { DecisionColumn = changed.DecisionColumn, InputColumns = ["本文"] });
+        Assert.DoesNotContain(wouldBeExample, resplit.Examples);
+        Assert.DoesNotContain(wouldBeExample, resplit.Test);
+    }
 }

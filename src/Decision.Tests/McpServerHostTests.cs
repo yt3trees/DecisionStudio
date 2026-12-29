@@ -671,4 +671,60 @@ public sealed class McpServerHostTests : IDisposable
             ]
         };
     }
+
+    [Fact]
+    public async Task CheckScriptDependencies_IncludesBranchPostActionScripts()
+    {
+        var profilesDir = Path.Combine(_tempDirectory, "branch-profiles");
+        var pipelinesDir = Path.Combine(_tempDirectory, "branch-pipelines");
+        var store = new DecisionProfileStore(profilesDir);
+        var pipelines = new PipelineStore(pipelinesDir);
+        pipelines.SavePipeline("ops/branched", new PipelineDefinition
+        {
+            Id = "branched",
+            Name = "Branched",
+            Input = new PipelineInputConfig { SourceType = "files" },
+            Branches =
+            [
+                new PipelineBranchDef
+                {
+                    Id = "b1",
+                    Label = "Branch 1",
+                    ProfileKey = "security/agent-safety-gate",
+                    PostActions =
+                    [
+                        new PipelinePostActionDef
+                        {
+                            Id = "branch-py",
+                            ActionType = "script",
+                            ScriptEngine = "python",
+                            Script = "import json\nprint('ok')"
+                        }
+                    ]
+                }
+            ]
+        });
+
+        var host = new McpServerHost(
+            store,
+            new DecisionExecutionService(store, new MockDecisionBackend(), new MockDecisionBackend()),
+            defaultMode: "mock",
+            pipelineStore: pipelines);
+
+        var line = await host.HandleMessageAsync(JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0",
+            id = 42,
+            method = "tools/call",
+            @params = new
+            {
+                name = "check_script_dependencies",
+                arguments = new { pipelineKey = "ops/branched" }
+            }
+        }));
+        Assert.NotNull(line);
+        using var doc = JsonDocument.Parse(line!);
+        var text = doc.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+        Assert.Contains("branches/b1/postActions/branch-py", text);
+    }
 }

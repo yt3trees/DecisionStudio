@@ -622,6 +622,48 @@ public sealed class PipelineAiStepTests : IDisposable
     }
 
     [Fact]
+    public async Task CopilotTurnCoordinator_PassesTimeoutTokenAndDoesNotHangOnTimeoutBetweenRounds()
+    {
+        var coordinator = new CopilotPipelineAiRunner.TurnCoordinator();
+        using var timeout = new CancellationTokenSource();
+        using var abort = timeout.Token.Register(() => coordinator.Complete(true, null));
+
+        // Round 1 completes normally and verifies SendAsync received timeout.Token.
+        CancellationToken seenToken1 = default;
+        var r1 = await coordinator.SendAndWaitAsync(ct =>
+        {
+            seenToken1 = ct;
+            coordinator.Complete(false, null);
+            return Task.CompletedTask;
+        }, reset: false, timeout.Token, CancellationToken.None);
+        Assert.Equal(timeout.Token, seenToken1);
+        Assert.Equal((false, (string?)null), r1);
+
+        // Timeout fires right between round 1 and round 2: round 2 must abort immediately without sending or hanging.
+        await timeout.CancelAsync();
+        var secondSendCalled = false;
+        var r2 = await coordinator.SendAndWaitAsync(_ =>
+        {
+            secondSendCalled = true;
+            return Task.CompletedTask;
+        }, reset: true, timeout.Token, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.False(secondSendCalled);
+        Assert.True(r2.Aborted);
+
+        // Timeout firing while round 2 SendAsync is awaiting timeout.Token must also return aborted instead of throwing/hanging.
+        var coordinator2 = new CopilotPipelineAiRunner.TurnCoordinator();
+        using var timeout2 = new CancellationTokenSource();
+        using var abort2 = timeout2.Token.Register(() => coordinator2.Complete(true, null));
+        var r3Task = coordinator2.SendAndWaitAsync(async ct =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10), ct);
+        }, reset: true, timeout2.Token, CancellationToken.None);
+        await timeout2.CancelAsync();
+        var r3 = await r3Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(r3.Aborted);
+    }
+
+    [Fact]
     public void AllowedTools_AllOrStar_MeansEveryFileTool_AndStillRefusesCommands()
     {
         var (tools, allowed, blocked) = PipelineExecutionService.SplitAgentTools(["all", "Bash"]);
@@ -814,5 +856,42 @@ public sealed class PipelineAiStepTests : IDisposable
             var agentRes = run.PostActionResults.Single(p => p.ActionId == "enrich-review-with-agent");
             Assert.True(agentRes.Status is "pending_approval" or "skipped", agentRes.Status);
         }
+    }
+
+    [Fact]
+    public async Task AgentAction_IdWithParensOrComma_StillAllowsWritingResultsJson()
+    {
+        var (service, runner) = CreateService();
+
+        var workDir = Path.Combine(_tempDir, "paren-work");
+        Directory.CreateDirectory(workDir);
+        var action = new PipelinePostActionDef
+        {
+            Id = "enrich(v1,beta)",
+            ActionType = "agent",
+            RequireConfirmation = false,
+            Agent = new PipelineAgentConfig
+            {
+                Engine = "claude",
+                WorkDirectory = workDir,
+                Task = "Write results",
+                AllowedTools = ["Read"]
+            }
+        };
+        var records = new List<PipelineRecordResult>
+        {
+            new() { RecordId = "r1", Index = 0, Source = "a", Status = "ok", Execution = new DecisionExecutionResult { Route = "review" } }
+        };
+
+        var (res, _, _) = await service.ExecutePostActionAsync(new PipelinePostActionExecuteRequest
+        {
+            Action = action,
+            Records = records,
+            Mode = "live"
+        });
+
+        Assert.Equal("ok", res.Status);
+        var call = Assert.Single(runner.Calls);
+        Assert.Contains(call.Request.AllowedTools, rule => rule.StartsWith("Write(", StringComparison.Ordinal) && rule.EndsWith("results.json)", StringComparison.Ordinal));
     }
 }

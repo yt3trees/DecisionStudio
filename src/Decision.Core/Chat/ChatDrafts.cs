@@ -44,9 +44,22 @@ public sealed class ChatDraftFile
     public static void Write(string path, ChatEditorContext? editor)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(new ChatDraftFile { TurnId = Guid.NewGuid().ToString("N"), Editor = editor }, ChatJson.Prompt), new UTF8Encoding(false));
+        Decision.Core.Storage.StoreFileLock.WriteAllTextAtomic(
+            path,
+            JsonSerializer.Serialize(new ChatDraftFile { TurnId = Guid.NewGuid().ToString("N"), Editor = editor }, ChatJson.Prompt),
+            ownerOnly: true);
     }
 
-    public static ChatDraftFile? Read(string? path) =>
-        path is not null && File.Exists(path) ? JsonSerializer.Deserialize<ChatDraftFile>(File.ReadAllText(path, Encoding.UTF8)) : null;
+    public static ChatDraftFile? Read(string? path)
+    {
+        if (path is null) return null;
+        try
+        {
+            return File.Exists(path) ? JsonSerializer.Deserialize<ChatDraftFile>(File.ReadAllText(path, Encoding.UTF8)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
 }

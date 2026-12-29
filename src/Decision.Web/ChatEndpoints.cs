@@ -36,7 +36,8 @@ public static class ChatEndpoints
             }
 
             var store = sp.GetRequiredService<DecisionProfileStore>();
-            return new ChatService(backends, sp.GetRequiredService<ChatLogStore>(), () => ResolveMcpLaunch(store.RootDirectory), Path.Combine(chatDir, "work"), sp.GetRequiredService<ChatAuthoring>());
+            var chatLogs = sp.GetRequiredService<ChatLogStore>();
+            return new ChatService(backends, chatLogs, () => ResolveMcpLaunch(store.RootDirectory), () => Path.Combine(chatLogs.Directory, "work"), sp.GetRequiredService<ChatAuthoring>());
         });
     }
 
@@ -226,7 +227,15 @@ public static class ChatEndpoints
 
         chat.MapPost("/files/preview", (ChatFileEditRequest req, ChatService service, DecisionProfileStore store, PipelineStore pipelines) =>
         {
-            var plan = FilesFor(req, service, store, pipelines).Plan(req);
+            ChatFilePlan plan;
+            try
+            {
+                plan = FilesFor(req, service, store, pipelines).Plan(req);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Results.Ok(new ChatFilePlan { Error = ex.Message });
+            }
             return Results.Ok(plan);
         });
 

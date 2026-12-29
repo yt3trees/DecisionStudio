@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Decision.Core.Chat;
 using Decision.Core.Models;
 using Decision.Core.Storage;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Decision.Tests;
@@ -183,6 +185,101 @@ public sealed class ProfilesDirSettingsTests : IDisposable
         Assert.False(resetMeta.GetProperty("isCustomProfilesDir").GetBoolean());
         Assert.Equal(1, resetJson.GetProperty("tree").GetArrayLength());
         Assert.Null(new UserSettingsStore(settingsFile).GetProfilesDir());
+    }
+
+    [Fact]
+    public async Task PutProfilesDir_RollsBackOnSiblingFailure_AndUpdatesChatLogStore()
+    {
+        var defaultRoot = Path.Combine(_tempRoot, "ws-default");
+        var defaultDir = Path.Combine(defaultRoot, "profiles");
+        var blockedRoot = Path.Combine(_tempRoot, "ws-blocked");
+        var blockedDir = Path.Combine(blockedRoot, "profiles");
+        var validRoot = Path.Combine(_tempRoot, "ws-valid");
+        var validDir = Path.Combine(validRoot, "profiles");
+        var settingsFile = Path.Combine(_tempRoot, "settings-rollback.json");
+        Directory.CreateDirectory(defaultDir);
+        Directory.CreateDirectory(blockedRoot);
+        // Existing regular file at sibling "pipelines" path must fail without moving DecisionProfileStore.
+        File.WriteAllText(Path.Combine(blockedRoot, "pipelines"), "not a directory");
+
+        await using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+                builder.UseSetting("ProfilesDir", defaultDir)
+                    .UseSetting("SettingsFile", settingsFile));
+        using var client = factory.CreateClient();
+
+        var chatLogs = factory.Services.GetRequiredService<ChatLogStore>();
+        var chatService = factory.Services.GetRequiredService<ChatService>();
+        var initialChatDir = chatLogs.Directory;
+
+        // Failed switch must leave profiles dir, chat dir, and settings untouched.
+        using (var failRes = await client.PutAsJsonAsync("/api/settings/profiles-dir", new { path = blockedDir }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, failRes.StatusCode);
+        }
+        using (var metaRes = await client.GetAsync("/api/meta"))
+        {
+            metaRes.EnsureSuccessStatusCode();
+            using var metaDoc = JsonDocument.Parse(await metaRes.Content.ReadAsStringAsync());
+            Assert.Equal(Path.GetFullPath(defaultDir), metaDoc.RootElement.GetProperty("profilesDir").GetString());
+        }
+        Assert.Equal(initialChatDir, chatLogs.Directory);
+        Assert.Null(new UserSettingsStore(settingsFile).GetProfilesDir());
+
+        // Rollback when settings.json persistence fails after switching stores.
+        File.WriteAllText(settingsFile, "{ invalid json");
+        using (var settingsFailRes = await client.PutAsJsonAsync("/api/settings/profiles-dir", new { path = validDir }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, settingsFailRes.StatusCode);
+        }
+        using (var metaRes = await client.GetAsync("/api/meta"))
+        {
+            metaRes.EnsureSuccessStatusCode();
+            using var metaDoc = JsonDocument.Parse(await metaRes.Content.ReadAsStringAsync());
+            Assert.Equal(Path.GetFullPath(defaultDir), metaDoc.RootElement.GetProperty("profilesDir").GetString());
+        }
+        Assert.Equal(initialChatDir, chatLogs.Directory);
+        File.Delete(settingsFile);
+
+        // Successful switch must also move ChatLogStore and ChatService.AttachmentsDirectory.
+        using (var okRes = await client.PutAsJsonAsync("/api/settings/profiles-dir", new { path = validDir }))
+        {
+            Assert.Equal(HttpStatusCode.OK, okRes.StatusCode);
+        }
+        var expectedChatDir = Path.GetFullPath(Path.Combine(validRoot, "history", "chat"));
+        Assert.Equal(expectedChatDir, chatLogs.Directory);
+        Assert.Equal(Path.Combine(expectedChatDir, "attachments"), chatService.AttachmentsDirectory);
+    }
+
+    [Fact]
+    public void UserSettingsStore_ProtectsApiKeyFilesWithOwnerOnlyPermissionsOrDpapi()
+    {
+        var settingsFile = Path.Combine(_tempRoot, "settings-perms.json");
+        var store = new UserSettingsStore(settingsFile);
+        store.Update(s =>
+        {
+            s.JevApiKey = "jev-key-abc";
+            s.OpenAiApiKey = "sk-key-def";
+            s.FoundryApiKey = "az-key-ghi";
+        });
+
+        var raw = File.ReadAllText(settingsFile);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.DoesNotContain("jev-key-abc", raw);
+            Assert.DoesNotContain("sk-key-def", raw);
+            Assert.DoesNotContain("az-key-ghi", raw);
+            Assert.Contains("dpapi:", raw);
+        }
+        else
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(settingsFile));
+        }
+
+        var reloaded = store.Load();
+        Assert.Equal("jev-key-abc", reloaded.JevApiKey);
+        Assert.Equal("sk-key-def", reloaded.OpenAiApiKey);
+        Assert.Equal("az-key-ghi", reloaded.FoundryApiKey);
     }
 
     private static DecisionProfile CreateSampleProfile(string id) => new()

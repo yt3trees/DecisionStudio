@@ -13,7 +13,7 @@ public sealed class UserSettings
     public string? DecisionProvider { get; set; }
 
     /// <summary>
-    /// TypeSafe AI (Jev) API key. NOTE: stored in plain text in the settings file.
+    /// TypeSafe AI (Jev) API key. Encrypted with DPAPI on Windows; stored with owner-only (0600) permissions on Unix.
     /// When unset, the TYPESAFE_API_KEY environment variable is used.
     /// </summary>
     public string? JevApiKey { get; set; }
@@ -21,7 +21,7 @@ public sealed class UserSettings
     /// <summary>Model id passed to Jev when the provider is "jev" and no model is given (default "jev-latest").</summary>
     public string? JevDefaultModel { get; set; }
 
-    /// <summary>OpenAI API key (plain text). When unset, OPENAI_API_KEY is used.</summary>
+    /// <summary>OpenAI API key (DPAPI on Windows; 0600 file permissions on Unix). When unset, OPENAI_API_KEY is used.</summary>
     public string? OpenAiApiKey { get; set; }
 
     /// <summary>OpenAI base URL override for OpenAI-compatible servers (default https://api.openai.com/v1, then OPENAI_BASE_URL).</summary>
@@ -30,7 +30,7 @@ public sealed class UserSettings
     /// <summary>OpenAI model id (without "openai:") used when the provider is "openai" and no model is given.</summary>
     public string? OpenAiDefaultModel { get; set; }
 
-    /// <summary>Microsoft Foundry / Azure OpenAI API key (plain text). When unset, AZURE_OPENAI_API_KEY is used.</summary>
+    /// <summary>Microsoft Foundry / Azure OpenAI API key (DPAPI on Windows; 0600 file permissions on Unix). When unset, AZURE_OPENAI_API_KEY is used.</summary>
     public string? FoundryApiKey { get; set; }
 
     /// <summary>Microsoft Foundry resource endpoint. When unset, AZURE_OPENAI_ENDPOINT is used.</summary>
@@ -94,7 +94,8 @@ public sealed class UserSettingsStore
                 }
 
                 var json = StoreFileLock.ReadAllTextWithRetry(FilePath);
-                return JsonSerializer.Deserialize<UserSettings>(json, JsonOptions) ?? new UserSettings();
+                var settings = JsonSerializer.Deserialize<UserSettings>(json, JsonOptions) ?? new UserSettings();
+                return UnprotectKeys(settings);
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
             {
@@ -111,8 +112,9 @@ public sealed class UserSettingsStore
         }
 
         var json = StoreFileLock.ReadAllTextWithRetry(FilePath);
-        return JsonSerializer.Deserialize<UserSettings>(json, JsonOptions)
+        var settings = JsonSerializer.Deserialize<UserSettings>(json, JsonOptions)
             ?? throw new InvalidDataException($"Settings file '{FilePath}' is empty or invalid JSON.");
+        return UnprotectKeys(settings);
     }
 
     public void Save(UserSettings settings)
@@ -122,8 +124,30 @@ public sealed class UserSettingsStore
 
     private void SaveUnlocked(UserSettings settings)
     {
-        var json = JsonSerializer.Serialize(settings, JsonOptions);
-        StoreFileLock.WriteAllTextAtomic(FilePath, json);
+        var copy = new UserSettings
+        {
+            ProfilesDir = settings.ProfilesDir,
+            DecisionProvider = settings.DecisionProvider,
+            JevApiKey = PipelineSecretStore.ProtectForSettings(settings.JevApiKey),
+            JevDefaultModel = settings.JevDefaultModel,
+            OpenAiApiKey = PipelineSecretStore.ProtectForSettings(settings.OpenAiApiKey),
+            OpenAiBaseUrl = settings.OpenAiBaseUrl,
+            OpenAiDefaultModel = settings.OpenAiDefaultModel,
+            FoundryApiKey = PipelineSecretStore.ProtectForSettings(settings.FoundryApiKey),
+            FoundryEndpoint = settings.FoundryEndpoint,
+            FoundryDefaultDeployment = settings.FoundryDefaultDeployment,
+            Guard = settings.Guard
+        };
+        var json = JsonSerializer.Serialize(copy, JsonOptions);
+        StoreFileLock.WriteAllTextAtomic(FilePath, json, ownerOnly: true);
+    }
+
+    private static UserSettings UnprotectKeys(UserSettings settings)
+    {
+        settings.JevApiKey = PipelineSecretStore.UnprotectForSettings(settings.JevApiKey);
+        settings.OpenAiApiKey = PipelineSecretStore.UnprotectForSettings(settings.OpenAiApiKey);
+        settings.FoundryApiKey = PipelineSecretStore.UnprotectForSettings(settings.FoundryApiKey);
+        return settings;
     }
 
     public string? GetProfilesDir()
@@ -183,7 +207,7 @@ public sealed class UserSettingsStore
         Update(settings => settings.DecisionProvider = normalized);
     }
 
-    /// <summary>Returns the API key saved in the settings file (plain text), or null.</summary>
+    /// <summary>Returns the API key saved in the settings file (decrypted on Windows), or null.</summary>
     public string? GetJevApiKey()
     {
         var value = Load().JevApiKey;

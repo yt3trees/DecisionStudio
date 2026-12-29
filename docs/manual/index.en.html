@@ -1312,7 +1312,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p>Live decisions can run on GitHub Copilot or on the decision model TypeSafe Jev. In "Settings" at the bottom of the sidebar, "Decision engine" picks which one decides profiles whose <code>model</code> is blank. A profile whose <code>model</code> starts with <code>jev-</code> always uses Jev; any other model ID uses Copilot.</p>
         <ul>
           <li>"Check connection" tells you whether each engine works from this machine: Copilot checks the sign-in and model list, Jev checks the API key and model list. No billed decision is made.</li>
-          <li>The Jev API key is stored in plain text in the settings file. On a shared PC use the <code>TYPESAFE_API_KEY</code> environment variable instead.</li>
+          <li>The Jev API key is encrypted with DPAPI on Windows and stored with owner-only (<code>0600</code>) permissions on Linux/macOS. On a shared PC, using the <code>TYPESAFE_API_KEY</code> environment variable is still recommended.</li>
           <li>Jev is fast and cheap, but its Japanese quality is lower than its English quality; check it with your own tests first.</li>
         </ul>
         <div class="callout callout-info">

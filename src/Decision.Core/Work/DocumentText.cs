@@ -513,13 +513,19 @@ public static partial class DocumentText
     {
         var segments = lines.SelectMany(l => l).ToList();
         if (segments.Count < 10) return null;
+        if (segments.Any(s => !double.IsFinite(s.Left) || !double.IsFinite(s.Right))) return null;
         var start = segments.Min(s => s.Left);
         var width = segments.Max(s => s.Right) - start;
+        if (!double.IsFinite(start) || !double.IsFinite(width) || width <= 0 || width > 20_000) return null;
+        var span = width * 0.4;
+        var steps = Math.Clamp((int)Math.Ceiling(span / 2), 1, 500);
+        var step = span / steps;
         double? best = null;
         var bestCrossing = int.MaxValue;
         var bestOffCentre = double.MaxValue;
-        for (var x = start + width * 0.3; x <= start + width * 0.7; x += 2)
+        for (var i = 0; i <= steps; i++)
         {
+            var x = start + width * 0.3 + step * i;
             var left = segments.Where(s => s.Right <= x).Select(s => s.Right - s.Left).Order().ToList();
             var right = segments.Where(s => s.Left >= x).Select(s => s.Right - s.Left).Order().ToList();
             var crossing = segments.Count - left.Count - right.Count;

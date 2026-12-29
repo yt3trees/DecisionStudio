@@ -335,6 +335,7 @@ public sealed class ExecutionHistoryStoreTests : IDisposable
         var all = store.Query(new() { Limit = ExecutionHistoryStore.MaxEntries });
         Assert.Equal("new-199", all[0].ContextText);
         Assert.DoesNotContain(all, e => e.ContextText == "old-0");
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "*.tmp"));
     }
 
     [Fact]

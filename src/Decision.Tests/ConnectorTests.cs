@@ -448,4 +448,19 @@ public sealed class ConnectorTests : IDisposable
         flow.Env = [new() { Name = "SLACK_URL", Secret = true }];
         return flow;
     }
+
+    [Theory]
+    [InlineData("bad\ntoken")]
+    [InlineData("bad\rtoken")]
+    [InlineData("トークン")]
+    [InlineData("two words")]
+    public void TrackerClient_InvalidBearerToken_ThrowsTrackerExceptionWithoutLeakingToken(string badToken)
+    {
+        using var http = new HttpClient();
+        var ghEx = Assert.Throws<TrackerException>(() => GitHubIssues.Client(http, "https://api.github.com", badToken));
+        Assert.DoesNotContain(badToken, ghEx.Message);
+
+        var jiraEx = Assert.Throws<TrackerException>(() => JiraIssues.Client(http, "https://jira.example.com", "", badToken));
+        Assert.DoesNotContain(badToken, jiraEx.Message);
+    }
 }

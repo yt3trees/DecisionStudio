@@ -64,8 +64,17 @@ public sealed class PipelineSecretStore
         return Path.Combine(AppContext.BaseDirectory, "pipeline-secrets.json");
     }
 
-    public static string NormalizePipelineKey(string pipelineKey) =>
-        (pipelineKey ?? string.Empty).Trim().Replace('\\', '/').Trim('/');
+    public static string NormalizePipelineKey(string pipelineKey)
+    {
+        var key = (pipelineKey ?? string.Empty).Trim().Replace('\\', '/').Trim('/');
+        if (key.EndsWith(PipelineStore.PipelineSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            key = key[..^PipelineStore.PipelineSuffix.Length];
+        }
+
+        var segments = key.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return string.Join('/', segments);
+    }
 
     /// <summary>Returns the set of secret variable names that currently have a saved value for the pipeline.</summary>
     public HashSet<string> GetSecretNames(string pipelineKey)
@@ -347,7 +356,19 @@ public sealed class PipelineSecretStore
                     }
                     if (inner.Count > 0)
                     {
-                        normalized[NormalizePipelineKey(k)] = inner;
+                        var normKey = NormalizePipelineKey(k);
+                        if (string.IsNullOrEmpty(normKey)) continue;
+                        if (normalized.TryGetValue(normKey, out var existing))
+                        {
+                            foreach (var (varName, secretVal) in inner)
+                            {
+                                existing[varName] = secretVal;
+                            }
+                        }
+                        else
+                        {
+                            normalized[normKey] = inner;
+                        }
                     }
                 }
             }
@@ -364,8 +385,16 @@ public sealed class PipelineSecretStore
     private void SaveInternal(SecretFileData data)
     {
         var json = JsonSerializer.Serialize(data, JsonOptions);
-        StoreFileLock.WriteAllTextAtomic(FilePath, json);
+        StoreFileLock.WriteAllTextAtomic(FilePath, json, ownerOnly: true);
     }
+
+    internal static string? ProtectForSettings(string? plainText) =>
+        string.IsNullOrEmpty(plainText) || !OperatingSystem.IsWindows() ? plainText : Protect(plainText);
+
+    internal static string? UnprotectForSettings(string? stored) =>
+        !string.IsNullOrEmpty(stored) && stored.StartsWith(DpapiPrefix, StringComparison.Ordinal)
+            ? Unprotect(stored)
+            : stored;
 
     private static string Protect(string plainText)
     {

@@ -171,6 +171,24 @@ public sealed class DocumentTextTests : IDisposable
     }
 
     [Fact]
+    public void PdfWithExtremeCoordinatesDoesNotHangFindGutter()
+    {
+        var items = Enumerable.Range(0, 10)
+            .Select(i => new TestPdf.Line(50, 750 - i * 16, $"line-{i}"))
+            .Append(new TestPdf.Line(100_000_000, 750, "far"))
+            .ToArray();
+        var path = TestPdf.Write(_dir, "extreme.pdf", items);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var read = DocumentText.Read(path);
+        sw.Stop();
+
+        Assert.Null(read.Problem);
+        Assert.Contains("line-0", read.Text);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Reading took too long: {sw.Elapsed}");
+    }
+
+    [Fact]
     public void ScannedProtectedAndDamagedPdfsAreNamed()
     {
         Assert.Equal("scanned", DocumentText.Read(TestPdf.Write(_dir, "scan.pdf", [])).Problem);

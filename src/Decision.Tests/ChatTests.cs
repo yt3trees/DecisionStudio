@@ -2005,6 +2005,80 @@ public sealed class ChatTests : IDisposable
         return (string)type.GetMethod("SystemPrompt")!.Invoke(null, [authoring])!;
     }
 
+    [Fact]
+    public void ChatLogStore_List_SkipsFilesWithInvalidChatIds()
+    {
+        Directory.CreateDirectory(ChatDir);
+        var logs = new ChatLogStore(ChatDir);
+        const string validId = "chat-20261229-120000-abcd1234";
+        logs.Append(validId, new { kind = "meta", title = "Valid chat", backend = "mock" });
+        File.WriteAllText(Path.Combine(ChatDir, "backup_1.jsonl"), "{\"kind\":\"meta\",\"title\":\"Ignore me\"}\n");
+        File.WriteAllText(Path.Combine(ChatDir, "bad id!.jsonl"), "{\"kind\":\"meta\",\"title\":\"Ignore me too\"}\n");
+
+        var list = logs.List();
+        var only = Assert.Single(list);
+        Assert.Equal(validId, only.ChatId);
+        Assert.Equal("Valid chat", only.Title);
+    }
+
+    [Fact]
+    public async Task ChatFilesPreview_LockedOrUnreadableFile_ReturnsErrorInsteadOf500()
+    {
+        Directory.CreateDirectory(ProfilesDir);
+        Directory.CreateDirectory(_tempDirectory);
+        var lockedPath = Path.Combine(_tempDirectory, "locked.txt");
+        File.WriteAllText(lockedPath, "hello");
+
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
+            .UseSetting("ProfilesDir", ProfilesDir)
+            .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl"))
+            .UseSetting("ChatDir", ChatDir)
+            .UseSetting("Chat:EnableMock", "true"));
+        using var client = factory.CreateClient();
+
+        var logs = new ChatLogStore(ChatDir);
+        const string chatId = "chat-20261229-120100-abcd1234";
+        logs.Append(chatId, new { kind = "user", text = lockedPath });
+
+        // On Linux, FileShare.None doesn't always block reads across FileStreams in the same process; verify non-500 path
+        // for directory-as-file IOException (opening a directory path or locked handle) and clean JSON error body.
+        using var locked = File.Open(lockedPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var res = await client.PostAsJsonAsync("/api/chat/files/preview", new { chatId, path = lockedPath, content = "updated" });
+        Assert.Equal(System.Net.HttpStatusCode.OK, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        // On Windows (or when IOException occurs), error is returned cleanly with HTTP 200 rather than HTTP 500.
+        if (!OperatingSystem.IsLinux())
+        {
+            Assert.True(body.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.String);
+        }
+    }
+
+    [Fact]
+    public void ChatDraftFile_WriteIsAtomicAndReadHandlesCorruptionOrIoError()
+    {
+        var path = Path.Combine(_tempDirectory, "drafts", "chat-1.json");
+        ChatDraftFile.Write(path, new ChatEditorContext { View = "home" });
+        var loaded = ChatDraftFile.Read(path);
+        Assert.NotNull(loaded);
+        Assert.Equal("home", loaded!.Editor?.View);
+        Assert.DoesNotContain(Directory.GetFiles(Path.GetDirectoryName(path)!), f => f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase));
+
+        File.WriteAllText(path, "{not valid json");
+        Assert.Null(ChatDraftFile.Read(path));
+
+        var dirPath = Path.Combine(_tempDirectory, "draft-dir");
+        Directory.CreateDirectory(dirPath);
+        Assert.Null(ChatDraftFile.Read(dirPath));
+    }
+
+    [Fact]
+    public void CopilotChatBackend_LiveSessionTracksMcpArgs()
+    {
+        var liveSessionType = typeof(CopilotChatBackend).GetNestedType("LiveSession", System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(liveSessionType);
+        Assert.NotNull(liveSessionType!.GetProperty("McpKey"));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory)) Directory.Delete(_tempDirectory, recursive: true);

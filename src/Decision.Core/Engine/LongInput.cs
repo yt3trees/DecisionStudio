@@ -25,10 +25,10 @@ internal static class LongInput
         IDecisionBackend backend, DecisionProfile profile, string contextKind, string contextText, bool describe, int size, string? model,
         CancellationToken cancellationToken)
     {
-        // Of a JSON input, the longest text is split and every part keeps the other fields.
-        var json = contextKind == "json" ? Parse(contextText) : null;
-        var field = json?.Where(p => p.Value?.GetValueKind() == JsonValueKind.String).MaxBy(p => p.Value!.GetValue<string>().Length).Key;
-        var text = json is null ? contextText : field is null ? string.Empty : json[field]!.GetValue<string>();
+        // Of a JSON input, the longest text (including nested objects and arrays) is split and every part keeps the other fields.
+        var json = contextKind == "json" ? ParseNode(contextText) : null;
+        var longest = json is null ? null : FindLongestString(json);
+        var text = json is null ? contextText : longest?.Value ?? string.Empty;
         var others = Math.Max(0, contextText.Length - text.Length - text.Count(c => c is '\n' or '\t' or '"' or '\\' or '\r'));
 
         for (var limit = size; ; limit /= 2)
@@ -42,10 +42,10 @@ internal static class LongInput
                 foreach (var part in AskService.PartTexts(text, parts))
                 {
                     var given = part;
-                    if (json is not null && field is not null)
+                    if (json is not null && longest is not null)
                     {
-                        var copy = (JsonObject)json.DeepClone();
-                        copy[field] = part;
+                        var copy = json.DeepClone();
+                        SetAtPath(copy, longest.Path, part);
                         given = copy.ToJsonString(Relaxed);
                     }
                     else if (json is not null) given = contextText;
@@ -62,9 +62,75 @@ internal static class LongInput
                 var answers = profile.Questions.Select(q => Together(q, parts, judged, cutAt)).ToList();
                 return (new DecisionBackendAskResult(answers, usedModel, latency), parts.Count);
             }
-            catch (DecisionBackendException ex) when (limit > AskService.MinTextPerValue && AskService.IsTooLong(ex, limit))
+            catch (DecisionBackendException ex) when (limit > AskService.MinTextPerValue && longest is not null && AskService.IsTooLong(ex, limit))
             {
             }
+        }
+    }
+
+    private sealed record StringPath(IReadOnlyList<object> Path, string Value);
+
+    private static StringPath? FindLongestString(JsonNode root)
+    {
+        StringPath? best = null;
+        var stack = new Stack<(JsonNode Node, List<object> Path)>();
+        stack.Push((root, []));
+        while (stack.Count > 0)
+        {
+            var (node, path) = stack.Pop();
+            switch (node)
+            {
+                case JsonObject obj:
+                    foreach (var (key, child) in obj)
+                    {
+                        if (child is null) continue;
+                        var next = new List<object>(path) { key };
+                        stack.Push((child, next));
+                    }
+                    break;
+                case JsonArray arr:
+                    for (var i = 0; i < arr.Count; i++)
+                    {
+                        if (arr[i] is null) continue;
+                        var next = new List<object>(path) { i };
+                        stack.Push((arr[i]!, next));
+                    }
+                    break;
+                case JsonValue val when val.GetValueKind() == JsonValueKind.String:
+                    var s = val.GetValue<string>();
+                    if (best is null || s.Length > best.Value.Length)
+                    {
+                        best = new StringPath(path, s);
+                    }
+                    break;
+            }
+        }
+
+        return best;
+    }
+
+    private static void SetAtPath(JsonNode root, IReadOnlyList<object> path, string value)
+    {
+        if (path.Count == 0) return;
+        var current = root;
+        for (var i = 0; i < path.Count - 1; i++)
+        {
+            current = path[i] switch
+            {
+                string key => ((JsonObject)current)[key]!,
+                int index => ((JsonArray)current)[index]!,
+                _ => throw new InvalidOperationException("Invalid JSON path segment.")
+            };
+        }
+
+        switch (path[^1])
+        {
+            case string key:
+                ((JsonObject)current)[key] = value;
+                break;
+            case int index:
+                ((JsonArray)current)[index] = value;
+                break;
         }
     }
 
@@ -86,9 +152,9 @@ internal static class LongInput
             ?? new DecisionAnswerDto { Kind = "refused", Name = q.Name, Reason = PartNotAnswered };
     }
 
-    private static JsonObject? Parse(string text)
+    private static JsonNode? ParseNode(string text)
     {
-        try { return JsonNode.Parse(text) as JsonObject; }
+        try { return JsonNode.Parse(text); }
         catch (JsonException) { return null; }
     }
 }
