@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -36,6 +37,8 @@ public sealed partial class AskService(
 
     // Guards read-change-write of work.json and answers.json: a run saves while the screen edits.
     private readonly object _gate = new();
+    // Prevents overlapping RunAsync calls on the same job id from racing on answers.json.
+    private readonly ConcurrentDictionary<string, byte> _activeRuns = new(StringComparer.Ordinal);
 
     public async Task<AskView> CreateAsync(AskCreateRequest request, CancellationToken cancellationToken = default)
     {
@@ -316,30 +319,42 @@ public sealed partial class AskService(
         }
     }
 
-    /// <summary>Marks made on an earlier wording of a question are kept on disk but not shown.</summary>
+    /// <summary>Marks made on an earlier wording of a question or different sent columns are kept on disk but not shown.</summary>
     private AskView View(AskWork work, List<Dictionary<string, object?>>? rows, Dictionary<int, Dictionary<string, AskAnswer>> answers)
     {
         var questions = work.Questions.ToDictionary(q => q.Name, Fingerprint, StringComparer.OrdinalIgnoreCase);
-        work.Marks = work.Marks.Where(m => questions.TryGetValue(m.Question, out var f) && f == m.Fingerprint).ToList();
+        var sent = SentFingerprint(work);
+        work.Marks = work.Marks.Where(m => m.Sent == sent && questions.TryGetValue(m.Question, out var f) && f == m.Fingerprint).ToList();
         return new AskView(work, rows, answers, CurrentFinds(work));
     }
 
     /// <summary>Answers to the questions as they are now, about the columns sent now.</summary>
     private static Dictionary<int, Dictionary<string, AskAnswer>> Current(AskWork work, Dictionary<int, Dictionary<string, AskAnswer>> all)
     {
-        var questions = work.Questions.ToDictionary(q => q.Name, Fingerprint, StringComparer.OrdinalIgnoreCase);
+        var questions = work.Questions.ToDictionary(q => q.Name, q => (q.Name, Fingerprint: Fingerprint(q)), StringComparer.OrdinalIgnoreCase);
         var sent = SentFingerprint(work);
         var result = new Dictionary<int, Dictionary<string, AskAnswer>>();
         foreach (var (row, answers) in all)
         {
-            var kept = answers
-                .Where(a => questions.TryGetValue(a.Key, out var fingerprint) && a.Value.Question == fingerprint && a.Value.Sent == sent)
-                .ToDictionary(a => work.Questions.First(q => q.Name.Equals(a.Key, StringComparison.OrdinalIgnoreCase)).Name, a => a.Value);
+            var kept = new Dictionary<string, AskAnswer>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, value) in answers)
+            {
+                if (!questions.TryGetValue(key, out var q) || value.Question != q.Fingerprint || value.Sent != sent) continue;
+                // Prefer the exact-case match if a legacy answers.json contains case-colliding keys (e.g. "q1" and "Q1").
+                if (!kept.ContainsKey(q.Name) || key.Equals(q.Name, StringComparison.Ordinal))
+                {
+                    kept[q.Name] = value;
+                }
+            }
+
             if (kept.Count > 0) result[row] = kept;
         }
 
         return result;
     }
+
+    private static string QuestionSignature(IReadOnlyList<DecisionQuestionDef> questions) =>
+        string.Join('\0', questions.Select(q => $"{q.Name}:{Fingerprint(q)}"));
 
     private static string Hash(object value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value))), 0, 8).ToLowerInvariant();
@@ -362,6 +377,8 @@ public sealed partial class AskService(
         lock (_gate)
         {
             var work = Work(id);
+            var prevSent = SentFingerprint(work);
+            var prevQuestions = QuestionSignature(work.Questions);
             if (!string.IsNullOrWhiteSpace(request.Name)) work.Name = request.Name.Trim();
             if (request.SendColumns is { } send)
             {
@@ -374,6 +391,11 @@ public sealed partial class AskService(
                 if (QuestionCheck.FirstProblem(questions) is { } problem) throw new AskException("badQuestion", problem);
                 foreach (var q in questions) q.Kind = q.Kind.ToLowerInvariant();
                 work.Questions = questions;
+            }
+
+            if (SentFingerprint(work) != prevSent || QuestionSignature(work.Questions) != prevQuestions)
+            {
+                work.Revision++;
             }
 
             work.Labels = LabelsFor(work.Questions, request.Labels ?? work.Labels);
@@ -422,7 +444,7 @@ public sealed partial class AskService(
                 ?? throw new AskException("badQuestion", $"Unknown question: {question}");
             if (row < 0 || row >= work.Count) throw new AskException("badRow", $"Unknown row: {row}");
             work.Marks.RemoveAll(m => m.Row == row && m.Question.Equals(q.Name, StringComparison.OrdinalIgnoreCase));
-            work.Marks.Add(new AskMark { Row = row, Question = q.Name, Right = right, Fingerprint = Fingerprint(q) });
+            work.Marks.Add(new AskMark { Row = row, Question = q.Name, Right = right, Fingerprint = Fingerprint(q), Sent = SentFingerprint(work) });
             folder.Save(id, work);
         }
     }
@@ -432,6 +454,19 @@ public sealed partial class AskService(
     /// failure keeps coming back) the finished rows stay saved.
     /// </summary>
     public async Task RunAsync(string id, AskRunRequest request, Func<string, object, Task> onEvent, CancellationToken cancellationToken = default)
+    {
+        if (!_activeRuns.TryAdd(id, 0)) throw new AskException("alreadyRunning", "This job is already running.");
+        try
+        {
+            await RunCoreAsync(id, request, onEvent, cancellationToken);
+        }
+        finally
+        {
+            _activeRuns.TryRemove(id, out _);
+        }
+    }
+
+    private async Task RunCoreAsync(string id, AskRunRequest request, Func<string, object, Task> onEvent, CancellationToken cancellationToken)
     {
         AskWork work;
         List<Dictionary<string, object?>> rows;
@@ -533,7 +568,7 @@ public sealed partial class AskService(
         finally
         {
             Flush();
-            if (answered > 0) KeepSpeed(id, watch.Elapsed.TotalMilliseconds / answered);
+            if (answered > 0) KeepSpeed(id, work.Revision, watch.Elapsed.TotalMilliseconds / answered);
         }
 
         await onEvent("done", new
@@ -550,23 +585,31 @@ public sealed partial class AskService(
     {
         lock (_gate)
         {
-            if (folder.Load<AskWork>(id) is not { } work || work.Revision != revision) return; // Deleted or read again meanwhile.
+            if (folder.Load<AskWork>(id) is not { } work || work.Revision != revision) return; // Deleted, reread, or edited meanwhile.
             var all = AllAnswers(id);
             foreach (var (row, answers) in batch)
             {
                 if (!all.TryGetValue(row, out var existing)) all[row] = existing = [];
-                foreach (var (name, answer) in answers) existing[name] = answer;
+                foreach (var (name, answer) in answers)
+                {
+                    foreach (var prior in existing.Keys.Where(k => k.Equals(name, StringComparison.OrdinalIgnoreCase) && !k.Equals(name, StringComparison.Ordinal)).ToList())
+                    {
+                        existing.Remove(prior);
+                    }
+
+                    existing[name] = answer;
+                }
             }
 
             folder.Save(id, all, AnswersFile);
         }
     }
 
-    private void KeepSpeed(string id, double msPerRow)
+    private void KeepSpeed(string id, int revision, double msPerRow)
     {
         lock (_gate)
         {
-            if (folder.Load<AskWork>(id) is not { } work) return;
+            if (folder.Load<AskWork>(id) is not { } work || work.Revision != revision) return;
             work.MsPerRow = msPerRow;
             work.UpdatedAt = DateTimeOffset.Now;
             folder.Save(id, work);

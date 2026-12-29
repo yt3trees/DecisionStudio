@@ -305,8 +305,17 @@ public sealed class PipelineStore
             return null;
         }
 
-        var json = File.ReadAllText(filePath, Encoding.UTF8);
-        var pipeline = JsonSerializer.Deserialize<PipelineDefinition>(json, JsonOptions);
+        PipelineDefinition? pipeline;
+        try
+        {
+            var json = File.ReadAllText(filePath, Encoding.UTF8);
+            pipeline = JsonSerializer.Deserialize<PipelineDefinition>(json, JsonOptions);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
         if (pipeline is null)
         {
             return null;

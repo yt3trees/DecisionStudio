@@ -125,6 +125,24 @@ public sealed class OpenAiDecisionBackendTests
     }
 
     [Fact]
+    public async Task OpenAi_MissingFirstAnswerDoesNotStealAnotherNamedAnswer()
+    {
+        var h = FakeHandler.Json(HttpStatusCode.OK, """{"answers":[{"type":"predicate","name":"second","probability":0.91}]}""");
+        var r = await OpenAi(h).AskAsync("text", "x", [Bool("first"), Bool("second")]);
+        Assert.Equal("refused", r.Answers[0].Kind);
+        Assert.Equal("first", r.Answers[0].Name);
+        Assert.Equal("boolean", r.Answers[1].Kind);
+        Assert.Equal("second", r.Answers[1].Name);
+        Assert.Equal(0.91, r.Answers[1].Probability!.Value, 3);
+
+        // Nameless positional responses still fall back by index.
+        var positional = FakeHandler.Json(HttpStatusCode.OK, """{"answers":[{"type":"predicate","probability":0.2},{"type":"predicate","probability":0.8}]}""");
+        var pr = await OpenAi(positional).AskAsync("text", "x", [Bool("first"), Bool("second")]);
+        Assert.Equal(0.2, pr.Answers[0].Probability!.Value, 3);
+        Assert.Equal(0.8, pr.Answers[1].Probability!.Value, 3);
+    }
+
+    [Fact]
     public async Task Foundry_PostsMicrosoftDecisionRequestWithApiKey()
     {
         var h = FakeHandler.Json(HttpStatusCode.OK, """
@@ -168,6 +186,39 @@ public sealed class OpenAiDecisionBackendTests
         Assert.Equal(3.0, r.Answers[1].Score!.Value, 3);
         Assert.Equal("High", r.Answers[1].Level);
         Assert.Equal("refused", r.Answers[2].Kind);
+    }
+
+    [Fact]
+    public async Task Foundry_ReadsNumericIndexScoreProbabilities()
+    {
+        var h = FakeHandler.Json(HttpStatusCode.OK, """
+            {"answers":{"sev":{"type":"score","score":1.6,"probabilities":{"0":0.1,"1":0.2,"2":0.7}}}}
+            """);
+        var r = await Foundry(h).AskAsync("text", "x", [Score()]);
+        var ans = Assert.Single(r.Answers);
+        Assert.Equal("score", ans.Kind);
+        Assert.Equal("High", ans.Level);
+        Assert.Equal(2.6, ans.Score!.Value, 3);
+        Assert.Equal(0.7, ans.Confidence!.Value, 3);
+        Assert.Equal(0.1, ans.Probabilities!["Low"], 3);
+        Assert.Equal(0.2, ans.Probabilities!["Mid"], 3);
+        Assert.Equal(0.7, ans.Probabilities!["High"], 3);
+
+        // Even when labels themselves are "1", "2", "3", 0-based keys ("0", "1", "2") must map by index without shifting.
+        var numericLabels = new DecisionQuestionDef
+        {
+            Kind = "score", Name = "num", Instructions = "Rate 1-3?",
+            Levels = [new DecisionLevelDef { Label = "1" }, new DecisionLevelDef { Label = "2" }, new DecisionLevelDef { Label = "3" }]
+        };
+        var h2 = FakeHandler.Json(HttpStatusCode.OK, """
+            {"answers":{"num":{"probabilities":{"0":0.1,"1":0.2,"2":0.7}}}}
+            """);
+        var r2 = await Foundry(h2).AskAsync("text", "x", [numericLabels]);
+        var ans2 = Assert.Single(r2.Answers);
+        Assert.Equal("3", ans2.Level);
+        Assert.Equal(0.1, ans2.Probabilities!["1"], 3);
+        Assert.Equal(0.2, ans2.Probabilities!["2"], 3);
+        Assert.Equal(0.7, ans2.Probabilities!["3"], 3);
     }
 
     [Theory]

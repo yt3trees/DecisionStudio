@@ -987,6 +987,94 @@ public sealed class PipelineBranchTests : IDisposable
         Assert.Equal(7, globalRes.TargetRecordCount);
     }
 
+    [Fact]
+    public async Task ExecuteBranchedPipelineAsync_TrialTrue_SuppressesBranchAndGlobalPostActionsAndReviews()
+    {
+        var root = Path.Combine(_tempDir, "trial-branched");
+        var inbox = Path.Combine(root, "inbox");
+        Directory.CreateDirectory(inbox);
+        await File.WriteAllTextAsync(Path.Combine(inbox, "a.txt"), "RISKY item");
+
+        var profiles = new DecisionProfileStore(Path.Combine(root, "profiles"));
+        profiles.SaveProfile("gate", new DecisionProfile
+        {
+            Id = "gate",
+            Name = "gate",
+            PrimaryQuestion = "hasRisk",
+            Threshold = 0.75,
+            Questions = [new DecisionQuestionDef { Kind = "boolean", Name = "hasRisk", Instructions = "Risky?" }],
+            Routes =
+            [
+                new DecisionRouteDef
+                {
+                    Id = "review",
+                    Label = "Review",
+                    Color = "warn",
+                    AgentAction = "ask_human",
+                    Condition = new DecisionRouteCondition { IsDefault = true }
+                }
+            ]
+        }, new DecisionTestSuite());
+
+        var pipelines = new PipelineStore(Path.Combine(root, "pipelines"));
+        pipelines.SavePipeline("branched-flow", new PipelineDefinition
+        {
+            Name = "Trial Branched Flow",
+            Input = new PipelineInputConfig { SourceType = "folder", FolderPath = inbox, SearchPattern = "*.txt" },
+            Branches =
+            [
+                new PipelineBranchDef
+                {
+                    Id = "b-ai",
+                    Label = "AI Branch",
+                    ProfileKey = "gate",
+                    Condition = new DecisionRouteCondition { IsDefault = true },
+                    PostActions =
+                    [
+                        new PipelinePostActionDef
+                        {
+                            Id = "branch-llm",
+                            Trigger = "complete",
+                            ActionType = "llm",
+                            ExecutionMode = "per-item",
+                            Llm = new PipelineLlmConfig { Engine = "claude", Prompt = "{{content}}", MockOutput = "branch-ran" }
+                        }
+                    ]
+                }
+            ],
+            PostActions =
+            [
+                new PipelinePostActionDef
+                {
+                    Id = "global-llm",
+                    Trigger = "complete",
+                    ActionType = "llm",
+                    ExecutionMode = "batch",
+                    Llm = new PipelineLlmConfig { Engine = "claude", Prompt = "{{_count}}", MockOutput = "global-ran" }
+                }
+            ]
+        });
+
+        var service = new PipelineExecutionService(
+            profiles,
+            new DecisionExecutionService(profiles, new SpyDecisionBackend()),
+            pipelines,
+            new PipelineRunStore(Path.Combine(root, "runs")),
+            new ScriptExecutionService());
+
+        var run = await service.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            PipelineKey = "branched-flow",
+            Mode = "live",
+            Trial = true
+        });
+
+        Assert.Single(run.Records);
+        Assert.Empty(run.PostActionResults);
+        Assert.False(run.Records[0].Fields.ContainsKey("llmOutput"));
+        Assert.Empty(service.Reviews.ListEntries());
+    }
+
     private sealed class SpyDecisionBackend : IDecisionBackend
     {
         private readonly object _lock = new();

@@ -7,6 +7,8 @@
     <NoWarn>$(NoWarn);MCPSDK001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Decision.Desktop/AppShutdown.cs" Link="AppShutdown.cs" />
+    <Compile Include="../Decision.Desktop/ExternalUri.cs" Link="ExternalUri.cs" />
     <Compile Include="../Decision.Desktop/UpdateClient.cs" Link="UpdateClient.cs" />
     <Compile Include="../Decision.Desktop/SampleFiles.cs" Link="SampleFiles.cs" />
   </ItemGroup>

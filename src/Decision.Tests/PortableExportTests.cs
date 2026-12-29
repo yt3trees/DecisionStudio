@@ -862,6 +862,49 @@ public sealed class PortableExportTests : IDisposable
     }
 
     [Fact]
+    public async Task PortableRunner_AgentWithRequireConfirmationFalse_DoesNotRunWhenApprovalDeclined_AndRunsWhenApproved()
+    {
+        SaveProfile("gate");
+        MakeInputFolder(("a.txt", "hello"));
+        SavePipeline("flow", p => p.PostActions =
+        [
+            new PipelinePostActionDef
+            {
+                Id = "auto-agent", Trigger = "complete", ActionType = "agent", RequireConfirmation = false,
+                Agent = new PipelineAgentConfig { Engine = "claude", Task = "inspect", WorkDirectory = "agent-work", MockOutput = "[mock] agent" }
+            }
+        ]);
+        var bundle = await ExportBundle("flow", o => o.IncludeSampleInput = true);
+        var fake = new FakeAiRunner();
+
+        await using var runner = OpenBundle(bundle, fake);
+
+        // Exported definition enforces requireConfirmation=true on agent steps.
+        var exportedAgent = runner.PipelineStore.GetPipeline("flow")!.Pipeline.PostActions.Single();
+        Assert.True(exportedAgent.RequireConfirmation);
+
+        // Declining approval (ApproveAll = false) must NOT execute the agent even in live mode.
+        var declined = await runner.RunAsync(new PortableRunOptions { Mode = "live", ApproveAll = false });
+        Assert.Equal(["auto-agent"], declined.PendingApprovals.Select(p => p.ActionId).ToList());
+        Assert.Equal("pending_approval", declined.Result!.PostActionResults.Single().Status);
+        Assert.Empty(fake.Calls);
+
+        // Even if an older bundle on disk still has requireConfirmation=false, PortableRunner still blocks it when unapproved.
+        var pipePath = Path.Combine(bundle, "pipelines", "flow" + PipelineStore.PipelineSuffix);
+        File.WriteAllText(pipePath, File.ReadAllText(pipePath).Replace("\"requireConfirmation\": true", "\"requireConfirmation\": false"));
+        var declinedLegacy = await runner.RunAsync(new PortableRunOptions { Mode = "live", ApproveAll = false });
+        Assert.Equal(["auto-agent"], declinedLegacy.PendingApprovals.Select(p => p.ActionId).ToList());
+        Assert.Equal("pending_approval", declinedLegacy.Result!.PostActionResults.Single().Status);
+        Assert.Empty(fake.Calls);
+
+        // Approving (--yes / ApproveAll = true) still runs the agent normally.
+        var approved = await runner.RunAsync(new PortableRunOptions { Mode = "live", ApproveAll = true });
+        Assert.Empty(approved.PendingApprovals);
+        Assert.Equal("ok", approved.Result!.PostActionResults.Single().Status);
+        Assert.Single(fake.Calls);
+    }
+
+    [Fact]
     public async Task PipelineRunRequest_ApprovedActionIds_AndAllowAutoScripts_OnlyApproveWhatTheyName()
     {
         var runner = new FakeAiRunner();

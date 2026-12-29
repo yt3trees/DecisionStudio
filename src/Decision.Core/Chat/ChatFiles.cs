@@ -7,11 +7,11 @@ namespace Decision.Core.Chat;
 
 /// <summary>
 /// Which local files the in-app chat may read and propose to write.
-/// - Read: the workspace (profiles, pipelines, samples and the rest of the folder that holds profiles, except
-///   .git / bin / obj / node_modules), chat attachments, and paths the user wrote in this chat.
-/// - Write (only after the user approves a diff in the GUI): the workspace roots (profiles, pipelines, samples).
+/// - Read: the workspace roots (profiles, pipelines, samples, connectors, except .git / bin / obj / node_modules),
+///   chat attachments, and paths the user wrote in this chat. Links / junctions are not followed.
+/// - Write (only after the user approves a diff in the GUI): the workspace roots (profiles, pipelines, samples, connectors).
 ///   A path outside them is writable only when the user wrote that path in this chat, and only with an extra
-///   confirmation. Attachments, .git and the dedicated profile / test / pipeline JSON files are never written here.
+///   confirmation. Attachments, .git, links / junctions and the dedicated profile / test / pipeline JSON files are never written here.
 /// </summary>
 public sealed class ChatFileScope
 {
@@ -72,8 +72,10 @@ public sealed class ChatFileScope
             ? Path.GetRelativePath(BaseDirectory, fullPath).Replace('\\', '/')
             : fullPath;
 
-    internal bool IsMentioned(string fullPath) =>
-        MentionedPaths.Any(m => fullPath.Equals(m, PathComparison) || (Directory.Exists(m) && IsUnder(fullPath, m)));
+    internal bool IsMentioned(string fullPath) => FindMentionedRoot(fullPath) is not null;
+
+    private string? FindMentionedRoot(string fullPath) =>
+        MentionedPaths.FirstOrDefault(m => fullPath.Equals(m, PathComparison) || (Directory.Exists(m) && IsUnder(fullPath, m)));
 
     private bool HasHiddenSegment(string fullPath, string root)
     {
@@ -82,25 +84,43 @@ public sealed class ChatFileScope
             .Any(s => HiddenSegments.Contains(s, StringComparer.OrdinalIgnoreCase));
     }
 
-    private static bool IsDriveRoot(string path) => Path.GetPathRoot(path) is { } r && Normalize(r).Equals(path, PathComparison);
+    public bool IsBaseDirectory(string fullPath) => fullPath.Equals(BaseDirectory, PathComparison);
 
-    public bool IsInWorkspace(string fullPath) => WorkspaceRoots.Any(r => IsUnder(fullPath, r)) && !HasHiddenSegment(fullPath, BaseDirectory);
+    public bool IsInWorkspace(string fullPath) =>
+        WorkspaceRoots.Any(r => IsUnder(fullPath, r) && !HasHiddenSegment(fullPath, r));
 
     /// <summary>Null when the chat may read the path; otherwise why not.</summary>
-    public string? CheckRead(string fullPath)
+    public string? CheckRead(string fullPath, string? rawPath = null)
     {
-        if (AttachmentsDirectory is not null && IsUnder(fullPath, AttachmentsDirectory)) return null;
-        if (IsMentioned(fullPath)) return null;
-        if (!IsDriveRoot(BaseDirectory) && IsUnder(fullPath, BaseDirectory))
+        string? allowedRoot = null;
+        if (AttachmentsDirectory is not null && IsUnder(fullPath, AttachmentsDirectory))
         {
-            return HasHiddenSegment(fullPath, BaseDirectory) ? "This folder (.git, bin, obj, node_modules) is not readable from the chat." : null;
+            if (HasHiddenSegment(fullPath, AttachmentsDirectory))
+                return "This folder (.git, bin, obj, node_modules) is not readable from the chat.";
+            allowedRoot = AttachmentsDirectory;
         }
-        if (WorkspaceRoots.Any(r => IsUnder(fullPath, r))) return null;
-        return "The chat can read the workspace, chat attachments, and paths the user wrote in this chat. Ask the user to attach the file or write its full path.";
+        else if (FindMentionedRoot(fullPath) is { } mentionedRoot)
+        {
+            allowedRoot = mentionedRoot;
+        }
+        else if (WorkspaceRoots.FirstOrDefault(r => IsUnder(fullPath, r)) is { } workspaceRoot)
+        {
+            if (HasHiddenSegment(fullPath, workspaceRoot))
+                return "This folder (.git, bin, obj, node_modules) is not readable from the chat.";
+            allowedRoot = workspaceRoot;
+        }
+        else
+        {
+            return "The chat can read the workspace (profiles, pipelines, samples, connectors), chat attachments, and paths the user wrote in this chat. Ask the user to attach the file or write its full path.";
+        }
+
+        if (ContainsLinkFromRoot(fullPath, allowedRoot) || ContainsLinkInRawTraversal(rawPath, allowedRoot))
+            return "Cannot follow links in chat.";
+        return null;
     }
 
     /// <summary>Checks a write target. Returns (error, outside): outside means it needs the user's extra confirmation.</summary>
-    public (string? Error, bool Outside) CheckWrite(string fullPath)
+    public (string? Error, bool Outside) CheckWrite(string fullPath, string? rawPath = null)
     {
         var name = Path.GetFileName(fullPath);
         if (string.IsNullOrEmpty(name)) return ("A file name is required.", false);
@@ -118,10 +138,95 @@ public sealed class ChatFileScope
             return ("Attachments are read-only. Place the file in the workspace (e.g. samples/ or profiles/<folder>/).", false);
         var segs = fullPath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         if (segs.Any(s => s.Equals(".git", StringComparison.OrdinalIgnoreCase))) return ("Files under .git cannot be written.", false);
-        if (IsInWorkspace(fullPath)) return (null, false);
-        if (IsMentioned(fullPath)) return (null, true);
+        if (WorkspaceRoots.FirstOrDefault(r => IsUnder(fullPath, r) && !HasHiddenSegment(fullPath, r)) is { } workspaceRoot)
+        {
+            if (ContainsLinkFromRoot(fullPath, workspaceRoot) || ContainsLinkInRawTraversal(rawPath, workspaceRoot))
+                return ("Cannot follow links in chat.", false);
+            return (null, false);
+        }
+        if (FindMentionedRoot(fullPath) is { } mentionedRoot)
+        {
+            if (ContainsLinkFromRoot(fullPath, mentionedRoot) || ContainsLinkInRawTraversal(rawPath, mentionedRoot))
+                return ("Cannot follow links in chat.", false);
+            return (null, true);
+        }
         var roots = string.Join(", ", WorkspaceRoots.Select(Display));
         return ($"Outside the writable workspace ({roots}). Write there, or ask the user to write the target path in the chat first.", false);
+    }
+
+    private static bool ContainsLinkFromRoot(string fullPath, string allowedRoot)
+    {
+        var current = Normalize(fullPath);
+        var stopAt = Normalize(allowedRoot);
+        while (true)
+        {
+            if (IsSymlinkOrJunction(current)) return true;
+            if (current.Equals(stopAt, PathComparison)) break;
+            var parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || parent.Equals(current, PathComparison)) break;
+            current = Normalize(parent);
+            if (!IsUnder(current, stopAt)) break;
+        }
+        return false;
+    }
+
+    private bool ContainsLinkInRawTraversal(string? rawPath, string allowedRoot)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath)) return false;
+        var trimmed = rawPath.Trim().Trim('"', '\'');
+        var parts = trimmed.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        if (!parts.Any(p => p == "..")) return false;
+        var current = Path.IsPathFullyQualified(trimmed)
+            ? (Path.GetPathRoot(trimmed) ?? Path.DirectorySeparatorChar.ToString())
+            : BaseDirectory;
+        var stopAt = Normalize(allowedRoot);
+        foreach (var part in parts)
+        {
+            if (part == ".") continue;
+            if (part == "..")
+            {
+                var check = Normalize(current);
+                if ((IsUnder(check, stopAt) || IsUnder(check, BaseDirectory)) && IsSymlinkOrJunction(check))
+                    return true;
+                current = Path.GetFullPath(Path.Combine(current, ".."));
+                continue;
+            }
+            current = Path.Combine(current, part);
+            var normalized = Normalize(current);
+            if ((IsUnder(normalized, stopAt) || IsUnder(normalized, BaseDirectory)) && IsSymlinkOrJunction(normalized))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool IsSymlinkOrJunction(string path)
+    {
+        try
+        {
+            var fileInfo = new FileInfo(path);
+            if (fileInfo.LinkTarget is not null) return true;
+            var dirInfo = new DirectoryInfo(path);
+            if (dirInfo.LinkTarget is not null) return true;
+            if (fileInfo.Exists || dirInfo.Exists)
+            {
+                var attrs = File.GetAttributes(path);
+                if (attrs.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    if (!OperatingSystem.IsWindows()) return true;
+                    if (attrs.HasFlag(FileAttributes.Directory)) return true;
+                    if (fileInfo.ResolveLinkTarget(returnFinalTarget: true) is not null) return true;
+                }
+            }
+            return false;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     private static readonly Regex QuotedPath = new("[\"'`「『]((?:[A-Za-z]:[\\\\/]|\\\\\\\\)[^\"'`」』\\r\\n]+)[\"'`」』]", RegexOptions.Compiled);
@@ -238,7 +343,16 @@ public sealed class ChatFileService
     public object Read(string path, int maxChars = 60_000, int offsetLine = 1, int maxRowsPerSheet = 200, bool asDocument = false)
     {
         var full = Scope.Resolve(path);
-        if (Scope.CheckRead(full) is { } denied) return new { error = denied, path = full };
+        if (Scope.IsBaseDirectory(full) && !Scope.IsInWorkspace(full))
+        {
+            var folders = Scope.WorkspaceRoots.Select(Scope.Display).ToList();
+            var entries = Scope.WorkspaceRoots
+                .Where(r => Directory.Exists(r) && !ChatFileScope.IsSymlinkOrJunction(r))
+                .Select(r => new { name = Scope.Display(r), kind = "folder", size = (long?)null, modified = new DirectoryInfo(r).LastWriteTime })
+                .ToList();
+            return new { path = full, displayPath = "", kind = "folder", folders, entries, truncated = false };
+        }
+        if (Scope.CheckRead(full, path) is { } denied) return new { error = denied, path = full };
         if (Directory.Exists(full))
         {
             var entries = new DirectoryInfo(full).EnumerateFileSystemInfos()
@@ -342,7 +456,7 @@ public sealed class ChatFileService
         var modes = (request.Content is not null ? 1 : 0) + (request.Edits is { Count: > 0 } ? 1 : 0) + (!string.IsNullOrWhiteSpace(request.CopyFrom) ? 1 : 0);
         if (modes != 1) { plan.Error = "Give exactly one of content, edits or copyFrom."; return plan; }
 
-        var (writeError, outside) = Scope.CheckWrite(full);
+        var (writeError, outside) = Scope.CheckWrite(full, request.Path);
         plan.Outside = outside;
         if (writeError is not null) { plan.Error = writeError; return plan; }
 
@@ -370,7 +484,7 @@ public sealed class ChatFileService
             plan.Encoding = null;   // bytes are copied as they are
             var src = Scope.Resolve(request.CopyFrom);
             plan.CopyFrom = src;
-            if (Scope.CheckRead(src) is { } readError) { plan.Error = "copyFrom: " + readError; return plan; }
+            if (Scope.CheckRead(src, request.CopyFrom) is { } readError) { plan.Error = "copyFrom: " + readError; return plan; }
             if (!File.Exists(src)) { plan.Error = "copyFrom: file not found."; return plan; }
             if (new FileInfo(src).Length > MaxCopyBytes) { plan.Error = $"copyFrom: larger than {MaxCopyBytes / 1024 / 1024} MB."; return plan; }
             if (src.Equals(full, StringComparison.OrdinalIgnoreCase)) { plan.Error = "copyFrom and path are the same file."; return plan; }
@@ -455,6 +569,9 @@ public sealed class ChatFileService
                 : "The file changed on disk after it was reviewed. Review the proposal again.";
             return result;
         }
+
+        var (recheckError, _) = Scope.CheckWrite(plan.Path, request.Path);
+        if (recheckError is not null) { result.Error = recheckError; return result; }
 
         Directory.CreateDirectory(Path.GetDirectoryName(plan.Path)!);
         var temp = plan.Path + ".chat-" + Guid.NewGuid().ToString("N")[..8] + ".tmp";

@@ -1866,7 +1866,7 @@
     if (JSON.stringify(before) === JSON.stringify(after)) return showToast(t('chat.proposalNoChange'));
     const key = ps().currentKey;
     openConfirmModal(t('use.reviewTitle'), '', async () => {
-      if (!isUse() || ps().currentKey !== key || JSON.stringify(await read()) !== JSON.stringify(before)) return showToast(t('use.reviewStale'), true);
+      if (!isUse() || ps().currentKey !== key || (pipeline && K().isDirty()) || JSON.stringify(await read()) !== JSON.stringify(before)) return showToast(t('use.reviewStale'), true);
       if (pipeline) {
         if (!(await applyAndSave(cloneJson(after)))) return;
         use.issues = [];
@@ -1898,7 +1898,7 @@
   function isMine(p) {
     if (!isUse()) return false;
     const kind = proposalKindOf(p);
-    return kind === 'pipeline' ? p.pipelineKey === ps().currentKey
+    return kind === 'pipeline' ? p.pipelineKey === ps().currentKey && !K().isDirty()
       : kind === 'profile' && profileKeys().includes(p.profileKey) && !(state.dirty && state.selectedKey === p.profileKey);
   }
 
@@ -1970,8 +1970,8 @@
       case 'engine': return void openProviderModal();
       case 'fix-input': choose('edit', false); return window.inputMatch.openFix();
       case 'fix': return void tell(t('use.fixText', { msg: use.issues?.length ? use.issues.join(' / ') : use.error }));
-      case 'save': await window.saveCurrentPipeline(); return render();
-      case 'discard': K().discard(); return render();
+      case 'save': await window.saveCurrentPipeline(); renderChatMessages(); return render();
+      case 'discard': K().discard(); renderChatMessages(); return render();
       case 'face': return void setFace(id);
       case 'filter': Object.assign(use, { filter: tableKind() && use.filter === id ? '' : id, limit: PAGE, spot: false }); return render();
       case 'settle': return void decide();

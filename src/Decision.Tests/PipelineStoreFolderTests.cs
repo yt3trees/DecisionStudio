@@ -105,4 +105,19 @@ public sealed class PipelineStoreFolderTests : IDisposable
 
         Assert.ThrowsAny<ArgumentException>(() => store.CreateFolder("../outside"));
     }
+
+    [Fact]
+    public void CorruptPipelineJson_IsSkippedWithoutBreakingListAll()
+    {
+        var store = new PipelineStore(_root);
+        store.SavePipeline("ops/valid", Sample("Valid"));
+        Directory.CreateDirectory(Path.Combine(_root, "ops"));
+        File.WriteAllText(Path.Combine(_root, "ops", "corrupt.pipeline.json"), "{ invalid json");
+
+        var all = store.ListAllPipelines();
+        Assert.Equal(["ops/valid"], all.Select(p => p.PipelineKey));
+        Assert.Null(store.GetPipeline("ops/corrupt"));
+        Assert.NotNull(store.GetPipeline("ops/valid"));
+        Assert.Equal("ops/valid", store.ResolvePipelineKey("valid"));
+    }
 }

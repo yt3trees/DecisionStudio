@@ -130,7 +130,7 @@ internal sealed class CommandLine
                     if (q == escape && i + 1 < text.Length && text[i + 1] is '"' or '$' or '`' or '\\') { quoted.Append(text[++i]); continue; }
                     if (q == '$' && i + 1 < text.Length && text[i + 1] == '(')
                     {
-                        var close = Matching(text, i + 1);
+                        var close = Matching(text, i + 1, powerShell);
                         nested.Add(text[(i + 2)..close]);
                         substitutes = true;
                         quoted.Append(text, i, Math.Min(close + 1, text.Length) - i);
@@ -140,8 +140,19 @@ internal sealed class CommandLine
 
                     if (q == '`' && !powerShell)
                     {
-                        var close = text.IndexOf('`', i + 1);
-                        if (close > i) { nested.Add(text[(i + 1)..close]); substitutes = true; }
+                        var close = MatchingBacktick(text, i);
+                        if (close < 0)
+                        {
+                            Opaque = true;
+                            quoted.Append(q);
+                            continue;
+                        }
+
+                        nested.Add(text[(i + 1)..close]);
+                        substitutes = true;
+                        quoted.Append(text, i, close + 1 - i);
+                        i = close;
+                        continue;
                     }
 
                     quoted.Append(q);
@@ -158,7 +169,7 @@ internal sealed class CommandLine
 
             if (c == '$' && next == '(')
             {
-                var close = Matching(text, i + 1);
+                var close = Matching(text, i + 1, powerShell);
                 nested.Add(text[(i + 2)..close]);
                 word.Append(text, i, Math.Min(close + 1, text.Length) - i);
                 inWord = true;
@@ -169,7 +180,7 @@ internal sealed class CommandLine
 
             if (c == '`' && !powerShell)
             {
-                var close = text.IndexOf('`', i + 1);
+                var close = MatchingBacktick(text, i);
                 if (close < 0) { Opaque = true; continue; }
                 nested.Add(text[(i + 1)..close]);
                 word.Append(text, i, close + 1 - i);
@@ -351,21 +362,76 @@ internal sealed class CommandLine
         }
     }
 
-    /// <summary>Index of the parenthesis that closes the one at open, or the end of the text.</summary>
-    private int Matching(string text, int open)
+    /// <summary>Index of the unescaped backtick that closes the one at open, or -1.</summary>
+    private static int MatchingBacktick(string text, int open)
     {
+        for (var i = open + 1; i < text.Length; i++)
+        {
+            if (text[i] == '\\' && i + 1 < text.Length)
+            {
+                i++;
+                continue;
+            }
+
+            if (text[i] == '`') return i;
+        }
+
+        return -1;
+    }
+
+    /// <summary>Index of the parenthesis that closes the one at open, or the end of the text.</summary>
+    private int Matching(string text, int open, bool powerShell)
+    {
+        var escape = powerShell ? '`' : '\\';
         var level = 0;
         var quote = '\0';
         for (var i = open; i < text.Length; i++)
         {
             var c = text[i];
-            if (quote != '\0')
+            if (quote == '"')
             {
-                if (c == quote) quote = '\0';
+                if (c == escape && i + 1 < text.Length)
+                {
+                    i++;
+                    continue;
+                }
+
+                if (c == '$' && i + 1 < text.Length && text[i + 1] == '(')
+                {
+                    i = Matching(text, i + 1, powerShell);
+                    continue;
+                }
+
+                if (c == '"') quote = '\0';
             }
-            else if (c is '\'' or '"') quote = c;
-            else if (c == '(') level++;
-            else if (c == ')' && --level == 0) return i;
+            else if (quote == '\'')
+            {
+                if (powerShell && c == '\'' && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    i++;
+                    continue;
+                }
+
+                if (c == '\'') quote = '\0';
+            }
+            else
+            {
+                if (c == escape && i + 1 < text.Length)
+                {
+                    i++;
+                    continue;
+                }
+
+                if (c == '#' && (i == open + 1 || text[i - 1] is ' ' or '\t' or '\n' or ';' or '('))
+                {
+                    while (i + 1 < text.Length && text[i + 1] != '\n') i++;
+                    continue;
+                }
+
+                if (c is '\'' or '"') quote = c;
+                else if (c == '(') level++;
+                else if (c == ')' && --level == 0) return i;
+            }
         }
 
         Opaque = true;

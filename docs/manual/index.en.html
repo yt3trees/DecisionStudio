@@ -1060,7 +1060,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
           <li>A document longer than 64,000 characters is judged in parts, and the parts are put together into one answer. In the table it is still one row. Open a cell to see what each part answered; press a part to go to that place in the text.</li>
           <li>No AI puts the parts together: it is a fixed rule. For a yes / no question, one part that has it makes the answer for the whole document "Yes". The other parts then show "Not in this part".</li>
           <li>A question about all of something ("Does every item have a length?") is shown as ？ when the parts disagree. It is taken as one when the question or its "Yes" condition has a word such as "all", "every", "each", "throughout" or "consistent". Questions that sort or rate are shown as ？ too when the parts disagree.</li>
-          <li>At most 640,000 characters of one document are judged. A longer one has a ⚠, and an answer that means "not found" is shown as ？ even when the AI is sure. Answers about documents that an earlier version read only up to 32,000 characters go back to "Not yet".</li>
+          <li>At most 640,000 characters of one document are judged. A longer one has a ⚠, and an answer that means "not found" — or "Yes" to a question about all of something — is shown as ？ even when the AI is sure. Answers about documents that an earlier version read only up to 32,000 characters go back to "Not yet".</li>
           <li>When the Decision AI refuses a document as too long, it is split further and asked again. A flow saved with "Use every time" judges in parts too. A document whose parts disagree goes to "No clear answer, please check". A flow saved by an earlier version reads only the start: turn on "Judge long items in parts" under Edit, STEP 1.</li>
           <li>Excel gets the short names (or the questions) as headings and ○ × ？ － as values. The text of the documents is left out.</li>
         </ul>
@@ -1137,7 +1137,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
 
         <div class="callout callout-warn">
           <span class="callout-title">What it cannot do</span>
-          The watch never permits an action you have not permitted, but it is not complete. It judges from the text of a command, so it may miss what another script does inside. Tools other than Bash, PowerShell, Write, Edit and WebFetch (for example MCP tools) are not checked. It does not replace backups of important data.
+          The watch never permits an action you have not permitted, but it is not complete. It judges from the text of a command, so it may miss what another script does inside. Tools other than Bash, PowerShell, Write, Edit, MultiEdit, NotebookEdit and WebFetch (for example MCP tools) are not checked. It does not replace backups of important data.
         </div>
       </section>
 

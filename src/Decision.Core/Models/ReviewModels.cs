@@ -183,6 +183,11 @@ public sealed class ReviewApproval
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ScriptPreview { get; set; }
 
+    /// <summary>Set when a 409 conflict refreshed <see cref="ScriptPreview"/>; requires an explicit matching preview on retry.</summary>
+    [JsonPropertyName("scriptPreviewChanged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ScriptPreviewChanged { get; set; }
+
     [JsonPropertyName("fingerprint")]
     public string Fingerprint { get; set; } = string.Empty;
 

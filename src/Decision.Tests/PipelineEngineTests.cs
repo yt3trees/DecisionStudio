@@ -927,4 +927,125 @@ public sealed class PipelineEngineTests : IDisposable
         Assert.NotEmpty(broken.Errors);
         Assert.All(broken.Errors, e => Assert.True(e.Line >= 1));
     }
+
+    [Fact]
+    public async Task ExecutePipelineAsync_TrialTrue_SuppressesPostActionsAndReviews()
+    {
+        var root = Path.Combine(_tempDir, "trial-normal");
+        var inbox = Path.Combine(root, "inbox");
+        Directory.CreateDirectory(inbox);
+        await File.WriteAllTextAsync(Path.Combine(inbox, "a.txt"), "hello");
+
+        var profiles = new DecisionProfileStore(Path.Combine(root, "profiles"));
+        var profile = CreateSafetyProfile("gate");
+        profile.Routes[1].AgentAction = "ask_human";
+        profiles.SaveProfile("gate", profile, new DecisionTestSuite());
+
+        var pipelines = new PipelineStore(Path.Combine(root, "pipelines"));
+        pipelines.SavePipeline("flow", new PipelineDefinition
+        {
+            Name = "Trial Normal Flow",
+            ProfileKey = "gate",
+            Input = new PipelineInputConfig { SourceType = "folder", FolderPath = inbox, SearchPattern = "*.txt" },
+            PostActions =
+            [
+                new PipelinePostActionDef
+                {
+                    Id = "llm-after",
+                    Trigger = "complete",
+                    ActionType = "llm",
+                    ExecutionMode = "per-item",
+                    Llm = new PipelineLlmConfig { Engine = "claude", Prompt = "{{content}}", MockOutput = "ran" }
+                }
+            ]
+        });
+
+        var service = new PipelineExecutionService(
+            profiles,
+            new DecisionExecutionService(profiles, new MockDecisionBackend()),
+            pipelines,
+            new PipelineRunStore(Path.Combine(root, "runs")),
+            new ScriptExecutionService());
+
+        // AutoRunPostActions defaults to true; Trial = true must still skip post-actions and reviews.
+        var run = await service.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            PipelineKey = "flow",
+            Mode = "mock",
+            Trial = true
+        });
+
+        Assert.Single(run.Records);
+        Assert.Empty(run.PostActionResults);
+        Assert.False(run.Records[0].Fields.ContainsKey("llmOutput"));
+        Assert.Empty(service.Reviews.ListEntries());
+    }
+
+    [Fact]
+    public async Task ExecutePipelineAsync_PreprocessProgress_NeverInvokesCallbackConcurrently()
+    {
+        var root = Path.Combine(_tempDir, "progress-race");
+        var inbox = Path.Combine(root, "inbox");
+        Directory.CreateDirectory(inbox);
+        await File.WriteAllTextAsync(Path.Combine(inbox, "a.txt"), "hello");
+
+        var profiles = new DecisionProfileStore(Path.Combine(root, "profiles"));
+        profiles.SaveProfile("gate", CreateSafetyProfile("gate"), new DecisionTestSuite());
+
+        var pipelines = new PipelineStore(Path.Combine(root, "pipelines"));
+        pipelines.SavePipeline("fast", new PipelineDefinition
+        {
+            Name = "Fast Preprocess",
+            ProfileKey = "gate",
+            Input = new PipelineInputConfig { SourceType = "folder", FolderPath = inbox, SearchPattern = "*.txt" }
+        });
+
+        var service = new PipelineExecutionService(
+            profiles,
+            new DecisionExecutionService(profiles, new MockDecisionBackend()),
+            pipelines,
+            new PipelineRunStore(Path.Combine(root, "runs")),
+            new ScriptExecutionService());
+
+        var active = 0;
+        var concurrentCalls = 0;
+        var events = new List<string>();
+        var firstPreprocessEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var run = await service.ExecutePipelineAsync(
+            new PipelineRunRequest { PipelineKey = "fast", Mode = "mock" },
+            onProgress: async (type, data) =>
+            {
+                if (Interlocked.Increment(ref active) > 1)
+                {
+                    Interlocked.Increment(ref concurrentCalls);
+                }
+
+                try
+                {
+                    lock (events) events.Add(type);
+                    if (type == "preprocess")
+                    {
+                        firstPreprocessEntered.TrySetResult();
+                        // Hold the callback open so fast preprocessing finishes while the pump is writing.
+                        await Task.Delay(80);
+                    }
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref active);
+                }
+            });
+
+        Assert.Single(run.Records);
+        Assert.Equal(0, concurrentCalls);
+        // If the pump fired, all preprocess ticks must finish before the preprocess-done step event.
+        var lastPreprocess = events.LastIndexOf("preprocess");
+        var firstStepAfterStart = events.IndexOf("step", 1);
+        Assert.True(firstStepAfterStart > 0);
+        if (lastPreprocess >= 0)
+        {
+            Assert.True(lastPreprocess < firstStepAfterStart, "preprocess event arrived after preprocess done step");
+        }
+    }
 }

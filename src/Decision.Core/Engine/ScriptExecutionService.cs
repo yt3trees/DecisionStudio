@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Decision.Core.Models;
 
@@ -393,25 +394,9 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
             psi.Environment["PYTHONUTF8"] = "1";
             psi.Environment["PYTHONIOENCODING"] = "utf-8";
 
-            var orderedSecrets = (secretValues ?? [])
-                .Where(s => !string.IsNullOrEmpty(s) && s.Length >= 3)
-                .Distinct(StringComparer.Ordinal)
-                .OrderByDescending(s => s.Length)
-                .ToList();
+            var maskPatterns = BuildSecretMaskPatterns(secretValues);
 
-            string Mask(string text)
-            {
-                if (orderedSecrets.Count == 0 || string.IsNullOrEmpty(text)) return text;
-                var masked = text;
-                foreach (var s in orderedSecrets)
-                {
-                    if (masked.Contains(s, StringComparison.Ordinal))
-                    {
-                        masked = masked.Replace(s, "***", StringComparison.Ordinal);
-                    }
-                }
-                return masked;
-            }
+            string Mask(string text) => MaskSecrets(text, maskPatterns);
 
             using var process = new Process { StartInfo = psi };
             var stdoutBuilder = new StringBuilder();
@@ -493,8 +478,8 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
             process.WaitForExit();
             sw.Stop();
 
-            var stdoutText = stdoutBuilder.ToString().Trim();
-            var stderrText = stderrBuilder.ToString().Trim();
+            var stdoutText = Mask(stdoutBuilder.ToString().Trim());
+            var stderrText = Mask(stderrBuilder.ToString().Trim());
             if (process.ExitCode != 0)
             {
                 var errMsg = !string.IsNullOrWhiteSpace(stderrText)
@@ -528,6 +513,8 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 }
             }
 
+            MaskRecords(parsedRecords, maskPatterns);
+
             return new ScriptRunOutput
             {
                 Success = true,
@@ -546,7 +533,7 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 Success = false,
                 ExitCode = -1,
                 DurationMs = sw.ElapsedMilliseconds,
-                ErrorMessage = ex.Message
+                ErrorMessage = MaskSecrets(ex.Message, BuildSecretMaskPatterns(secretValues))
             };
         }
         finally
@@ -563,6 +550,108 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 // Ignore temp cleanup failure.
             }
         }
+    }
+
+    internal static List<string> BuildSecretMaskPatterns(IEnumerable<string>? secretValues)
+    {
+        if (secretValues is null) return [];
+        var patterns = new HashSet<string>(StringComparer.Ordinal);
+        void AddVariants(string value)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length < 3) return;
+            patterns.Add(value);
+            var defaultJson = JsonEncodedText.Encode(value).ToString();
+            if (defaultJson.Length >= 3) patterns.Add(defaultJson);
+            var relaxedJson = JsonEncodedText.Encode(value, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString();
+            if (relaxedJson.Length >= 3) patterns.Add(relaxedJson);
+        }
+
+        foreach (var raw in secretValues)
+        {
+            if (string.IsNullOrEmpty(raw) || raw.Length < 3) continue;
+            AddVariants(raw);
+            var lf = raw.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+            if (lf != raw) AddVariants(lf);
+            if (lf.Contains('\n'))
+            {
+                foreach (var line in lf.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    AddVariants(line);
+                    var trimmed = line.Trim();
+                    if (trimmed != line) AddVariants(trimmed);
+                }
+            }
+        }
+
+        return patterns.OrderByDescending(s => s.Length).ThenBy(s => s, StringComparer.Ordinal).ToList();
+    }
+
+    internal static string MaskSecrets(string text, IReadOnlyList<string> patterns)
+    {
+        if (patterns.Count == 0 || string.IsNullOrEmpty(text)) return text;
+        var masked = text;
+        foreach (var pattern in patterns)
+        {
+            if (masked.Contains(pattern, StringComparison.Ordinal))
+            {
+                masked = masked.Replace(pattern, "***", StringComparison.Ordinal);
+            }
+        }
+
+        return masked;
+    }
+
+    internal static void MaskRecords(List<Dictionary<string, object?>> records, IReadOnlyList<string> patterns)
+    {
+        if (patterns.Count == 0 || records.Count == 0) return;
+        foreach (var record in records)
+        {
+            MaskDictionary(record, patterns);
+        }
+    }
+
+    private static void MaskDictionary(IDictionary<string, object?> dict, IReadOnlyList<string> patterns)
+    {
+        var keys = dict.Keys.ToList();
+        foreach (var key in keys)
+        {
+            var maskedVal = MaskValue(dict[key], patterns);
+            var maskedKey = MaskSecrets(key, patterns);
+            if (!string.Equals(maskedKey, key, StringComparison.Ordinal))
+            {
+                dict.Remove(key);
+                dict[maskedKey] = maskedVal;
+            }
+            else
+            {
+                dict[key] = maskedVal;
+            }
+        }
+    }
+
+    private static object? MaskValue(object? value, IReadOnlyList<string> patterns) => value switch
+    {
+        string s => MaskSecrets(s, patterns),
+        IDictionary<string, object?> dict => MaskAndReturn(dict, patterns),
+        IList<object?> list => MaskList(list, patterns),
+        JsonElement el => MaskValue(RecordTemplateRenderer.UnwrapJsonElement(el), patterns),
+        _ => value
+    };
+
+    private static IDictionary<string, object?> MaskAndReturn(IDictionary<string, object?> dict, IReadOnlyList<string> patterns)
+    {
+        MaskDictionary(dict, patterns);
+        return dict;
+    }
+
+    private static IList<object?> MaskList(IList<object?> list, IReadOnlyList<string> patterns)
+    {
+        for (var i = 0; i < list.Count; i++)
+        {
+            list[i] = MaskValue(list[i], patterns);
+        }
+
+        return list;
     }
 
     private static async Task<(string Executable, string Arguments)> PrepareCommandAsync(

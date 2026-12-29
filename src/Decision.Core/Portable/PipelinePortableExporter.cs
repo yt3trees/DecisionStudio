@@ -698,6 +698,11 @@ public sealed class PipelinePortableExporter
             plan.AiSteps.Add(new PortableAiStep { Id = action.Id, ActionType = type, Engine = string.IsNullOrWhiteSpace(engine) ? "claude" : engine.Trim() });
         }
 
+        if (type == "agent")
+        {
+            action.RequireConfirmation = true;
+        }
+
         var needsApproval = type == "agent" || (type is "script" or PortableConnectors.ActionType && action.RequireConfirmation);
         if (needsApproval && approvalSeen.Add(action.Id))
         {

@@ -49,6 +49,75 @@ public sealed class ProfilesDirSettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task UserSettingsStore_DoesNotOverwriteOnCorruptedOrLockedFile_AndSerializesConcurrentUpdates()
+    {
+        var settingsFile = Path.Combine(_tempRoot, "settings-safe.json");
+        var storeA = new UserSettingsStore(settingsFile);
+        var storeB = new UserSettingsStore(settingsFile);
+
+        storeA.Update(s =>
+        {
+            s.JevApiKey = "jev-secret-keep";
+            s.OpenAiApiKey = "openai-secret-keep";
+        });
+
+        // Corrupted JSON must throw on write and preserve the file on disk instead of wiping other keys.
+        const string corrupted = "{ \"JevApiKey\": \"jev-secret-keep\"";
+        File.WriteAllText(settingsFile, corrupted);
+        Assert.Throws<JsonException>(() => storeA.Update(s => s.DecisionProvider = "jev"));
+        Assert.Throws<JsonException>(() => storeA.SetProfilesDir(Path.Combine(_tempRoot, "p")));
+        Assert.Throws<JsonException>(() => storeA.SetDecisionProvider("openai"));
+        Assert.Equal(corrupted, File.ReadAllText(settingsFile));
+        Assert.Null(storeA.Load().JevApiKey); // Read-only Load still degrades gracefully.
+
+        // Literal "null" JSON must also fail closed on write.
+        File.WriteAllText(settingsFile, "null");
+        Assert.Throws<InvalidDataException>(() => storeA.Update(s => s.DecisionProvider = "jev"));
+        Assert.Equal("null", File.ReadAllText(settingsFile));
+
+        // Restore valid file and verify an exclusively locked settings file is not overwritten.
+        File.Delete(settingsFile);
+        storeA.Update(s => s.JevApiKey = "jev-secret-keep");
+        var originalJson = File.ReadAllText(settingsFile);
+        using (new FileStream(settingsFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Throws<IOException>(() => storeB.Update(s => s.OpenAiApiKey = "should-not-wipe"));
+        }
+        Assert.Equal(originalJson, File.ReadAllText(settingsFile));
+        Assert.Equal("jev-secret-keep", storeA.GetJevApiKey());
+
+        // Brief contention on the .lock file waits and succeeds cleanly.
+        var lockFile = settingsFile + ".lock";
+        var holdLock = new FileStream(lockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var releaseTask = Task.Run(async () =>
+        {
+            await Task.Delay(120);
+            holdLock.Dispose();
+        });
+        storeB.Update(s => s.OpenAiApiKey = "openai-added");
+        await releaseTask;
+        var afterLock = storeA.Load();
+        Assert.Equal("jev-secret-keep", afterLock.JevApiKey);
+        Assert.Equal("openai-added", afterLock.OpenAiApiKey);
+
+        // Concurrent writes through separate store instances must not clobber each other.
+        var t1 = Task.Run(() =>
+        {
+            for (var i = 0; i < 15; i++) storeA.Update(s => s.JevDefaultModel = $"jev-1.{i}.0");
+        });
+        var t2 = Task.Run(() =>
+        {
+            for (var i = 0; i < 15; i++) storeB.Update(s => s.FoundryDefaultDeployment = $"dep-{i}");
+        });
+        await Task.WhenAll(t1, t2);
+        var finalSettings = storeA.Load();
+        Assert.Equal("jev-secret-keep", finalSettings.JevApiKey);
+        Assert.Equal("openai-added", finalSettings.OpenAiApiKey);
+        Assert.Equal("jev-1.14.0", finalSettings.JevDefaultModel);
+        Assert.Equal("dep-14", finalSettings.FoundryDefaultDeployment);
+    }
+
+    [Fact]
     public async Task PutProfilesDir_SwitchesStoragePersistsAndResets()
     {
         var defaultDir = Path.Combine(_tempRoot, "default-profiles");

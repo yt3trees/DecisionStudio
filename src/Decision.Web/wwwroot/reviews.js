@@ -385,7 +385,7 @@
   };
 
   /* ---------- Version history ---------- */
-  const ver = { kind: 'profile', key: '', versions: [], hash: null, def: null, current: null, seq: 0 };
+  const ver = { kind: 'profile', key: '', versions: [], hash: null, def: null, current: null, seq: 0, pickSeq: 0 };
   const verOpen = () => !$('versionsModal').classList.contains('hidden');
 
   function editorDefinition(kind, key) {
@@ -409,7 +409,7 @@
       const path = '/api/versions/' + kind + '/' + keyPath(key);
       const [res, doc] = await Promise.all([api(path), editorDefinition(kind, key) || api('/api/' + kind + 's/' + keyPath(key)).then(d => d[kind]).catch(() => null)]);
       if (seq !== ver.seq) return;
-      Object.assign(ver, { kind, key, versions: res.versions, current: doc, hash: null, def: null });
+      Object.assign(ver, { kind, key, versions: res.versions, current: doc, hash: null, def: null, pickSeq: ++ver.pickSeq });
       $('versionsModal').classList.remove('hidden');
       renderVersions();
       const first = hash || ver.versions[1]?.hash || ver.versions[0]?.hash;
@@ -418,11 +418,16 @@
   }
 
   async function pickVersion(hash) {
+    const seq = ver.seq, pickSeq = ++ver.pickSeq, { kind, key } = ver;
     ver.hash = hash;
     ver.def = null;
-    try { ver.def = (await api('/api/versions/' + ver.kind + '/' + keyPath(ver.key) + '?hash=' + encodeURIComponent(hash))).definition; }
-    catch { ver.def = false; }
-    if (ver.hash === hash) renderVersions();
+    renderVersions();
+    let def;
+    try { def = (await api('/api/versions/' + kind + '/' + keyPath(key) + '?hash=' + encodeURIComponent(hash))).definition; }
+    catch { def = false; }
+    if (ver.seq !== seq || ver.pickSeq !== pickSeq || ver.hash !== hash) return;
+    ver.def = def;
+    renderVersions();
   }
 
   function renderVersions() {
@@ -449,7 +454,7 @@
   }
 
   async function restoreVersion() {
-    const { kind, key, def, current } = ver;
+    const { kind, key, hash, def, current } = ver;
     if (!def) return;
     closeModal('versionsModal');
     if (state.view !== kind || !editorDefinition(kind, key)) {
@@ -457,7 +462,7 @@
     }
     const definition = cloneJson(def);
     if (current?.id) definition.id = current.id; // the definition may have been renamed since
-    const toolId = 'version:' + ver.hash;
+    const toolId = 'version:' + hash;
     if (kind === 'profile') applyChatProposal({ toolId, profileKey: key, profile: definition }, state.doc.testSuite, false);
     else applyPipelineProposal({ toolId, pipelineKey: key, pipeline: definition }, false);
   }

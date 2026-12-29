@@ -320,23 +320,35 @@ public sealed partial class PipelineExecutionService
             if (string.Equals(action.ActionType, "script", StringComparison.OrdinalIgnoreCase))
             {
                 // A script kept in its own file may have changed since the run. Run exactly the text the person saw.
+                // After a conflict refreshes ScriptPreview, omitting ScriptPreview must not bypass confirmation.
                 var text = ResolveScriptText(action.Script, action.ScriptFile);
-                if (!string.Equals(text, request.ScriptPreview ?? approval.ScriptPreview, StringComparison.Ordinal))
+                var seen = approval.ScriptPreviewChanged
+                    ? request.ScriptPreview
+                    : (request.ScriptPreview ?? approval.ScriptPreview);
+                if (seen is null || !string.Equals(text, seen, StringComparison.Ordinal))
                 {
                     approval.ScriptPreview = text;
+                    approval.ScriptPreviewChanged = true;
                     conflict = "The script changed after this run. Check the new content and approve again.";
                     return current;
                 }
+                approval.ScriptPreviewChanged = false;
                 action.Script = text;
                 action.ScriptFile = null;
             }
-            else if (string.Equals(action.ActionType, "connector", StringComparison.OrdinalIgnoreCase)
-                && ChangedConnectorPreview(action, request.ScriptPreview ?? approval.ScriptPreview,
-                    approval.RecordIndexes.Select(i => current.Records[i]).ToList()) is { } changed)
+            else if (string.Equals(action.ActionType, "connector", StringComparison.OrdinalIgnoreCase))
             {
-                approval.ScriptPreview = changed;
-                conflict = "The connector's script changed after this run. Check the new content and approve again.";
-                return current;
+                var seen = approval.ScriptPreviewChanged
+                    ? request.ScriptPreview
+                    : (request.ScriptPreview ?? approval.ScriptPreview);
+                if (ChangedConnectorPreview(action, seen, approval.RecordIndexes.Select(i => current.Records[i]).ToList()) is { } changed)
+                {
+                    approval.ScriptPreview = changed;
+                    approval.ScriptPreviewChanged = true;
+                    conflict = "The connector's script changed after this run. Check the new content and approve again.";
+                    return current;
+                }
+                approval.ScriptPreviewChanged = false;
             }
 
             targets = approval.RecordIndexes.Where(i => !WasRerouted(current, i, found.ParentId, approval.RouteId)).ToList();

@@ -202,6 +202,45 @@ public sealed class LocalFileCodecTests
         Assert.Throws<InvalidDataException>(() => XlsxReader.Read(ms));
     }
 
+    [Fact]
+    public void XlsxReader_RejectsZipBombAndDeepXml()
+    {
+        const string main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const string rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+        using (var bomb = new MemoryStream())
+        {
+            using (var zip = new ZipArchive(bomb, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                Add(zip, "xl/workbook.xml", $"""<workbook xmlns="{main}" xmlns:r="{rel}"><sheets><sheet name="S1" sheetId="1" r:id="rId1"/></sheets></workbook>""");
+                Add(zip, "xl/_rels/workbook.xml.rels", """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>""");
+                var entry = zip.CreateEntry("xl/worksheets/sheet1.xml", CompressionLevel.Fastest);
+                using var w = new StreamWriter(entry.Open(), new UTF8Encoding(false));
+                w.Write($"""<worksheet xmlns="{main}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>""");
+                var chunk = new string('a', 64 * 1024);
+                for (var i = 0; i < 850; i++) w.Write(chunk); // ~53 MB unpacked, tiny compressed.
+                w.Write("</t></is></c></row></sheetData></worksheet>");
+            }
+
+            bomb.Position = 0;
+            Assert.Throws<InvalidDataException>(() => XlsxReader.Read(bomb));
+        }
+
+        using (var deep = new MemoryStream())
+        {
+            using (var zip = new ZipArchive(deep, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                Add(zip, "xl/workbook.xml", $"""<workbook xmlns="{main}" xmlns:r="{rel}"><sheets><sheet name="S1" sheetId="1" r:id="rId1"/></sheets></workbook>""");
+                Add(zip, "xl/_rels/workbook.xml.rels", """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>""");
+                var nesting = string.Concat(Enumerable.Repeat("<a>", 400)) + string.Concat(Enumerable.Repeat("</a>", 400));
+                Add(zip, "xl/worksheets/sheet1.xml", $"""<worksheet xmlns="{main}">{nesting}</worksheet>""");
+            }
+
+            deep.Position = 0;
+            Assert.Throws<InvalidDataException>(() => XlsxReader.Read(deep));
+        }
+    }
+
     private static void Add(ZipArchive zip, string path, string content)
     {
         var entry = zip.CreateEntry(path);

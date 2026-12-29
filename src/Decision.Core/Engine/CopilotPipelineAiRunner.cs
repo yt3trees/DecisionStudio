@@ -8,8 +8,9 @@ namespace Decision.Core.Engine;
 /// <summary>
 /// GitHub Copilot SDK for the llm and agent post-actions. Each request is a fresh session in Empty mode
 /// (no config discovery, no custom instructions, no MCP servers). Tool rules are written in Claude Code style
-/// ("Read", "Write(out/**)") and mapped to Copilot's built-in tools; every read or write permission is checked
-/// against the work directory and the write patterns, and anything else (shell, URLs, MCP) is rejected.
+/// ("Read", "Read(public/**)", "Write(out/**)") and mapped to Copilot's built-in tools; every read or write permission
+/// is checked against the work directory (rejecting symlinks/junctions) and the corresponding read/write patterns, and
+/// anything else (shell, URLs, MCP) is rejected.
 /// </summary>
 public sealed class CopilotPipelineAiRunner : IAsyncDisposable
 {
@@ -33,6 +34,7 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
         ["apply_patch"] = ["apply_patch"]
     };
 
+    private static readonly HashSet<string> ReadRules = new(StringComparer.OrdinalIgnoreCase) { "Read", "Glob", "Grep", "view", "glob", "grep" };
     private static readonly HashSet<string> WriteRules = new(StringComparer.OrdinalIgnoreCase) { "Write", "Edit", "create", "edit", "apply_patch" };
 
     private async Task<CopilotClient> EnsureClientAsync(CancellationToken cancellationToken)
@@ -59,10 +61,11 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
         }
     }
 
-    /// <summary>The Copilot tools to enable and the write patterns (relative to the work directory) for the given rules.</summary>
-    public static (List<string> Tools, List<string> WritePatterns, List<string> Ignored) MapRules(IEnumerable<string> rules)
+    /// <summary>The Copilot tools to enable and the read/write patterns (relative to the work directory) for the given rules.</summary>
+    public static (List<string> Tools, List<string> ReadPatterns, List<string> WritePatterns, List<string> Ignored) MapRules(IEnumerable<string> rules)
     {
         var tools = new List<string>();
+        var reads = new List<string>();
         var writes = new List<string>();
         var ignored = new List<string>();
         foreach (var raw in rules)
@@ -81,31 +84,150 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
             {
                 if (!tools.Contains(t)) tools.Add(t);
             }
-            if (WriteRules.Contains(name)) writes.Add(string.IsNullOrEmpty(pattern) ? "**" : pattern);
+            var effectivePattern = string.IsNullOrEmpty(pattern) ? "**" : pattern;
+            if (ReadRules.Contains(name) && !reads.Contains(effectivePattern)) reads.Add(effectivePattern);
+            if (WriteRules.Contains(name) && !writes.Contains(effectivePattern)) writes.Add(effectivePattern);
         }
-        return (tools, writes, ignored);
+        return (tools, reads, writes, ignored);
     }
 
-    /// <summary>True when <paramref name="path"/> is inside <paramref name="root"/> and, if patterns are given, matches one of them.</summary>
+    /// <summary>True when read access is permitted by at least one configured read pattern without escaping via links.</summary>
+    public static bool IsReadAllowed(string root, string? path, IReadOnlyList<string> readPatterns)
+        => readPatterns.Count > 0 && IsAllowedPath(root, path, readPatterns);
+
+    /// <summary>True when write access is permitted by at least one configured write pattern without escaping via links.</summary>
+    public static bool IsWriteAllowed(string root, string? path, IReadOnlyList<string> writePatterns)
+        => writePatterns.Count > 0 && IsAllowedPath(root, path, writePatterns);
+
+    /// <summary>True when <paramref name="path"/> is inside <paramref name="root"/> (without traversing symlinks/junctions) and, if patterns are given, matches one of them.</summary>
     public static bool IsAllowedPath(string root, string? path, IReadOnlyList<string>? patterns)
     {
-        if (string.IsNullOrWhiteSpace(path)) return false;
-        var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(path)) return false;
+        string rootDir;
         string full;
         try
         {
-            full = Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(root, path));
+            rootDir = NormalizeDir(Path.GetFullPath(root));
+            full = NormalizeDir(Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(rootDir, path)));
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return false;
         }
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (!(full + Path.DirectorySeparatorChar).StartsWith(fullRoot, comparison)) return false;
+        if (!IsUnderRoot(rootDir, full)) return false;
+        if (ContainsLinkInTraversal(rootDir, path) || ContainsLinkUnderRoot(rootDir, full)) return false;
         if (patterns is null) return true;
+        var fullRoot = rootDir.EndsWith(Path.DirectorySeparatorChar) ? rootDir : rootDir + Path.DirectorySeparatorChar;
         var rel = Path.GetRelativePath(fullRoot, full).Replace('\\', '/');
         return patterns.Any(p => GlobToRegex(p).IsMatch(rel));
     }
+
+    private static string NormalizeDir(string fullPath)
+    {
+        var trimmed = fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (trimmed.Length == 0) return Path.DirectorySeparatorChar.ToString();
+        if (OperatingSystem.IsWindows() && trimmed.Length == 2 && trimmed[1] == ':')
+        {
+            return trimmed + Path.DirectorySeparatorChar;
+        }
+        return trimmed;
+    }
+
+    private static bool IsUnderRoot(string rootDir, string candidateFull)
+    {
+        var fullRoot = rootDir.EndsWith(Path.DirectorySeparatorChar) ? rootDir : rootDir + Path.DirectorySeparatorChar;
+        var candidate = candidateFull.EndsWith(Path.DirectorySeparatorChar) ? candidateFull : candidateFull + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return candidate.StartsWith(fullRoot, comparison);
+    }
+
+    private static bool ContainsLinkUnderRoot(string rootDir, string full)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (string.Equals(rootDir, full, comparison)) return false;
+        var rel = Path.GetRelativePath(rootDir, full);
+        if (rel == ".") return false;
+        var segments = rel.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        var current = rootDir;
+        foreach (var seg in segments)
+        {
+            current = Path.Combine(current, seg);
+            if (IsSymlinkOrJunction(current)) return true;
+        }
+        return false;
+    }
+
+    private static bool ContainsLinkInTraversal(string rootDir, string rawPath)
+    {
+        var parts = rawPath.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        if (!parts.Any(p => p == "..")) return false;
+        var current = Path.IsPathRooted(rawPath) ? (Path.GetPathRoot(rawPath) ?? Path.DirectorySeparatorChar.ToString()) : rootDir;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        foreach (var part in parts)
+        {
+            if (part == ".") continue;
+            if (part == "..")
+            {
+                var checkDir = NormalizeDir(current);
+                if (IsUnderRoot(rootDir, checkDir) && !string.Equals(checkDir, rootDir, comparison)
+                    && IsSymlinkOrJunction(checkDir))
+                {
+                    return true;
+                }
+                current = Path.GetFullPath(Path.Combine(current, ".."));
+                continue;
+            }
+            current = Path.Combine(current, part);
+            var normalized = NormalizeDir(current);
+            if (IsUnderRoot(rootDir, normalized) && !string.Equals(normalized, rootDir, comparison)
+                && IsSymlinkOrJunction(normalized))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsSymlinkOrJunction(string path)
+    {
+        try
+        {
+            var fileInfo = new FileInfo(path);
+            if (fileInfo.LinkTarget is not null) return true;
+            var dirInfo = new DirectoryInfo(path);
+            if (dirInfo.LinkTarget is not null) return true;
+            if (fileInfo.Exists || dirInfo.Exists)
+            {
+                var attrs = File.GetAttributes(path);
+                if (attrs.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    if (!OperatingSystem.IsWindows()) return true;
+                    if (attrs.HasFlag(FileAttributes.Directory)) return true;
+                    if (fileInfo.ResolveLinkTarget(returnFinalTarget: true) is not null) return true;
+                }
+            }
+            return false;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    internal static PermissionDecision? EvaluatePermission(
+        PermissionRequest permission,
+        string workDirectory,
+        IReadOnlyList<string> readPatterns,
+        IReadOnlyList<string> writePatterns) => permission switch
+    {
+        PermissionRequestRead read when IsReadAllowed(workDirectory, read.Path, readPatterns) => PermissionDecision.ApproveOnce(),
+        PermissionRequestWrite write when IsWriteAllowed(workDirectory, write.FileName, writePatterns) => PermissionDecision.ApproveOnce(),
+        _ => null
+    };
 
     private static Regex GlobToRegex(string pattern)
     {
@@ -122,7 +244,7 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
     {
         var sw = Stopwatch.StartNew();
         Directory.CreateDirectory(request.WorkDirectory);
-        var (tools, writePatterns, ignored) = MapRules(request.AllowedTools);
+        var (tools, readPatterns, writePatterns, ignored) = MapRules(request.AllowedTools);
         var denials = new List<string>();
         var toolCalls = new List<string>();
         var toolNames = new Dictionary<string, string>();
@@ -150,13 +272,7 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
             {
                 OnRequest = (permission, _) =>
                 {
-                    var decision = permission switch
-                    {
-                        PermissionRequestRead read when IsAllowedPath(request.WorkDirectory, read.Path, null) => PermissionDecision.ApproveOnce(),
-                        PermissionRequestWrite write when writePatterns.Count > 0
-                            && IsAllowedPath(request.WorkDirectory, write.FileName, writePatterns) => PermissionDecision.ApproveOnce(),
-                        _ => null
-                    };
+                    var decision = EvaluatePermission(permission, request.WorkDirectory, readPatterns, writePatterns);
                     if (decision is not null) return Task.FromResult(decision);
                     var kind = permission.GetType().Name.Replace("PermissionRequest", string.Empty);
                     var target = permission switch

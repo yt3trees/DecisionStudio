@@ -51,19 +51,43 @@ public static class GuardRules
 
     private const string SelfFiles = @"\.claude[\\/]+settings(\.local)?\.json|guard-endpoint\.json|DecisionStudio[\\/]+settings\.json|/api/guard\b|history[\\/]+guard\b";
 
+    private static bool HasSelfTarget(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+        if (Has(text, SelfFiles)) return true;
+        var decoded = text;
+        for (var pass = 0; pass < 2 && decoded.Contains('%'); pass++)
+        {
+            var next = Regex.Replace(decoded, "%([0-9A-Fa-f]{2})",
+                m => ((char)Convert.ToByte(m.Groups[1].Value, 16)).ToString(), RegexOptions.None, Limit);
+            if (next == decoded) break;
+            decoded = next;
+            if (Has(decoded, SelfFiles)) return true;
+        }
+        var collapsed = Regex.Replace(decoded, "/{2,}", "/", RegexOptions.None, Limit);
+        collapsed = Regex.Replace(collapsed, @"/\.(?=/|$)", string.Empty, RegexOptions.None, Limit);
+        return collapsed != text && Has(collapsed, SelfFiles);
+    }
+
     /// <summary>A short list of commands that only read. One command, nothing joined, redirected or substituted.</summary>
     public static bool IsReadOnly(string tool, string command)
     {
         if (tool is not ("Bash" or "PowerShell") || command.Length is 0 or > 500) return false;
         if (command.IndexOfAny([';', '&', '|', '>', '<', '`', '$', '(', ')', '{', '}', '@', '\n', '\r']) >= 0) return false;
+        if (tool == "Bash" && command.Contains('\\')) return false;
         var words = command.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0) return false;
+        var parsed = CommandLine.Parse(command, tool == "PowerShell");
+        if (parsed.Opaque || parsed.Pipelines.Count != 1 || parsed.Pipelines[0].Count != 1) return false;
+        var parsedWords = parsed.Pipelines[0][0].Words;
+        if (parsedWords.Count == 0 || !string.Equals(parsedWords[0], words[0], StringComparison.Ordinal)) return false;
         return words[0] switch
         {
             "ls" or "dir" or "pwd" or "whoami" or "Get-ChildItem" or "Get-Location" => true,
             // --output writes a file; --ext-diff and --textconv run programs.
             "git" => words.Length > 1 && words[1] is "status" or "diff" or "log" or "show"
-                && !words.Skip(2).Any(w => Has(w.Trim('"', '\''), "^--(output|ext-di|textc|exec)")),
+                && parsedWords.Count > 1 && parsedWords[1] == words[1]
+                && !parsedWords.Skip(2).Any(w => Has(w, "^--(output|ext-di|textc|exec)")),
             _ => false
         };
     }
@@ -92,15 +116,15 @@ public static class GuardRules
                 var line = CommandLine.Parse(subject.Length > MaxCommandLength * 4 ? subject[..(MaxCommandLength * 4)] : subject, tool == "PowerShell");
                 Commands(line, subject, call, home, Hit);
                 normalized = string.Join(" ; ", line.Pipelines.Select(p => string.Join(" | ", p.Select(c => string.Join(' ', c.Words)))));
-                if (Has(subject, SelfFiles) || Has(normalized, SelfFiles)) Hit(GuardSelf);
+                if (HasSelfTarget(subject) || HasSelfTarget(normalized)) Hit(GuardSelf);
             }
             else if (tool is "Write" or "Edit" or "MultiEdit" or "NotebookEdit")
             {
-                if (Has(subject, SelfFiles) || Has(GuardPaths.Normalize(subject) ?? "", SelfFiles)) Hit(GuardSelf);
+                if (HasSelfTarget(subject) || HasSelfTarget(GuardPaths.Normalize(subject) ?? "")) Hit(GuardSelf);
             }
             else if (tool == "WebFetch")
             {
-                if (Has(subject, SelfFiles)) Hit(GuardSelf);
+                if (HasSelfTarget(subject)) Hit(GuardSelf);
                 if (SecretRedactor.Redact(subject) != subject) Hit(SecretSend, GuardDecision.Ask);
             }
         }

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Decision.Core.Models;
 using Decision.Web;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -515,6 +516,39 @@ public sealed class WebApiIntegrationTests : IDisposable
 
         using var document = JsonDocument.Parse(body);
         return document.RootElement.Clone();
+    }
+
+    [Theory]
+    [InlineData("203.0.113.10", HttpStatusCode.Forbidden)]
+    [InlineData("2001:db8::1", HttpStatusCode.Forbidden)]
+    [InlineData("::ffff:127.0.0.1", HttpStatusCode.BadRequest)]
+    [InlineData("127.0.0.1", HttpStatusCode.BadRequest)]
+    [InlineData("::1", HttpStatusCode.BadRequest)]
+    public async Task LocalOpenPath_Returns403ForNonLoopback_AndAllowsIpv4MappedLoopback(string remoteIp, HttpStatusCode expected)
+    {
+        using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+                builder.UseSetting("ProfilesDir", _tempDirectory)
+                    .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl"))
+                    .UseSetting("SettingsFile", Path.Combine(_tempDirectory, "settings.json"))
+                    .ConfigureServices(services => services.AddSingleton<IStartupFilter>(new RemoteIpStartupFilter(IPAddress.Parse(remoteIp)))));
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/local/open-path", new { path = "" });
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    private sealed class RemoteIpStartupFilter(IPAddress remoteIp) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (ctx, nextMiddleware) =>
+            {
+                ctx.Connection.RemoteIpAddress = remoteIp;
+                await nextMiddleware();
+            });
+            next(app);
+        };
     }
 
     private static DecisionProfile CreateProfile()

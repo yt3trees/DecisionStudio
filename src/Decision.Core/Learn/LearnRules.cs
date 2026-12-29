@@ -86,9 +86,15 @@ public static class LearnRules
         for (var i = 0; i < labels.Count; i++)
         {
             var label = labels[i];
-            var condition = labels.Count == 2
+            var matchLabel = labels.Count == 2
                 ? new DecisionRouteCondition { Question = QuestionName, Operator = label == criteria.YesLabel ? "gte" : "lt", Value = 0.5 }
                 : new DecisionRouteCondition { Question = QuestionName, Operator = "eq", StringValue = label };
+            // Require the same positive certainty and margin as LearnMath.Delegated so a choice answer
+            // without Probabilities (Margin == null) or without Confidence never slips past "unsure" into proceed.
+            var condition = new DecisionRouteCondition
+            {
+                All = [matchLabel, Ask("confidence", "gte", line), Ask("margin", "gt", 0), Ask("tied", "eq", 0)]
+            };
             routes.Add(new()
             {
                 Id = RouteId(i),

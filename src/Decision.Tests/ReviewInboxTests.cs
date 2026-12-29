@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Decision.Core.Chat;
+using Decision.Core.Connectors;
 using Decision.Core.Copilot;
 using Decision.Core.Engine;
 using Decision.Core.Models;
@@ -223,6 +224,124 @@ public sealed class ReviewInboxTests : IDisposable
         Assert.Equal(0, Count("file"));
         await _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true, ScriptPreview = _service.Reviews.Get(run.RunId)!.Approvals.Single().ScriptPreview });
         Assert.Equal(["two"], File.ReadAllLines(LogFile("file")));
+    }
+
+    [Fact]
+    public async Task ChangedScriptFile_CannotBeBypassedByOmittingScriptPreview()
+    {
+        var log = LogFile("py-file");
+        var file = Path.Combine(_dir, "step.py");
+        File.WriteAllText(file, $"open(r'{log}', 'a', encoding='utf-8').write('one\\n')\n");
+        var action = new PipelinePostActionDef
+        {
+            Id = "py-file",
+            Trigger = "route",
+            RouteId = "allow",
+            ActionType = "script",
+            ScriptEngine = "python",
+            RequireConfirmation = true,
+            ScriptFile = file
+        };
+        var run = await _service.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            PipelineKey = "p",
+            Pipeline = Pipeline(action),
+            Mode = "live",
+            PreloadedRecords =
+            [
+                new PipelineRecord
+                {
+                    RecordId = "R1", Index = 0, Source = "file-1.json", ContextKind = "json",
+                    ContextText = "{\"lane\":\"allow\"}", ContextPreview = "{\"lane\":\"allow\"}",
+                    Fields = new() { ["lane"] = "allow" }
+                }
+            ]
+        });
+        var originalSeen = _service.Reviews.Get(run.RunId)!.Approvals.Single().ScriptPreview;
+
+        // Tamper with the script on disk after the run queued the approval.
+        File.WriteAllText(file, $"open(r'{log}', 'a', encoding='utf-8').write('two\\n')\n");
+
+        // 1st call omitting ScriptPreview: 409 Conflict.
+        await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true }));
+        Assert.Equal(0, Count("py-file"));
+
+        // 2nd call omitting ScriptPreview again must STILL be rejected (must not trust the unconfirmed refreshed preview).
+        await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true }));
+        Assert.Equal(0, Count("py-file"));
+
+        // Sending the stale preview also remains rejected.
+        await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true, ScriptPreview = originalSeen }));
+        Assert.Equal(0, Count("py-file"));
+
+        // Reloading the refreshed preview and explicitly sending it succeeds and runs V2.
+        var refreshed = _service.Reviews.Get(run.RunId)!.Approvals.Single();
+        Assert.True(refreshed.ScriptPreviewChanged);
+        await _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true, ScriptPreview = refreshed.ScriptPreview });
+        Assert.Equal(["two"], File.ReadAllLines(log));
+        Assert.False(_service.Reviews.Get(run.RunId)!.Approvals.Single().ScriptPreviewChanged);
+    }
+
+    [Fact]
+    public async Task ChangedCustomConnectorScript_CannotBeBypassedByOmittingScriptPreview()
+    {
+        var connDir = Path.Combine(_dir, "connectors", "py-conn");
+        Directory.CreateDirectory(connDir);
+        var log = LogFile("conn-log");
+        var scriptPath = Path.Combine(connDir, "run.py");
+        File.WriteAllText(Path.Combine(connDir, "connector.json"), """
+            {
+              "id": "py-conn",
+              "name": "Py Conn",
+              "kinds": ["output"],
+              "engine": "python",
+              "script": "run.py"
+            }
+            """);
+        File.WriteAllText(scriptPath, $"open(r'{log}', 'a', encoding='utf-8').write('v1\\n')\n");
+
+        var action = new PipelinePostActionDef
+        {
+            Id = "conn-step",
+            Trigger = "route",
+            RouteId = "allow",
+            ActionType = "connector",
+            RequireConfirmation = true,
+            Connector = new PipelineConnectorConfig { Id = "py-conn" }
+        };
+        var run = await _service.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            PipelineKey = "p",
+            Pipeline = Pipeline(action),
+            Mode = "live",
+            PreloadedRecords =
+            [
+                new PipelineRecord
+                {
+                    RecordId = "R1", Index = 0, Source = "file-1.json", ContextKind = "json",
+                    ContextText = "{\"lane\":\"allow\"}", ContextPreview = "{\"lane\":\"allow\"}",
+                    Fields = new() { ["lane"] = "allow" }
+                }
+            ]
+        });
+
+        // Modify connector script after run queued the approval.
+        File.WriteAllText(scriptPath, $"open(r'{log}', 'a', encoding='utf-8').write('v2\\n')\n");
+
+        // 1st and 2nd calls omitting ScriptPreview must both fail with 409 and never run v2.
+        await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true }));
+        await Assert.ThrowsAsync<ReviewConflictException>(() =>
+            _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true }));
+        Assert.Equal(0, Count("conn-log"));
+
+        // Explicit confirmation with the refreshed preview succeeds.
+        var refreshed = _service.Reviews.Get(run.RunId)!.Approvals.Single().ScriptPreview;
+        await _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = "a1", Approve = true, ScriptPreview = refreshed });
+        Assert.Equal(["v2"], File.ReadAllLines(log));
     }
 
     [Fact]

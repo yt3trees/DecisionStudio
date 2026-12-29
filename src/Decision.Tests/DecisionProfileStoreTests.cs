@@ -117,6 +117,27 @@ public sealed class DecisionProfileStoreTests : IDisposable
         Assert.Throws<ArgumentException>(() => _store.CreateFolder(path));
     }
 
+    [Fact]
+    public void CorruptJsonFiles_AreSkippedWithoutBreakingTreeOrListing()
+    {
+        SaveProfile("engineering/valid-profile");
+        SaveProfile("engineering/broken-tests");
+        File.WriteAllText(GetProfileFilePath("engineering/broken-profile", DecisionProfileStore.ProfileSuffix), "{ not valid json");
+        File.WriteAllText(GetProfileFilePath("engineering/broken-tests", DecisionProfileStore.TestSuffix), "{ not valid json");
+
+        var tree = _store.GetTree();
+        var folder = Assert.Single(tree);
+        var profileNode = Assert.Single(folder.Children);
+        Assert.Equal("engineering/valid-profile", profileNode.Path);
+
+        var all = _store.ListAllProfiles();
+        Assert.Equal(["engineering/valid-profile"], all.Select(p => p.ProfileKey));
+        Assert.Null(_store.GetProfile("engineering/broken-profile"));
+        Assert.Null(_store.GetProfile("engineering/broken-tests"));
+        Assert.NotNull(_store.GetProfile("engineering/valid-profile"));
+        Assert.Equal("engineering/valid-profile", _store.ResolveProfileKey("review-gate"));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory))

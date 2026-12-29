@@ -702,22 +702,25 @@ public sealed partial class PipelineExecutionService
         {
             if (lines.Count < 5000) lines.Enqueue(line);
         };
+        PipelinePreprocessResult pre;
         try
         {
-            var pre = await PreprocessCoreAsync(pipeline, inlineFiles, cancellationToken, mode, null, null, null, newOnly);
-            try { await onProgress("step", new { stage = "preprocess", state = pre.Success ? "done" : "failed", count = pre.Records?.Count ?? 0, columns = pre.Columns.Take(12).ToList(), columnCount = pre.Columns.Count, filteredOut = pre.FilteredOutCount, skipped = pre.SkippedCount, error = pre.Success ? null : pre.ErrorMessage, elapsedMs = clock.ElapsedMilliseconds }); } catch { /* client gone */ }
-            return pre;
+            pre = await PreprocessCoreAsync(pipeline, inlineFiles, cancellationToken, mode, null, null, null, newOnly);
         }
         finally
         {
             ScriptExecutionService.LiveOutput.Value = previous;
             stop.Cancel();
             await pump;
-            if (!lines.IsEmpty && !cancellationToken.IsCancellationRequested)
-            {
-                try { await SendAsync(); } catch { /* client gone */ }
-            }
         }
+
+        if (!lines.IsEmpty && !cancellationToken.IsCancellationRequested)
+        {
+            try { await SendAsync(); } catch { /* client gone */ }
+        }
+
+        try { await onProgress("step", new { stage = "preprocess", state = pre.Success ? "done" : "failed", count = pre.Records?.Count ?? 0, columns = pre.Columns.Take(12).ToList(), columnCount = pre.Columns.Count, filteredOut = pre.FilteredOutCount, skipped = pre.SkippedCount, error = pre.Success ? null : pre.ErrorMessage, elapsedMs = clock.ElapsedMilliseconds }); } catch { /* client gone */ }
+        return pre;
     }
 
     private int _activeRuns;
@@ -1028,9 +1031,9 @@ public sealed partial class PipelineExecutionService
             logs.Add(Log("info", "decision", $"Judged up to {concurrency} record(s) at a time."));
         }
 
-        // Nothing new: no step runs, the ones that follow the whole run neither.
+        // Nothing new or a trial run: no post-action runs.
         var nothingNew = newOnly is not null && inputRecords.Count == 0;
-        if (request.AutoRunPostActions && !nothingNew && pipeline.PostActions is { Count: > 0 })
+        if (request.AutoRunPostActions && !request.Trial && !nothingNew && pipeline.PostActions is { Count: > 0 })
         {
             if (onProgress is not null) await onProgress("step", new { stage = "post", state = "start", count = pipeline.PostActions.Count });
             var approvedSet = new HashSet<string>(request.ApprovedActionIds ?? [], StringComparer.OrdinalIgnoreCase);
@@ -1555,7 +1558,7 @@ public sealed partial class PipelineExecutionService
         result.Records.AddRange(slots.Where(r => r is not null)!);
 
         var nothingNew = newOnly is not null && inputRecords.Count == 0;
-        if (request.AutoRunPostActions && !nothingNew)
+        if (request.AutoRunPostActions && !request.Trial && !nothingNew)
         {
             if (onProgress is not null) await onProgress("step", new { stage = "post", state = "start", count = enabledBranches.Sum(b => b.PostActions?.Count ?? 0) + (pipeline.PostActions?.Count ?? 0) });
             var approvedSet = new HashSet<string>(request.ApprovedActionIds ?? [], StringComparer.OrdinalIgnoreCase);

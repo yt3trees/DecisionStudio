@@ -148,6 +148,29 @@ public static class XlsxReader
 {
     private const string MainNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private const string RelNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    internal const long MaxUnzippedBytes = 50L * 1024 * 1024;
+    internal const int MaxXmlDepth = 200;
+
+    internal sealed class UnpackBudget(long limit = MaxUnzippedBytes)
+    {
+        private long _remaining = limit;
+
+        public void CopyTo(Stream source, MemoryStream destination)
+        {
+            var buffer = new byte[16 * 1024];
+            int read;
+            while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                _remaining -= read;
+                if (_remaining < 0)
+                {
+                    throw new InvalidDataException("The xlsx file is too large when unpacked.");
+                }
+
+                destination.Write(buffer, 0, read);
+            }
+        }
+    }
 
     public sealed record Sheet(string Name, IReadOnlyList<IReadOnlyList<string>> Rows, int TotalRows, int TotalColumns, bool Truncated);
 
@@ -169,6 +192,7 @@ public static class XlsxReader
 
         using (zip)
         {
+            var budget = new UnpackBudget();
             var workbookEntry = zip.GetEntry("xl/workbook.xml")
                 ?? throw new InvalidDataException("Not a valid xlsx file (xl/workbook.xml not found).");
 
@@ -176,7 +200,7 @@ public static class XlsxReader
             var relsEntry = zip.GetEntry("xl/_rels/workbook.xml.rels");
             if (relsEntry is not null)
             {
-                var doc = LoadXml(relsEntry);
+                var doc = LoadXml(relsEntry, budget);
                 foreach (var rel in doc.Descendants().Where(e => e.Name.LocalName == "Relationship"))
                 {
                     var id = (string?)rel.Attribute("Id");
@@ -188,10 +212,10 @@ public static class XlsxReader
                 }
             }
 
-            var shared = ReadSharedStrings(zip);
+            var shared = ReadSharedStrings(zip, budget);
 
             var result = new List<Sheet>();
-            var wb = LoadXml(workbookEntry);
+            var wb = LoadXml(workbookEntry, budget);
             var index = 0;
             foreach (var s in wb.Descendants().Where(e => e.Name.LocalName == "sheet"))
             {
@@ -213,19 +237,40 @@ public static class XlsxReader
                     continue;
                 }
 
-                result.Add(ReadSheet(entry, name, shared, maxRowsPerSheet, maxColumns));
+                result.Add(ReadSheet(entry, name, shared, maxRowsPerSheet, maxColumns, budget));
             }
 
             return result;
         }
     }
 
-    internal static System.Xml.Linq.XDocument LoadXml(ZipArchiveEntry entry)
+    internal static System.Xml.Linq.XDocument LoadXml(ZipArchiveEntry entry, UnpackBudget? budget = null)
     {
-        using var s = entry.Open();
-        using var xr = XmlReader.Create(s, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+        budget ??= new UnpackBudget();
+        using var buffer = new MemoryStream();
+        using (var s = entry.Open())
+        {
+            budget.CopyTo(s, buffer);
+        }
+
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
         try
         {
+            buffer.Position = 0;
+            using (var scan = XmlReader.Create(buffer, settings))
+            {
+                // Checked before building the XDocument tree so deeply nested XML cannot overflow the stack.
+                while (scan.Read())
+                {
+                    if (scan.Depth > MaxXmlDepth)
+                    {
+                        throw new InvalidDataException($"XML in '{entry.FullName}' is nested too deeply.");
+                    }
+                }
+            }
+
+            buffer.Position = 0;
+            using var xr = XmlReader.Create(buffer, settings);
             return System.Xml.Linq.XDocument.Load(xr);
         }
         catch (XmlException ex)
@@ -255,7 +300,7 @@ public static class XlsxReader
         return string.Join('/', parts);
     }
 
-    internal static List<string> ReadSharedStrings(ZipArchive zip)
+    internal static List<string> ReadSharedStrings(ZipArchive zip, UnpackBudget? budget = null)
     {
         var list = new List<string>();
         var entry = zip.GetEntry("xl/sharedStrings.xml");
@@ -264,7 +309,7 @@ public static class XlsxReader
             return list;
         }
 
-        var doc = LoadXml(entry);
+        var doc = LoadXml(entry, budget);
         foreach (var si in doc.Root?.Elements().Where(e => e.Name.LocalName == "si") ?? [])
         {
             list.Add(CollectText(si));
@@ -297,9 +342,9 @@ public static class XlsxReader
         return sb.ToString();
     }
 
-    private static Sheet ReadSheet(ZipArchiveEntry entry, string name, List<string> shared, int maxRows, int maxCols)
+    private static Sheet ReadSheet(ZipArchiveEntry entry, string name, List<string> shared, int maxRows, int maxCols, UnpackBudget budget)
     {
-        var doc = LoadXml(entry);
+        var doc = LoadXml(entry, budget);
         var rows = new SortedDictionary<int, SortedDictionary<int, string>>();
         var totalCols = 0;
         var nextRow = 0;
