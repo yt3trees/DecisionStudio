@@ -482,6 +482,15 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
                     throw new DecisionBackendException("invalidRequest", $"Choice question '{def.Name}' needs {MinOptions}-{MaxOptions} options on OpenAI / Microsoft Foundry.");
                 }
 
+                var seenValues = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var option in def.Options!)
+                {
+                    if (!seenValues.Add(option.Value))
+                    {
+                        throw new DecisionBackendException("invalidRequest", $"Choice question '{def.Name}' has duplicate option value '{option.Value}'.");
+                    }
+                }
+
                 return;
             }
             case "score":
@@ -490,6 +499,15 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
                 if (count < 2 || count > 10)
                 {
                     throw new DecisionBackendException("invalidRequest", $"Score question '{def.Name}' needs 2-10 levels.");
+                }
+
+                var seenLabels = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var level in def.Levels!)
+                {
+                    if (!seenLabels.Add(level.Label))
+                    {
+                        throw new DecisionBackendException("invalidRequest", $"Score question '{def.Name}' has duplicate level label '{level.Label}'.");
+                    }
                 }
 
                 return;
@@ -959,7 +977,7 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
             Value = values[best],
             Confidence = probs[best],
             Tied = IsTied(probs),
-            Probabilities = values.Select((v, i) => (v, i)).ToDictionary(x => x.v, x => probs[x.i], StringComparer.Ordinal)
+            Probabilities = ToProbabilityMap(values, probs)
         };
     }
 
@@ -983,8 +1001,19 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
             Score = expected + 1,
             Confidence = total > 0 ? probs[best] : null,
             Tied = total > 0 && IsTied(probs),
-            Probabilities = total > 0 ? labels.Select((v, i) => (v, i)).ToDictionary(x => x.v, x => probs[x.i], StringComparer.Ordinal) : null
+            Probabilities = total > 0 ? ToProbabilityMap(labels, probs) : null
         };
+    }
+
+    private static Dictionary<string, double> ToProbabilityMap(IReadOnlyList<string> keys, double[] probs)
+    {
+        var map = new Dictionary<string, double>(keys.Count, StringComparer.Ordinal);
+        for (var i = 0; i < keys.Count; i++)
+        {
+            map[keys[i]] = map.TryGetValue(keys[i], out var existing) ? Math.Max(existing, probs[i]) : probs[i];
+        }
+
+        return map;
     }
 
     private static double? Number(JsonElement obj, string name) =>

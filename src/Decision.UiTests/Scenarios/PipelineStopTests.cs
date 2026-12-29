@@ -58,6 +58,7 @@ public sealed class PipelineStopTests(BrowserFixture fixture)
         await cancel.ClickAsync();
         await s.Page.WaitForFunctionAsync("() => !document.getElementById('pipelineRunBtn').classList.contains('is-busy')",
             null, new() { Timeout = 5_000 });
+        await s.AssertNoProblemsAsync();
     }
 
     [UiFact]
@@ -77,6 +78,7 @@ public sealed class PipelineStopTests(BrowserFixture fixture)
         await s.Page.Locator("#pipelineCancelBtn").ClickAsync();
         await s.Page.WaitForFunctionAsync("() => !document.getElementById('pipelineRunBtn').classList.contains('is-busy')",
             null, new() { Timeout = 5_000 });
+        await s.AssertNoProblemsAsync();
     }
 
     [UiFact]
@@ -96,6 +98,7 @@ public sealed class PipelineStopTests(BrowserFixture fixture)
         await s.Page.Locator("#pipelineCancelBtn").ClickAsync();
         await s.Page.WaitForFunctionAsync("() => !document.getElementById('pipelineRunBtn').classList.contains('is-busy')",
             null, new() { Timeout = 5_000 });
+        await s.AssertNoProblemsAsync();
     }
 
     [UiFact]
@@ -116,5 +119,6 @@ public sealed class PipelineStopTests(BrowserFixture fixture)
         await cancel.ClickAsync();
         await s.Page.WaitForFunctionAsync("() => !document.getElementById('pipelineRunBtn').classList.contains('is-busy')",
             null, new() { Timeout = 5_000 });
+        await s.AssertNoProblemsAsync();
     }
 }

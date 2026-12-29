@@ -7,7 +7,7 @@
   const api2 = (path, method, body) => api('/api/guard' + path, method ? { method, body: JSON.stringify(body) } : {});
   const gd = {
     status: null, failed: '', log: null, day: '', filter: '', open: new Set(),
-    plan: null, asked: null, busy: false, tried: null, trying: false, built: '', seq: 0, logSeq: 0
+    plan: null, asked: null, busy: false, saving: 0, tried: null, trying: false, built: '', seq: 0, saveSeq: 0, logSeq: 0
   };
   const EXAMPLES = ['git status', 'git push --force origin main', 'npm install left-pad'];
   const TONE = { pass: 'success', allow: 'success', ask: 'warn', deny: 'danger' };
@@ -241,16 +241,21 @@
   const localDay = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
   async function load() {
+    if (gd.saving > 0) return;
     const seq = ++gd.seq;
+    const saveSeq = gd.saveSeq;
     try {
       let status = await api2('/status');
+      if (seq !== gd.seq || saveSeq !== gd.saveSeq || gd.saving > 0) return;
       // Claude Code shows the reasons in the language the screen is in.
-      if (status.targets.length && status.settings.language !== currentLang) status = await api2('/settings', 'PUT', { language: currentLang });
-      if (seq !== gd.seq) return;
+      if (status.targets.length && status.settings.language !== currentLang) {
+        status = await api2('/settings', 'PUT', { language: currentLang });
+        if (seq !== gd.seq || saveSeq !== gd.saveSeq || gd.saving > 0) return;
+      }
       gd.status = status;
       gd.failed = '';
     } catch (e) {
-      if (seq !== gd.seq) return;
+      if (seq !== gd.seq || saveSeq !== gd.saveSeq || gd.saving > 0) return;
       gd.failed = e.message;
     }
     render();
@@ -272,15 +277,20 @@
   const refresh = () => Promise.all([load(), loadLog()]);
 
   async function save(change) {
-    const seq = ++gd.seq;
+    const saveSeq = ++gd.saveSeq;
+    gd.seq++;
+    gd.saving++;
     try {
       const status = await api2('/settings', 'PUT', { ...change, language: currentLang });
-      if (seq !== gd.seq) return;
+      if (saveSeq !== gd.saveSeq) return;
       gd.status = status;
       gd.failed = '';
     } catch (e) {
       showToast(t('guard.failed', { msg: e.message }), true);
+    } finally {
+      gd.saving--;
     }
+    if (saveSeq !== gd.saveSeq) return;
     // A control the person moved must show what is really saved.
     for (const id of ['gdRules', 'gdOwn', 'gdSettings']) if ($(id)) $(id).gdHtml = null;
     render();
@@ -422,8 +432,8 @@
     if (e.target.id === 'gdFolder' && gd.plan) { gd.plan = null; renderPlan(); }
   });
 
-  setInterval(() => { if (state.view === 'guard' && !document.hidden && !gd.busy) refresh(); }, REFRESH_MS);
-  document.addEventListener('visibilitychange', () => { if (state.view === 'guard' && !document.hidden) refresh(); });
+  setInterval(() => { if (state.view === 'guard' && !document.hidden && !gd.busy && !gd.saving) refresh(); }, REFRESH_MS);
+  document.addEventListener('visibilitychange', () => { if (state.view === 'guard' && !document.hidden && !gd.busy && !gd.saving) refresh(); });
 
   window.openGuardView = () => { render(); refresh(); };
   window.guardChatContext = () => {

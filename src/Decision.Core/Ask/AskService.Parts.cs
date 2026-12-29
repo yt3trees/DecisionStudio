@@ -18,6 +18,7 @@ public sealed partial class AskService
     /// <summary>Where each part starts and ends. Cut where a sheet, a paragraph or a line ends when one does near the limit.</summary>
     public static List<(int Start, int Length)> Split(string text, int size)
     {
+        if (size <= 0) throw new ArgumentOutOfRangeException(nameof(size), "Size must be positive.");
         var parts = new List<(int, int)>();
         var end = Math.Min(text.Length, MaxTextPerDocument);
         var start = 0;
@@ -32,12 +33,19 @@ public sealed partial class AskService
             parts.Add((start, cut - start));
             if (sheet >= 0)
             {
-                start = cut;
+                start = Math.Max(start + 1, cut);
                 continue;
             }
 
-            var again = text.IndexOf('\n', cut - PartOverlap, PartOverlap - 1);
-            start = again >= 0 ? again + 1 : cut - PartOverlap;
+            var overlap = Math.Min(PartOverlap, Math.Max(0, Math.Min(cut - start - 1, size / 4)));
+            if (overlap <= 1)
+            {
+                start = Math.Max(start + 1, cut);
+                continue;
+            }
+
+            var again = text.IndexOf('\n', cut - overlap, overlap - 1);
+            start = Math.Max(start + 1, again >= 0 ? again + 1 : cut - overlap);
         }
 
         parts.Add((start, end - start));

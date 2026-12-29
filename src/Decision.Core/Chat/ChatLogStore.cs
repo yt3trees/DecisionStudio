@@ -36,11 +36,30 @@ public sealed class ChatLogStore
 
     private readonly object _gate = new();
 
-    public string Directory { get; }
+    public string Directory { get; private set; } = string.Empty;
 
     public ChatLogStore(string directory)
     {
-        Directory = Path.GetFullPath(directory);
+        SetDirectory(directory);
+    }
+
+    public void SetDirectory(string directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            throw new ArgumentException("Chat log directory must not be empty.", nameof(directory));
+        }
+
+        var full = Path.GetFullPath(directory.Trim());
+        if (File.Exists(full))
+        {
+            throw new IOException($"Target path is an existing file: {full}");
+        }
+
+        lock (_gate)
+        {
+            Directory = full;
+        }
     }
 
     public static string DefaultDirectoryFor(string profilesDir)
@@ -52,35 +71,42 @@ public sealed class ChatLogStore
     public static bool IsValidChatId(string? chatId) =>
         !string.IsNullOrEmpty(chatId) && chatId.Length <= 64 && chatId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
 
-    private string PathFor(string chatId, bool raw) =>
-        IsValidChatId(chatId)
-            ? Path.Combine(Directory, chatId + (raw ? ".raw.jsonl" : ".jsonl"))
-            : throw new ArgumentException("Invalid chat id.", nameof(chatId));
+    private string PathFor(string chatId, bool raw)
+    {
+        if (!IsValidChatId(chatId)) throw new ArgumentException("Invalid chat id.", nameof(chatId));
+        lock (_gate) return Path.Combine(Directory, chatId + (raw ? ".raw.jsonl" : ".jsonl"));
+    }
 
-    public void Append(string chatId, object entry) => Write(PathFor(chatId, raw: false), entry);
+    public void Append(string chatId, object entry) => Write(chatId, raw: false, entry);
 
     public void AppendRaw(string chatId, string channel, string text) =>
-        Write(PathFor(chatId, raw: true), new { at = DateTimeOffset.Now, channel, text });
+        Write(chatId, raw: true, new { at = DateTimeOffset.Now, channel, text });
 
-    private void Write(string path, object entry)
+    private void Write(string chatId, bool raw, object entry)
     {
+        if (!IsValidChatId(chatId)) throw new ArgumentException("Invalid chat id.", nameof(chatId));
         var node = JsonSerializer.SerializeToNode(entry, entry.GetType(), JsonOptions) as JsonObject ?? new JsonObject();
         if (!node.ContainsKey("at")) node["at"] = DateTimeOffset.Now;
         var line = node.ToJsonString(JsonOptions) + "\n";
         lock (_gate)
         {
             System.IO.Directory.CreateDirectory(Directory);
+            var path = Path.Combine(Directory, chatId + (raw ? ".raw.jsonl" : ".jsonl"));
             File.AppendAllText(path, line, new UTF8Encoding(false));
         }
     }
 
     public IReadOnlyList<JsonObject> Read(string chatId)
     {
-        var path = PathFor(chatId, raw: false);
-        if (!File.Exists(path)) return [];
+        if (!IsValidChatId(chatId)) throw new ArgumentException("Invalid chat id.", nameof(chatId));
         var result = new List<JsonObject>();
         string[] lines;
-        lock (_gate) lines = File.ReadAllLines(path, Encoding.UTF8);
+        lock (_gate)
+        {
+            var path = Path.Combine(Directory, chatId + ".jsonl");
+            if (!File.Exists(path)) return [];
+            lines = File.ReadAllLines(path, Encoding.UTF8);
+        }
         foreach (var line in lines)
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
@@ -111,9 +137,12 @@ public sealed class ChatLogStore
 
     public IReadOnlyList<ChatSessionSummary> List(int limit = 100)
     {
-        if (!System.IO.Directory.Exists(Directory)) return [];
-        return new DirectoryInfo(Directory).EnumerateFiles("*.jsonl")
+        string dir;
+        lock (_gate) dir = Directory;
+        if (!System.IO.Directory.Exists(dir)) return [];
+        return new DirectoryInfo(dir).EnumerateFiles("*.jsonl")
             .Where(f => !f.Name.EndsWith(".raw.jsonl", StringComparison.OrdinalIgnoreCase))
+            .Where(f => IsValidChatId(Path.GetFileNameWithoutExtension(f.Name)))
             .OrderByDescending(f => f.LastWriteTimeUtc)
             .Take(limit)
             .Select(f => GetSummary(Path.GetFileNameWithoutExtension(f.Name)))

@@ -22,8 +22,52 @@ public sealed partial class AskService
           "note":{"type":"string"}}}
         """;
 
-    [GeneratedRegex("[「『“\"]([^「」『』“”\"]+)[」』”\"]")]
-    private static partial Regex Quoted();
+    /// <summary>Extracts inner and outer quoted spans, including nested quotes.</summary>
+    private static IEnumerable<string> QuotedSpans(string note)
+    {
+        var stack = new Stack<(char Close, int Start)>();
+        for (var i = 0; i < note.Length; i++)
+        {
+            var ch = note[i];
+            if (stack.Count > 0 && stack.Peek().Close == ch)
+            {
+                var (_, start) = stack.Pop();
+                if (i > start) yield return note[start..i];
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                stack.Push(('"', i + 1));
+                continue;
+            }
+
+            var close = ch switch
+            {
+                '「' => '」',
+                '『' => '』',
+                '“' => '”',
+                _ => '\0'
+            };
+            if (close != '\0')
+            {
+                stack.Push((close, i + 1));
+                continue;
+            }
+
+            // A closing delimiter whose opener sits beneath an unclosed quote (e.g. a lone " inside 「…」).
+            if (ch is '」' or '』' or '”' && stack.Any(entry => entry.Close == ch))
+            {
+                while (stack.Count > 0)
+                {
+                    var (expected, start) = stack.Pop();
+                    if (expected != ch) continue;
+                    if (i > start) yield return note[start..i];
+                    break;
+                }
+            }
+        }
+    }
 
     public async Task<AskFind> FindAsync(string id, AskFindRequest request, CancellationToken cancellationToken = default)
     {
@@ -106,7 +150,8 @@ public sealed partial class AskService
         var (passages, rejected) = Locate(text, quotes);
         var note = found["note"] is JsonValue value && value.TryGetValue<string>(out var said) ? said.Trim() : null;
         // An explanation that leans on something not in the document is as misleading as the quote itself.
-        if (passages.Count == 0 || rejected || note is null || Quoted().Matches(note).Any(m => Position(Squeeze(text).Text, Squeeze(m.Groups[1].Value).Text) < 0))
+        var squeezedText = Squeeze(text).Text;
+        if (passages.Count == 0 || rejected || note is null || QuotedSpans(note).Any(q => Position(squeezedText, Squeeze(q).Text) < 0))
         {
             note = null;
         }

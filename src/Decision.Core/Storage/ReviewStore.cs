@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -25,9 +26,11 @@ public sealed class ReviewStore
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
+    private const string InboxLockName = ".inbox";
+
     private readonly Func<string> _root;
-    // The sidebar asks for the open count again and again; only files that changed are read.
-    private readonly ConcurrentDictionary<string, (DateTime Written, long Length, List<ReviewEntry> Entries)> _entries = new(StringComparer.OrdinalIgnoreCase);
+    // The sidebar asks for the open count again and again; only files whose bytes changed are deserialized again.
+    private readonly ConcurrentDictionary<string, (DateTime Written, long Length, byte[] Hash, List<ReviewEntry> Entries)> _entries = new(StringComparer.OrdinalIgnoreCase);
 
     public ReviewStore(Func<string> root) => _root = root;
 
@@ -67,13 +70,27 @@ public sealed class ReviewStore
     {
         try
         {
-            if (_entries.TryGetValue(file.FullName, out var known) && known.Written == file.LastWriteTimeUtc && known.Length == file.Length) return known.Entries;
-            if (Read(file.FullName) is not { } batch) return [];
+            byte[] bytes;
+            using (var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var ms = new MemoryStream())
+            {
+                stream.CopyTo(ms);
+                bytes = ms.ToArray();
+            }
+            var hash = SHA256.HashData(bytes);
+            if (_entries.TryGetValue(file.FullName, out var known)
+                && known.Written == file.LastWriteTimeUtc
+                && known.Length == bytes.LongLength
+                && known.Hash.AsSpan().SequenceEqual(hash))
+            {
+                return known.Entries;
+            }
+            if (JsonSerializer.Deserialize<ReviewBatch>(bytes, JsonOptions) is not { } batch) return [];
             var entries = EntriesOf(batch);
-            _entries[file.FullName] = (file.LastWriteTimeUtc, file.Length, entries);
+            _entries[file.FullName] = (file.LastWriteTimeUtc, bytes.LongLength, hash, entries);
             return entries;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or EndOfStreamException)
         {
             return [];
         }
@@ -123,7 +140,8 @@ public sealed class ReviewStore
     public void Add(ReviewBatch batch)
     {
         if (batch.Items.Count == 0 && batch.Approvals.Count == 0) return;
-        using (Lock("inbox"))
+        // Dedicated lock name (leading dot is rejected by TryPath) so runId "inbox" cannot self-deadlock.
+        using (Lock(InboxLockName))
         {
             foreach (var older in ListBatches())
             {
@@ -186,15 +204,26 @@ public sealed class ReviewStore
         }
     }
 
+    private static bool IsLiveMode(string? mode) => string.Equals(mode, "live", StringComparison.OrdinalIgnoreCase);
+
     private void Trim()
     {
         var batches = ListBatches();
-        var drop = batches.Where(b => b.Mode != "live").Skip(MaxMockBatches)
-            .Concat(batches.Where(b => b.Mode == "live" && !b.HasOpen).Skip(MaxClosedBatches));
+        var drop = batches.Where(b => !IsLiveMode(b.Mode)).Skip(MaxMockBatches)
+            .Concat(batches.Where(b => IsLiveMode(b.Mode) && !b.HasOpen).Skip(MaxClosedBatches));
         foreach (var batch in drop)
         {
             if (TryPath(batch.RunId) is not { } path) continue;
-            try { File.Delete(path); }
+            try
+            {
+                using (Lock(batch.RunId))
+                {
+                    if (!File.Exists(path)) continue;
+                    // Re-check under the batch lock in case Update changed it before we acquired the lock.
+                    if (Read(path) is { } current && IsLiveMode(current.Mode) && current.HasOpen) continue;
+                    File.Delete(path);
+                }
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* next time */ }
         }
     }
@@ -240,7 +269,9 @@ public sealed class ReviewStore
         {
             try
             {
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                // Avoid DeleteOnClose on Unix: unlinking lets concurrent processes lock different inodes.
+                var options = OperatingSystem.IsWindows() ? FileOptions.DeleteOnClose : FileOptions.None;
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, options);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 400)
             {

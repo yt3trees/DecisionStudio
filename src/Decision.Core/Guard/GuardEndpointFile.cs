@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Decision.Core.Storage;
 using Decision.Core.Work;
 
 namespace Decision.Core.Guard;
@@ -19,10 +20,7 @@ public sealed record GuardEndpoint(string Url, string Token, int Pid)
     public void Write(string settingsPath)
     {
         var path = PathFor(settingsPath);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(this, WorkFolder.Json));
-        File.Move(temp, path, overwrite: true);
+        StoreFileLock.WriteAllTextAtomic(path, JsonSerializer.Serialize(this, WorkFolder.Json), ownerOnly: true);
     }
 
     public static GuardEndpoint? Read(string settingsPath)
@@ -46,7 +44,7 @@ public sealed record GuardEndpoint(string Url, string Token, int Pid)
             using var process = Process.GetProcessById(Pid);
             return !process.HasExited;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             return false;
         }

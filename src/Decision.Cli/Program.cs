@@ -117,9 +117,16 @@ for (var i = 1; i < args.Length; i++)
         case "--mode" or "-m" when i + 1 < args.Length:
             modeArg = args[++i];
             break;
-        case "--threshold" when i + 1 < args.Length && double.TryParse(args[i + 1], out var th):
+        case "--threshold":
+            if (++i >= args.Length
+                || !double.TryParse(args[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var th)
+                || !double.IsFinite(th)
+                || th is < 0 or > 1)
+            {
+                Console.Error.WriteLine("Error: --threshold requires a number between 0 and 1.");
+                return 2;
+            }
             thresholdArg = th;
-            i++;
             break;
         case "--profile" or "-p" when i + 1 < args.Length:
             targetProfile = args[++i];

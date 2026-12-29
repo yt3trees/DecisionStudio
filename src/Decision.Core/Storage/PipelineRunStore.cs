@@ -66,9 +66,7 @@ public sealed class PipelineRunStore
         {
             Directory.CreateDirectory(RootDirectory);
             var path = GetSafeFilePath(safeId);
-            var temp = path + ".tmp";
-            File.WriteAllText(temp, json, new UTF8Encoding(false));
-            File.Move(temp, path, overwrite: true);
+            StoreFileLock.WriteAllTextAtomic(path, json);
             TrimUnlocked();
         }
     }

@@ -201,7 +201,8 @@ public static partial class DocumentText
                     if (type == "drawing" && zip.Load(target) is { } drawing) ReadShapes(drawing, content);
                     // Each table of a sheet has a filter of its own.
                     if (type == "table" && zip.Load(target) is { } table && Named(table, "filterColumn").Any()
-                        && Area(Attr(Named(table, "autoFilter").First(), "ref")) is { } area) content.Filtered.Add(area);
+                        && Named(table, "autoFilter").FirstOrDefault() is { } autoFilter
+                        && Area(Attr(autoFilter, "ref")) is { } area) content.Filtered.Add(area);
                 }
             }
             finally
@@ -284,8 +285,14 @@ public static partial class DocumentText
 
             static (int Row, int Column)? Cell(string text)
             {
-                var column = XlsxReader.TryParseColumn(text);
-                return column >= 0 && int.TryParse(text.TrimStart([.. "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]), NumberStyles.None, CultureInfo.InvariantCulture, out var row) ? (row, column) : null;
+                var cleaned = text.Trim().Replace("$", string.Empty);
+                var i = 0;
+                while (i < cleaned.Length && char.IsAsciiLetter(cleaned[i])) i++;
+                if (i == 0) return null;
+                var column = XlsxReader.TryParseColumn(cleaned[..i]);
+                return column >= 0 && int.TryParse(cleaned[i..], NumberStyles.None, CultureInfo.InvariantCulture, out var row) && row > 0
+                    ? (row, column)
+                    : null;
             }
         }
 

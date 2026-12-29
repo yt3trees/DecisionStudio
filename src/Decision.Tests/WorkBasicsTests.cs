@@ -100,6 +100,43 @@ public sealed class WorkBasicsTests : IDisposable
     }
 
     [Fact]
+    public void ConcurrentSaveLoadDelete_DoNotRaceOrLeaveTempFiles()
+    {
+        var work = new WorkFolder(() => Path.Combine(_dir, "concurrent"));
+        var id = WorkFolder.NewId();
+        var errors = new System.Collections.Concurrent.ConcurrentBag<Exception>();
+
+        Parallel.For(0, 60, i =>
+        {
+            try
+            {
+                switch (i % 3)
+                {
+                    case 0:
+                        work.Save(id, new List<string> { "item-" + i });
+                        break;
+                    case 1:
+                        _ = work.Load<List<string>>(id);
+                        break;
+                    default:
+                        _ = work.Delete(id);
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                errors.Add(ex);
+            }
+        });
+
+        Assert.Empty(errors);
+        if (Directory.Exists(work.PathOf(id)))
+        {
+            Assert.Empty(Directory.GetFiles(work.PathOf(id), "*.tmp"));
+        }
+    }
+
+    [Fact]
     public void AQuestionThatCannotBeAskedIsNamed()
     {
         DecisionQuestionDef Q(string name, string kind, params string[] options) =>

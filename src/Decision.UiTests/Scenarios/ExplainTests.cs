@@ -41,6 +41,7 @@ public sealed class ExplainTests(BrowserFixture fixture)
             await Expect(button).ToBeFocusedAsync();
         }
         Assert.Equal(4, titles.Count);
+        await s.AssertNoProblemsAsync();
     }
 
     [UiFact]
@@ -60,6 +61,7 @@ public sealed class ExplainTests(BrowserFixture fixture)
         await Expect(s.Page.Locator("#askGrid thead th.ask-q")).ToHaveCountAsync(3);
         await Expect(s.Page.Locator("#askGrid thead th.ask-q").Last).ToContainTextAsync("不満はどのくらい強いですか?");
         Assert.Empty(drafts);
+        await s.AssertNoProblemsAsync();
     }
 
     [UiFact]
@@ -88,5 +90,6 @@ public sealed class ExplainTests(BrowserFixture fixture)
             await ShotAsync(s, "dark-" + view);
             await s.Page.Keyboard.PressAsync("Escape");
         }
+        await s.AssertNoProblemsAsync();
     }
 }

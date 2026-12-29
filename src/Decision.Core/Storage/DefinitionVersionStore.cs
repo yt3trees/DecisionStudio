@@ -100,32 +100,42 @@ public sealed class DefinitionVersionStore
     /// <summary>Newest first, without the definitions.</summary>
     public List<DefinitionVersion> List(string kind, string key)
     {
-        var result = new List<DefinitionVersion>();
-        foreach (var file in Files(kind, key))
+        lock (_lock)
         {
-            if (Read(file) is { } version)
+            var result = new List<DefinitionVersion>();
+            foreach (var file in Files(kind, key))
             {
-                version.Definition = null;
-                result.Add(version);
+                if (Read(file) is { } version)
+                {
+                    version.Definition = null;
+                    result.Add(version);
+                }
             }
+            return result;
         }
-        return result;
     }
 
     /// <summary>The newest version with this hash, including its definition.</summary>
     public DefinitionVersion? Get(string kind, string key, string hash)
     {
         if (string.IsNullOrWhiteSpace(hash) || !hash.All(char.IsAsciiHexDigit)) return null;
-        var file = Files(kind, key).FirstOrDefault(f => HashFromFile(f).Equals(hash, StringComparison.OrdinalIgnoreCase));
-        return file is null ? null : Read(file);
+        lock (_lock)
+        {
+            var file = Files(kind, key).FirstOrDefault(f => HashFromFile(f).Equals(hash, StringComparison.OrdinalIgnoreCase));
+            return file is null ? null : Read(file);
+        }
     }
 
     /// <summary>Carries the history along when a definition is renamed or moved.</summary>
-    public void MoveKey(string kind, string sourceKey, string targetKey) =>
-        MoveDirectory(KeyDirectory(kind, sourceKey), KeyDirectory(kind, targetKey));
+    public void MoveKey(string kind, string sourceKey, string targetKey)
+    {
+        lock (_lock) MoveDirectory(KeyDirectory(kind, sourceKey), KeyDirectory(kind, targetKey));
+    }
 
-    public void MoveFolder(string kind, string sourceFolder, string targetFolder) =>
-        MoveDirectory(FolderDirectory(kind, sourceFolder), FolderDirectory(kind, targetFolder));
+    public void MoveFolder(string kind, string sourceFolder, string targetFolder)
+    {
+        lock (_lock) MoveDirectory(FolderDirectory(kind, sourceFolder), FolderDirectory(kind, targetFolder));
+    }
 
     private string CaptureCore(string kind, string key, string? name, string json, string source, DateTimeOffset? savedAt)
     {

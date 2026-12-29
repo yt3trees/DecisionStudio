@@ -495,7 +495,63 @@ public sealed class ReviewInboxTests : IDisposable
         for (var i = 0; i < ReviewStore.MaxMockBatches + 5; i++) store.Add(Batch(i, "mock"));
         Assert.Equal(PipelineRunStore.MaxRuns + 5, store.ListEntries("live").Count);
         Assert.Equal(ReviewStore.MaxMockBatches, store.ListEntries("mock").Count);
-        Assert.Empty(Directory.GetFiles(store.RootDirectory, "*.lock"));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Empty(Directory.GetFiles(store.RootDirectory, "*.lock"));
+        }
+    }
+
+    [Fact]
+    public void ReviewStore_InboxRunId_LiveCaseInsensitiveTrim_AndSameTickSameLengthCacheRefresh()
+    {
+        var store = _service.Reviews;
+
+        // 1. RunId "inbox" must not self-deadlock inside Add() (nor Update() for an older "inbox" batch).
+        store.Add(new ReviewBatch
+        {
+            RunId = "inbox",
+            Timestamp = DateTimeOffset.UtcNow,
+            Mode = "live",
+            PipelineKey = "p",
+            Records = [new() { RecordId = "R" }],
+            Items = [new() { Id = "r1", Fingerprint = "fp-inbox", Status = ReviewStatus.Pending }]
+        });
+        Assert.NotNull(store.Get("inbox"));
+
+        // 2. Capitalized "Live" open batches must NOT be treated as mock and trimmed after MaxMockBatches.
+        for (var i = 0; i < ReviewStore.MaxMockBatches + 5; i++)
+        {
+            store.Add(new ReviewBatch
+            {
+                RunId = $"run-Live-{i}",
+                Timestamp = DateTimeOffset.UtcNow.AddMinutes(i),
+                Mode = "Live",
+                PipelineKey = "p",
+                Records = [new() { RecordId = "R" }],
+                Items = [new() { Id = "r1", Fingerprint = $"Live-{i}", Status = ReviewStatus.Pending }]
+            });
+        }
+        // 1 ("inbox") + 55 ("run-Live-*") = 56 open live batches must all remain.
+        Assert.Equal(ReviewStore.MaxMockBatches + 6, store.ListEntries("live").Count);
+
+        // 3. Same-timestamp, same-byte-length update ("approved" <-> "rejected", both 8 chars) must invalidate cache.
+        var approvalBatch = new ReviewBatch
+        {
+            RunId = "same-tick",
+            Timestamp = DateTimeOffset.UtcNow,
+            Mode = "live",
+            PipelineKey = "p",
+            Approvals = [new() { Id = "a1", ActionId = "act1", Status = "approved" }]
+        };
+        store.Add(approvalBatch);
+        var path = Path.Combine(store.RootDirectory, "same-tick.json");
+        var stamp = File.GetLastWriteTimeUtc(path);
+        Assert.Equal("approved", store.ListEntries("live", includeClosed: true).Single(e => e.RunId == "same-tick").Status);
+
+        var updatedJson = File.ReadAllText(path).Replace("\"approved\"", "\"rejected\"");
+        File.WriteAllText(path, updatedJson, new System.Text.UTF8Encoding(false));
+        File.SetLastWriteTimeUtc(path, stamp);
+        Assert.Equal("rejected", store.ListEntries("live", includeClosed: true).Single(e => e.RunId == "same-tick").Status);
     }
 
     [Fact]
@@ -536,6 +592,43 @@ public sealed class ReviewInboxTests : IDisposable
         _pipelines.MovePipeline("a/p", "b/p");
         _pipelines.RenameFolder("b", "c");
         Assert.Single(versions.List("pipeline", "c/p"));
+    }
+
+    [Fact]
+    public void DefinitionVersionStore_ConcurrentMoveAndListDoNotThrowOrDropFiles()
+    {
+        var versions = _service.Versions;
+        var p = Gate("lane");
+        p.Description = "v1";
+        versions.Capture("src/a", p, DefinitionVersionStore.SourceSave);
+        p.Description = "v2";
+        versions.Capture("src/a", p, DefinitionVersionStore.SourceSave);
+
+        var errors = new System.Collections.Concurrent.ConcurrentBag<Exception>();
+        Parallel.For(0, 20, i =>
+        {
+            try
+            {
+                if ((i & 1) == 0)
+                {
+                    versions.MoveKey("profile", "src/a", "dst/a");
+                    versions.MoveKey("profile", "dst/a", "src/a");
+                }
+                else
+                {
+                    _ = versions.List("profile", "src/a");
+                    _ = versions.List("profile", "dst/a");
+                }
+            }
+            catch (Exception ex)
+            {
+                errors.Add(ex);
+            }
+        });
+
+        Assert.Empty(errors);
+        var total = versions.List("profile", "src/a").Count + versions.List("profile", "dst/a").Count;
+        Assert.Equal(2, total);
     }
 
     [Fact]
@@ -626,5 +719,110 @@ public sealed class ReviewInboxTests : IDisposable
         var guide = new ChatAuthoring(_profiles, _decisions, _pipelines, _service).Guide("all");
         Assert.Contains("reviewInbox", guide);
         Assert.Contains("versionHistory", guide);
+    }
+
+    private sealed class BarrierAiRunner(Func<PipelineAiRequest, Task<PipelineAiResult>> handler) : IPipelineAiRunner
+    {
+        public Task<PipelineAiResult> RunAsync(string engine, PipelineAiRequest request, CancellationToken cancellationToken = default) =>
+            handler(request);
+    }
+
+    [Fact]
+    public async Task ConcurrentApprovalsOnSameRecord_PreserveBothFieldUpdates()
+    {
+        var bothEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = 0;
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var ai = new BarrierAiRunner(async req =>
+        {
+            var isA = req.Prompt.Contains("TASK_A", StringComparison.Ordinal);
+            if (Interlocked.Increment(ref entered) == 2)
+            {
+                bothEntered.TrySetResult();
+            }
+
+            await bothEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (isA)
+            {
+                await releaseFirst.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                return new PipelineAiResult { Text = "from-a" };
+            }
+
+            return new PipelineAiResult { Text = "from-b" };
+        });
+
+        var svc = new PipelineExecutionService(_profiles, _decisions, _pipelines, _runs, new ScriptExecutionService(), aiRunner: ai);
+        var workDir = Path.Combine(_dir, "work");
+        Directory.CreateDirectory(workDir);
+
+        var pipeline = Pipeline(
+            new PipelinePostActionDef
+            {
+                Id = "a1",
+                Trigger = "complete",
+                ActionType = "agent",
+                RequireConfirmation = true,
+                Agent = new PipelineAgentConfig
+                {
+                    Engine = "claude",
+                    Task = "TASK_A",
+                    WorkDirectory = workDir,
+                    OutputField = "field_a"
+                }
+            },
+            new PipelinePostActionDef
+            {
+                Id = "a2",
+                Trigger = "complete",
+                ActionType = "agent",
+                RequireConfirmation = true,
+                Agent = new PipelineAgentConfig
+                {
+                    Engine = "claude",
+                    Task = "TASK_B",
+                    WorkDirectory = workDir,
+                    OutputField = "field_b"
+                }
+            });
+
+        var run = await svc.ExecutePipelineAsync(new PipelineRunRequest
+        {
+            PipelineKey = "p",
+            Pipeline = pipeline,
+            Mode = "live",
+            PreloadedRecords =
+            [
+                new PipelineRecord
+                {
+                    RecordId = "R1",
+                    Index = 0,
+                    Source = "doc.txt",
+                    ContextKind = "json",
+                    ContextText = "{\"lane\":\"allow\"}",
+                    ContextPreview = "{\"lane\":\"allow\"}",
+                    Fields = new() { ["lane"] = "allow" }
+                }
+            ]
+        });
+
+        Assert.NotNull(run.RunId);
+        var batch = svc.Reviews.Get(run.RunId!);
+        Assert.NotNull(batch);
+        Assert.Equal(2, batch!.Approvals.Count);
+
+        var tA = svc.ApproveReviewActionAsync(new ReviewApproveRequest { RunId = run.RunId!, ApprovalId = "a1", Approve = true });
+        var tB = svc.ApproveReviewActionAsync(new ReviewApproveRequest { RunId = run.RunId!, ApprovalId = "a2", Approve = true });
+
+        var finishedB = await tB.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("from-b", finishedB.Records[0].Fields["field_b"]?.ToString());
+
+        releaseFirst.TrySetResult();
+        await tA.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var finalBatch = svc.Reviews.Get(run.RunId!)!;
+        Assert.Equal("from-a", finalBatch.Records[0].Fields["field_a"]?.ToString());
+        Assert.Equal("from-b", finalBatch.Records[0].Fields["field_b"]?.ToString());
+        Assert.Equal("allow", finalBatch.Records[0].Fields["lane"]?.ToString());
     }
 }

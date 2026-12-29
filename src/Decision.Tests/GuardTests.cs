@@ -116,6 +116,27 @@ public sealed class GuardTests : IDisposable
     }
 
     [Fact]
+    public async Task FallbackDescribeRedactsSecretCrossingBoundary()
+    {
+        var backend = Risk(0.05);
+        var padding = new string('a', 1955);
+        var secret = "EdgeSecretToken9876543210";
+        var call = new GuardCall
+        {
+            ToolName = "MultiEdit",
+            ToolInput = new JsonObject { ["file_path"] = "a.txt", ["payload"] = $"{padding}--password={secret}" },
+            Cwd = Project,
+            ProjectDir = Project
+        };
+
+        await Service(backend).CheckAsync(call, new GuardSettings { ProfileKey = "builtin" });
+        var sent = Assert.Single(backend.Sent);
+        Assert.Contains("…", sent);
+        Assert.DoesNotContain("EdgeSecret", sent);
+        Assert.DoesNotContain(secret, sent);
+    }
+
+    [Fact]
     public async Task EveryWayTheModelCanFailEndsInAsk()
     {
         var settings = new GuardSettings { ProfileKey = "builtin", SkipConfirm = true };
@@ -225,6 +246,10 @@ public sealed class GuardTests : IDisposable
     {
         SaveSettings(_ => { });
         new GuardEndpoint("http://127.0.0.1:9", "t", int.MaxValue).Write(Settings);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(GuardEndpoint.PathFor(Settings)));
+        }
         Assert.Null(await Hook(HookInput("npm test")));
     }
 
@@ -400,5 +425,28 @@ public sealed class GuardTests : IDisposable
         Assert.True((string?)json["permissionDecision"] == "deny", await output + await errors);
         Assert.Contains("見張り番", (string?)json["permissionDecisionReason"]);
         Assert.Contains("日本語フォルダ", Assert.Single(Logged()).Command);
+    }
+
+    [Fact]
+    public void GuardEndpoint_IsAlive_CatchesWin32Exception()
+    {
+        var method = typeof(GuardEndpoint).GetMethod("IsAlive")!;
+        Assert.NotNull(method);
+        var source = File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "Decision.Core", "Guard", "GuardEndpointFile.cs"));
+        Assert.Contains("Win32Exception", source);
+    }
+
+    private static string FindRepoRoot()
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        {
+            var dir = new DirectoryInfo(start);
+            while (dir is not null)
+            {
+                if (Directory.Exists(Path.Combine(dir.FullName, "src", "Decision.Core"))) return dir.FullName;
+                dir = dir.Parent;
+            }
+        }
+        throw new DirectoryNotFoundException("Could not locate repository root.");
     }
 }

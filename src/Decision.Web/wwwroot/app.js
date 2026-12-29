@@ -45,6 +45,8 @@ const state = {
   meta: null,
   view: 'profile',        // profile | pipeline | history
   navSeq: 0,              // counts navigations, so startup does not undo one made while it was loading
+  profileSeq: 0,
+  historySeq: 0,
   sidebarSearch: { profile: '', pipeline: '' },
   sidebarList: 'pipeline', // which list the sidebar shows: profile | pipeline
   profileEmpty: false,
@@ -1587,17 +1589,17 @@ function renderSidebarList() {
  * opts.keepProfileDraft: leave unsaved profile edits in place without asking, for a visit that comes back to them.
  */
 async function navigateTo(view, key = '', side = '', opts = {}) {
-  state.navSeq++;
+  const seq = ++state.navSeq;
   if (window.matchMedia('(max-width: 960px)').matches) document.getElementById('appShell').classList.remove('sidebar-open');
-  if (!(await confirmLeaveView(view, opts))) return false;
+  if (!(await confirmLeaveView(view, opts)) || seq !== state.navSeq) return false;
   if (view === 'profile') {
     if (!key) state.pipelineOrigin = null; // The Profiles tab: leave the pipeline and show every profile.
     if (key && key !== state.selectedKey) {
-      if (!(await selectProfile(key, { keepView: true }))) return false;
+      if (!(await selectProfile(key, { keepView: true })) || seq !== state.navSeq) return false;
     }
     showView('profile');
   } else if (view === 'pipeline') {
-    if (!(await openPipelineScreen(key, side, true))) return false;
+    if (!(await openPipelineScreen(key, side, true)) || seq !== state.navSeq) return false;
   } else if (view === 'home') {
     showView('home');
     window.openHomeView?.();
@@ -1613,6 +1615,7 @@ async function navigateTo(view, key = '', side = '', opts = {}) {
   } else if (WORK_VIEWS[view]) {
     showView(view);
     await WORK_VIEWS[view].open(key);
+    if (seq !== state.navSeq) return false;
   }
   syncHash();
   return true;
@@ -1620,21 +1623,24 @@ async function navigateTo(view, key = '', side = '', opts = {}) {
 
 async function applyRoute(route) {
   if (!route) return;
-  state.navSeq++;
+  const seq = ++state.navSeq;
   if (!(await confirmLeaveView(route.view))) {
-    syncHash(true);
+    if (seq === state.navSeq) syncHash(true);
     return;
   }
+  if (seq !== state.navSeq) return;
   if (route.view === 'profile') {
     if (route.key && route.key !== state.selectedKey) {
       if (!(await selectProfile(route.key, { keepView: true }))) {
-        syncHash(true);
+        if (seq === state.navSeq) syncHash(true);
         return;
       }
+      if (seq !== state.navSeq) return;
     }
     showView('profile');
   } else if (route.view === 'pipeline') {
     await openPipelineScreen(route.key, route.side, false);
+    if (seq !== state.navSeq) return;
   } else if (route.view === 'home') {
     showView('home');
     window.openHomeView?.();
@@ -1647,6 +1653,7 @@ async function applyRoute(route) {
   } else if (WORK_VIEWS[route.view]) {
     showView(route.view);
     await WORK_VIEWS[route.view].open(route.key);
+    if (seq !== state.navSeq) return;
   } else {
     showView('history');
     mountHistory('global');
@@ -2229,15 +2236,17 @@ new MutationObserver(() => {
 }).observe(document.getElementById('confirmModal'), { attributes: true, attributeFilter: ['class'] });
 
 async function selectProfile(key, opts = {}) {
+  const seq = ++state.profileSeq;
   if (!opts.force && state.dirty && state.doc) {
     if (key === state.selectedKey) {
       if (!opts.keepView) navigateTo('profile');
       return true;
     }
-    if (!(await confirmLeaveDirty())) return false;
+    if (!(await confirmLeaveDirty()) || seq !== state.profileSeq) return false;
   }
   try {
     const doc = await api(`/api/profiles/${encodeKeyPath(key)}`);
+    if (seq !== state.profileSeq) return false;
     state.flowSelection = null;
     state.previewSeq++;
     if (state.selectedKey !== doc.profileKey) showProfileStep(1);
@@ -2277,6 +2286,7 @@ async function selectProfile(key, opts = {}) {
     await autoRunTests();
     return true;
   } catch (e) {
+    if (seq !== state.profileSeq) return false;
     showToast(t('toast.profileLoadError', { msg: e.message }), true);
     return false;
   }
@@ -6500,6 +6510,7 @@ function summarizeAnswer(a) {
 }
 
 async function loadHistory() {
+  const seq = ++state.historySeq;
   const params = new URLSearchParams();
   const profile = document.getElementById('historyProfileFilter').value;
   const mode = document.getElementById('historyModeFilter').value;
@@ -6519,6 +6530,7 @@ async function loadHistory() {
       api(`/api/history?${params}`),
       withRuns ? api('/api/pipeline-runs?limit=100').catch(() => []) : Promise.resolve([])
     ]);
+    if (seq !== state.historySeq) return;
     state.historyEntries = source === 'pipeline-run' ? [] : (res.entries || []);
     const allRuns = Array.isArray(runs) ? runs : [];
     state.historyRuns = filterHistoryRuns(allRuns, { profile, mode, q });
@@ -6526,6 +6538,7 @@ async function loadHistory() {
     renderHistoryMeta();
     renderHistoryTable();
   } catch (e) {
+    if (seq !== state.historySeq) return;
     body.innerHTML = `<div class="muted small">${esc(t('history.loadFailed', { msg: e.message }))}</div>`;
   }
 }

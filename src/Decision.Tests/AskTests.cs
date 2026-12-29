@@ -429,6 +429,13 @@ public sealed class AskTests : IDisposable
         // An explanation resting on something that is not there is dropped with it.
         _writer.Answer = """{"quotes":["甲は翌月末日までに支払う。"],"note":"「7日以内」とも書かれています。"}""";
         Assert.Null((await _ask.FindAsync(id, request)).Note);
+        // Nested quotes must validate the outer span too, not only the inner matched quote.
+        _writer.Answer = """{"quotes":["甲は翌月末日までに支払う。"],"note":"「『第1条』には上限がない」と書かれています。"}""";
+        Assert.Null((await _ask.FindAsync(id, request)).Note);
+        _writer.Answer = """{"quotes":["甲は翌月末日までに支払う。"],"note":"「『第1条』 甲は翌月末日までに支払う。」とあります。"}""";
+        Assert.Null((await _ask.FindAsync(id, request)).Note);
+        _writer.Answer = """{"quotes":["甲は翌月末日までに支払う。"],"note":"“「翌月末日」までに支払う”とあります。"}""";
+        Assert.Null((await _ask.FindAsync(id, request)).Note);
         _writer.Answer = """{"quotes":["乙は7日以内に支払うものとする。"],"note":"7日以内です。"}""";
         var none = await _ask.FindAsync(id, request);
         Assert.Empty(none.Passages);
@@ -907,6 +914,185 @@ public sealed class AskTests : IDisposable
         File.WriteAllText(workPath, JsonSerializer.Serialize(workOnDisk, WorkFolder.Json));
         Assert.Empty(_ask.Get(id).Work.Marks);
         Assert.Equal(0, _ask.MakePipeline(id, new AskPipelineRequest { Name = "legacy-mark", Lang = "ja" }).Tests);
+    }
+
+    [Fact]
+    public async Task BuildTests_RequiresAllQuestionsConfirmedAndNotTruncated()
+    {
+        var id = await OpenAsync(questions: [YesNo("q1", "解約?"), YesNo("q2", "急ぎ?")]);
+        await RunAsync(id);
+
+        // Row 0: only 1 of 2 questions confirmed -> must NOT become a test case.
+        _ask.Mark(id, 0, "q1", true);
+        // Row 1: both confirmed, but simulate single-part truncation (CutAt != null, Parts == null) -> must NOT become a test case.
+        _ask.Mark(id, 1, "q1", true);
+        _ask.Mark(id, 1, "q2", true);
+        // Row 2: both confirmed and untruncated -> MUST become a test case.
+        _ask.Mark(id, 2, "q1", true);
+        _ask.Mark(id, 2, "q2", true);
+
+        var answersPath = Path.Combine(_dir, "history", "ask", id, "answers.json");
+        var all = JsonSerializer.Deserialize<Dictionary<int, Dictionary<string, AskAnswer>>>(File.ReadAllText(answersPath), WorkFolder.Json)!;
+        all[1]["q1"].CutAt = 10;
+        all[1]["q1"].Parts = null;
+        File.WriteAllText(answersPath, JsonSerializer.Serialize(all, WorkFolder.Json));
+
+        var saved = _ask.MakePipeline(id, new AskPipelineRequest { Name = "strict-tests", Lang = "ja" });
+        Assert.Equal(1, saved.Tests);
+        var profile = _profiles.GetProfile(saved.ProfileKey)!;
+        Assert.Equal(["row-3"], profile.TestSuite.Cases.Select(c => c.Id));
+    }
+
+    [Fact]
+    public void Split_SmallSizes_DoNotThrowOrLoopForever()
+    {
+        var text = string.Join('\n', Enumerable.Range(0, 100).Select(i => new string('a', 40) + i));
+        foreach (var size in new[] { 100, 500, 2000, 2500 })
+        {
+            var parts = AskService.Split(text, size);
+            Assert.True(parts.Count >= 2);
+            for (var i = 1; i < parts.Count; i++)
+            {
+                Assert.True(parts[i].Start > parts[i - 1].Start, $"Start did not advance for size={size}");
+            }
+            Assert.Equal(text.Length, parts[^1].Start + parts[^1].Length);
+        }
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => AskService.Split("abc", 0));
+    }
+
+    [Fact]
+    public void TryParseWrittenQuestion_TwoOtherVariants_DoNotProduceDuplicateOptions()
+    {
+        var (q, _, _) = AskService.TryParseWrittenQuestion("区分は何ですか？(製品・その他・その他自由記入)", ja: true);
+        Assert.NotNull(q);
+        Assert.Equal("choice", q!.Kind);
+        var values = q.Options!.Select(o => o.Value).ToList();
+        Assert.Equal(values.Count, values.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    [Fact]
+    public async Task AskRow_MultiColumnAndMidSizedTooLarge_ShrinksAndRetries()
+    {
+        // Case 1: two columns whose total (36k) exceeds TakesUpTo (33k), while Longest (18k) < MaxTextPerValue / 2 (32k).
+        _live.TakesUpTo = 33_000;
+        var a = new string('あ', 18_000);
+        var b = new string('い', 18_000);
+        var id = (await _ask.CreateAsync(File_("multi.json", $"[{{\"a\":\"{a}\",\"b\":\"{b}\"}}]"))).Work.Id;
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "重要ですか?")] });
+
+        var events = await RunAsync(id);
+        Assert.DoesNotContain(events, e => e.Type == "row" && e.Data.TryGetProperty("error", out _));
+        Assert.True(_live.Calls.Count >= 2, "Expected shrink-and-retry call for multi-column row");
+
+        // Case 2: single column between 16,001 and 32,000 chars.
+        _live.Calls.Clear();
+        _live.TakesUpTo = 18_000;
+        var single = new string('う', 24_000);
+        var id2 = (await _ask.CreateAsync(File_("single.json", $"[{{\"body\":\"{single}\"}}]"))).Work.Id;
+        _ask.Update(id2, new AskUpdateRequest { Questions = [YesNo("q1", "重要ですか?")] });
+
+        var events2 = await RunAsync(id2);
+        Assert.DoesNotContain(events2, e => e.Type == "row" && e.Data.TryGetProperty("error", out _));
+        Assert.True(_live.Calls.Count >= 2, "Expected shrink-and-retry call for 16k-32k single column");
+    }
+
+    [Fact]
+    public async Task AskService_Rows_AreCaseInsensitiveAcrossJsonArrayRows()
+    {
+        var json = """[{"Name":"first","Body":"hello"},{"name":"second","body":"world"}]""";
+        var id = (await _ask.CreateAsync(File_("case.json", json))).Work.Id;
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "重要ですか?")] });
+        await RunAsync(id);
+
+        Assert.Equal(2, _live.Calls.Count);
+        Assert.Contains("hello", _live.Calls[0].Text);
+        Assert.Contains("world", _live.Calls[1].Text);
+    }
+
+    [Fact]
+    public async Task MakePipeline_ConcurrentCallsWithSameName_ProduceDistinctSlugs()
+    {
+        var id = (await _ask.CreateAsync(File_("race.csv", "text\nhello\n"))).Work.Id;
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "重要ですか?")] });
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ =>
+            Task.Run(() => _ask.MakePipeline(id, new AskPipelineRequest { Name = "same-name", Lang = "ja" }))));
+
+        var keys = results.Select(r => r.PipelineKey).ToList();
+        Assert.Equal(keys.Count, keys.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    [Fact]
+    public async Task LongInput_NestedJsonString_IsSplitAndMerged()
+    {
+        var longBody = new string('A', 20_000) + "\n\n" + new string('B', 20_000);
+        var json = JsonSerializer.Serialize(new { ticket = new { id = 1, body = longBody } });
+        var profile = new DecisionProfile
+        {
+            Id = "nested",
+            Name = "Nested",
+            PrimaryQuestion = "q1",
+            Questions = [YesNo("q1", "重要ですか?")],
+            Routes = [new DecisionRouteDef { Id = "yes", Label = "YES", Condition = new() { IsDefault = true } }]
+        };
+        _profiles.SaveProfile("test/nested", profile);
+        _live.TakesUpTo = 15_000;
+
+        var result = await _decisions.ExecuteProfileAsync("test/nested", new DecisionExecutionRequest
+        {
+            ContextKind = "json",
+            ContextText = json,
+            Mode = "live",
+            SplitAt = 12_000
+        });
+        Assert.True(_live.Calls.Count >= 2, $"Expected nested JSON to be split, got {_live.Calls.Count} call(s)");
+        Assert.Null(result.ErrorKind);
+        Assert.Contains("\"id\":1", _live.Calls[0].Text);
+    }
+
+    [Fact]
+    public async Task RunAsync_WhenCancelledMidRun_SavesCompletedRows()
+    {
+        var csv = "text\n" + string.Join('\n', Enumerable.Range(1, 8).Select(i => $"row-{i}"));
+        var id = await OpenAsync(csv, YesNo("q1", "重要?"));
+        using var cts = new CancellationTokenSource();
+        var seen = 0;
+        _live.Before = () =>
+        {
+            if (Interlocked.Increment(ref seen) >= 2) cts.Cancel();
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(id, cancellationToken: cts.Token));
+        var view = _ask.Get(id);
+        Assert.True(view.Answers.Count > 0, "Expected at least one completed row to be saved before cancellation");
+        Assert.True(view.Answers.Count < 8, "Expected run to stop early on cancellation");
+    }
+
+    [Fact]
+    public async Task RunAsync_ConcurrentRunOnSameJob_ThrowsAlreadyRunning()
+    {
+        var id = await OpenAsync("text\none\n", YesNo("q1", "重要?"));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _live.Before = () =>
+        {
+            entered.TrySetResult();
+            release.Task.Wait(TimeSpan.FromSeconds(5));
+        };
+
+        var first = RunAsync(id);
+        await entered.Task;
+        try
+        {
+            var ex = await Assert.ThrowsAsync<AskException>(() => RunAsync(id));
+            Assert.Equal("alreadyRunning", ex.Code);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await first;
     }
 
     private sealed class FakeAiRunner : IPipelineAiRunner

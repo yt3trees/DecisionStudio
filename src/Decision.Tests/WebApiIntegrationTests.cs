@@ -538,6 +538,148 @@ public sealed class WebApiIntegrationTests : IDisposable
         Assert.Equal(expected, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("shortcut.lnk")]
+    [InlineData("link.url")]
+    [InlineData("tool.jar")]
+    [InlineData("admin.msc")]
+    [InlineData("panel.cpl")]
+    [InlineData("script.py")]
+    [InlineData("run.command")]
+    [InlineData("entry.desktop")]
+    [InlineData("run.sh")]
+    [InlineData("MyApp.AppImage")]
+    public async Task LocalOpenPath_BlocksExecutableAndShortcutFiles(string fileName)
+    {
+        var filePath = Path.Combine(_tempDirectory, fileName);
+        File.WriteAllText(filePath, "dummy");
+
+        using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+                builder.UseSetting("ProfilesDir", _tempDirectory)
+                    .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl"))
+                    .UseSetting("SettingsFile", Path.Combine(_tempDirectory, "settings.json")));
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/local/open-path", new { path = filePath, reveal = false });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("not allowed", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("Sample.app")]
+    [InlineData("Sample.app/")]
+    [InlineData("Auto.workflow")]
+    [InlineData("Installer.pkg")]
+    public async Task LocalOpenPath_BlocksExecutableBundleDirectories(string dirName)
+    {
+        var cleanName = dirName.TrimEnd('/');
+        var dirPath = Path.Combine(_tempDirectory, cleanName);
+        Directory.CreateDirectory(dirPath);
+
+        using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+                builder.UseSetting("ProfilesDir", _tempDirectory)
+                    .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl"))
+                    .UseSetting("SettingsFile", Path.Combine(_tempDirectory, "settings.json")));
+        using var client = factory.CreateClient();
+
+        var requestPath = dirName.EndsWith('/') ? dirPath + Path.DirectorySeparatorChar : dirPath;
+        using var response = await client.PostAsJsonAsync("/api/local/open-path", new { path = requestPath, reveal = false });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("not allowed", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task PipelineSecrets_GetNeverReturnsValues_AndPutRejectsInvalidOrReservedNames()
+    {
+        using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+                builder.UseSetting("ProfilesDir", _tempDirectory)
+                    .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl"))
+                    .UseSetting("SettingsFile", Path.Combine(_tempDirectory, "settings.json")));
+        using var client = factory.CreateClient();
+
+        const string secretVal = "super-secret-value-never-leak-12345";
+        using (var putRes = await client.PutAsJsonAsync("/api/pipelines/secrets/ops/demo", new
+        {
+            updates = new Dictionary<string, string?> { ["API_TOKEN"] = secretVal },
+            keepSecretNames = new[] { "API_TOKEN" }
+        }))
+        {
+            Assert.Equal(HttpStatusCode.OK, putRes.StatusCode);
+            var putBody = await putRes.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(secretVal, putBody);
+            Assert.Contains("API_TOKEN", putBody);
+        }
+
+        using (var getRes = await client.GetAsync("/api/pipelines/secrets/ops/demo"))
+        {
+            Assert.Equal(HttpStatusCode.OK, getRes.StatusCode);
+            var getBody = await getRes.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(secretVal, getBody);
+            Assert.Contains("API_TOKEN", getBody);
+        }
+
+        using (var reservedRes = await client.PutAsJsonAsync("/api/pipelines/secrets/ops/demo", new
+        {
+            updates = new Dictionary<string, string?> { ["DECISION_OUT_JSON"] = "evil" }
+        }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, reservedRes.StatusCode);
+        }
+
+        using (var badNameRes = await client.PutAsJsonAsync("/api/pipelines/secrets/ops/demo", new
+        {
+            updates = new Dictionary<string, string?> { ["BAD NAME"] = "x" }
+        }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, badNameRes.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task ImagesEndpoint_RejectsTraversalAndUnknownExtensions_AndServesValidPng()
+    {
+        var imagesDir = Path.Combine(_tempDirectory, "docs", "images");
+        Directory.CreateDirectory(imagesDir);
+        var pngPath = Path.Combine(imagesDir, "sample.png");
+        // 1x1 PNG header bytes
+        await File.WriteAllBytesAsync(pngPath, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        var profilesDir = Path.Combine(_tempDirectory, "profiles");
+        Directory.CreateDirectory(profilesDir);
+
+        using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+                builder.UseSetting("ProfilesDir", profilesDir)
+                    .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl"))
+                    .UseSetting("SettingsFile", Path.Combine(_tempDirectory, "settings.json")));
+        using var client = factory.CreateClient();
+
+        using (var traversal = await client.GetAsync("/images/..%2Fsecret.png"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, traversal.StatusCode);
+        }
+
+        using (var badExt = await client.GetAsync("/images/notes.txt"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, badExt.StatusCode);
+        }
+
+        using (var missing = await client.GetAsync("/images/does-not-exist.png"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        }
+
+        using (var ok = await client.GetAsync("/images/sample.png"))
+        {
+            Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+            Assert.Equal("image/png", ok.Content.Headers.ContentType?.MediaType);
+        }
+    }
+
     private sealed class RemoteIpStartupFilter(IPAddress remoteIp) : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>

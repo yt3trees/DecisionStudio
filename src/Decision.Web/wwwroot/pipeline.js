@@ -2414,18 +2414,12 @@ output_records = rows`
 
   /** wanted: for a run brought back unasked. Says whether it is still wanted once it is here; when it is gone, nothing is said. */
   async function loadSavedPipelineRun(runId, quiet = false, wanted = null) {
+    const seq = pState.runLoadSeq = (pState.runLoadSeq || 0) + 1;
     const openedKey = pState.currentKey;
     try {
       // "Current session" goes back to the last run made here, or to no result.
       const run = runId ? await api(`/api/pipeline-runs/${encodeURIComponent(runId)}`) : pState.sessionRun;
-      if (openedKey !== pState.currentKey || wanted && !wanted()) return;
-      pState.runResult = run;
-      pState.currentRunId = run?.runId || '';
-      pState.trail = null;
-      pState.selectedRecordIndex = -1;
-      pState.resultBranchFilter = '';
-      pState.handedRecords = null;
-      pState.selectedRecordIds.clear();
+      if (seq !== pState.runLoadSeq || openedKey !== pState.currentKey || wanted && !wanted()) return;
       const extraKeys = new Set();
       if (run?.profileKey) extraKeys.add(run.profileKey);
       for (const bs of run?.branchSummaries || []) {
@@ -2433,7 +2427,15 @@ output_records = rows`
       }
       if (extraKeys.size) {
         await Promise.all(Array.from(extraKeys).map(k => ensureProfileLoaded(k)));
+        if (seq !== pState.runLoadSeq || openedKey !== pState.currentKey || wanted && !wanted()) return;
       }
+      pState.runResult = run;
+      pState.currentRunId = run?.runId || '';
+      pState.trail = null;
+      pState.selectedRecordIndex = -1;
+      pState.resultBranchFilter = '';
+      pState.handedRecords = null;
+      pState.selectedRecordIds.clear();
       renderDetectedFieldChips();
       renderPipelineResultsTable();
       renderPostResults();
@@ -2446,7 +2448,7 @@ output_records = rows`
       switchPipelineSubTab('results');
       if (runId && !quiet) showToast(t('pipe.toastLoadedRun', { id: run.runId }));
     } catch (e) {
-      if (!wanted) showToast(e.message, true);
+      if (!wanted && seq === pState.runLoadSeq) showToast(e.message, true);
     }
   }
 
@@ -4333,7 +4335,7 @@ output_records = rows`
                   <span>${esc(t('pipe.routeLabel'))}</span>
                   ${routes.length
                     ? `<select class="input input-sm mono" data-act-field="routeId" onchange="updatePostActionField('${jsAttr(safePath)}', 'routeId', this.value)"><option value="">(select)</option>${routeOptions}</select>`
-                    : `<input class="input input-sm mono" value="${esc(act.routeId || '')}" placeholder="routeId" oninput="updatePostActionField('${jsAttr(safePath)}', 'routeId', this.value)" />`}
+                    : `<input class="input input-sm mono" data-act-field="routeId" value="${esc(act.routeId || '')}" placeholder="routeId" oninput="updatePostActionField('${jsAttr(safePath)}', 'routeId', this.value, false)" onchange="updatePostActionField('${jsAttr(safePath)}', 'routeId', this.value)" />`}
                 </label>
               ` : `<div class="field"><span>${esc(t('pipe.routeLabel'))}</span><div class="pipe-static-val muted small">${esc(t('pipe.triggerComplete'))}</div></div>`}
               <label class="field">
@@ -5433,12 +5435,12 @@ output_records = rows`
       </div>`;
   }
 
-  function updatePostActionField(path, field, val) {
+  function updatePostActionField(path, field, val, rerender = true) {
     const act = getActionByPath(path);
     if (!act) return;
     act[field] = val;
     if (field === 'actionType') ensureAiActionDefaults(act);
-    if (field === 'trigger' || field === 'routeId' || field === 'actionType' || field === 'enabled' || field === 'targetProfileKey' || field === 'scriptEngine' || field === 'executionMode') {
+    if (rerender && (field === 'trigger' || field === 'routeId' || field === 'actionType' || field === 'enabled' || field === 'targetProfileKey' || field === 'scriptEngine' || field === 'executionMode')) {
       renderPostActionsEditor();
     }
     if (field === 'targetProfileKey' && val) {
@@ -9080,6 +9082,7 @@ output_records = rows`
       }
     });
     document.addEventListener('keydown', ev => {
+      if (ev.isComposing || ev.keyCode === 229) return;
       const ss = pState.scriptSuggest;
       if (ss && ev.target === ss.el) {
         if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {

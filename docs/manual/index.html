@@ -1313,7 +1313,7 @@ DECISION_URL="http://localhost:5088" ./dotnet-run.sh</pre>
         <p>Live の判定は GitHub Copilot のほか、判断特化モデル TypeSafe Jev でも実行できます。サイドバー下部の「設定」→「判定エンジン」で、<code>model</code> が空のプロファイルをどちらで判定するかを選びます。<code>model</code> が <code>jev-</code> で始まるプロファイルは常に Jev、それ以外のモデル ID は Copilot で判定します。</p>
         <ul>
           <li>各エンジンの「接続チェック」で、今その環境から使えるかを確かめられます。Copilot はサインイン状態とモデル一覧、Jev は API キーとモデル一覧を確認します (課金される判定は実行しません)。</li>
-          <li>Jev の API キーは設定ファイルに平文で保存されます。共有 PC では環境変数 <code>TYPESAFE_API_KEY</code> を使ってください。</li>
+          <li>Jev の API キーは Windows では DPAPI で暗号化され、Linux/macOS では所有者のみ読み書き可能（<code>0600</code>）な権限で設定ファイルに保存されます。共有 PC では環境変数 <code>TYPESAFE_API_KEY</code> の利用を推奨します。</li>
           <li>Jev は速く安価ですが、日本語の品質は英語より低いため、自分のテストで確かめてから使ってください。</li>
         </ul>
         <div class="callout callout-info">

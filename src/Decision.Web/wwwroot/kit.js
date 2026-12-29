@@ -1885,7 +1885,7 @@
     try {
       const rows = await api('/api/gate-preview', {
         method: 'POST',
-        body: JSON.stringify({ profile: draft, savedThreshold: hist.base.hi, savedWarnBand: hist.base.hi - hist.base.lo, rows: items.map(x => ({ answers: x.rec.execution.answers || [], test: null })) })
+        body: JSON.stringify({ profile: draft, savedThreshold: hist.base.hi, savedWarnBand: hist.base.hi - hist.base.lo, rows: items.map(x => ({ answers: x.rec.execution.answers || [], test: null, inputValues: x.rec.execution.inputValues || null })) })
       });
       if (seq !== hist.seq) return;
       hist.outcomes = new Map(items.map((x, k) => [x.i, rows[k]?.outcome || { routeId: x.rec.execution.route, routeColor: x.rec.execution.routeColor }]));

@@ -305,7 +305,17 @@ public sealed partial class AskService(
         folder.Save(work.Id, work);
     }
 
-    private List<Dictionary<string, object?>> Rows(string id) => folder.Load<List<Dictionary<string, object?>>>(id, RowsFile) ?? [];
+    private List<Dictionary<string, object?>> Rows(string id)
+    {
+        var loaded = folder.Load<List<Dictionary<string, object?>>>(id, RowsFile);
+        if (loaded is null) return [];
+        return loaded.Select(row =>
+        {
+            var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in row) dict.TryAdd(k, v);
+            return dict;
+        }).ToList();
+    }
 
     private Dictionary<int, Dictionary<string, AskAnswer>> AllAnswers(string id) =>
         folder.Load<Dictionary<int, Dictionary<string, AskAnswer>>>(id, AnswersFile) ?? [];
@@ -620,17 +630,25 @@ public sealed partial class AskService(
         AskWork work, Dictionary<string, object?> row, List<DecisionQuestionDef> questions, string sent, string mode, CancellationToken cancellationToken)
     {
         var document = work.Kind == "documents" && work.SendColumns.Contains(TableReader.ContentColumn, StringComparer.OrdinalIgnoreCase);
-        for (var limit = MaxTextPerValue; ; limit /= 2)
+        var sentLengths = SentTexts(work, row).Select(t => t.Length).ToList();
+        var longest = sentLengths.Count > 0 ? sentLengths.Max() : 0;
+        var total = sentLengths.Sum();
+        for (var limit = MaxTextPerValue; ;)
         {
             try
             {
                 if (document) return await AskDocumentAsync(work, row, questions, sent, limit, mode, cancellationToken);
                 var (kind, text) = ContextOf(work, row, limit);
                 var answers = await JudgeAsync(kind, text, questions, mode, cancellationToken);
-                return questions.ToDictionary(q => q.Name, q => ToAnswer(q, answers, sent, Longest(work, row) > limit ? limit : null));
+                return questions.ToDictionary(q => q.Name, q => ToAnswer(q, answers, sent, longest > limit ? limit : null));
             }
-            catch (DecisionBackendException ex) when (limit > MinTextPerValue && Longest(work, row) > limit / 2 && IsTooLong(ex, limit))
+            catch (DecisionBackendException ex) when (limit > MinTextPerValue && IsTooLong(ex, limit)
+                && (ex.ErrorKind == "tooLarge" ? (total > MinTextPerValue || longest > MinTextPerValue) : (longest > limit / 2 || total > limit / 2)))
             {
+                var next = ex.ErrorKind == "tooLarge" && longest < limit && total > MinTextPerValue
+                    ? Math.Min(limit / 2, Math.Max(MinTextPerValue, longest / 2))
+                    : limit / 2;
+                limit = Math.Max(MinTextPerValue, next);
             }
         }
     }

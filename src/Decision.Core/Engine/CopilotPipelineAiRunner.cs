@@ -240,6 +240,52 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
         return new Regex(rx, OperatingSystem.IsWindows() ? RegexOptions.IgnoreCase : RegexOptions.None);
     }
 
+    public sealed class TurnCoordinator
+    {
+        private readonly object _gate = new();
+        private TaskCompletionSource<(bool Aborted, string? Error)> _done = NewDone();
+
+        private static TaskCompletionSource<(bool Aborted, string? Error)> NewDone() =>
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Complete(bool aborted, string? error)
+        {
+            TaskCompletionSource<(bool Aborted, string? Error)> target;
+            lock (_gate) target = _done;
+            target.TrySetResult((aborted, error));
+        }
+
+        public async Task<(bool Aborted, string? Error)> SendAndWaitAsync(
+            Func<CancellationToken, Task> send,
+            bool reset,
+            CancellationToken timeoutToken,
+            CancellationToken callerToken)
+        {
+            Task<(bool Aborted, string? Error)> waitTask;
+            lock (_gate)
+            {
+                if (reset) _done = NewDone();
+                if (timeoutToken.IsCancellationRequested && !callerToken.IsCancellationRequested)
+                {
+                    _done.TrySetResult((true, null));
+                    return (true, null);
+                }
+                waitTask = _done.Task;
+            }
+
+            try
+            {
+                await send(timeoutToken);
+            }
+            catch (OperationCanceledException) when (timeoutToken.IsCancellationRequested && !callerToken.IsCancellationRequested)
+            {
+                return (true, null);
+            }
+
+            return await waitTask;
+        }
+    }
+
     public async Task<PipelineAiResult> RunAsync(PipelineAiRequest request, CancellationToken cancellationToken = default)
     {
         var sw = Stopwatch.StartNew();
@@ -325,7 +371,7 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
 
         await using (session)
         {
-            var done = new TaskCompletionSource<(bool Aborted, string? Error)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var turnCoordinator = new TurnCoordinator();
             string lastText = string.Empty;
             string? lastError = null;
             var turns = 0;
@@ -359,10 +405,12 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
                         }
                         break;
                     case SessionErrorEvent e:
-                        lastError = e.Data?.Message ?? "Copilot reported an error.";
+                        lock (gate) lastError = e.Data?.Message ?? "Copilot reported an error.";
                         break;
                     case SessionIdleEvent idle:
-                        done.TrySetResult((idle.Data?.Aborted == true, lastError));
+                        string? err;
+                        lock (gate) err = lastError;
+                        turnCoordinator.Complete(idle.Data?.Aborted == true, err);
                         break;
                 }
             });
@@ -372,36 +420,45 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
             using var abort = timeout.Token.Register(() =>
             {
                 _ = session.AbortAsync(CancellationToken.None);
-                done.TrySetResult((true, null));
+                turnCoordinator.Complete(true, null);
             });
 
+            bool aborted;
+            string? error;
             try
             {
-                await session.SendAsync(new MessageOptions { Prompt = request.Prompt }, cancellationToken);
+                (aborted, error) = await turnCoordinator.SendAndWaitAsync(
+                    ct => session.SendAsync(new MessageOptions { Prompt = request.Prompt }, ct),
+                    reset: false,
+                    timeout.Token,
+                    cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return new PipelineAiResult { Success = false, Error = "Copilot could not send the prompt: " + ex.Message, DurationMs = sw.ElapsedMilliseconds };
             }
 
-            var (aborted, error) = await done.Task;
-
             // With an output schema, one correction round when the reply holds no JSON that matches it.
             string? structured = null;
-            if (!string.IsNullOrWhiteSpace(request.OutputSchema) && !aborted && error is null && !overTurns)
+            if (!string.IsNullOrWhiteSpace(request.OutputSchema) && !aborted && error is null && !overTurns && !timeout.IsCancellationRequested)
             {
-                var problem = CheckJsonAnswer(lastText, request.OutputSchema, out structured);
+                string snapshot;
+                lock (gate) snapshot = lastText;
+                var problem = CheckJsonAnswer(snapshot, request.OutputSchema, out structured);
                 if (problem is not null)
                 {
-                    done = new TaskCompletionSource<(bool Aborted, string? Error)>(TaskCreationOptions.RunContinuationsAsynchronously);
                     try
                     {
-                        await session.SendAsync(new MessageOptions
-                        {
-                            Prompt = $"Your last reply cannot be used: {problem}. Reply again with only the JSON value that matches the schema, no other text."
-                        }, cancellationToken);
-                        (aborted, error) = await done.Task;
-                        problem = aborted || error is not null ? problem : CheckJsonAnswer(lastText, request.OutputSchema, out structured);
+                        (aborted, error) = await turnCoordinator.SendAndWaitAsync(
+                            ct => session.SendAsync(new MessageOptions
+                            {
+                                Prompt = $"Your last reply cannot be used: {problem}. Reply again with only the JSON value that matches the schema, no other text."
+                            }, ct),
+                            reset: true,
+                            timeout.Token,
+                            cancellationToken);
+                        lock (gate) snapshot = lastText;
+                        problem = aborted || error is not null ? problem : CheckJsonAnswer(snapshot, request.OutputSchema, out structured);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {

@@ -1107,27 +1107,32 @@
    */
   async function start() {
     const work = S.work, seen = S.seen;
-    if (!work || S.run || !seen) return;
-    const here = () => S.work === work && !S.run;
-    const same = () => {
-      const p = plan();
-      if (p.columns.length && p.count && p.mark === seen) return p;
-      S.note = t('ask.send.changed');
-      renderRun();
-      return null;
-    };
-    await provider();
-    await S.queue;
-    if (!here()) return;
-    let p = same();
-    if (!p) return;
-    if (p.changed) {
-      try { await saveQuestions(work, work.questions, p.columns); } catch (e) { showToast(e.message, true); return; }
+    if (!work || S.run || S.starting || !seen) return;
+    S.starting = true;
+    try {
+      const here = () => S.work === work && !S.run;
+      const same = () => {
+        const p = plan();
+        if (p.columns.length && p.count && p.mark === seen) return p;
+        S.note = t('ask.send.changed');
+        renderRun();
+        return null;
+      };
+      await provider();
+      await S.queue;
       if (!here()) return;
-      p = same();
+      let p = same();
       if (!p) return;
+      if (p.changed) {
+        try { await saveQuestions(work, work.questions, p.columns); } catch (e) { showToast(e.message, true); return; }
+        if (!here()) return;
+        p = same();
+        if (!p) return;
+      }
+      await run(work, p.count);
+    } finally {
+      S.starting = false;
     }
-    await run(work, p.count);
   }
 
   async function run(work, limit) {
@@ -1175,11 +1180,11 @@
       let buffered = '';
       for (;;) {
         const { value, done } = await reader.read();
-        if (done) break;
-        buffered += decoder.decode(value, { stream: true });
+        buffered += decoder.decode(value, { stream: !done });
         const lines = buffered.split('\n');
-        buffered = lines.pop();
+        buffered = done ? '' : lines.pop();
         for (const line of lines) if (line.trim() && S.work === work) take(line);
+        if (done) break;
       }
     } catch (e) {
       if (S.work === work) {

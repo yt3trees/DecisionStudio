@@ -95,10 +95,18 @@ internal sealed partial class MainForm
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         // The page may have listed the old samples already. Leave it alone once the user has started something.
-        if (result.Changed > 0)
-            await _webView.CoreWebView2.ExecuteScriptAsync(
-                "(() => { const p = window.decisionPipelineUpdateState(); if (!state.dirty && !p.dirty && !p.running && " +
-                "!['homeAsk', 'chatInput'].some(id => document.getElementById(id)?.value)) location.reload(); })()");
+        if (result.Changed > 0 && !IsDisposed && !_updateLifetime.IsCancellationRequested && _webView.CoreWebView2 is { } core)
+        {
+            try
+            {
+                await core.ExecuteScriptAsync(
+                    "(() => { const p = window.decisionPipelineUpdateState(); if (!state.dirty && !p.dirty && !p.running && " +
+                    "!['homeAsk', 'chatInput'].some(id => document.getElementById(id)?.value)) location.reload(); })()");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or ObjectDisposedException)
+            {
+            }
+        }
     }
 
     private void ShowUpdates()
@@ -270,7 +278,12 @@ internal sealed partial class MainForm
         _preparingExit = true;
         try
         {
-            var safe = await _webView.CoreWebView2.ExecuteScriptAsync(
+            if (_webView.CoreWebView2 is not { } core || IsDisposed)
+            {
+                return;
+            }
+
+            var safe = await core.ExecuteScriptAsync(
                 "(() => { const p = window.decisionPipelineUpdateState(); return !state.dirty && !p.dirty && !p.running; })()");
             if (safe != "true" || _webApp?.Services.GetService<PipelineExecutionService>()?.HasActiveRuns != false)
             {

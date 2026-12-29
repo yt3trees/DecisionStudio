@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Decision.Core.Engine;
+using Decision.Core.Storage;
 
 namespace Decision.Core.Work;
 
@@ -37,8 +38,11 @@ public sealed partial class WorkFolder(Func<string> directory)
     public T? Load<T>(string id, string file = "work.json") where T : class
     {
         var path = Path.Combine(PathOf(id), file);
-        if (!File.Exists(path)) return null;
-        lock (_writing) return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json);
+        lock (_writing)
+        {
+            if (!File.Exists(path)) return null;
+            return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json);
+        }
     }
 
     /// <summary>Written beside the old one and swapped in, so a crash leaves the old document.</summary>
@@ -49,8 +53,7 @@ public sealed partial class WorkFolder(Func<string> directory)
         {
             System.IO.Directory.CreateDirectory(folder);
             var path = Path.Combine(folder, file);
-            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(document, Json));
-            File.Move(path + ".tmp", path, overwrite: true);
+            StoreFileLock.WriteAllTextAtomic(path, JsonSerializer.Serialize(document, Json));
         }
     }
 
@@ -73,8 +76,11 @@ public sealed partial class WorkFolder(Func<string> directory)
     public bool Delete(string id)
     {
         var folder = PathOf(id);
-        if (!System.IO.Directory.Exists(folder)) return false;
-        lock (_writing) System.IO.Directory.Delete(folder, recursive: true);
-        return true;
+        lock (_writing)
+        {
+            if (!System.IO.Directory.Exists(folder)) return false;
+            System.IO.Directory.Delete(folder, recursive: true);
+            return true;
+        }
     }
 }

@@ -90,11 +90,25 @@ public sealed partial class AskService
             var distinct = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (parts.Count is >= 2 and <= QuestionCheck.MaxOptions && parts.All(p => p.Length <= 24 && distinct.Add(p)))
             {
-                var options = parts
-                    .Select(p => IsOtherValue(p)
-                        ? new DecisionOptionDef { Value = OtherValue(ja), Description = ja ? "どれにも当てはまらない、または判断できない" : "None of the others, or it cannot be told" }
-                        : new DecisionOptionDef { Value = p })
-                    .ToList();
+                var options = new List<DecisionOptionDef>(parts.Count);
+                var seenOptionValues = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var otherUsed = false;
+                foreach (var p in parts)
+                {
+                    if (IsOtherValue(p) && !otherUsed)
+                    {
+                        var canonical = OtherValue(ja);
+                        if (seenOptionValues.Add(canonical))
+                        {
+                            options.Add(new DecisionOptionDef { Value = canonical, Description = ja ? "どれにも当てはまらない、または判断できない" : "None of the others, or it cannot be told" });
+                            otherUsed = true;
+                        }
+                    }
+                    else if (seenOptionValues.Add(p))
+                    {
+                        options.Add(new DecisionOptionDef { Value = p });
+                    }
+                }
                 EnsureOtherOption(options, ja);
                 return (new DecisionQuestionDef { Kind = "choice", Instructions = tr.Groups["q"].Value.Trim(), Options = options }, tr.Groups["q"].Value.Trim(), label);
             }

@@ -16,7 +16,9 @@ const chat = {
   turnCost: null,        // USD of the latest turn (Claude Code estimate); null when the backend reports none
   totalCost: 0,          // USD summed over every turn of this chat
   view: 'chat',           // chat | sessions | log
-  logRaw: false
+  logRaw: false,
+  sessionSeq: 0,
+  logSeq: 0
 };
 
 const CHAT_PREF = {
@@ -996,6 +998,8 @@ function setChatRunning(running) {
 
 function newChat() {
   if (chat.running) { showToast(t('chat.busy'), true); return; }
+  chat.sessionSeq++;
+  chat.logSeq++;
   chat.chatId = null;
   chat.origin = '';
   window.homeSessionChanged?.();
@@ -1399,8 +1403,10 @@ async function showChatSessions() {
 
 async function openChatSession(chatId) {
   if (chat.running) { showToast(t('chat.busy'), true); return; }
+  const seq = ++chat.sessionSeq;
   try {
     const res = await api(`/api/chat/sessions/${encodeURIComponent(chatId)}`);
+    if (seq !== chat.sessionSeq || chat.running) return;
     chat.chatId = chatId;
     chat.origin = '';
     window.homeSessionChanged?.();
@@ -1468,6 +1474,7 @@ async function openChatSession(chatId) {
     if (backend && chat.backends.some(b => b.id === backend) && chatEl('chatBackend').value !== backend) {
       chatEl('chatBackend').value = backend;
       await onChatBackendChange();
+      if (seq !== chat.sessionSeq || chat.running) return;
     }
     chat.messages.push({ role: 'notice', text: t('chat.resumed') });
     chat.view = 'chat';
@@ -1475,7 +1482,7 @@ async function openChatSession(chatId) {
     renderChatMessages();
     renderChatStatus();
   } catch (e) {
-    showToast(e.message, true);
+    if (seq === chat.sessionSeq) showToast(e.message, true);
   }
 }
 
@@ -1490,22 +1497,29 @@ function deleteChatSession(chatId, title) {
 
 /* ---------- Log ---------- */
 async function showChatLog(raw) {
+  const seq = ++chat.logSeq;
   if (typeof raw === 'boolean') chat.logRaw = raw;
   else chat.view = chat.view === 'log' ? 'chat' : 'log';
   renderChatView();
   if (chat.view !== 'log') return;
+  const chatId = chat.chatId;
   chatEl('chatLogConvBtn').classList.toggle('active', !chat.logRaw);
   chatEl('chatLogRawBtn').classList.toggle('active', chat.logRaw);
   const pre = chatEl('chatLogText');
   try {
     const folder = await api('/api/chat/log-folder');
+    if (seq !== chat.logSeq || chat.view !== 'log') return;
     chatEl('chatLogFolder').textContent = t('chat.logFolder', { path: folder.path });
   } catch { /* folder hint is optional */ }
-  if (!chat.chatId) { pre.textContent = t('chat.logEmpty'); return; }
+  if (seq !== chat.logSeq || chat.view !== 'log') return;
+  if (!chatId) { pre.textContent = t('chat.logEmpty'); return; }
   try {
-    const res = await fetch(`/api/chat/sessions/${encodeURIComponent(chat.chatId)}/log?raw=${chat.logRaw}`);
-    pre.textContent = res.ok ? prettyChatLog(await res.text(), chat.logRaw) : t('chat.logEmpty');
+    const res = await fetch(`/api/chat/sessions/${encodeURIComponent(chatId)}/log?raw=${chat.logRaw}`);
+    const text = res.ok ? prettyChatLog(await res.text(), chat.logRaw) : t('chat.logEmpty');
+    if (seq !== chat.logSeq || chat.view !== 'log' || chat.chatId !== chatId) return;
+    pre.textContent = text;
   } catch (e) {
+    if (seq !== chat.logSeq || chat.view !== 'log' || chat.chatId !== chatId) return;
     pre.textContent = e.message;
   }
 }

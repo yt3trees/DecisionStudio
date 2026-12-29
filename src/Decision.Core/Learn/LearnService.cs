@@ -117,11 +117,13 @@ public sealed partial class LearnService(
         if (!sameDecision)
         {
             work.Criteria = null;
-            work.Marks = [];
             work.Excluded = [];
         }
         // Rows already used to rewrite the criteria must not come back as measured or example rows.
+        // Answers are cleared below, so marks from the previous run no longer apply either.
+        work.Examples = work.Examples.Except(work.Excluded).ToList();
         work.Test = work.Test.Except(work.Excluded).ToList();
+        work.Marks = [];
         work.Revision++;
         work.Answers = [];
     }

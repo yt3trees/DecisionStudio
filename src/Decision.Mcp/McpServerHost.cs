@@ -1575,6 +1575,10 @@ public sealed partial class McpServerHost
                 }
             }
             Walk(pipeline.PostActions, "postActions/");
+            foreach (var branch in pipeline.Branches ?? [])
+            {
+                Walk(branch.PostActions, $"branches/{branch.Id}/postActions/");
+            }
         }
         else
         {

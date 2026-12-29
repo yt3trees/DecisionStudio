@@ -597,7 +597,17 @@
 
   async function assertUntouched(kind, key, url, pick) {
     const known = home.made.get(kind + ':' + key);
-    if (known === undefined) return;
+    if (known === undefined) {
+      let existing = null;
+      try {
+        existing = await api(url);
+      } catch (e) {
+        if (e.status === 404) return;
+        throw e;
+      }
+      if (existing) throw new Error(t('home.changed', { key }));
+      return;
+    }
     const doc = await api(url).catch(() => null);
     if (doc && JSON.stringify(pick(doc)) !== known) throw new Error(t('home.changed', { key }));
   }

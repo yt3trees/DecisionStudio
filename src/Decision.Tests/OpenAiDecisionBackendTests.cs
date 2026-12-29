@@ -377,4 +377,29 @@ public sealed class OpenAiDecisionBackendTests
         var ex = await Assert.ThrowsAsync<DecisionBackendException>(() => router.AskAsync("text", "x", [Bool()], "openai:gpt-4o"));
         Assert.Equal("unavailable", ex.ErrorKind);
     }
+
+    [Fact]
+    public async Task OpenAi_DuplicateChoiceValuesOrScoreLabels_ThrowInvalidRequest()
+    {
+        var h = FakeHandler.Json(HttpStatusCode.OK, "{}");
+        var dupChoice = new DecisionQuestionDef
+        {
+            Kind = "choice",
+            Name = "cat",
+            Instructions = "Category?",
+            Options = [new() { Value = "other" }, new() { Value = "other" }]
+        };
+        var exChoice = await Assert.ThrowsAsync<DecisionBackendException>(() => OpenAi(h).AskAsync("text", "hello", [dupChoice]));
+        Assert.Equal("invalidRequest", exChoice.ErrorKind);
+
+        var dupScore = new DecisionQuestionDef
+        {
+            Kind = "score",
+            Name = "sev",
+            Instructions = "Severity?",
+            Levels = [new() { Label = "Same" }, new() { Label = "Same" }]
+        };
+        var exScore = await Assert.ThrowsAsync<DecisionBackendException>(() => OpenAi(h).AskAsync("text", "hello", [dupScore]));
+        Assert.Equal("invalidRequest", exScore.ErrorKind);
+    }
 }

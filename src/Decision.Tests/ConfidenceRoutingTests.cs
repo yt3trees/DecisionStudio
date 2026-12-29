@@ -51,6 +51,46 @@ public sealed class ConfidenceRoutingTests : IDisposable
     }
 
     [Fact]
+    public void AnswerMetrics_UnknownFieldReturnsNullAndDoesNotMatchRoute()
+    {
+        var noAnswer = new DecisionAnswerDto { Kind = "boolean", Name = "q", Probability = 0.05 };
+        Assert.Null(AnswerMetrics.Get(noAnswer, "confidnce"));
+        Assert.Equal(0.05, AnswerMetrics.Get(noAnswer, "value"));
+        Assert.Equal(0.05, AnswerMetrics.Get(noAnswer, "  "));
+
+        var profile = BooleanProfile();
+        profile.Routes.Insert(0, new DecisionRouteDef
+        {
+            Id = "typo-review",
+            Condition = new DecisionRouteCondition { Question = "q", Field = "confidnce", Operator = "lt", Value = 0.7 }
+        });
+
+        Assert.False(RouteEvaluator.Matches(profile, profile.Routes[0].Condition, [noAnswer]));
+    }
+
+    [Fact]
+    public void Evaluate_StringValueWithoutOperatorDefaultsToEq()
+    {
+        var profile = ChoiceProfile();
+        profile.Routes.Clear();
+        profile.Routes.Add(new DecisionRouteDef
+        {
+            Id = "billing",
+            Condition = new DecisionRouteCondition { Question = "category", StringValue = "billing" }
+        });
+        profile.Routes.Add(new DecisionRouteDef
+        {
+            Id = "other",
+            Condition = new DecisionRouteCondition { IsDefault = true }
+        });
+
+        var billing = Choice("billing", 0.9, new() { ["billing"] = 0.9, ["tech"] = 0.1 });
+        var tech = Choice("tech", 0.9, new() { ["tech"] = 0.9, ["billing"] = 0.1 });
+        Assert.Equal("billing", RouteEvaluator.Evaluate(profile, [billing]).RouteId);
+        Assert.Equal("other", RouteEvaluator.Evaluate(profile, [tech]).RouteId);
+    }
+
+    [Fact]
     public void Evaluate_FieldConditionsRouteLowConfidenceAndTiesToReview()
     {
         var profile = ChoiceProfile();

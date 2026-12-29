@@ -559,7 +559,7 @@ public static class RouteEvaluator
             return false;
         }
 
-        var op = (condition.Operator ?? "gte").ToLowerInvariant();
+        var op = (condition.Operator ?? (!string.IsNullOrEmpty(condition.StringValue) ? "eq" : "gte")).ToLowerInvariant();
 
         if (!string.IsNullOrEmpty(condition.StringValue))
         {
@@ -610,12 +610,13 @@ public static class AnswerMetrics
 
     public static double? Get(DecisionAnswerDto answer, string? field)
     {
-        return (field ?? "value").Trim().ToLowerInvariant() switch
+        return (string.IsNullOrWhiteSpace(field) ? "value" : field.Trim().ToLowerInvariant()) switch
         {
+            "value" => Value(answer),
             "confidence" => Confidence(answer),
             "margin" => Margin(answer),
             "tied" => Tied(answer),
-            _ => Value(answer)
+            _ => null
         };
     }
 
