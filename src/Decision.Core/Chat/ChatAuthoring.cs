@@ -113,18 +113,10 @@ public sealed class ChatAuthoring(DecisionProfileStore _store, DecisionExecution
             var path = Required(args, "path");
             var full = files.Scope.Resolve(path);
             var scope = files.Scope;
-            if (scope.CheckRead(full) is { } denied) throw new UnauthorizedAccessException(denied);
-            if (full.Equals(scope.BaseDirectory, StringComparison.OrdinalIgnoreCase))
+            if (scope.IsBaseDirectory(full) && !scope.IsInWorkspace(full))
                 return JsonSerializer.Serialize(new { folders = scope.WorkspaceRoots.Select(scope.Display) }, JsonOptions);
-            if (!scope.IsInWorkspace(full) && !scope.IsMentioned(full) &&
-                !(scope.AttachmentsDirectory is { } attachments && ChatFileScope.IsUnder(full, attachments)))
-                throw new UnauthorizedAccessException("Use profiles, pipelines, samples or a path provided by the user.");
-            // A junction under an allowed directory must not widen the chat's read scope.
-            for (var part = new DirectoryInfo(full); part != null; part = part.Parent)
-                if ((File.Exists(part.FullName) || Directory.Exists(part.FullName)) &&
-                    File.GetAttributes(part.FullName).HasFlag(FileAttributes.ReparsePoint))
-                    throw new UnauthorizedAccessException("Cannot follow links in chat.");
-            return JsonSerializer.Serialize(files.Read(full, Math.Clamp(args["maxChars"]?.GetValue<int>() ?? 12000, 1, 30000),
+            if (scope.CheckRead(full, path) is { } denied) throw new UnauthorizedAccessException(denied);
+            return JsonSerializer.Serialize(files.Read(path, Math.Clamp(args["maxChars"]?.GetValue<int>() ?? 12000, 1, 30000),
                 Math.Max(1, args["offsetLine"]?.GetValue<int>() ?? 1), 50, args["asDocument"]?.GetValue<bool>() ?? false), JsonOptions);
         }
         if (name == "get_decision_pipeline")

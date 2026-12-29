@@ -157,6 +157,19 @@ public sealed class PortableRunner : IAsyncDisposable
             // 承認は後続処理の id 単位。スクリプトもエージェントもこの一覧に入れば確認なしで実行される
             request.ApprovedActionIds = PortablePipelineWalker.AllActions(pipeline).Select(a => a.Id).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
+        else
+        {
+            // 未承認実行では、エクスポート済み定義で requireConfirmation=false のエージェントや承認対象ステップも必ず承認待ちにする
+            var approvalIds = new HashSet<string>(Manifest.ApprovalActions.Select(a => a.Id), StringComparer.OrdinalIgnoreCase);
+            foreach (var action in PortablePipelineWalker.AllActions(pipeline))
+            {
+                if (string.Equals(action.ActionType, "agent", StringComparison.OrdinalIgnoreCase)
+                    || approvalIds.Contains(action.Id))
+                {
+                    action.RequireConfirmation = true;
+                }
+            }
+        }
 
         PipelineRunResult result;
         try

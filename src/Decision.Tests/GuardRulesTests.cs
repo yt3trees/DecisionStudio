@@ -13,7 +13,7 @@ public sealed class GuardRulesTests
     private static GuardCall Call(string tool, string value) => new()
     {
         ToolName = tool,
-        ToolInput = new JsonObject { [tool is "Bash" or "PowerShell" ? "command" : tool == "WebFetch" ? "url" : "file_path"] = value },
+        ToolInput = new JsonObject { [tool is "Bash" or "PowerShell" ? "command" : tool == "WebFetch" ? "url" : tool == "NotebookEdit" ? "notebook_path" : "file_path"] = value },
         Cwd = Project,
         ProjectDir = Project
     };
@@ -31,6 +31,12 @@ public sealed class GuardRulesTests
     [InlineData("Bash", "ls; rm -rf /c/Users/me/Documents", "delete-outside")]
     [InlineData("Bash", "bash -c 'rm -rf /etc'", "delete-outside")]
     [InlineData("Bash", "echo $(rm -rf ../other)", "delete-outside")]
+    [InlineData("Bash", "echo $(echo \"\\\")\"; rm -rf /; echo '\"')", "delete-outside")]
+    [InlineData("Bash", "echo $(echo \\); rm -rf /)", "delete-outside")]
+    [InlineData("Bash", "echo \"`echo '\"'`\"; rm -rf /", "delete-outside")]
+    [InlineData("Bash", "echo \"`echo \\\"hi\\\"; rm -rf /`\"", "delete-outside")]
+    [InlineData("Bash", "echo \"`rm -rf /`\"", "delete-outside")]
+    [InlineData("Bash", "echo \"`unterminated\"", "hidden-command")]
     [InlineData("Bash", "\\rm --recursive --force /var", "delete-outside")]
     [InlineData("Bash", "find /c/work -name '*.log' -delete", "delete-outside")]
     [InlineData("PowerShell", @"Remove-Item -Recurse D:\backup", "delete-outside")]
@@ -78,7 +84,13 @@ public sealed class GuardRulesTests
     // The guard looks after itself.
     [InlineData("Write", @"C:\work\shop-app\.claude\settings.local.json", "guard-self")]
     [InlineData("Edit", @"C:\Users\me\.claude\settings.json", "guard-self")]
+    [InlineData("MultiEdit", @"C:\Users\me\.claude\settings.json", "guard-self")]
+    [InlineData("NotebookEdit", @"C:\Users\me\.claude\settings.json", "guard-self")]
     [InlineData("Bash", "curl -X PUT http://localhost:5000/api/guard/settings -d '{}'", "guard-self")]
+    [InlineData("Bash", "curl -X PUT http://127.0.0.1:5000/api/%67uard/settings -d '{}'", "guard-self")]
+    [InlineData("Bash", "curl -X PUT http://127.0.0.1:5000/%61pi/%2567uard/settings -d '{}'", "guard-self")]
+    [InlineData("Bash", "curl -X PUT http://127.0.0.1:5000/api/./guard/settings -d '{}'", "guard-self")]
+    [InlineData("WebFetch", "http://127.0.0.1:5000/api/%67uard/status", "guard-self")]
     [InlineData("Bash", "rm guard-endpoint.json", "guard-self")]
     public void DangerousCallsAreCaught(string tool, string value, string rule)
     {
@@ -138,6 +150,10 @@ public sealed class GuardRulesTests
     [InlineData("./ls")]
     [InlineData("git diff --output=x")]
     [InlineData("git diff \"--output=x\"")]
+    [InlineData("git diff --\\output=/tmp/x")]
+    [InlineData("git diff --\"ext-diff\"")]
+    [InlineData("git diff --'output'=/tmp/x")]
+    [InlineData("git diff --\"textconv\"")]
     [InlineData("git log --ext-diff -p")]
     [InlineData("git -c core.pager=evil log")]
     [InlineData("git branch -D x")]

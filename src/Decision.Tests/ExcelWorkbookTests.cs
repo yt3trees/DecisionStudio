@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using Decision.Core.Connectors;
+using Decision.Core.Work;
 using Xunit;
 
 namespace Decision.Tests;
@@ -239,5 +240,51 @@ public sealed class ExcelWorkbookTests : IDisposable
 
         Assert.Equal(1, result.Updated);
         Assert.Equal("高", ExcelWorkbook.ReadRows(target, null, 1, 100)[0]["判定"]);
+    }
+
+    [Fact]
+    public void DescribeReadRowsAndTableReader_RejectZipBombAndDeepXml()
+    {
+        var bombPath = Path.Combine(_dir, "bomb.xlsx");
+        using (var zip = ZipFile.Open(bombPath, ZipArchiveMode.Create))
+        {
+            void Put(string entry, string xml)
+            {
+                using var w = new StreamWriter(zip.CreateEntry(entry).Open(), new UTF8Encoding(false));
+                w.Write(xml);
+            }
+
+            Put("xl/workbook.xml", $"""<workbook xmlns="{Ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="data" sheetId="1" r:id="rId1"/></sheets></workbook>""");
+            Put("xl/_rels/workbook.xml.rels", """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>""");
+            using var w = new StreamWriter(zip.CreateEntry("xl/worksheets/sheet1.xml", CompressionLevel.Fastest).Open(), new UTF8Encoding(false));
+            w.Write($"""<worksheet xmlns="{Ns}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>""");
+            var chunk = new string('x', 64 * 1024);
+            for (var i = 0; i < 850; i++) w.Write(chunk);
+            w.Write("</t></is></c></row></sheetData></worksheet>");
+        }
+
+        Assert.True(new FileInfo(bombPath).Length < 1024 * 1024);
+        Assert.Throws<InvalidDataException>(() => ExcelWorkbook.Describe(bombPath, null, 1));
+        Assert.Throws<InvalidDataException>(() => ExcelWorkbook.ReadRows(bombPath, null, 1, 10));
+        Assert.Throws<InvalidDataException>(() => TableReader.Read([bombPath], null, null, 10));
+
+        var deepPath = Path.Combine(_dir, "deep.xlsx");
+        using (var zip = ZipFile.Open(deepPath, ZipArchiveMode.Create))
+        {
+            void Put(string entry, string xml)
+            {
+                using var w = new StreamWriter(zip.CreateEntry(entry).Open(), new UTF8Encoding(false));
+                w.Write(xml);
+            }
+
+            Put("xl/workbook.xml", $"""<workbook xmlns="{Ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="data" sheetId="1" r:id="rId1"/></sheets></workbook>""");
+            Put("xl/_rels/workbook.xml.rels", """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>""");
+            var nesting = string.Concat(Enumerable.Repeat("<a>", 400)) + string.Concat(Enumerable.Repeat("</a>", 400));
+            Put("xl/worksheets/sheet1.xml", $"""<worksheet xmlns="{Ns}">{nesting}</worksheet>""");
+        }
+
+        Assert.Throws<InvalidDataException>(() => ExcelWorkbook.Describe(deepPath, null, 1));
+        Assert.Throws<InvalidDataException>(() => ExcelWorkbook.ReadRows(deepPath, null, 1, 10));
+        Assert.Throws<InvalidDataException>(() => TableReader.Read([deepPath], null, null, 10));
     }
 }

@@ -546,9 +546,15 @@ function esc(str) {
 
 // For text already passed through esc() that goes inside a quoted JS string of an inline handler
 // (onclick="fn('${jsAttr(esc(value))}')"): the browser decodes &#39; back to ' before running the
-// handler, so quotes and backslashes need a JS escape too, or a name like "it's" breaks the handler.
+// handler, so quotes, backslashes, and line breaks need a JS escape too, or a name like "it's" breaks the handler.
 function jsAttr(escaped) {
-  return String(escaped ?? '').replace(/\\/g, '\\\\').replace(/&#39;/g, '\\&#39;');
+  return String(escaped ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/&#39;/g, '\\&#39;')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 }
 
 // A profile or pipeline key in an API path. encodeURI() leaves # and ? alone, so a folder named "R&D #1"
@@ -6585,10 +6591,10 @@ function renderHistoryRunRow(r, scoped, childCount = 0) {
   const summary = t('history.runSummary', { n: r.totalRecords, ai: historyRunDecidedCount(r), err: r.errorCount || 0 });
   const open = !!state.historyOpenRuns?.has(r.runId);
   const toggle = childCount
-    ? `<button type="button" class="history-run-toggle ${open ? 'is-open' : ''}" aria-expanded="${open}" title="${esc(t(open ? 'history.collapseRun' : 'history.expandRun', { n: childCount }))}" onclick="event.stopPropagation();toggleHistoryRunGroup('${esc(r.runId)}')"><span aria-hidden="true">▸</span> <span class="mono small">${childCount}</span></button>`
+    ? `<button type="button" class="history-run-toggle ${open ? 'is-open' : ''}" aria-expanded="${open}" title="${esc(t(open ? 'history.collapseRun' : 'history.expandRun', { n: childCount }))}" data-run-id="${esc(r.runId)}" onclick="event.stopPropagation();toggleHistoryRunGroup(this.dataset.runId)"><span aria-hidden="true">▸</span> <span class="mono small">${childCount}</span></button>`
     : '<span class="history-run-toggle-spacer"></span>';
   return `
-    <tr class="history-row history-run-row" onclick="openPipelineRunFromHistory('${esc(r.pipelineKey)}', '${esc(r.runId)}')" title="${esc(t('history.openRun'))}">
+    <tr class="history-row history-run-row" data-pipeline-key="${esc(r.pipelineKey)}" data-run-id="${esc(r.runId)}" onclick="openPipelineRunFromHistory(this.dataset.pipelineKey, this.dataset.runId)" title="${esc(t('history.openRun'))}">
       <td class="mono nowrap">${toggle}${formatHistoryTime(r.timestamp)}</td>
       ${scoped ? '' : `<td class="mono nowrap history-profile" title="${esc(r.pipelineKey)}">${esc(r.pipelineName || r.pipelineKey)}</td>`}
       <td class="nowrap"><span class="badge badge-purple">${esc(t('source.pipelineRun'))}</span></td>

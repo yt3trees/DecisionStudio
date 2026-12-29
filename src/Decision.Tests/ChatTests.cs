@@ -1024,6 +1024,26 @@ public sealed class ChatTests : IDisposable
         Directory.CreateDirectory(gitDir);
         File.WriteAllText(Path.Combine(gitDir, "config"), "x");
         Assert.True((await ToolAsync(host, "read_local_file", new { path = Path.Combine(gitDir, "config") })).IsError);
+
+        // Files under BaseDirectory outside WorkspaceRoots (settings, guard history) and symlinks must be denied via MCP too.
+        File.WriteAllText(Path.Combine(_tempDirectory, "settings.json"), "{\"apiKey\":\"mcp-secret\"}");
+        Directory.CreateDirectory(Path.Combine(_tempDirectory, "history", "guard"));
+        File.WriteAllText(Path.Combine(_tempDirectory, "history", "guard", "log.jsonl"), "{\"cmd\":\"secret\"}");
+        var settingsDenied = await ToolAsync(host, "read_local_file", new { path = "settings.json" });
+        Assert.True(settingsDenied.IsError);
+        Assert.DoesNotContain("mcp-secret", settingsDenied.Payload.GetRawText());
+        var guardHistoryDenied = await ToolAsync(host, "read_local_file", new { path = "../history/guard/log.jsonl" });
+        Assert.True(guardHistoryDenied.IsError);
+
+        var symlinkInSamples = Path.Combine(SamplesDir, "escape-link.txt");
+        try
+        {
+            File.CreateSymbolicLink(symlinkInSamples, outsideFile);
+            var linkDenied = await ToolAsync(host, "read_local_file", new { path = "samples/escape-link.txt" });
+            Assert.True(linkDenied.IsError);
+            Assert.DoesNotContain("outside-content", linkDenied.Payload.GetRawText());
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { }
     }
 
     [Fact]

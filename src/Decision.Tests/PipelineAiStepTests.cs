@@ -324,10 +324,20 @@ public sealed class PipelineAiStepTests : IDisposable
         Assert.Equal("", plain[plain.ToList().IndexOf("--tools") + 1]);
         Assert.DoesNotContain("--allowedTools", plain);
 
-        var (cTools, writes, ignored) = CopilotPipelineAiRunner.MapRules(["Read", "Grep", "Write(out/**)", "Bash"]);
+        var (cTools, reads, writes, ignored) = CopilotPipelineAiRunner.MapRules(["Read", "Grep", "Write(out/**)", "Bash"]);
         Assert.Equal(["view", "grep", "create", "edit", "apply_patch", "str_replace_editor"], cTools);
+        Assert.Equal(["**"], reads);
         Assert.Equal(["out/**"], writes);
         Assert.Equal(["Bash"], ignored);
+
+        var (scopedTools, scopedReads, scopedWrites, _) = CopilotPipelineAiRunner.MapRules(["Read(public/**)", "Write(out/**)"]);
+        Assert.Equal(["view", "create", "edit", "apply_patch", "str_replace_editor"], scopedTools);
+        Assert.Equal(["public/**"], scopedReads);
+        Assert.Equal(["out/**"], scopedWrites);
+
+        var (_, noReads, onlyWrites, _) = CopilotPipelineAiRunner.MapRules(["Write(out/**)"]);
+        Assert.Empty(noReads);
+        Assert.Equal(["out/**"], onlyWrites);
     }
 
     [Fact]
@@ -347,6 +357,86 @@ public sealed class PipelineAiStepTests : IDisposable
         Assert.False(CopilotPipelineAiRunner.IsAllowedPath(root, Path.Combine(root, "policy", "a.md"), outOnly));
         Assert.True(CopilotPipelineAiRunner.IsAllowedPath(root, Path.Combine(root, "notes", "a.md"), ["notes/*.md"]));
         Assert.False(CopilotPipelineAiRunner.IsAllowedPath(root, Path.Combine(root, "notes", "deep", "a.md"), ["notes/*.md"]));
+    }
+
+    [Fact]
+    public void CopilotReadAndWritePermissions_RespectPatternsAndRejectMissingReadRule()
+    {
+        var root = Path.Combine(_tempDir, "ws-perms");
+        Directory.CreateDirectory(Path.Combine(root, "public"));
+        Directory.CreateDirectory(Path.Combine(root, "out"));
+
+        // Read(public/**) only permits reading under public/**, not other files in workDirectory.
+        var (_, readPatterns, writePatterns, _) = CopilotPipelineAiRunner.MapRules(["Read(public/**)", "Write(out/**)"]);
+        Assert.True(CopilotPipelineAiRunner.IsReadAllowed(root, Path.Combine(root, "public", "doc.md"), readPatterns));
+        Assert.True(CopilotPipelineAiRunner.IsReadAllowed(root, Path.Combine(root, "public", "sub", "doc.md"), readPatterns));
+        Assert.False(CopilotPipelineAiRunner.IsReadAllowed(root, Path.Combine(root, "secret.txt"), readPatterns));
+        Assert.False(CopilotPipelineAiRunner.IsReadAllowed(root, Path.Combine(root, "out", "report.md"), readPatterns));
+        Assert.True(CopilotPipelineAiRunner.IsWriteAllowed(root, Path.Combine(root, "out", "report.md"), writePatterns));
+        Assert.False(CopilotPipelineAiRunner.IsWriteAllowed(root, Path.Combine(root, "public", "doc.md"), writePatterns));
+
+        // Without any Read rule (only Write), all reads are denied.
+        var (_, emptyReads, onlyWrites, _) = CopilotPipelineAiRunner.MapRules(["Write(out/**)"]);
+        Assert.False(CopilotPipelineAiRunner.IsReadAllowed(root, Path.Combine(root, "out", "report.md"), emptyReads));
+        Assert.False(CopilotPipelineAiRunner.IsReadAllowed(root, Path.Combine(root, "secret.txt"), emptyReads));
+        Assert.True(CopilotPipelineAiRunner.IsWriteAllowed(root, Path.Combine(root, "out", "report.md"), onlyWrites));
+    }
+
+    [Fact]
+    public void CopilotPathCheck_RejectsSymlinksAndLinkTraversalForReadAndWrite()
+    {
+        var root = Path.Combine(_tempDir, "ws-links");
+        var outside = Path.Combine(_tempDir, "outside-secret");
+        Directory.CreateDirectory(Path.Combine(root, "public"));
+        Directory.CreateDirectory(Path.Combine(root, "out"));
+        Directory.CreateDirectory(outside);
+
+        var outsideFile = Path.Combine(outside, "secret.txt");
+        File.WriteAllText(outsideFile, "top-secret");
+        var insideSecret = Path.Combine(root, "secret.txt");
+        File.WriteAllText(insideSecret, "inside-secret");
+
+        var fileLink = Path.Combine(root, "public", "leak.txt");
+        var dirLink = Path.Combine(root, "public", "extdir");
+        var outDirLink = Path.Combine(root, "out", "extout");
+        var danglingWriteLink = Path.Combine(root, "out", "dangling.txt");
+        var internalBypassLink = Path.Combine(root, "public", "bypass.txt");
+
+        try
+        {
+            File.CreateSymbolicLink(fileLink, outsideFile);
+            Directory.CreateSymbolicLink(dirLink, outside);
+            Directory.CreateSymbolicLink(outDirLink, outside);
+            File.CreateSymbolicLink(danglingWriteLink, Path.Combine(outside, "new-evil.txt"));
+            File.CreateSymbolicLink(internalBypassLink, insideSecret);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Windows without Developer Mode / SeCreateSymbolicLinkPrivilege.
+            return;
+        }
+
+        // File symlink escaping root is blocked for read (even with ** or public/**).
+        Assert.False(CopilotPipelineAiRunner.IsReadAllowed(root, fileLink, ["**"]));
+        Assert.False(CopilotPipelineAiRunner.IsReadAllowed(root, fileLink, ["public/**"]));
+
+        // Directory symlink escaping root is blocked for read and write (existing and non-existent children).
+        Assert.False(CopilotPipelineAiRunner.IsReadAllowed(root, Path.Combine(dirLink, "secret.txt"), ["public/**"]));
+        Assert.False(CopilotPipelineAiRunner.IsWriteAllowed(root, Path.Combine(outDirLink, "pwn.txt"), ["out/**"]));
+        Assert.False(CopilotPipelineAiRunner.IsWriteAllowed(root, Path.Combine(outDirLink, "nested", "pwn.txt"), ["out/**"]));
+
+        // Dangling file symlink pointing outside root is blocked for write.
+        Assert.False(CopilotPipelineAiRunner.IsWriteAllowed(root, danglingWriteLink, ["out/**"]));
+
+        // Internal symlink inside public/** pointing to root/secret.txt cannot bypass Read(public/**).
+        Assert.False(CopilotPipelineAiRunner.IsReadAllowed(root, internalBypassLink, ["public/**"]));
+
+        // Traversal through a symlinked directory followed by ".." is also blocked.
+        Assert.False(CopilotPipelineAiRunner.IsReadAllowed(root, Path.Combine(dirLink, "..", "outside-secret", "secret.txt"), ["**"]));
+
+        // Regular non-symlink paths inside root (including not-yet-created subdirectories for write) remain allowed.
+        Assert.True(CopilotPipelineAiRunner.IsReadAllowed(root, Path.Combine(root, "public", "ok.txt"), ["public/**"]));
+        Assert.True(CopilotPipelineAiRunner.IsWriteAllowed(root, Path.Combine(root, "out", "new-dir", "report.md"), ["out/**"]));
     }
 
     [Fact]

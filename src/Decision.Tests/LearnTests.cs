@@ -157,6 +157,40 @@ public sealed class LearnTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(0.0, 0.95)]
+    [InlineData(0.8, 0.95)]
+    [InlineData(0.8, null)]
+    [InlineData(LearnMath.TrustNothing, 0.99)]
+    [InlineData(LearnMath.TrustNothing, null)]
+    public void ChoiceWithoutProbabilitiesNeverSlipsIntoAutoProceed(double line, double? confidence)
+    {
+        string[] labels = ["承認", "却下", "保留"];
+        var criteria = new LearnCriteria { Instructions = "?", Kinds = labels.Select(l => new LearnKind { Label = l, Hint = l }).ToList() };
+        var profile = LearnRules.Profile("p", criteria, labels, line, japanese: true);
+        var answer = new DecisionAnswerDto
+        {
+            Kind = "choice",
+            Name = LearnRules.QuestionName,
+            Value = "承認",
+            Confidence = confidence,
+            Probabilities = null,
+            Tied = false
+        };
+        var stored = new LearnAnswer
+        {
+            Label = LearnRules.Predicted(answer, criteria, labels),
+            Confidence = AnswerMetrics.Confidence(answer) ?? 0,
+            Margin = AnswerMetrics.Margin(answer) ?? 0,
+            Tied = answer.Tied
+        };
+        var route = RouteEvaluator.Evaluate(profile, [answer]);
+
+        Assert.False(LearnMath.Delegated(stored, line));
+        Assert.Equal(AgentActions.AskHuman, route.AgentAction);
+        Assert.NotEqual(LearnRules.RouteId(0), route.RouteId);
+    }
+
     [Fact]
     public void TheAiReplyIsReadOnlyWhenEveryKindHasItsHint()
     {
@@ -352,4 +386,28 @@ public sealed class LearnTests : IDisposable
     [Fact]
     public void TheChatIsToldHowToRewriteTheCriteria() =>
         Assert.Contains("named \"decision\"", ChatService.BuildSystemPrompt());
+
+    [Fact]
+    public async Task Save_WithTrustNothingLine_GeneratesPassingTestsExpectingUnsure()
+    {
+        var (service, _, _, profiles, _, decisions) = Make();
+        var work = await service.CreateAsync(Upload());
+        await service.DraftAsync(work.Id, new LearnAiRequest("claude", null));
+        await service.RunAsync(work.Id, "live", (_, _) => Task.CompletedTask);
+
+        var savedTrustNothing = service.Save(work.Id, new("全件確認", LearnMath.TrustNothing));
+        var trustNothingDoc = profiles.GetProfile(savedTrustNothing.ProfileKey)!;
+        Assert.NotEmpty(trustNothingDoc.TestSuite.Cases);
+        Assert.All(trustNothingDoc.TestSuite.Cases, c => Assert.Equal(LearnRules.UnsureRoute, c.ExpectedRoute));
+        var trustNothingRun = await decisions.RunTestSuiteAsync(savedTrustNothing.ProfileKey, "mock");
+        Assert.Equal(trustNothingDoc.TestSuite.Cases.Count, trustNothingRun.Passed);
+        Assert.Equal(0, trustNothingRun.Failed);
+
+        var savedAtOne = service.Save(work.Id, new("確信度1", 1.0));
+        var atOneDoc = profiles.GetProfile(savedAtOne.ProfileKey)!;
+        Assert.All(atOneDoc.TestSuite.Cases, c => Assert.StartsWith("kind", c.ExpectedRoute));
+        var atOneRun = await decisions.RunTestSuiteAsync(savedAtOne.ProfileKey, "mock");
+        Assert.Equal(atOneDoc.TestSuite.Cases.Count, atOneRun.Passed);
+        Assert.Equal(0, atOneRun.Failed);
+    }
 }

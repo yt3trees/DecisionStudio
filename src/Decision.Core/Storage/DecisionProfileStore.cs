@@ -131,7 +131,13 @@ public sealed class DecisionProfileStore
             WriteJsonAtomic(testPath, new DecisionTestSuite { ProfileId = profile.Id, Cases = [] });
         }
 
-        return LoadDocumentByKey(normalizedKey)!;
+        return LoadDocumentByKey(normalizedKey) ?? new StoredProfileDocument
+        {
+            ProfileKey = normalizedKey,
+            FolderPath = normalizedKey.LastIndexOf('/') is var slash and >= 0 ? normalizedKey[..slash] : string.Empty,
+            Profile = profile,
+            TestSuite = testSuite ?? new DecisionTestSuite { ProfileId = profile.Id }
+        };
     }
 
     public DecisionTestSuite SaveTestSuite(string idOrKey, DecisionTestSuite suite)
@@ -343,8 +349,17 @@ public sealed class DecisionProfileStore
             return null;
         }
 
-        var profileJson = File.ReadAllText(profilePath);
-        var profile = JsonSerializer.Deserialize<DecisionProfile>(profileJson, JsonOptions);
+        DecisionProfile? profile;
+        try
+        {
+            var profileJson = File.ReadAllText(profilePath);
+            profile = JsonSerializer.Deserialize<DecisionProfile>(profileJson, JsonOptions);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
         if (profile is null)
         {
             return null;
@@ -359,9 +374,16 @@ public sealed class DecisionProfileStore
         DecisionTestSuite testSuite;
         if (File.Exists(testPath))
         {
-            var testJson = File.ReadAllText(testPath);
-            testSuite = JsonSerializer.Deserialize<DecisionTestSuite>(testJson, JsonOptions)
-                ?? new DecisionTestSuite { ProfileId = profile.Id };
+            try
+            {
+                var testJson = File.ReadAllText(testPath);
+                testSuite = JsonSerializer.Deserialize<DecisionTestSuite>(testJson, JsonOptions)
+                    ?? new DecisionTestSuite { ProfileId = profile.Id };
+            }
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
         else
         {

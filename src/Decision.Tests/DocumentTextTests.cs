@@ -102,6 +102,32 @@ public sealed class DocumentTextTests : IDisposable
     }
 
     [Fact]
+    public void OleEncryptedMarkerAcrossChunkBoundaryAndHugeSparseOleAreHandledSafely()
+    {
+        // Place the UTF-16LE "EncryptedPackage" marker straddling the 64 KB chunk boundary.
+        var boundaryPath = Path.Combine(_dir, "boundary-locked.docx");
+        var marker = Encoding.Unicode.GetBytes("EncryptedPackage");
+        using (var fs = File.Create(boundaryPath))
+        {
+            fs.Write([0xD0, 0xCF, 0x11, 0xE0]);
+            fs.Position = 64 * 1024 - 10;
+            fs.Write(marker);
+        }
+
+        Assert.Equal("locked", DocumentText.Read(boundaryPath).Problem);
+
+        // Sparse OLE file larger than 2 GiB (would overflow int / OOM with new byte[stream.Length]).
+        var hugeOle = Path.Combine(_dir, "huge-ole.docx");
+        using (var fs = File.Create(hugeOle))
+        {
+            fs.Write([0xD0, 0xCF, 0x11, 0xE0]);
+            fs.SetLength(2500L * 1024 * 1024);
+        }
+
+        Assert.Equal("unreadable", DocumentText.Read(hugeOle).Problem);
+    }
+
+    [Fact]
     public void PdfGivesItsLinesWithoutExtraSpaces_AndPagesAreSeparated()
     {
         var path = TestPdf.WritePages(_dir, "a.pdf",

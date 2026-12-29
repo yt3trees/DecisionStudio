@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -611,14 +612,21 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
             throw new DecisionBackendException("unavailable", "The OpenAI Decisions API returned no answers.");
         }
 
+        static string? AnswerName(JsonElement x) =>
+            x.ValueKind == JsonValueKind.Object && x.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String
+                ? n.GetString()
+                : null;
+
         var list = answers.EnumerateArray().ToList();
         var result = new List<DecisionAnswerDto>(questions.Count);
         for (var i = 0; i < questions.Count; i++)
         {
             var q = questions[i];
-            // Answers come back in question order; match by name when the API echoes it.
-            var a = list.FirstOrDefault(x => x.ValueKind == JsonValueKind.Object && x.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && n.GetString() == q.Name);
-            if (a.ValueKind != JsonValueKind.Object && i < list.Count)
+            // Answers come back in question order; match by name when the API echoes it, and only fall back
+            // to position when the element at that slot carries no name of another question.
+            var a = list.FirstOrDefault(x => string.Equals(AnswerName(x), q.Name, StringComparison.Ordinal));
+            if (a.ValueKind != JsonValueKind.Object && i < list.Count
+                && list[i].ValueKind == JsonValueKind.Object && string.IsNullOrEmpty(AnswerName(list[i])))
             {
                 a = list[i];
             }
@@ -819,12 +827,43 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
 
         if (p.ValueKind == JsonValueKind.Object)
         {
+            var labelMatched = 0;
+            var numericProps = 0;
             foreach (var prop in p.EnumerateObject())
             {
+                if (prop.Value.ValueKind != JsonValueKind.Number)
+                {
+                    continue;
+                }
+
+                numericProps++;
                 var idx = IndexOf(keys, prop.Name);
-                if (idx >= 0 && prop.Value.ValueKind == JsonValueKind.Number)
+                if (idx >= 0)
                 {
                     probs[idx] = prop.Value.GetDouble();
+                    labelMatched++;
+                }
+            }
+
+            // systemone score answers return probabilities keyed by 0-based level index ("0", "1", ...).
+            if (keyField == "label" && labelMatched < numericProps)
+            {
+                var indexed = new double[keys.Count];
+                var indexMatched = 0;
+                foreach (var prop in p.EnumerateObject())
+                {
+                    if (prop.Value.ValueKind == JsonValueKind.Number
+                        && int.TryParse(prop.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
+                        && n >= 0 && n < keys.Count)
+                    {
+                        indexed[n] = prop.Value.GetDouble();
+                        indexMatched++;
+                    }
+                }
+
+                if (indexMatched > labelMatched)
+                {
+                    return indexed;
                 }
             }
         }

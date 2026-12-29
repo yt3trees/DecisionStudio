@@ -117,6 +117,22 @@ public sealed class PipelineSchedulerTests : IDisposable
         Assert.Equal(2, runs);
     }
 
+    [Fact]
+    public async Task CorruptPipelineFileDoesNotStopOtherScheduledPipelines()
+    {
+        var runs = new List<string>();
+        var svc = Create((req, _) => { lock (runs) runs.Add(req.PipelineKey!); return Task.CompletedTask; });
+        Save("healthy", true, 1);
+        File.WriteAllText(Path.Combine(_dir, "corrupt.pipeline.json"), "{ broken");
+
+        svc.CheckAndStartDuePipelines(default); // baseline
+        _now += TimeSpan.FromMinutes(1);
+        svc.CheckAndStartDuePipelines(default);
+        await svc.WaitForRunsAsync();
+
+        Assert.Equal(["healthy"], runs);
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);

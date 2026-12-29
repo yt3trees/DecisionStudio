@@ -444,7 +444,7 @@ public sealed partial class LearnService(
 
             var profile = LearnRules.Profile(name, work.Criteria, labels, request.Line, japanese);
             profile.Id = key;
-            var suite = new DecisionTestSuite { ProfileId = key, Cases = TestCases(work, rows, labels) };
+            var suite = new DecisionTestSuite { ProfileId = key, Cases = TestCases(work, rows, labels, request.Line) };
             Directory.CreateDirectory(Path.Combine(inbox, key));
             var savedProfile = profiles.SaveProfile(key, profile, suite);
             var pipeline = new PipelineDefinition
@@ -480,8 +480,8 @@ public sealed partial class LearnService(
         return slug.Length == 0 || Regex.IsMatch(slug, "^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$", RegexOptions.IgnoreCase) ? "past-decisions-" + slug : slug;
     }
 
-    /// <summary>Up to 30 measured rows, the same number of each kind as far as they go, expecting what the person decided.</summary>
-    private static List<DecisionTestCase> TestCases(LearnWork work, LearnRows rows, List<string> labels)
+    /// <summary>Up to 30 measured rows, the same number of each kind as far as they go, expecting what the person decided (or unsure when the line trusts nothing).</summary>
+    private static List<DecisionTestCase> TestCases(LearnWork work, LearnRows rows, List<string> labels, double line)
     {
         var groups = labels.Select(label => new Queue<int>(work.Test.Where(i => LearnMath.Same(Truth(work, rows, i), label)))).ToList();
         var chosen = new List<(int Row, int Kind)>();
@@ -493,14 +493,19 @@ public sealed partial class LearnService(
             }
         }
 
-        return chosen.OrderBy(c => c.Row).Select(c => new DecisionTestCase
+        return chosen.OrderBy(c => c.Row).Select(c =>
         {
-            Id = $"row-{c.Row + 1}",
-            Name = $"#{c.Row + 1} {labels[c.Kind]}",
-            ContextKind = "text",
-            ContextText = LearnTable.Text(rows.Rows[c.Row], work.InputColumns),
-            ExpectedRoute = LearnRules.RouteId(c.Kind),
-            MockAnswers = [LearnRules.MockAnswer(work.Criteria!, labels, labels[c.Kind])]
+            var label = labels[c.Kind];
+            var delegated = LearnMath.Delegated(new LearnAnswer { Label = label, Confidence = 1, Margin = 1 }, line);
+            return new DecisionTestCase
+            {
+                Id = $"row-{c.Row + 1}",
+                Name = $"#{c.Row + 1} {label}",
+                ContextKind = "text",
+                ContextText = LearnTable.Text(rows.Rows[c.Row], work.InputColumns),
+                ExpectedRoute = delegated ? LearnRules.RouteId(c.Kind) : LearnRules.UnsureRoute,
+                MockAnswers = [LearnRules.MockAnswer(work.Criteria!, labels, label)]
+            };
         }).ToList();
     }
 }

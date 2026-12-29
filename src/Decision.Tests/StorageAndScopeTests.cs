@@ -130,6 +130,103 @@ public sealed class ChatFileScopeSecurityTests : IDisposable
         Assert.True(result.Ok, result.Error);
         Assert.True(File.Exists(Path.Combine(_root, "samples", "new.csv")));
     }
+
+    [Theory]
+    [InlineData("settings.json")]
+    [InlineData("pipeline-secrets.json")]
+    [InlineData("guard-endpoint.json")]
+    [InlineData("history/guard/2026-12-27.jsonl")]
+    [InlineData("history/chat/log.json")]
+    [InlineData("samples/../settings.json")]
+    [InlineData("samples/../history/guard/2026-12-27.jsonl")]
+    public void FilesUnderBaseDirectoryOutsideWorkspaceRootsCannotBeReadOrCopied(string path)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "history", "guard"));
+        Directory.CreateDirectory(Path.Combine(_root, "history", "chat"));
+        File.WriteAllText(Path.Combine(_root, "settings.json"), "{\"apiKey\":\"TOP_SECRET_VALUE\"}");
+        File.WriteAllText(Path.Combine(_root, "pipeline-secrets.json"), "{\"tok\":\"TOP_SECRET_VALUE\"}");
+        File.WriteAllText(Path.Combine(_root, "guard-endpoint.json"), "{\"token\":\"TOP_SECRET_VALUE\"}");
+        File.WriteAllText(Path.Combine(_root, "history", "guard", "2026-12-27.jsonl"), "{\"cmd\":\"TOP_SECRET_VALUE\"}");
+        File.WriteAllText(Path.Combine(_root, "history", "chat", "log.json"), "{\"msg\":\"TOP_SECRET_VALUE\"}");
+
+        var full = _service.Scope.Resolve(path);
+        Assert.NotNull(_service.Scope.CheckRead(full, path));
+
+        var readJson = System.Text.Json.JsonSerializer.SerializeToElement(_service.Read(path));
+        Assert.True(readJson.TryGetProperty("error", out _));
+        Assert.DoesNotContain("TOP_SECRET_VALUE", readJson.GetRawText());
+
+        var copyPlan = _service.Plan(new ChatFileEditRequest { Path = "samples/leaked.txt", CopyFrom = path });
+        Assert.NotNull(copyPlan.Error);
+    }
+
+    [Fact]
+    public void ReadingBaseDirectoryOnlyListsWorkspaceRoots()
+    {
+        File.WriteAllText(Path.Combine(_root, "settings.json"), "{\"apiKey\":\"secret\"}");
+        Directory.CreateDirectory(Path.Combine(_root, "history"));
+
+        var readJson = System.Text.Json.JsonSerializer.SerializeToElement(_service.Read("."));
+        Assert.False(readJson.TryGetProperty("error", out _));
+        Assert.DoesNotContain("settings.json", readJson.GetRawText());
+        Assert.DoesNotContain("history", readJson.GetRawText());
+        Assert.Contains("samples", readJson.GetRawText());
+    }
+
+    [Fact]
+    public void SymlinksAreRejectedForReadCopyPlanAndApply()
+    {
+        var outsideDir = Path.Combine(Path.GetTempPath(), "decision-chatscope-out-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(outsideDir);
+        try
+        {
+            var secretFile = Path.Combine(outsideDir, "secret.txt");
+            File.WriteAllText(secretFile, "TOP_SECRET");
+
+            var fileLink = Path.Combine(_root, "samples", "link.txt");
+            var dirLink = Path.Combine(_root, "samples", "linkdir");
+            var danglingLink = Path.Combine(_root, "samples", "dangling.txt");
+            try
+            {
+                File.CreateSymbolicLink(fileLink, secretFile);
+                Directory.CreateSymbolicLink(dirLink, outsideDir);
+                File.CreateSymbolicLink(danglingLink, Path.Combine(outsideDir, "not-yet-created.txt"));
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                return; // Windows without developer mode / symlink privileges
+            }
+
+            // Read through file symlink or directory symlink is blocked.
+            var readFileLink = System.Text.Json.JsonSerializer.SerializeToElement(_service.Read("samples/link.txt"));
+            Assert.True(readFileLink.TryGetProperty("error", out _));
+            Assert.DoesNotContain("TOP_SECRET", readFileLink.GetRawText());
+
+            var readDirLink = System.Text.Json.JsonSerializer.SerializeToElement(_service.Read("samples/linkdir/secret.txt"));
+            Assert.True(readDirLink.TryGetProperty("error", out _));
+            Assert.DoesNotContain("TOP_SECRET", readDirLink.GetRawText());
+
+            // CopyFrom through symlink is blocked.
+            var copyFromLink = _service.Plan(new ChatFileEditRequest { Path = "samples/copied.txt", CopyFrom = "samples/link.txt" });
+            Assert.NotNull(copyFromLink.Error);
+
+            // Plan & Apply targeting a file symlink, dangling symlink, or file inside symlinked directory are blocked.
+            foreach (var target in new[] { "samples/link.txt", "samples/dangling.txt", "samples/linkdir/new.txt" })
+            {
+                var plan = _service.Plan(new ChatFileEditRequest { Path = target, Content = "pwned" });
+                Assert.NotNull(plan.Error);
+                var apply = _service.Apply(new ChatFileEditRequest { Path = target, Content = "pwned", ExpectedSha256 = "" });
+                Assert.False(apply.Ok);
+            }
+            Assert.Equal("TOP_SECRET", File.ReadAllText(secretFile));
+            Assert.False(File.Exists(Path.Combine(outsideDir, "not-yet-created.txt")));
+            Assert.False(File.Exists(Path.Combine(outsideDir, "new.txt")));
+        }
+        finally
+        {
+            try { Directory.Delete(outsideDir, recursive: true); } catch { }
+        }
+    }
 }
 
 /// <summary>Store keys map to files: a key must not reach outside the store or alias another key.</summary>

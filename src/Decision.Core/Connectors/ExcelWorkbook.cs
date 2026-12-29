@@ -49,11 +49,12 @@ public static class ExcelWorkbook
         CheckPath(path);
         using var stream = OpenShared(path);
         using var zip = OpenZip(stream, path);
+        var budget = new XlsxReader.UnpackBudget();
         var workbook = XlsxReader.LoadXml(zip.GetEntry("xl/workbook.xml")
-            ?? throw new InvalidDataException("Not a valid Excel workbook (xl/workbook.xml not found)."));
+            ?? throw new InvalidDataException("Not a valid Excel workbook (xl/workbook.xml not found)."), budget);
         var sheets = workbook.Descendants().Where(e => e.Name.LocalName == "sheet").Select(s => (string?)s.Attribute("name") ?? string.Empty).ToList();
-        var book = Book.Load(zip, sheets.Contains(sheet ?? string.Empty, StringComparer.OrdinalIgnoreCase) ? sheet : null);
-        var data = SheetData.Load(zip, book);
+        var book = Book.Load(zip, sheets.Contains(sheet ?? string.Empty, StringComparer.OrdinalIgnoreCase) ? sheet : null, budget);
+        var data = SheetData.Load(zip, book, budget);
 
         var first = data.Rows.Where(r => r.Key <= 20).ToDictionary(r => r.Key, r => data.Values(r.Value, book));
         var widest = first.Values.Select(v => v.Count).DefaultIfEmpty(0).Max();
@@ -96,8 +97,9 @@ public static class ExcelWorkbook
         headerRow = Math.Max(1, headerRow);
         using var stream = OpenShared(path);
         using var zip = OpenZip(stream, path);
-        var book = Book.Load(zip, sheet);
-        var data = SheetData.Load(zip, book);
+        var budget = new XlsxReader.UnpackBudget();
+        var book = Book.Load(zip, sheet, budget);
+        var data = SheetData.Load(zip, book, budget);
         var headers = Headers(data, book, headerRow);
         var hasSource = headers.Any(h => string.Equals(h.Name, "source", StringComparison.OrdinalIgnoreCase));
         var fileName = Path.GetFileName(path);
@@ -169,8 +171,9 @@ public static class ExcelWorkbook
             SheetData data;
             using (var zip = OpenZip(new MemoryStream(bytes, writable: false), source))
             {
-                book = Book.Load(zip, sheet);
-                data = SheetData.Load(zip, book);
+                var budget = new XlsxReader.UnpackBudget();
+                book = Book.Load(zip, sheet, budget);
+                data = SheetData.Load(zip, book, budget);
             }
 
             if (!Apply(book, data, headerRow, keyColumn, updates, result))
@@ -535,10 +538,10 @@ public static class ExcelWorkbook
         public required HashSet<int> DateStyles { get; init; }
         public required bool Date1904 { get; init; }
 
-        public static Book Load(ZipArchive zip, string? sheet)
+        public static Book Load(ZipArchive zip, string? sheet, XlsxReader.UnpackBudget budget)
         {
             var workbook = XlsxReader.LoadXml(zip.GetEntry("xl/workbook.xml")
-                ?? throw new InvalidDataException("Not a valid Excel workbook (xl/workbook.xml not found)."));
+                ?? throw new InvalidDataException("Not a valid Excel workbook (xl/workbook.xml not found)."), budget);
             var sheets = workbook.Descendants().Where(e => e.Name.LocalName == "sheet").ToList();
             var names = sheets.Select(s => (string?)s.Attribute("name") ?? string.Empty).ToList();
             var index = string.IsNullOrWhiteSpace(sheet) ? 0 : names.FindIndex(n => n.Equals(sheet, StringComparison.OrdinalIgnoreCase));
@@ -551,7 +554,7 @@ public static class ExcelWorkbook
             string? path = null;
             if (zip.GetEntry("xl/_rels/workbook.xml.rels") is { } rels)
             {
-                var target = XlsxReader.LoadXml(rels).Descendants()
+                var target = XlsxReader.LoadXml(rels, budget).Descendants()
                     .FirstOrDefault(e => e.Name.LocalName == "Relationship" && (string?)e.Attribute("Id") == relationId)?.Attribute("Target")?.Value;
                 if (target is not null)
                 {
@@ -565,13 +568,13 @@ public static class ExcelWorkbook
                 Document = workbook,
                 SheetName = names[index],
                 SheetPath = path ?? $"xl/worksheets/sheet{index + 1}.xml",
-                Shared = XlsxReader.ReadSharedStrings(zip),
-                DateStyles = ReadDateStyles(zip),
+                Shared = XlsxReader.ReadSharedStrings(zip, budget),
+                DateStyles = ReadDateStyles(zip, budget),
                 Date1904 = date1904 is "1" or "true",
             };
         }
 
-        private static HashSet<int> ReadDateStyles(ZipArchive zip)
+        private static HashSet<int> ReadDateStyles(ZipArchive zip, XlsxReader.UnpackBudget budget)
         {
             var result = new HashSet<int>();
             if (zip.GetEntry("xl/styles.xml") is not { } entry)
@@ -579,7 +582,7 @@ public static class ExcelWorkbook
                 return result;
             }
 
-            var root = XlsxReader.LoadXml(entry).Root!;
+            var root = XlsxReader.LoadXml(entry, budget).Root!;
             var custom = new Dictionary<int, string>();
             foreach (var format in root.Elements().Where(e => e.Name.LocalName == "numFmts").Elements())
             {
@@ -719,10 +722,10 @@ public static class ExcelWorkbook
         public SortedDictionary<int, XElement> Rows { get; } = [];
         private readonly Dictionary<int, SortedDictionary<int, XElement>> _cells = [];
 
-        public static SheetData Load(ZipArchive zip, Book book)
+        public static SheetData Load(ZipArchive zip, Book book, XlsxReader.UnpackBudget budget)
         {
             var document = XlsxReader.LoadXml(zip.GetEntry(book.SheetPath)
-                ?? throw new InvalidDataException($"Sheet '{book.SheetName}' has no data part in the workbook."));
+                ?? throw new InvalidDataException($"Sheet '{book.SheetName}' has no data part in the workbook."), budget);
             var container = document.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "sheetData")
                 ?? throw new InvalidDataException($"Sheet '{book.SheetName}' is not a worksheet.");
             var data = new SheetData { Document = document, Container = container };

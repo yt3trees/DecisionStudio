@@ -25,7 +25,16 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm(args));
+        using var form = new MainForm(args);
+        try
+        {
+            Application.Run(form);
+        }
+        finally
+        {
+            form.WaitForShutdown();
+        }
+
         return 0;
     }
 

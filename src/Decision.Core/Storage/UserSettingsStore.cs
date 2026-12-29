@@ -53,8 +53,6 @@ public sealed class UserSettingsStore
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    private readonly object _lock = new();
-
     public string FilePath { get; }
 
     public UserSettingsStore(string? filePath = null)
@@ -86,7 +84,7 @@ public sealed class UserSettingsStore
 
     public UserSettings Load()
     {
-        lock (_lock)
+        lock (StoreFileLock.GetInProcessLock(FilePath))
         {
             try
             {
@@ -95,7 +93,7 @@ public sealed class UserSettingsStore
                     return new UserSettings();
                 }
 
-                var json = File.ReadAllText(FilePath, Encoding.UTF8);
+                var json = StoreFileLock.ReadAllTextWithRetry(FilePath);
                 return JsonSerializer.Deserialize<UserSettings>(json, JsonOptions) ?? new UserSettings();
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -105,21 +103,27 @@ public sealed class UserSettingsStore
         }
     }
 
+    private UserSettings LoadForWrite()
+    {
+        if (!File.Exists(FilePath))
+        {
+            return new UserSettings();
+        }
+
+        var json = StoreFileLock.ReadAllTextWithRetry(FilePath);
+        return JsonSerializer.Deserialize<UserSettings>(json, JsonOptions)
+            ?? throw new InvalidDataException($"Settings file '{FilePath}' is empty or invalid JSON.");
+    }
+
     public void Save(UserSettings settings)
     {
-        lock (_lock)
-        {
-            var dir = Path.GetDirectoryName(FilePath);
-            if (!string.IsNullOrWhiteSpace(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
+        StoreFileLock.WithWriteLock(FilePath, () => SaveUnlocked(settings));
+    }
 
-            var tempPath = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            var json = JsonSerializer.Serialize(settings, JsonOptions);
-            File.WriteAllText(tempPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            File.Move(tempPath, FilePath, overwrite: true);
-        }
+    private void SaveUnlocked(UserSettings settings)
+    {
+        var json = JsonSerializer.Serialize(settings, JsonOptions);
+        StoreFileLock.WriteAllTextAtomic(FilePath, json);
     }
 
     public string? GetProfilesDir()
@@ -130,9 +134,8 @@ public sealed class UserSettingsStore
 
     public void SetProfilesDir(string? profilesDir)
     {
-        var settings = Load();
-        settings.ProfilesDir = string.IsNullOrWhiteSpace(profilesDir) ? null : Path.GetFullPath(profilesDir.Trim());
-        Save(settings);
+        var normalized = string.IsNullOrWhiteSpace(profilesDir) ? null : Path.GetFullPath(profilesDir.Trim());
+        Update(settings => settings.ProfilesDir = normalized);
     }
 
     public const string ProviderCopilot = "copilot";
@@ -154,15 +157,15 @@ public sealed class UserSettingsStore
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    /// <summary>Reads, changes and saves the settings under the store lock.</summary>
+    /// <summary>Reads, changes and saves the settings under the cross-process store lock without overwriting unreadable files.</summary>
     public void Update(Action<UserSettings> change)
     {
-        lock (_lock)
+        StoreFileLock.WithWriteLock(FilePath, () =>
         {
-            var settings = Load();
+            var settings = LoadForWrite();
             change(settings);
-            Save(settings);
-        }
+            SaveUnlocked(settings);
+        });
     }
 
     public string? GetOpenAiApiKey() => Clean(Load().OpenAiApiKey);
@@ -176,9 +179,8 @@ public sealed class UserSettingsStore
 
     public void SetDecisionProvider(string? provider)
     {
-        var settings = Load();
-        settings.DecisionProvider = NormalizeProvider(provider);
-        Save(settings);
+        var normalized = NormalizeProvider(provider);
+        Update(settings => settings.DecisionProvider = normalized);
     }
 
     /// <summary>Returns the API key saved in the settings file (plain text), or null.</summary>
@@ -190,9 +192,8 @@ public sealed class UserSettingsStore
 
     public void SetJevApiKey(string? apiKey)
     {
-        var settings = Load();
-        settings.JevApiKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim();
-        Save(settings);
+        var cleaned = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim();
+        Update(settings => settings.JevApiKey = cleaned);
     }
 
     public string GetJevDefaultModel()
@@ -203,8 +204,7 @@ public sealed class UserSettingsStore
 
     public void SetJevDefaultModel(string? model)
     {
-        var settings = Load();
-        settings.JevDefaultModel = string.IsNullOrWhiteSpace(model) ? null : model.Trim();
-        Save(settings);
+        var cleaned = string.IsNullOrWhiteSpace(model) ? null : model.Trim();
+        Update(settings => settings.JevDefaultModel = cleaned);
     }
 }

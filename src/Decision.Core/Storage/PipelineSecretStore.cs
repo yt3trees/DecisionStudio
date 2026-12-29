@@ -34,8 +34,6 @@ public sealed class PipelineSecretStore
             new(StringComparer.OrdinalIgnoreCase);
     }
 
-    private readonly object _lock = new();
-
     public string FilePath { get; }
 
     public PipelineSecretStore(string? filePath = null)
@@ -75,9 +73,9 @@ public sealed class PipelineSecretStore
         var key = NormalizePipelineKey(pipelineKey);
         if (string.IsNullOrEmpty(key)) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        lock (_lock)
+        lock (StoreFileLock.GetInProcessLock(FilePath))
         {
-            var data = LoadInternal();
+            var data = LoadInternal(throwOnError: false);
             if (!data.Pipelines.TryGetValue(key, out var map) || map.Count == 0)
             {
                 return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -94,9 +92,9 @@ public sealed class PipelineSecretStore
         var key = NormalizePipelineKey(pipelineKey);
         if (string.IsNullOrEmpty(key)) return result;
 
-        lock (_lock)
+        lock (StoreFileLock.GetInProcessLock(FilePath))
         {
-            var data = LoadInternal();
+            var data = LoadInternal(throwOnError: false);
             if (!data.Pipelines.TryGetValue(key, out var map) || map.Count == 0)
             {
                 return result;
@@ -122,9 +120,9 @@ public sealed class PipelineSecretStore
         var name = (varName ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(name)) return;
 
-        lock (_lock)
+        StoreFileLock.WithWriteLock(FilePath, () =>
         {
-            var data = LoadInternal();
+            var data = LoadInternal(throwOnError: true);
             if (!data.Pipelines.TryGetValue(key, out var map))
             {
                 map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -133,7 +131,7 @@ public sealed class PipelineSecretStore
 
             map[name] = Protect(value ?? string.Empty);
             SaveInternal(data);
-        }
+        });
     }
 
     public bool RemoveSecret(string pipelineKey, string varName)
@@ -142,9 +140,9 @@ public sealed class PipelineSecretStore
         var name = (varName ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(name)) return false;
 
-        lock (_lock)
+        return StoreFileLock.WithWriteLock(FilePath, () =>
         {
-            var data = LoadInternal();
+            var data = LoadInternal(throwOnError: true);
             if (!data.Pipelines.TryGetValue(key, out var map)) return false;
             var removed = map.Remove(name);
             if (removed)
@@ -153,7 +151,7 @@ public sealed class PipelineSecretStore
                 SaveInternal(data);
             }
             return removed;
-        }
+        });
     }
 
     /// <summary>
@@ -169,9 +167,9 @@ public sealed class PipelineSecretStore
         var key = NormalizePipelineKey(pipelineKey);
         if (string.IsNullOrEmpty(key)) return;
 
-        lock (_lock)
+        StoreFileLock.WithWriteLock(FilePath, () =>
         {
-            var data = LoadInternal();
+            var data = LoadInternal(throwOnError: true);
             var hasExisting = data.Pipelines.TryGetValue(key, out var map);
             map ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var changed = false;
@@ -226,7 +224,7 @@ public sealed class PipelineSecretStore
             {
                 SaveInternal(data);
             }
-        }
+        });
     }
 
     public void DeletePipeline(string pipelineKey)
@@ -234,14 +232,14 @@ public sealed class PipelineSecretStore
         var key = NormalizePipelineKey(pipelineKey);
         if (string.IsNullOrEmpty(key)) return;
 
-        lock (_lock)
+        StoreFileLock.WithWriteLock(FilePath, () =>
         {
-            var data = LoadInternal();
+            var data = LoadInternal(throwOnError: true);
             if (data.Pipelines.Remove(key))
             {
                 SaveInternal(data);
             }
-        }
+        });
     }
 
     public void MovePipeline(string sourceKey, string targetKey)
@@ -254,14 +252,14 @@ public sealed class PipelineSecretStore
             return;
         }
 
-        lock (_lock)
+        StoreFileLock.WithWriteLock(FilePath, () =>
         {
-            var data = LoadInternal();
+            var data = LoadInternal(throwOnError: true);
             if (!data.Pipelines.TryGetValue(src, out var map)) return;
             data.Pipelines.Remove(src);
             data.Pipelines[dst] = map;
             SaveInternal(data);
-        }
+        });
     }
 
     public void MoveFolder(string sourceFolder, string targetFolder)
@@ -274,9 +272,9 @@ public sealed class PipelineSecretStore
             return;
         }
 
-        lock (_lock)
+        StoreFileLock.WithWriteLock(FilePath, () =>
         {
-            var data = LoadInternal();
+            var data = LoadInternal(throwOnError: true);
             var matches = data.Pipelines.Keys
                 .Where(k => k.StartsWith(srcPrefix, StringComparison.OrdinalIgnoreCase))
                 .ToList();
@@ -291,7 +289,7 @@ public sealed class PipelineSecretStore
             }
 
             SaveInternal(data);
-        }
+        });
     }
 
     public void DeleteFolder(string folderPath)
@@ -299,9 +297,9 @@ public sealed class PipelineSecretStore
         var prefix = NormalizePipelineKey(folderPath) + "/";
         if (prefix == "/") return;
 
-        lock (_lock)
+        StoreFileLock.WithWriteLock(FilePath, () =>
         {
-            var data = LoadInternal();
+            var data = LoadInternal(throwOnError: true);
             var matches = data.Pipelines.Keys
                 .Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 .ToList();
@@ -313,40 +311,51 @@ public sealed class PipelineSecretStore
             }
 
             SaveInternal(data);
-        }
+        });
     }
 
-    private SecretFileData LoadInternal()
+    private SecretFileData LoadInternal(bool throwOnError)
     {
         try
         {
             if (!File.Exists(FilePath)) return new SecretFileData();
-            var json = File.ReadAllText(FilePath, Encoding.UTF8);
+            var json = StoreFileLock.ReadAllTextWithRetry(FilePath);
             var parsed = JsonSerializer.Deserialize<SecretFileData>(json, JsonOptions);
-            if (parsed is null) return new SecretFileData();
+            if (parsed is null)
+            {
+                if (throwOnError)
+                {
+                    throw new InvalidDataException($"Secrets file '{FilePath}' is empty or invalid JSON.");
+                }
+
+                return new SecretFileData();
+            }
 
             var normalized = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (k, v) in parsed.Pipelines)
+            if (parsed.Pipelines is not null)
             {
-                if (v is null) continue;
-                var inner = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var (varName, secretVal) in v)
+                foreach (var (k, v) in parsed.Pipelines)
                 {
-                    if (!string.IsNullOrWhiteSpace(varName) && !string.IsNullOrEmpty(secretVal))
+                    if (v is null) continue;
+                    var inner = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var (varName, secretVal) in v)
                     {
-                        inner[varName] = secretVal;
+                        if (!string.IsNullOrWhiteSpace(varName) && !string.IsNullOrEmpty(secretVal))
+                        {
+                            inner[varName] = secretVal;
+                        }
                     }
-                }
-                if (inner.Count > 0)
-                {
-                    normalized[NormalizePipelineKey(k)] = inner;
+                    if (inner.Count > 0)
+                    {
+                        normalized[NormalizePipelineKey(k)] = inner;
+                    }
                 }
             }
 
             parsed.Pipelines = normalized;
             return parsed;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        catch (Exception ex) when (!throwOnError && ex is IOException or JsonException or UnauthorizedAccessException)
         {
             return new SecretFileData();
         }
@@ -354,16 +363,8 @@ public sealed class PipelineSecretStore
 
     private void SaveInternal(SecretFileData data)
     {
-        var dir = Path.GetDirectoryName(FilePath);
-        if (!string.IsNullOrWhiteSpace(dir))
-        {
-            Directory.CreateDirectory(dir);
-        }
-
-        var tempPath = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         var json = JsonSerializer.Serialize(data, JsonOptions);
-        File.WriteAllText(tempPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(tempPath, FilePath, overwrite: true);
+        StoreFileLock.WriteAllTextAtomic(FilePath, json);
     }
 
     private static string Protect(string plainText)

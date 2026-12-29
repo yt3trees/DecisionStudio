@@ -19,7 +19,7 @@ public sealed record GuardRegistrationResult(
 public sealed class GuardRegistration(string home, string? cliExe, string settingsPath)
 {
     public const string HookName = "guard-hook";
-    public const string Matcher = "Bash|PowerShell|Write|Edit|WebFetch";
+    public const string Matcher = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|WebFetch";
     public const string ScopeAll = "all";
     public const string ScopeProject = "project";
     private const string Event = "PreToolUse";

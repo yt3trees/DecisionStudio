@@ -25,6 +25,7 @@ public sealed partial class AskService
         string Heading(DecisionQuestionDef q) => documents && work.Labels.TryGetValue(q.Name, out var label) ? label : q.Instructions;
         var headers = shown.Concat(work.Questions.Select(Heading)).Append(check).ToList();
         var table = new List<IReadOnlyList<object?>>();
+        var sent = SentFingerprint(work);
         foreach (var i in (rowNumbers ?? Enumerable.Range(0, work.Count).ToList()).Where(i => i >= 0 && i < view.Rows!.Count))
         {
             var answers = view.Answers.GetValueOrDefault(i);
@@ -33,7 +34,7 @@ public sealed partial class AskService
                 ? Symbol(answers?.GetValueOrDefault(q.Name))
                 : Words(answers?.GetValueOrDefault(q.Name), ja))));
             var doubts = work.Questions.Where(q => answers?.GetValueOrDefault(q.Name)?.Unsure == true
-                || work.Marks.Any(m => m.Row == i && !m.Right && m.Question == q.Name && m.Fingerprint == Fingerprint(q)));
+                || work.Marks.Any(m => m.Row == i && !m.Right && m.Question.Equals(q.Name, StringComparison.OrdinalIgnoreCase) && m.Fingerprint == Fingerprint(q) && m.Sent == sent));
             var notes = doubts.Select(Heading).ToList();
             var readUpTo = answers?.Values.Min(a => a.CutAt) ?? MaxTextPerDocument;
             if (documents && RecordTemplateRenderer.FormatValue(view.Rows![i].GetValueOrDefault(TableReader.ContentColumn)).Length > readUpTo)
@@ -86,10 +87,16 @@ public sealed partial class AskService
         var ja = IsJapanese(request.Lang);
         if (work.Questions.Count == 0) throw new AskException("noQuestion", "Write a question first.");
         if (work.SendColumns.Count == 0) throw new AskException("noColumns", "No column is chosen to send.");
-        // The saved pipeline writes the chosen columns into a JSON template, where braces would read as a placeholder.
+        // The saved pipeline writes the chosen columns into a JSON template, where braces would read as a placeholder
+        // and leading underscores collide with synthetic / bookkeeping keys (_json, _source, _row, etc.).
         if (work.SendColumns.FirstOrDefault(c => c.Contains('{') || c.Contains('}')) is { } braces)
         {
             throw new AskException("badColumn", braces);
+        }
+
+        if (work.SendColumns.FirstOrDefault(c => c.TrimStart().StartsWith('_')) is { } reserved)
+        {
+            throw new AskException("reservedColumn", reserved);
         }
 
         var name = string.IsNullOrWhiteSpace(request.Name) ? Path.GetFileNameWithoutExtension(work.Name) : request.Name.Trim();
@@ -286,7 +293,8 @@ public sealed partial class AskService
     {
         var work = view.Work;
         var suite = new DecisionTestSuite { ProfileId = profile.Id };
-        var current = work.Marks.Where(m => work.Questions.Any(q => q.Name == m.Question && Fingerprint(q) == m.Fingerprint));
+        var sent = SentFingerprint(work);
+        var current = work.Marks.Where(m => m.Sent == sent && work.Questions.Any(q => q.Name.Equals(m.Question, StringComparison.OrdinalIgnoreCase) && Fingerprint(q) == m.Fingerprint));
         foreach (var marks in current.GroupBy(m => m.Row).OrderBy(g => g.Key))
         {
             // A test judges its text at once: what was answered part by part is no test.

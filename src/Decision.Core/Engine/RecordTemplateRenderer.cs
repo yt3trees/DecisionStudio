@@ -140,9 +140,11 @@ public static partial class RecordTemplateRenderer
         }
 
         // "{{_value.name}}" is the field as a JSON value, for a template that builds JSON from chosen fields only.
+        // Always read directly from record.Fields so a field named "_json" or "_source" can never expand synthetic keys
+        // and leak excluded columns.
         if (path.StartsWith("_value.", StringComparison.OrdinalIgnoreCase))
         {
-            TryResolveValue(record, path["_value.".Length..], out var raw);
+            TryResolveField(record.Fields, path["_value.".Length..], out var raw);
             value = JsonSerializer.Serialize(raw, PrettyJsonOptions);
             return true;
         }
@@ -153,7 +155,12 @@ public static partial class RecordTemplateRenderer
             return true;
         }
 
-        if (TryGetIgnoreCase(record.Fields, path, out value))
+        return TryResolveField(record.Fields, path, out value);
+    }
+
+    private static bool TryResolveField(IDictionary<string, object?> fields, string path, out object? value)
+    {
+        if (TryGetIgnoreCase(fields, path, out value))
         {
             return true;
         }
@@ -165,7 +172,7 @@ public static partial class RecordTemplateRenderer
             return false;
         }
 
-        if (!TryGetIgnoreCase(record.Fields, parts[0], out var current) || current is null)
+        if (!TryGetIgnoreCase(fields, parts[0], out var current) || current is null)
         {
             value = null;
             return false;

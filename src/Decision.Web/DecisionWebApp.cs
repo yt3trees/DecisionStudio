@@ -618,7 +618,7 @@ namespace Decision.Web
                         tree = store.GetTree()
                     });
                 }
-                catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+                catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException or JsonException or InvalidDataException)
                 {
                     return Results.BadRequest(new { error = ex.Message });
                 }
@@ -653,10 +653,17 @@ namespace Decision.Web
 
             api.MapPut("/settings/decision-provider", (DecisionProviderSettingsRequest req, UserSettingsStore settings) =>
             {
-                var error = ApplyProviderSettings(req, settings);
-                return error is null
-                    ? Results.Ok(BuildProviderSettingsPayload(settings))
-                    : Results.BadRequest(new { error });
+                try
+                {
+                    var error = ApplyProviderSettings(req, settings);
+                    return error is null
+                        ? Results.Ok(BuildProviderSettingsPayload(settings))
+                        : Results.BadRequest(new { error });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+                {
+                    return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status500InternalServerError);
+                }
             });
 
             api.MapPost("/providers/{provider}/check", async (string provider, RoutingDecisionBackend routing, CancellationToken ct) =>
@@ -1209,12 +1216,21 @@ namespace Decision.Web
                     .Value.SerializerOptions;
                 http.Response.ContentType = "application/x-ndjson; charset=utf-8";
                 http.Response.Headers.CacheControl = "no-cache";
+                using var writeGate = new SemaphoreSlim(1, 1);
 
                 async Task Write(string type, object? data)
                 {
                     var line = System.Text.Json.JsonSerializer.Serialize(new { type, data }, jsonOptions);
-                    await http.Response.WriteAsync(line + "\n", ct);
-                    await http.Response.Body.FlushAsync(ct);
+                    await writeGate.WaitAsync(ct);
+                    try
+                    {
+                        await http.Response.WriteAsync(line + "\n", ct);
+                        await http.Response.Body.FlushAsync(ct);
+                    }
+                    finally
+                    {
+                        writeGate.Release();
+                    }
                 }
 
                 try
@@ -1546,9 +1562,9 @@ namespace Decision.Web
             api.MapPost("/local/open-path", (HttpContext http, OpenLocalPathRequest req, PipelineStore pipelineStore) =>
             {
                 var remoteIp = http.Connection.RemoteIpAddress;
-                if (remoteIp is not null && !System.Net.IPAddress.IsLoopback(remoteIp))
+                if (remoteIp is not null && !System.Net.IPAddress.IsLoopback(remoteIp.IsIPv4MappedToIPv6 ? remoteIp.MapToIPv4() : remoteIp))
                 {
-                    return Results.Forbid();
+                    return Results.Json(new { error = "Opening local paths is only allowed from localhost." }, statusCode: StatusCodes.Status403Forbidden);
                 }
 
                 var raw = req.Path?.Trim();

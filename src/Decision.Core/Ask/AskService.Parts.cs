@@ -92,7 +92,9 @@ public sealed partial class AskService
         var given = answers.Select((a, i) => (Answer: a, Index: i)).Where(x => x.Answer.Kind != "refused").ToList();
         var from = given.Count == 0 ? (Answer: answers[0], Index: 0) : q.Kind.ToLowerInvariant() switch
         {
-            "boolean" => QuestionCheck.SaysAbsent(q, true) ? given.MinBy(x => x.Answer.Probability) : given.MaxBy(x => x.Answer.Probability),
+            "boolean" => (QuestionCheck.AsksAboutAll(q) || QuestionCheck.SaysAbsent(q, true))
+                ? given.MinBy(x => x.Answer.Probability)
+                : given.MaxBy(x => x.Answer.Probability),
             "choice" when given.Any(x => !IsOtherValue(x.Answer.Value!)) => given.Where(x => !IsOtherValue(x.Answer.Value!)).MaxBy(x => x.Answer.Confidence),
             "choice" => given.MinBy(x => x.Answer.Confidence), // None of the parts says it: only as sure as the least sure one.
             _ => given.MaxBy(x => x.Answer.Confidence)
@@ -122,7 +124,9 @@ public sealed partial class AskService
 
     private static bool SaysNotThere(DecisionQuestionDef q, AskAnswer a) => a.Kind switch
     {
-        "boolean" => QuestionCheck.SaysAbsent(q, a.Probability >= 0.5),
+        "boolean" => QuestionCheck.AsksAboutAll(q)
+            ? a.Probability >= 0.5
+            : QuestionCheck.SaysAbsent(q, a.Probability >= 0.5),
         "choice" => IsOtherValue(a.Value!),
         _ => false
     };

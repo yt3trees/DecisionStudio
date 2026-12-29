@@ -9,6 +9,8 @@ namespace Decision.Core.Work;
 /// <summary>What Word and Excel files have in common: a zip of XML parts that point at each other.</summary>
 public static partial class DocumentText
 {
+    private static readonly byte[] EncryptedPackageMarker = Encoding.Unicode.GetBytes("EncryptedPackage");
+
     /// <summary>The file may be open in Word or Excel. Problem is set when it is not a zip that can be read.</summary>
     private static FileStream OpenOffice(string path, out string? problem)
     {
@@ -18,14 +20,38 @@ public static partial class DocumentText
         Span<byte> magic = stackalloc byte[4];
         if (stream.ReadAtLeast(magic, 4, throwOnEndOfStream: false) == 4 && magic is [0xD0, 0xCF, 0x11, 0xE0])
         {
-            var bytes = new byte[stream.Length];
-            stream.Position = 0;
-            var read = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
-            problem = bytes.AsSpan(0, read).IndexOf(Encoding.Unicode.GetBytes("EncryptedPackage")) >= 0 ? "locked" : "unreadable";
+            // Scan in fixed chunks with a byte cap instead of allocating new byte[stream.Length].
+            problem = ContainsBytes(stream, EncryptedPackageMarker, MaxUnzippedBytes) ? "locked" : "unreadable";
         }
 
         stream.Position = 0;
         return stream;
+    }
+
+    private static bool ContainsBytes(Stream stream, ReadOnlySpan<byte> needle, long maxBytes)
+    {
+        stream.Position = 0;
+        const int chunkSize = 64 * 1024;
+        var overlap = needle.Length - 1;
+        var buffer = new byte[overlap + chunkSize];
+        var carry = 0;
+        var remaining = maxBytes;
+
+        while (remaining > 0)
+        {
+            var toRead = (int)Math.Min(chunkSize, remaining);
+            var read = stream.Read(buffer, carry, toRead);
+            if (read == 0) return false;
+
+            var window = buffer.AsSpan(0, carry + read);
+            if (window.IndexOf(needle) >= 0) return true;
+
+            remaining -= read;
+            carry = Math.Min(overlap, window.Length);
+            window[^carry..].CopyTo(buffer);
+        }
+
+        return false;
     }
 
     private sealed class TooLargeException() : IOException("The document is too large when unpacked.");

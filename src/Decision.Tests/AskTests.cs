@@ -485,6 +485,50 @@ public sealed class AskTests : IDisposable
         Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("none").ValueKind);
     }
 
+    [Fact]
+    public void TemplateValueDoesNotResolveSyntheticKeysOrLeakExcludedFields()
+    {
+        var record = new PipelineRecord
+        {
+            Source = "secret-source.csv",
+            Index = 7,
+            RecordId = "rec-7",
+            Fields = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["氏名"] = "山田太郎",
+                ["メール"] = "taro@example.com",
+                ["_json"] = "only-this-column"
+            }
+        };
+        var rendered = RecordTemplateRenderer.Render(
+            """{"_json": {{_value._json}}, "_source": {{_value._source}}, "_index": {{_value._index}}, "_recordId": {{_value._recordId}}, "nested": {{_value._value._json}}}""",
+            record, "json");
+        Assert.DoesNotContain("山田太郎", rendered);
+        Assert.DoesNotContain("taro@example.com", rendered);
+        Assert.DoesNotContain("secret-source.csv", rendered);
+        using var doc = JsonDocument.Parse(rendered);
+        Assert.Equal("only-this-column", doc.RootElement.GetProperty("_json").GetString());
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("_source").ValueKind);
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("_index").ValueKind);
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("_recordId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("nested").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("_json")]
+    [InlineData("_source")]
+    [InlineData("_value._json")]
+    [InlineData("_row")]
+    public async Task MakePipelineRejectsReservedUnderscoreSendColumns(string badColumn)
+    {
+        var csv = $"氏名,{badColumn},本文\n山田太郎,safe,こんにちは\n";
+        var id = (await _ask.CreateAsync(File_("leak.csv", csv))).Work.Id;
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "問題ありますか?")], SendColumns = [badColumn] });
+
+        var ex = Assert.Throws<AskException>(() => _ask.MakePipeline(id, new AskPipelineRequest { Name = "leak-check", Lang = "ja" }));
+        Assert.Equal("reservedColumn", ex.Code);
+    }
+
     [Theory]
     [InlineData("秘密保持の条項がありますか?", 0.02, true)]
     [InlineData("秘密保持の条項がありますか?", 0.98, false)]
@@ -492,6 +536,12 @@ public sealed class AskTests : IDisposable
     [InlineData("不利な条項はありませんか? (1 か月分の上限があれば「いいえ」)", 0.02, false)]
     [InlineData("Is there a cap? (no: no clause)", 0.98, false)]
     [InlineData("Is there no cap?", 0.98, true)]
+    [InlineData("すべての項目に金額がありますか?", 0.98, true)]
+    [InlineData("すべての項目に金額がありますか?", 0.02, false)]
+    [InlineData("すべての項目に漏れはありませんか?", 0.98, true)]
+    [InlineData("すべての項目に漏れはありませんか?", 0.02, false)]
+    [InlineData("Does every item have an amount?", 0.98, true)]
+    [InlineData("Does every item have an amount?", 0.02, false)]
     public async Task NotThereIsLeftToAPersonWhenTheEndWasNotRead(string question, double probability, bool look)
     {
         _live.Probability = probability;
@@ -638,6 +688,19 @@ public sealed class AskTests : IDisposable
         Assert.True(AskService.Merge(question, [(0, 10), (8, 10)], [refused, Said(0.02)], null).Unsure);
         Assert.False(AskService.Merge(question, [(0, 10), (8, 10)], [refused, Said(0.98)], null).Unsure);
         Assert.Equal("refused", AskService.Merge(question, [(0, 10), (8, 10)], [refused, refused], null).Kind);
+
+        // Universal question ("all items..."): an unread/refused part leaves "yes" unsure, whereas "no" already found a counterexample.
+        var allQuestion = YesNo("q2", "すべての項目に金額がありますか?");
+        var allYesWithRefused = AskService.Merge(allQuestion, [(0, 10), (8, 10)], [Said(0.98), refused], null);
+        Assert.True(allYesWithRefused.Unread);
+        Assert.True(allYesWithRefused.Unsure);
+        var allNoWithRefused = AskService.Merge(allQuestion, [(0, 10), (8, 10)], [Said(0.02), refused], null);
+        Assert.False(allNoWithRefused.Unread);
+        Assert.False(allNoWithRefused.Unsure);
+        // When every part says yes, the merged certainty is no higher than the least sure part.
+        var allYesMixedConfidence = AskService.Merge(allQuestion, [(0, 10), (8, 10)], [Said(0.98), Said(0.60)], null);
+        Assert.Equal(0.60, allYesMixedConfidence.Probability);
+        Assert.True(allYesMixedConfidence.Unsure);
     }
 
     [Fact]
@@ -730,6 +793,120 @@ public sealed class AskTests : IDisposable
 
         await RunAsync(id); // Pointing it out never stops the run.
         Assert.Equal(3, _ask.Get(id).Answers.Count);
+    }
+
+    [Fact]
+    public async Task ConcurrentRunOnSameJobIsRejected_AndEditingQuestionsBumpsRevisionToDropStaleWrites()
+    {
+        var id = await OpenAsync(questions: [YesNo("q1", "解約?")]);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim(false);
+        _live.Before = () =>
+        {
+            started.TrySetResult();
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+
+        var firstRun = Task.Run(() => RunAsync(id, limit: 1));
+        await started.Task;
+
+        // A second overlapping run on the same job must fail fast instead of racing on answers.json.
+        var overlap = await Assert.ThrowsAsync<AskException>(() => RunAsync(id));
+        Assert.Equal("alreadyRunning", overlap.Code);
+
+        // Editing questions while the run is in flight bumps Revision so the stale run cannot pollute answers.json.
+        var beforeRev = _ask.Get(id).Work.Revision;
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("q1", "別の質問?")] });
+        Assert.Equal(beforeRev + 1, _ask.Get(id).Work.Revision);
+
+        release.Set();
+        await firstRun;
+        _live.Before = null;
+
+        // Stale run's answers were discarded, and a new run succeeds now that the lock was released.
+        Assert.Empty(_ask.Get(id).Answers);
+        var rawAfterStale = File.Exists(Path.Combine(_dir, "history", "ask", id, "answers.json"))
+            ? File.ReadAllText(Path.Combine(_dir, "history", "ask", id, "answers.json"))
+            : "{}";
+        Assert.Equal("{}", rawAfterStale);
+
+        await RunAsync(id);
+        Assert.Equal(3, _ask.Get(id).Answers.Count);
+
+        // Changing SendColumns also bumps Revision.
+        var revBeforeSend = _ask.Get(id).Work.Revision;
+        _ask.Update(id, new AskUpdateRequest { SendColumns = ["本文"] });
+        Assert.Equal(revBeforeSend + 1, _ask.Get(id).Work.Revision);
+    }
+
+    [Fact]
+    public async Task CaseVariantQuestionNamesDoNotDuplicateOrCrashCurrent()
+    {
+        var id = await OpenAsync(questions: [YesNo("q1", "解約?")]);
+        _live.Probability = 0.91;
+        await RunAsync(id);
+
+        // Rename "q1" -> "Q1" (case-only change) and re-write answers.
+        _ask.Update(id, new AskUpdateRequest { Questions = [YesNo("Q1", "解約?")] });
+        _live.Probability = 0.97;
+        await RunAsync(id);
+
+        var view = _ask.Get(id);
+        Assert.Equal(3, view.Answers.Count);
+        Assert.True(view.Answers[0].ContainsKey("Q1"));
+
+        // Even if a legacy answers.json already has both "q1" and "Q1" with matching fingerprints, Current() must not crash.
+        var answersPath = Path.Combine(_dir, "history", "ask", id, "answers.json");
+        var all = JsonSerializer.Deserialize<Dictionary<int, Dictionary<string, AskAnswer>>>(File.ReadAllText(answersPath), WorkFolder.Json)!;
+        var current = all[0].Values.First();
+        all[0] = new Dictionary<string, AskAnswer>
+        {
+            ["q1"] = new AskAnswer { Kind = "boolean", Probability = 0.11, Confidence = 0.89, Question = current.Question, Sent = current.Sent },
+            ["Q1"] = new AskAnswer { Kind = "boolean", Probability = 0.97, Confidence = 0.97, Question = current.Question, Sent = current.Sent }
+        };
+        File.WriteAllText(answersPath, JsonSerializer.Serialize(all, WorkFolder.Json));
+
+        var recovered = _ask.Get(id);
+        Assert.Equal(0.97, recovered.Answers[0]["Q1"].Probability);
+    }
+
+    [Fact]
+    public async Task MarksExpireWhenSendColumnsChange_AndDoNotBecomeTestsForNewAnswers()
+    {
+        var id = await OpenAsync(questions: [YesNo("q1", "解約?")]);
+        await RunAsync(id);
+        _ask.Mark(id, 0, "q1", true);
+        _ask.Mark(id, 1, "q1", false);
+
+        var initial = _ask.Get(id);
+        Assert.Equal(2, initial.Work.Marks.Count);
+        Assert.All(initial.Work.Marks, m => Assert.False(string.IsNullOrEmpty(m.Sent)));
+        Assert.Equal(1, _ask.MakePipeline(id, new AskPipelineRequest { Name = "before-col-change", Lang = "ja" }).Tests);
+
+        // Changing SendColumns invalidates both answers and marks.
+        var changed = _ask.Update(id, new AskUpdateRequest { SendColumns = ["本文"] });
+        Assert.Empty(changed.Answers);
+        Assert.Empty(changed.Work.Marks);
+
+        // Re-running under the new SendColumns must NOT inherit stale marks or register unverified answers as tests.
+        await RunAsync(id);
+        var afterRerun = _ask.Get(id);
+        Assert.Equal(3, afterRerun.Answers.Count);
+        Assert.Empty(afterRerun.Work.Marks);
+        Assert.Equal(0, _ask.MakePipeline(id, new AskPipelineRequest { Name = "after-col-change", Lang = "ja" }).Tests);
+
+        // Marking again under the new SendColumns records the new Sent fingerprint and creates a test.
+        _ask.Mark(id, 0, "q1", true);
+        Assert.Single(_ask.Get(id).Work.Marks);
+        Assert.Equal(1, _ask.MakePipeline(id, new AskPipelineRequest { Name = "re-marked", Lang = "ja" }).Tests);
+
+        // Legacy marks on disk without a Sent fingerprint must be ignored (fail closed).
+        var workPath = Path.Combine(_dir, "history", "ask", id, "work.json");
+        var workOnDisk = JsonSerializer.Deserialize<AskWork>(File.ReadAllText(workPath), WorkFolder.Json)!;
+        foreach (var m in workOnDisk.Marks) m.Sent = string.Empty;
+        File.WriteAllText(workPath, JsonSerializer.Serialize(workOnDisk, WorkFolder.Json));
+        Assert.Empty(_ask.Get(id).Work.Marks);
+        Assert.Equal(0, _ask.MakePipeline(id, new AskPipelineRequest { Name = "legacy-mark", Lang = "ja" }).Tests);
     }
 
     private sealed class FakeAiRunner : IPipelineAiRunner

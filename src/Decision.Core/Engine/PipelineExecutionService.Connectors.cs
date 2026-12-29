@@ -443,7 +443,8 @@ public sealed partial class PipelineExecutionService
     private string? ChangedConnectorPreview(PipelinePostActionDef action, string? seen, List<PipelineRecordResult> records)
     {
         if (action.Connector is not { } cfg || Connectors.Find(cfg.Id) is not { IsBuiltIn: false } manifest) return null;
-        return (seen ?? string.Empty).EndsWith(ConnectorCatalog.ReadScript(manifest), StringComparison.Ordinal)
+        if (seen is null) return ConnectorPreview(action, manifest, records);
+        return seen.EndsWith(ConnectorCatalog.ReadScript(manifest), StringComparison.Ordinal)
             ? null
             : ConnectorPreview(action, manifest, records);
     }

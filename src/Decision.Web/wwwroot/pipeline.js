@@ -5035,10 +5035,11 @@ output_records = rows`
     return [...whole, ...fields, ...decision, ...chain];
   }
 
-  function aiVarChipsHtml(act, path, onclickFor) {
+  function aiVarChipsHtml(act, path, onclickExpr) {
+    const expr = typeof onclickExpr === 'function' ? onclickExpr : () => onclickExpr;
     return `<div class="pipe-var-bar pipe-ai-vars"><div class="pipe-var-row">
       <span class="pipe-var-label">${esc(t('pipe.varInsertLabel'))}</span>
-      ${aiTemplateVars(act, path).map(x => `<button type="button" class="pipe-field-chip ${x.cls}" title="${esc(x.tip || x.token)}" onclick="${onclickFor(x.token)}">${esc(x.token)}</button>`).join('')}
+      ${aiTemplateVars(act, path).map(x => `<button type="button" class="pipe-field-chip ${x.cls}" title="${esc(x.tip || x.token)}" data-token="${esc(x.token)}" onclick="${expr(x.token)}">${esc(x.token)}</button>`).join('')}
       <span class="pipe-var-slash-hint">${esc(t('pipe.aiTplHint'))}</span>
     </div></div>`;
   }
@@ -5056,7 +5057,7 @@ output_records = rows`
             <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 3.5h4v4M16.5 3.5l-5 5M7.5 16.5h-4v-4M3.5 16.5l5-5"></path></svg>
           </button>
         </div>
-        ${aiVarChipsHtml(act, safePath, tok => `insertAiTemplateToken('${p}', '${group}', '${field}', '${esc(tok).replace(/'/g, "\\'")}')`)}
+        ${aiVarChipsHtml(act, safePath, `insertAiTemplateToken('${p}', '${group}', '${field}', this.dataset.token)`)}
         <textarea class="code-textarea pipe-ai-prompt" rows="${rows}" spellcheck="false" data-ai-tpl-path="${esc(safePath)}" data-ai-tpl-field="${group}.${field}" oninput="updatePostActionAiField('${p}', '${group}', '${field}', this.value)">${esc(value)}</textarea>
       </div>`;
   }
@@ -7159,8 +7160,8 @@ output_records = rows`
           ? (isAiSkipBranch ? true : a.trigger === 'complete')
           : (a.trigger || 'route') === 'route' && (a.routeId || '').toLowerCase() === (sel.routeId || '').toLowerCase());
       const trig = isComplete ? 'complete' : 'route';
-      const rid = esc(isComplete ? '' : (sel.routeId || ''));
-      const pp = esc(parentPath);
+      const rid = jsAttr(esc(isComplete ? '' : (sel.routeId || '')));
+      const pp = jsAttr(esc(parentPath));
       const completeBadgeTxt = isAiSkipBranch ? t('pipe.branchSkipLane') : (!parentPath && isBranchedPipeline() ? t('pipe.branchGlobalComplete') : t('pipe.laneCompleteTitle'));
       return `
         <div class="pipe-insp-route">
@@ -7722,14 +7723,16 @@ output_records = rows`
       }
     }
 
+    const safeParent = jsAttr(esc(parentPathOf(path)));
+    const safeActPath = jsAttr(esc(path));
     return `
       <div class="pc-act-wrap" data-drag-path="${esc(path)}"
-        ondragover="onPipelineCanvasDragOver(event, '${esc(parentPathOf(path))}')"
-        ondrop="onPipelineCanvasDrop(event, 'action', '${esc(path)}')">
+        ondragover="onPipelineCanvasDragOver(event, '${safeParent}')"
+        ondrop="onPipelineCanvasDrop(event, 'action', '${safeActPath}')">
         ${wireHtml()}
         <button type="button" class="pc-node pc-act is-${esc(type)} ${enabled ? '' : 'is-disabled'} ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" data-node="${esc(key)}" draggable="true"
-          ondragstart="onPipelineCanvasDragStart(event, '${esc(path)}')" ondragend="onPipelineCanvasDragEnd(event)"
-          onclick="selectPipelineNode('action', '${jsAttr(esc(path))}')">
+          ondragstart="onPipelineCanvasDragStart(event, '${safeActPath}')" ondragend="onPipelineCanvasDragEnd(event)"
+          onclick="selectPipelineNode('action', '${safeActPath}')">
           <span class="pc-node-title">${esc(nodeTitleFor(act))}</span>
           ${act.description ? `<span class="pc-node-sub">${esc(act.description)}</span>` : ''}
           ${metas.length ? `<span class="pc-node-meta">${metas.join('')}</span>` : ''}
@@ -7742,12 +7745,12 @@ output_records = rows`
   }
 
   function laneColumnHtml(headHtml, color, actions, prefix, ctx, addTrigger, addRouteId, dropKind, dropRouteId) {
-    const pp = esc(prefix);
+    const pp = jsAttr(esc(prefix));
     return `
       <div class="pc-col" style="--lane:${color}">
         <div class="pc-col-head"
           ondragover="onPipelineCanvasDragOver(event, '${pp}')"
-          ondrop="onPipelineCanvasDrop(event, '${dropKind}', '${pp}', '${esc(dropRouteId)}')">${headHtml}</div>
+          ondrop="onPipelineCanvasDrop(event, '${dropKind}', '${pp}', '${jsAttr(esc(dropRouteId))}')">${headHtml}</div>
         ${actions.map(({ act, path }) => actionNodeHtml(act, path, ctx)).join('')}
         <div class="pc-col-foot">
           ${wireHtml('', 'is-ghost')}
@@ -7790,8 +7793,8 @@ output_records = rows`
           const logOnly = (document.documentElement.lang || '').startsWith('ja') ? '記録のみ' : 'Log only';
           chips.push(`
             <div class="pc-chip ${selected ? 'is-selected' : ''} ${onTrail ? 'is-trail' : ''}" data-node="${esc(key)}"
-              ondragover="onPipelineCanvasDragOver(event, '${esc(prefix)}')"
-              ondrop="onPipelineCanvasDrop(event, 'route', '${esc(prefix)}', '${esc(r.id)}')">
+              ondragover="onPipelineCanvasDragOver(event, '${jsAttr(esc(prefix))}')"
+              ondrop="onPipelineCanvasDrop(event, 'route', '${jsAttr(esc(prefix))}', '${jsAttr(esc(r.id))}')">
               <button type="button" class="pc-chip-main" onclick="selectPipelineNode('route', '${jsAttr(esc(prefix))}', '${jsAttr(esc(r.id))}')">
                 <span class="pc-chip-top">
                   <span class="pc-chip-dot" style="background:${LANE_COLOR[r.color] || 'var(--fg-muted)'}"></span>
@@ -7835,8 +7838,8 @@ output_records = rows`
     const completeBtn = completeActs.length ? '' : `
       <button type="button" class="pc-add-complete ${selKey(pState.sel) === cKey ? 'is-selected' : ''}" data-node="${esc(cKey)}"
         title="${esc(t('pipe.cvAddCompleteTitle'))}"
-        ondragover="onPipelineCanvasDragOver(event, '${esc(prefix)}')"
-        ondrop="onPipelineCanvasDrop(event, 'complete', '${esc(prefix)}', '')"
+        ondragover="onPipelineCanvasDragOver(event, '${jsAttr(esc(prefix))}')"
+        ondrop="onPipelineCanvasDrop(event, 'complete', '${jsAttr(esc(prefix))}', '')"
         aria-haspopup="menu" onclick="openAddActionMenu(event, 'complete', '', '${jsAttr(esc(prefix))}')">${esc(t('pipe.cvAddComplete'))}</button>`;
     const title = ctx.fanTitle ? `<div class="pc-fan-title">${esc(t('pipe.cvFanTitle', { profile: profileDisplayName(profileKey) || '-' }))}</div>` : '';
     return `<div class="pc-fan-wrap">${title}<div class="pc-fan ${cols.length === 1 ? 'is-single' : ''}">${cols.join('')}</div>${completeBtn}</div>`;
@@ -9800,7 +9803,7 @@ output_records = rows`
     const chainFields = depth > 0 ? ['_chainedRoute', '_chainedRouteLabel', '_chained'] : [];
 
     const chipBtn = (label, token, cls, tip, fieldKey) =>
-      `<button type="button" class="pipe-field-chip ${cls || ''}" data-var-tip="1" data-var-field="${esc(fieldKey || '')}" data-var-token="${esc(token)}" data-var-desc="${esc(tip || token)}" data-var-engine="${esc(engine)}" data-var-mode="${esc(mode)}" data-var-path="${esc(safePath)}" onclick="insertPostScriptVar('${jsAttr(safePath)}', '${esc(token).replace(/'/g, "\\'")}')">${esc(label)}</button>`;
+      `<button type="button" class="pipe-field-chip ${cls || ''}" data-var-tip="1" data-var-field="${esc(fieldKey || '')}" data-var-token="${esc(token)}" data-var-desc="${esc(tip || token)}" data-var-engine="${esc(engine)}" data-var-mode="${esc(mode)}" data-var-path="${esc(safePath)}" onclick="insertPostScriptVar('${jsAttr(safePath)}', this.dataset.varToken)">${esc(label)}</button>`;
 
     const upstreamChips = upstream.fields.slice(0, 10).map(f => {
       const tok = formatRecordFieldToken(f, engine, mode);
@@ -11432,7 +11435,7 @@ output_records = rows`
       if (dep.installed === false) {
         const installing = pState.depsInstalling === dep.name;
         return `<span class="pipe-dep-chip is-missing" title="${esc(dep.installCommand || '')}"><span aria-hidden="true">!</span><span class="mono">${name}</span><span>${esc(t('pipe.depsMissing'))}</span>`
-          + `<button type="button" class="btn btn-primary btn-sm pipe-dep-install" ${busy ? 'disabled' : ''} onclick="installCodeEditorDependency('${jsAttr(dep.name || '')}')">${esc(installing ? t('pipe.depsInstalling') : t('pipe.depsInstall'))}</button></span>`;
+          + `<button type="button" class="btn btn-primary btn-sm pipe-dep-install" ${busy ? 'disabled' : ''} data-dep-name="${name}" onclick="installCodeEditorDependency(this.dataset.depName)">${esc(installing ? t('pipe.depsInstalling') : t('pipe.depsInstall'))}</button></span>`;
       }
       return `<span class="pipe-dep-chip is-unknown" title="${esc(dep.installCommand || '')}"><span aria-hidden="true">?</span><span class="mono">${name}</span><span>${esc(t('pipe.depsUnknown'))}</span></span>`;
     }).join('');
@@ -11623,7 +11626,7 @@ output_records = rows`
         <div class="pipe-var-bar">
           <div class="pipe-var-row">
             <span class="pipe-var-label">${esc(t('pipe.varInsertLabel'))}</span>
-            ${vars.map(v => `<button type="button" class="pipe-field-chip" data-var-tip="1" data-var-field="__pre__" data-var-token="${esc(v.token)}" data-var-desc="${esc(v.tip)}" data-var-engine="${esc(engine)}" onclick="insertCodeEditorToken('${esc(v.token).replace(/'/g, "\\'")}')">${esc(v.token)}</button>`).join('')}
+            ${vars.map(v => `<button type="button" class="pipe-field-chip" data-var-tip="1" data-var-field="__pre__" data-var-token="${esc(v.token)}" data-var-desc="${esc(v.tip)}" data-var-engine="${esc(engine)}" onclick="insertCodeEditorToken(this.dataset.varToken)">${esc(v.token)}</button>`).join('')}
             <span class="pipe-var-slash-hint">${esc(t('pipe.slashHintShort'))}</span>
           </div>
         </div>
@@ -11645,7 +11648,7 @@ output_records = rows`
       const decisionFields = ['_route', '_routeLabel', '_primaryProbability', '_source', '_answers'];
       const chainFields = depth > 0 ? ['_chainedRoute', '_chainedRouteLabel', '_chained'] : [];
       const chipBtn = (label, token, cls, tip, fieldKey) =>
-        `<button type="button" class="pipe-field-chip ${cls || ''}" data-var-tip="1" data-var-field="${esc(fieldKey || '')}" data-var-token="${esc(token)}" data-var-desc="${esc(tip || token)}" data-var-engine="${esc(engine)}" data-var-mode="${esc(mode)}" data-var-path="${esc(m.actionPath)}" onclick="insertCodeEditorToken('${esc(token).replace(/'/g, "\\'")}')">${esc(label)}</button>`;
+        `<button type="button" class="pipe-field-chip ${cls || ''}" data-var-tip="1" data-var-field="${esc(fieldKey || '')}" data-var-token="${esc(token)}" data-var-desc="${esc(tip || token)}" data-var-engine="${esc(engine)}" data-var-mode="${esc(mode)}" data-var-path="${esc(m.actionPath)}" onclick="insertCodeEditorToken(this.dataset.varToken)">${esc(label)}</button>`;
       const upstreamChips = upstream.fields.slice(0, 14).map(f => {
         const tok = formatRecordFieldToken(f, engine, mode);
         return chipBtn(f, tok, 'is-upstream', t('pipe.varDescUpstreamItem'), f);
@@ -11688,7 +11691,7 @@ output_records = rows`
 
     if (m.kind === 'llm-prompt' || m.kind === 'agent-task') {
       const act = getActionByPath(m.actionPath);
-      box.innerHTML = act ? aiVarChipsHtml(act, m.actionPath, tok => `insertCodeEditorToken('${esc(tok).replace(/'/g, "\\'")}')`) : '';
+      box.innerHTML = act ? aiVarChipsHtml(act, m.actionPath, 'insertCodeEditorToken(this.dataset.token)') : '';
       return;
     }
 
@@ -11698,7 +11701,7 @@ output_records = rows`
       <div class="pipe-var-bar">
         <div class="pipe-var-row">
           <span class="pipe-var-label">${esc(t('pipe.varInsertLabel'))}</span>
-          ${names.map(f => `<button type="button" class="pipe-field-chip" onclick="insertCodeEditorToken('{{${esc(f).replace(/'/g, "\\'")}}}')">{{${esc(f)}}}</button>`).join('')}
+          ${names.map(f => `<button type="button" class="pipe-field-chip" data-token="{{${esc(f)}}}" onclick="insertCodeEditorToken(this.dataset.token)">{{${esc(f)}}}</button>`).join('')}
         </div>
       </div>
     ` : '';

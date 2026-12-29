@@ -67,6 +67,56 @@ public sealed class PipelineEnvTests : IDisposable
     }
 
     [Fact]
+    public void PipelineSecretStore_DoesNotOverwriteOnCorruptedOrLockedFile_AndSerializesConcurrentUpdates()
+    {
+        var secretsPath = Path.Combine(_tempDir, "pipeline-secrets-safe.json");
+        var storeA = new PipelineSecretStore(secretsPath);
+        var storeB = new PipelineSecretStore(secretsPath);
+
+        storeA.SetSecret("finance/a", "TOKEN_A", "secret-a");
+        storeA.SetSecret("finance/b", "TOKEN_B", "secret-b");
+
+        // Corrupted JSON must throw on write and preserve the file on disk instead of wiping other pipelines.
+        const string corrupted = "{ \"version\": 1, \"pipelines\": { \"finance/a\": ";
+        File.WriteAllText(secretsPath, corrupted);
+        Assert.Throws<JsonException>(() => storeA.SetSecret("finance/c", "TOKEN_C", "secret-c"));
+        Assert.Throws<JsonException>(() => storeA.ApplyUpdates("finance/c", new Dictionary<string, string?> { ["TOKEN_C"] = "secret-c" }));
+        Assert.Throws<JsonException>(() => storeA.RemoveSecret("finance/a", "TOKEN_A"));
+        Assert.Throws<JsonException>(() => storeA.MovePipeline("finance/a", "finance/a2"));
+        Assert.Throws<JsonException>(() => storeA.DeletePipeline("finance/a"));
+        Assert.Equal(corrupted, File.ReadAllText(secretsPath));
+        Assert.Empty(storeA.GetSecrets("finance/a")); // Read-only lookup still degrades gracefully.
+
+        // Literal "null" JSON must also fail closed on write.
+        File.WriteAllText(secretsPath, "null");
+        Assert.Throws<InvalidDataException>(() => storeA.SetSecret("finance/c", "TOKEN_C", "secret-c"));
+        Assert.Equal("null", File.ReadAllText(secretsPath));
+
+        // Restore valid file and verify an exclusively locked secrets file is not overwritten.
+        File.Delete(secretsPath);
+        storeA.SetSecret("finance/a", "TOKEN_A", "secret-a");
+        var originalJson = File.ReadAllText(secretsPath);
+        using (new FileStream(secretsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Throws<IOException>(() => storeB.SetSecret("finance/b", "TOKEN_B", "secret-b"));
+        }
+        Assert.Equal(originalJson, File.ReadAllText(secretsPath));
+        Assert.Equal("secret-a", storeA.GetSecrets("finance/a")["TOKEN_A"]);
+
+        // Concurrent updates across separate store instances preserve all pipelines' secrets.
+        Parallel.For(0, 12, i =>
+        {
+            var s = i % 2 == 0 ? storeA : storeB;
+            s.SetSecret($"pipe/{i}", "KEY", $"val-{i}");
+        });
+        Assert.Equal("secret-a", storeA.GetSecrets("finance/a")["TOKEN_A"]);
+        for (var i = 0; i < 12; i++)
+        {
+            Assert.Equal($"val-{i}", storeA.GetSecrets($"pipe/{i}")["KEY"]);
+        }
+    }
+
+    [Fact]
     public void PipelineEnvHelper_ValidatesNamesReservedDuplicates_And_SanitizesSecrets()
     {
         var validErrors = PipelineEnvHelper.Validate(
@@ -147,6 +197,79 @@ public sealed class PipelineEnvTests : IDisposable
         Assert.DoesNotContain("tok_live_987654321", result.Stdout);
         Assert.Contains("token=***", result.Stdout);
         Assert.All(result.Logs, line => Assert.DoesNotContain("tok_live_987654321", line));
+    }
+
+    [Fact]
+    public async Task ScriptExecutionService_MasksMultilineJsonEscapedAndOutputRecordSecrets()
+    {
+        var service = new ScriptExecutionService();
+        var inputDir = Path.Combine(_tempDir, "in-mask");
+        Directory.CreateDirectory(inputDir);
+
+        var pemSecret = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQE\n9f8e7d6c5b4a3210secretline\n-----END PRIVATE KEY-----";
+        var plusSecret = "tok+live<123>&secret\"quoted";
+        var connectorSettings = new System.Text.Json.Nodes.JsonObject
+        {
+            ["token"] = plusSecret,
+            ["pem"] = pemSecret
+        }.ToJsonString();
+
+        var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PEM_KEY"] = pemSecret,
+            ["PLUS_SECRET"] = plusSecret,
+            ["CONNECTOR_SETTINGS"] = connectorSettings
+        };
+
+        var script = """
+            import os, sys
+            print("PEM_START")
+            print(os.environ["PEM_KEY"])
+            print("CONNECTOR=" + os.environ["CONNECTOR_SETTINGS"])
+            print("ERR=" + os.environ["CONNECTOR_SETTINGS"], file=sys.stderr)
+            output_records = [{
+                "msg": "leaked " + os.environ["PLUS_SECRET"],
+                "nested": {"key": os.environ["PEM_KEY"], "escaped": os.environ["CONNECTOR_SETTINGS"]},
+                "items": [os.environ["PLUS_SECRET"], 42]
+            }]
+            """;
+
+        var result = await service.RunPreprocessAsync(
+            engine: "python",
+            script: script,
+            inputFolder: inputDir,
+            inputFiles: [],
+            environmentVariables: env,
+            secretValues: [pemSecret, plusSecret]);
+
+        Assert.True(result.Success, result.ErrorMessage);
+
+        // Multiline PEM body lines and default JSON-escaped (\u002B, \u003C, \u0026) forms must be masked in stdout and logs.
+        var leakedFragments = new[]
+        {
+            "MIIEvQIBADANBgkqhkiG9w0BAQE",
+            "9f8e7d6c5b4a3210secretline",
+            "tok+live",
+            "tok\\u002Blive",
+            "123\\u003E"
+        };
+        foreach (var fragment in leakedFragments)
+        {
+            Assert.DoesNotContain(fragment, result.Stdout ?? string.Empty);
+            Assert.All(result.Logs, line => Assert.DoesNotContain(fragment, line));
+        }
+
+        // Output records from out.json must also have secrets masked while preserving numeric types.
+        var record = Assert.Single(result.Records);
+        var recordJson = JsonSerializer.Serialize(record);
+        foreach (var fragment in leakedFragments)
+        {
+            Assert.DoesNotContain(fragment, recordJson);
+        }
+        Assert.Contains("***", record["msg"]?.ToString());
+        var items = Assert.IsAssignableFrom<IList<object?>>(record["items"]);
+        Assert.Equal("***", items[0]?.ToString());
+        Assert.Equal(42L, items[1]);
     }
 
     [Fact]

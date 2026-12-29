@@ -19,13 +19,14 @@ public sealed class AskProblem
     public string Code { get; set; } = string.Empty;
 }
 
-/// <summary>What the user said about one answer in a spot check. Fingerprint is the question as it was then.</summary>
+/// <summary>What the user said about one answer in a spot check. Fingerprint and Sent are the question and sent columns as they were then.</summary>
 public sealed class AskMark
 {
     public int Row { get; set; }
     public string Question { get; set; } = string.Empty;
     public bool Right { get; set; }
     public string Fingerprint { get; set; } = string.Empty;
+    public string Sent { get; set; } = string.Empty;
 }
 
 /// <summary>work.json. The rows are in rows.json and the answers in answers.json.</summary>
@@ -58,7 +59,7 @@ public sealed class AskWork
     public double? MsPerRow { get; set; }
     /// <summary>How many characters of one document were judged at most when the answers were given. 0 in work saved before it was kept.</summary>
     public int TextLimit { get; set; }
-    /// <summary>Raised when the rows are read again, so a run that started before cannot write onto the new rows.</summary>
+    /// <summary>Raised when the rows are read again or the questions/columns to send change, so an older run cannot overwrite newer answers.</summary>
     public int Revision { get; set; }
     /// <summary>"local" (default), "ai" or "off": how images and scanned PDFs were read.</summary>
     public string? ImageReadMode { get; set; }

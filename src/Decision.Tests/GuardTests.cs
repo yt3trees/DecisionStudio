@@ -305,6 +305,8 @@ public sealed class GuardTests : IDisposable
         Assert.Equal(2, groups.Count);
         Assert.Equal("mine.exe", (string?)groups[0]!["hooks"]![0]!["command"]);
         Assert.Equal(GuardRegistration.Matcher, (string?)groups[1]!["matcher"]);
+        Assert.Contains("MultiEdit", GuardRegistration.Matcher);
+        Assert.Contains("NotebookEdit", GuardRegistration.Matcher);
         Assert.Equal("guard-hook", (string?)groups[1]!["hooks"]![0]!["args"]![0]);
         Assert.Equal(30, (int)groups[1]!["hooks"]![0]!["timeout"]!);
         Assert.DoesNotContain("\n", File.ReadAllText(file).Replace("\r\n", ""));

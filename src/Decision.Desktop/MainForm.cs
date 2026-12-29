@@ -23,9 +23,10 @@ internal sealed partial class MainForm : Form
     private readonly Label _statusLabel;
     private readonly MenuStrip _menu;
     private readonly WindowPlacement? _savedState;
+    private readonly AppShutdown _shutdown = new();
     private WebApplication? _webApp;
     private string? _baseUrl;
-    private bool _confirmingClose, _closeConfirmed, _firstPaintDone, _startupConfirmed;
+    private bool _confirmingClose, _closeConfirmed, _firstPaintDone, _startupConfirmed, _placementSaved;
 
 
     public MainForm(string[] args)
@@ -200,32 +201,67 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    protected override async void OnFormClosing(FormClosingEventArgs e)
+    protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (ShouldDeferClose(e) || ShouldConfirmClose(e)) return;
-        _updateTimer?.Dispose();
-        _updateLifetime.Cancel();
-        Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
-        SaveWindowPlacement();
-        base.OnFormClosing(e);
-        if (_webApp is null)
+        if (_shutdown.IsRunning)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        if (!_shutdown.IsCompleted && (ShouldDeferClose(e) || ShouldConfirmClose(e)))
         {
             return;
         }
 
-        var app = _webApp;
-        _webApp = null;
-        try
+        CleanupBeforeClose();
+
+        if (_webApp is not null && e.CloseReason is CloseReason.UserClosing or CloseReason.None)
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            await app.StopAsync(cts.Token);
-            await app.DisposeAsync();
+            e.Cancel = true;
+            Hide();
+            _ = ShutdownAndCloseAsync();
+            return;
         }
-        catch
+
+        base.OnFormClosing(e);
+    }
+
+    private void CleanupBeforeClose()
+    {
+        _updateTimer?.Dispose();
+        _updateTimer = null;
+        if (!_updateLifetime.IsCancellationRequested)
         {
-            // Shutting down; nothing more to do.
+            _updateLifetime.Cancel();
+        }
+
+        Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
+        if (!_placementSaved)
+        {
+            SaveWindowPlacement();
+            _placementSaved = true;
         }
     }
+
+    private Task StartWebAppShutdown()
+    {
+        var app = Interlocked.Exchange(ref _webApp, null);
+        return app is null
+            ? _shutdown.CurrentOrCompleted
+            : _shutdown.RunAsync(app.StopAsync, app.DisposeAsync);
+    }
+
+    private async Task ShutdownAndCloseAsync()
+    {
+        await StartWebAppShutdown();
+        if (!IsDisposed)
+        {
+            Close();
+        }
+    }
+
+    internal void WaitForShutdown() => StartWebAppShutdown().GetAwaiter().GetResult();
 
     // WebView2 does not raise beforeunload when its window closes, so unsaved edits are checked here.
     private bool ShouldConfirmClose(FormClosingEventArgs e)
@@ -425,7 +461,7 @@ internal sealed partial class MainForm : Form
         var dir = !string.IsNullOrWhiteSpace(current)
             ? current
             : Path.Combine(AppContext.BaseDirectory, "profiles");
-        OpenExternal(Directory.Exists(dir) ? dir : AppContext.BaseDirectory);
+        OpenLocalFolder(Directory.Exists(dir) ? dir : AppContext.BaseDirectory);
     }
 
     private void ShowAbout()
@@ -633,18 +669,52 @@ internal sealed partial class MainForm : Form
 
     private static void OpenExternal(string? uri)
     {
-        if (string.IsNullOrWhiteSpace(uri))
+        if (!ExternalUri.TryParseAllowed(uri, out var allowed))
         {
             return;
         }
 
         try
         {
-            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(allowed.AbsoluteUri) { UseShellExecute = true });
         }
         catch
         {
             // Ignore failures to launch the external browser.
+        }
+    }
+
+    private static void OpenLocalFolder(string? folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath))
+        {
+            return;
+        }
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(folderPath);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (!Directory.Exists(fullPath))
+        {
+            return;
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+            psi.ArgumentList.Add(fullPath);
+            Process.Start(psi);
+        }
+        catch
+        {
+            // Ignore failures to open Explorer.
         }
     }
 
