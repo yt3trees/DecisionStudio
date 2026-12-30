@@ -28,7 +28,7 @@ Select **Use every time** to save the questions and routing rules for future run
 
 ## Installation and guides
 
-On Windows x64, download the ZIP from [Releases](https://github.com/yt3trees/DecisionStudio/releases), extract it, and run `DecisionStudio.exe`. Press **F1** in the app to open the manual.
+On Windows x64, download the ZIP from [Releases](https://github.com/yt3trees/DecisionStudio/releases), extract it, and run `DecisionStudio.exe`. On a Mac (macOS 14 or later), open the DMG from the same page and drag the app to Applications; see [Setup](docs/setup.md#mac) for the first start. Press **F1** in the app to open the manual.
 
 - [Connect an AI provider, run from source, and update the app](docs/setup.md)
 - [Save questions, test decisions, and review results](docs/workflows.md)

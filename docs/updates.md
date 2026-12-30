@@ -20,3 +20,13 @@ The ZIP also serves fresh installations and contains sample profiles, pipelines 
 
 Samples reach existing installations inside `DecisionStudio.exe`. The Prepare phase packs `samples`, `pipelines` and `profiles` from the commit into `Samples.zip`, together with the git blob ids of every past version, so the workflow checks out the full history. Once the updated window has started successfully, the app adds samples the installation has never had and replaces those that still match a past version. Edited samples and user files are left alone, and deleted samples stay deleted: the samples already delivered are recorded in `history/samples.json`. Failures are written to `%TEMP%\DecisionStudio-updater.log` and retried at the next start.
 Review the release payload and verify the manifest, signature, channel, build identity, and archive hash before publishing.
+
+## Mac の署名と公証
+
+次の Secrets を登録すると、CI が Developer ID で署名し、公証まで行います。登録しない場合は簡易署名 (ad hoc) になり、利用者は初回に「このまま開く」の操作が必要です。
+
+- `MAC_CERTIFICATE_P12`: Developer ID Application 証明書 (秘密鍵を含む .p12) を base64 にしたもの
+- `MAC_CERTIFICATE_PASSWORD`: .p12 のパスワード
+- `APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_PASSWORD`: 公証に使う Apple ID、チーム ID、App 用パスワード
+
+証明書の作成には Apple Developer Program への登録 (有料) が必要です。

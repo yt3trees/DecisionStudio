@@ -1,3 +1,6 @@
 # Windows batch files must keep CRLF: cmd.exe misparses LF-only files (especially with multibyte text).
 *.cmd text eol=crlf
 *.bat text eol=crlf
+*.sh text eol=lf
+mac/** text eol=lf
+mac/Resources/*.png binary

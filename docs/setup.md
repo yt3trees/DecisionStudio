@@ -6,6 +6,18 @@
 
 Extract the Windows x64 ZIP from [Releases](https://github.com/yt3trees/DecisionStudio/releases) and run `DecisionStudio.exe`. Keep the extracted folder together if you move the app.
 
+## Mac
+
+Requires macOS 14 or later. From [Releases](https://github.com/yt3trees/DecisionStudio/releases), download `DecisionStudio-osx-arm64.dmg` for Apple silicon or `DecisionStudio-osx-x64.dmg` for an Intel Mac, open it, and drag Decision Studio to Applications.
+
+macOS blocks the first start of a build that Apple has not notarized. Close the warning, then choose Open Anyway in System Settings → Privacy & Security.
+
+- Profiles, pipelines, samples, and history are kept in `~/Library/Application Support/DecisionStudio/workspace`. Open it with File → Open Data Folder. Replacing the app does not touch it.
+- PowerShell scripts need PowerShell 7 (`brew install powershell`).
+- Scripts that use Excel or Outlook COM, Windows OCR, scheduling through Windows Task Scheduler, and portable export work on Windows only.
+- There are no automatic updates. Choose Decision Studio → Get the Latest Version and replace the app with the new one.
+- If the app does not start, see `~/Library/Logs/DecisionStudio/server.log`.
+
 ## Connect a provider
 
 Choose a provider under **Settings → Decision engine** and check the connection. A model specified in a profile overrides the default.
@@ -39,3 +51,4 @@ In signed Windows builds, **Help → Updates** lets you choose Stable, Latest (m
 
 - Run `dotnet test DecisionStudio.slnx` for the test suite. UI tests use Microsoft Edge by default. Set `DECISION_SKIP_UI_TESTS=1` to skip them.
 - Run `.\publish.cmd -Zip` to build a Windows ZIP in `dist/`. See [release signing and updates](updates.md).
+- On a Mac, run `scripts/publish-mac.sh` to build a DMG in `dist/`. It needs the .NET 10 SDK and the Xcode command line tools.

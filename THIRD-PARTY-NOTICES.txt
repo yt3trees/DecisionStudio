@@ -4,9 +4,9 @@ Decision Studio is distributed with the third-party software listed below. Each 
 
 - PdfPig 0.1.16 (Apache-2.0)
 - PDFtoImage 6.1.0 (MIT)
-- SkiaSharp 4.159.0 and SkiaSharp.NativeAssets.Win32 4.159.0 (MIT; the native Skia library and
+- SkiaSharp 4.159.0 with SkiaSharp.NativeAssets.Win32 or .macOS 4.159.0 (MIT; the native Skia library and
   its components stay under their own licenses, see the SkiaSharp section below)
-- PDFium binaries via bblanchon.PDFium.Win32 160.0.8193 (PDFium itself is BSD-3-Clause;
+- PDFium binaries via bblanchon.PDFium.Win32 or .macOS 160.0.8193 (PDFium itself is BSD-3-Clause;
   the bblanchon packaging is Apache-2.0)
 - Microsoft.Bcl.Memory 11.0.1 (MIT)
 - Microsoft.Copilot.SDK 2.0.16-preview.2 (MIT)

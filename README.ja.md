@@ -28,7 +28,7 @@ Decision Studio は、表や文書を AI でチェックし、あらかじめ決
 
 ## インストールと使い方
 
-Windows x64 では [Releases](https://github.com/yt3trees/DecisionStudio/releases) から ZIP をダウンロードし、展開して `DecisionStudio.exe` を起動します。画面の操作に迷ったら F1 でマニュアルを開けます。
+Windows x64 では [Releases](https://github.com/yt3trees/DecisionStudio/releases) から ZIP をダウンロードし、展開して `DecisionStudio.exe` を起動します。Mac (macOS 14 以降) では、同じページの DMG を開いてアプリケーションフォルダに入れます。初回の開き方は [起動と設定](docs/setup.ja.md#mac-版を起動する) を参照してください。画面の操作に迷ったら F1 でマニュアルを開けます。
 
 - [AI の接続設定・ソースからの起動・更新](docs/setup.ja.md)
 - [質問の保存・判定のテスト・結果の確認](docs/workflows.ja.md)

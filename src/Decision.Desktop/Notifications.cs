@@ -44,7 +44,7 @@ internal sealed partial class MainForm
             else if (report.Failed) TaskbarStatus.Set(Handle, TaskbarState.Error);
         }
 
-        var (title, body) = Strings.Notification(report);
+        var (title, body) = ShellText.Notification(report);
         _notifyIcon ??= CreateNotifyIcon();
         _notifyIcon.Visible = true;
         _notifyIcon.ShowBalloonTip(5000, title, body, ToolTipIcon.None);

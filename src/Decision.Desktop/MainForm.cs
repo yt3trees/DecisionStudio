@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Decision.Core.Storage;
-using Decision.Core.Work;
 using Decision.Web;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,8 +14,6 @@ namespace Decision.Desktop;
 internal sealed partial class MainForm : Form
 {
     private const string AppTitle = "Decision Studio";
-    private const int MaxBatchFiles = 500;
-    private const long MaxFileBytes = 5 * 1024 * 1024;
 
     private readonly string[] _args;
     private readonly WebView2 _webView;
@@ -556,44 +553,7 @@ internal sealed partial class MainForm : Form
             return null;
         }
 
-        if (dialog.FileNames.Length > MaxBatchFiles)
-        {
-            throw new InvalidOperationException(Strings.TooManyFiles(MaxBatchFiles));
-        }
-
-        var results = new List<object>();
-        foreach (var path in dialog.FileNames)
-        {
-            var info = new FileInfo(path);
-            // Word, PDF and Excel do not survive as text, so their bytes go along for the pipeline to read.
-            var isDocument = DocumentText.CanRead(info.Extension) || DocumentText.IsWorkbook(info.Extension);
-            if (isDocument && info.Length > MaxFileBytes)
-            {
-                throw new InvalidOperationException(Strings.FileTooLarge(info.Name, MaxFileBytes / (1024 * 1024)));
-            }
-
-            var text = isDocument ? DocumentText.Read(path).Text
-                : info.Length > MaxFileBytes ? ReadPrefix(path, MaxFileBytes)
-                : File.ReadAllText(path);
-            results.Add(new
-            {
-                name = info.Name,
-                text,
-                data = isDocument ? Convert.ToBase64String(File.ReadAllBytes(path)) : null,
-                size = info.Length,
-                lastModified = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds()
-            });
-        }
-
-        return results;
-    }
-
-    private static string ReadPrefix(string path, long maxBytes)
-    {
-        using var reader = new StreamReader(path);
-        var buffer = new char[maxBytes];
-        var read = reader.ReadBlock(buffer, 0, buffer.Length);
-        return new string(buffer, 0, read);
+        return DesktopFiles.Read(dialog.FileNames);
     }
 
     private string? PickWorkbook(string? initial)

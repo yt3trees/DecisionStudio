@@ -1,0 +1,4 @@
+"NSDesktopFolderUsageDescription" = "パイプラインで指定したファイルを読み書きします。";
+"NSDocumentsFolderUsageDescription" = "パイプラインで指定したファイルを読み書きします。";
+"NSDownloadsFolderUsageDescription" = "パイプラインで指定したファイルを読み書きします。";
+"NSAppleEventsUsageDescription" = "パイプラインのスクリプトがほかのアプリを操作することがあります。";
