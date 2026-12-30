@@ -282,8 +282,12 @@ public sealed class ConnectorTests : IDisposable
         var id = Assert.Single(_service.Reviews.Get(run.RunId)!.Approvals).Id;
         WriteCustom("Write-Output 'second'");
         var request = new ReviewApproveRequest { RunId = run.RunId, ApprovalId = id, Approve = true };
-        await Assert.ThrowsAsync<ReviewConflictException>(() => _service.ApproveReviewActionAsync(request));
-        var done = await _service.ApproveReviewActionAsync(request);
+        // Repeating the request does not count as having seen the new script.
+        for (var i = 0; i < 2; i++)
+            await Assert.ThrowsAsync<ReviewConflictException>(() => _service.ApproveReviewActionAsync(request));
+        var refreshed = _service.Reviews.Get(run.RunId)!.Approvals.Single().ScriptPreview;
+        Assert.Contains("second", refreshed);
+        var done = await _service.ApproveReviewActionAsync(new() { RunId = run.RunId, ApprovalId = id, Approve = true, ScriptPreview = refreshed });
         Assert.Contains("second", string.Join(" ", done.Approvals[0].ActionResults[0].Logs));
     }
 

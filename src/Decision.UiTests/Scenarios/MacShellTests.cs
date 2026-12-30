@@ -78,7 +78,10 @@ public sealed class MacShellTests(BrowserFixture fixture)
         await s.Page.AddInitScriptAsync(MacPlatform);
         await s.OpenAsync();
         Assert.Contains("Cmd+B", await s.EvalAsync<string>("t('sidebar.closeTitle')"));
-        Assert.DoesNotContain("Ctrl", await s.EvalAsync<string>("t('pipe.cvZoomIn') + t('header.saveTitle')"));
+        Assert.DoesNotContain("Ctrl", await s.EvalAsync<string>("t('pipe.cvZoomIn') + t('header.saveTitle') + t('tour.tree.body')"));
+        Assert.DoesNotContain("Ctrl", await s.EvalAsync<string>(
+            "[...document.querySelectorAll('kbd, .chat-composer-hint')].map(e => e.textContent).join()"));
+        Assert.Equal("Cmd K", await s.EvalAsync<string>("document.querySelector('#sidebarSearch kbd').textContent"));
 
         // dispatchEvent returns false when the page took the key.
         Task<bool> Left(string init) => s.EvalAsync<bool>(

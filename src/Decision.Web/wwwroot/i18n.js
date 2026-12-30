@@ -3986,7 +3986,7 @@ function t(key, params) {
     console.warn(`[i18n] missing key: ${key}`);
     return key;
   }
-  if (IS_MAC) text = text.replace(/Ctrl( ?)\+/g, "Cmd$1+");
+  if (IS_MAC) text = text.replace(/Ctrl(<\/kbd>| ?)\+/g, 'Cmd$1+');
   if (!params) return text;
   return text.replace(/\{(\w+)\}/g, (m, name) => (Object.prototype.hasOwnProperty.call(params, name) ? String(params[name] ?? '') : m));
 }
@@ -4001,6 +4001,7 @@ function applyI18n(root = document) {
   root.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
   root.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
   root.querySelectorAll('[data-i18n-aria-label]').forEach(el => { el.setAttribute('aria-label', t(el.dataset.i18nAriaLabel)); });
+  if (IS_MAC) root.querySelectorAll('kbd, .chat-composer-hint').forEach(el => { el.textContent = el.textContent.replace('Ctrl', 'Cmd'); });
   root.querySelectorAll('[data-manual-link]').forEach(el => { el.setAttribute('href', manualUrl() + (el.dataset.manualHash ? '#' + el.dataset.manualHash : '')); });
   root.querySelectorAll('.lang-btn[data-lang]').forEach(b => {
     const on = b.dataset.lang === currentLang;
