@@ -6,6 +6,18 @@
 
 [Releases](https://github.com/yt3trees/DecisionStudio/releases) の Windows x64 用 ZIP を展開し、`DecisionStudio.exe` を起動します。別の場所に移すときは、実行ファイルと一緒にフォルダごと移してください。
 
+## Mac 版を起動する
+
+macOS 14 以降で動きます。[Releases](https://github.com/yt3trees/DecisionStudio/releases) から、Apple シリコンの Mac は `DecisionStudio-osx-arm64.dmg`、Intel の Mac は `DecisionStudio-osx-x64.dmg` をダウンロードします。開いたら、Decision Studio をアプリケーションフォルダに入れてください。
+
+Apple の公証を受けていない版は、初回に警告が出て開けません。警告を閉じてから、システム設定 → プライバシーとセキュリティ の「このまま開く」を押してください。
+
+- プロファイル、パイプライン、見本、履歴は `~/Library/Application Support/DecisionStudio/workspace` に保存します。メニューの ファイル → データのフォルダを開く で開けます。アプリを入れ替えても残ります。
+- PowerShell のスクリプトを使うには `brew install powershell` で PowerShell 7 を入れます。
+- Excel や Outlook の COM を使うスクリプト、Windows OCR、Windows タスクへの定期実行の登録、ポータブル版の書き出しは Windows でだけ使えます。
+- 自動更新はありません。メニューの Decision Studio → 最新版を入手 から新しい DMG をダウンロードして入れ替えます。
+- 起動に失敗したときの記録は `~/Library/Logs/DecisionStudio/server.log` にあります。
+
 ## 判定に使う AI を選ぶ
 
 **設定 → 判定エンジン** で接続先を選び、接続を確認します。プロファイルでモデルを指定している場合は、その指定が優先されます。
@@ -39,3 +51,4 @@ dotnet run --project src/Decision.Web
 
 - テストは `dotnet test DecisionStudio.slnx` で実行します。画面テストは既定で Microsoft Edge を使います。省略する場合は `DECISION_SKIP_UI_TESTS=1` を設定します。
 - Windows 用 ZIP は `.\publish.cmd -Zip` で `dist/` に作成します。[配布版の署名と更新](updates.md)も参照してください。
+- Mac 用 DMG は、Mac で `scripts/publish-mac.sh` を実行して `dist/` に作成します。.NET 10 SDK と Xcode のコマンドラインツールが必要です。

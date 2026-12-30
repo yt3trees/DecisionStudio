@@ -12,6 +12,8 @@ concurrency:
 jobs:
   publish-win-x64:
     runs-on: windows-latest
+    outputs:
+      publish: ${{ steps.identity.outputs.publish }}
     defaults:
       run:
         shell: pwsh
@@ -108,3 +110,87 @@ jobs:
             gh release create $tag @assets --title $tag --generate-notes --latest=false
           }
           if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
+
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test the server the app runs on
+        run: dotnet test src/Decision.Tests/Decision.Tests.csproj -c Release --filter "FullyQualifiedName~DesktopHost|FullyQualifiedName~MacShell"
+      # Without these secrets the app is signed ad hoc, and macOS asks before the first start.
+      - name: Import signing certificate
+        env:
+          CERTIFICATE: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          [ -n "$CERTIFICATE" ] || exit 0
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          key="$(uuidgen)"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$key" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$key" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$PASSWORD" -k "$keychain" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$key" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)"
+          [ -n "$identity" ] || { echo 'No Developer ID Application certificate found.' >&2; exit 1; }
+          echo "MAC_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+      - name: Build app and DMG
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APP_BUILD: ${{ github.run_number }}
+        run: |
+          version='^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$'
+          if [[ "$GITHUB_REF" =~ $version ]]; then export APP_VERSION="${BASH_REMATCH[1]}"; fi
+          scripts/publish-mac.sh ${{ matrix.arch }}
+      - name: Start the app and check it
+        run: |
+          status=0
+          "dist/mac-${{ matrix.arch }}/Decision Studio.app/Contents/MacOS/DecisionStudio" \
+            --smoke-test "$PWD/dist/smoke.png" > dist/smoke.log 2>&1 || status=$?
+          cat dist/smoke.log
+          cat ~/Library/Logs/DecisionStudio/server.log || true
+          [ "$status" -eq 0 ] || exit "$status"
+          grep -q 'SMOKE OK' dist/smoke.log
+          sleep 1
+          if pgrep -fl 'Decision.Web --desktop-host'; then echo 'The server is still running.' >&2; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DecisionStudio-osx-${{ matrix.arch }}
+          path: dist/DecisionStudio-osx-${{ matrix.arch }}.dmg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-osx-${{ matrix.arch }}
+          path: dist/smoke.*
+
+  release-macos:
+    needs: [publish-win-x64, build-macos] # The Windows job creates the release.
+    if: needs.publish-win-x64.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: DecisionStudio-osx-*
+          merge-multiple: true
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=latest
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; fi
+          gh release upload "$tag" DecisionStudio-osx-arm64.dmg DecisionStudio-osx-x64.dmg --clobber

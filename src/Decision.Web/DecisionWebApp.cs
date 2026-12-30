@@ -289,6 +289,7 @@ namespace Decision.Web
             var (cliExe, cliProject) = FindCli();
             static string PsLiteral(string value) =>
                 "'" + System.Text.RegularExpressions.Regex.Replace(value, "['‘’‚‛]", "'$&") + "'";
+            static string ShLiteral(string value) => "'" + value.Replace("'", @"'\''") + "'";
             var mcpSnippet = JsonSerializer.Serialize(new
             {
                 mcpServers = new Dictionary<string, object> { [McpRegistration.ServerName] = BuildMcpServerEntry(store) }
@@ -312,7 +313,7 @@ namespace Decision.Web
                 cliExe,
                 cliProject,
                 cliWorkingDirectory = Directory.GetCurrentDirectory(),
-                cliCommand = cliExe is not null ? $"& {PsLiteral(cliExe)}" : $"dotnet run --project {PsLiteral(cliProject ?? @"src\Decision.Cli")} --"
+                cliCommand = cliExe is not null ? (OperatingSystem.IsWindows() ? $"& {PsLiteral(cliExe)}" : ShLiteral(cliExe)) : $"dotnet run --project {PsLiteral(cliProject ?? @"src\Decision.Cli")} --"
             };
         }
 

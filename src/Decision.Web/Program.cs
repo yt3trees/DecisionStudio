@@ -1,5 +1,10 @@
 using Decision.Web;
 
+if (args.Length > 0 && args[0] == DesktopHost.Flag)
+{
+    return await DesktopHost.RunAsync(args[1..]);
+}
+
 var app = DecisionWebApp.Create(args);
 
 app.Lifetime.ApplicationStarted.Register(() =>
@@ -13,5 +18,6 @@ app.Lifetime.ApplicationStarted.Register(() =>
 });
 
 app.Run();
+return 0;
 
 public partial class Program;

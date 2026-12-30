@@ -686,6 +686,8 @@ const isDesktop = !!window.chrome?.webview;
 function runShortcut(e) {
   const ctrl = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
+  // On a Mac, Cmd+H and Cmd+M hide and minimize the window.
+  if (e.metaKey && !e.ctrlKey && !e.shiftKey && (key === 'h' || key === 'm')) return null;
   if (ctrl && e.shiftKey && key === 'enter') return 'run-tests';
   if (ctrl && key === 'enter') return 'run';
   if (ctrl && key === 's') return 'save';

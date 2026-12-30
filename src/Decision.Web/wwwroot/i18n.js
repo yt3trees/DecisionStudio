@@ -3975,6 +3975,9 @@ function storeLang(lang) {
   return currentLang;
 }
 
+// The shortcuts take Ctrl or Cmd; show the one Mac users press.
+const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform || '');
+
 function t(key, params) {
   const dict = I18N[currentLang] || I18N.en;
   let text = dict[key];
@@ -3983,6 +3986,7 @@ function t(key, params) {
     console.warn(`[i18n] missing key: ${key}`);
     return key;
   }
+  if (IS_MAC) text = text.replace(/Ctrl( ?)\+/g, "Cmd$1+");
   if (!params) return text;
   return text.replace(/\{(\w+)\}/g, (m, name) => (Object.prototype.hasOwnProperty.call(params, name) ? String(params[name] ?? '') : m));
 }

@@ -1,0 +1,103 @@
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+using Xunit;
+using static Microsoft.Playwright.Assertions;
+
+namespace Decision.UiTests.Scenarios;
+
+/// <summary>The page as the Mac app shows it: Mac keys, and the bridge script taken from the Swift source.</summary>
+[Collection(UiCollection.Name)]
+public sealed class MacShellTests(BrowserFixture fixture)
+{
+    private const string MacPlatform = "Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' });";
+
+    private static string Swift => File.ReadAllText(
+        Path.Combine(UiTestEnvironment.RepoRoot, "mac", "Sources", "PageController.swift")).Replace("\r\n", "\n");
+
+    /// <summary>What the Mac app injects, with a stand-in for WebKit that records the messages.</summary>
+    private static string Bridge(string baseUrl)
+    {
+        var url = new Uri(baseUrl);
+        var script = Regex.Match(Swift, "let bridge = \"\"\"\n(.*?)\n\\s*\"\"\"", RegexOptions.Singleline).Groups[1].Value
+            .Replace("\\(url.host ?? \"\")", url.Host)
+            .Replace("\\(url.port ?? 0)", url.Port.ToString())
+            .Replace("\\(Self.handlerName)", "decisionDesktop");
+        Assert.Contains("postMessage", script);
+        Assert.DoesNotContain("\\(", script);
+        return "window.sent = []; window.webkit = { messageHandlers: { decisionDesktop: { postMessage: m => window.sent.push(m) } } };" + script;
+    }
+
+    [UiFact]
+    public async Task Bridge_CarriesRequestsRepliesErrorsAndMenuCommands()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.Page.AddInitScriptAsync(MacPlatform + Bridge(s.BaseUrl));
+        await s.OpenAsync();
+        Assert.True(await s.EvalAsync<bool>("isDesktop && document.documentElement.classList.contains('is-desktop')"));
+
+        await s.EvalAsync<object?>("void (window.answer = desktopRequest('pickFolder', { initial: undefined, title: 'x' }))");
+        Assert.Equal("pickFolder|x|false", await s.EvalAsync<string>("[sent[0].type, sent[0].title, 'initial' in sent[0]].join('|')"));
+        Assert.Equal("/Users/me/メモ", await s.EvalAsync<string>(
+            "(__decisionDesktopReceive({ id: sent[0].id, result: '/Users/me/メモ' }), window.answer)"));
+
+        Assert.Equal("nope", await s.EvalAsync<string>(
+            "(() => { const p = desktopRequest('openFiles').catch(e => e.message); __decisionDesktopReceive({ id: sent.at(-1).id, error: 'nope' }); return p; })()"));
+
+        var collapsed = "document.getElementById('appShell').classList.contains('sidebar-collapsed')";
+        var before = await s.EvalAsync<bool>(collapsed);
+        await s.EvalAsync<object?>("__decisionDesktopReceive({ command: 'toggle-sidebar' })");
+        Assert.Equal(!before, await s.EvalAsync<bool>(collapsed));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task Bridge_IsNotGivenToAnotherOrigin()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.Page.AddInitScriptAsync(Bridge("http://127.0.0.1:1/"));
+        await s.OpenAsync();
+        Assert.False(await s.EvalAsync<bool>("isDesktop || '__decisionDesktopReceive' in window"));
+    }
+
+    [UiFact]
+    public async Task UnsavedCheck_SeesAnEditedProfile()
+    {
+        var expression = Regex.Match(Swift, "evaluateJavaScript\\(\"(.+?)\"\\)").Groups[1].Value;
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.OpenAsync();
+        Assert.False(await s.EvalAsync<bool>(expression));
+        await s.EvalAsync<object?>("void (state.dirty = true)");
+        Assert.True(await s.EvalAsync<bool>(expression));
+        await s.EvalAsync<object?>("void (state.dirty = false)");
+    }
+
+    [UiFact]
+    public async Task MacKeys_WorkWithCmd_AndLeaveHideAndMinimizeToTheSystem()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.Page.AddInitScriptAsync(MacPlatform);
+        await s.OpenAsync();
+        Assert.Contains("Cmd+B", await s.EvalAsync<string>("t('sidebar.closeTitle')"));
+        Assert.DoesNotContain("Ctrl", await s.EvalAsync<string>("t('pipe.cvZoomIn') + t('header.saveTitle')"));
+
+        // dispatchEvent returns false when the page took the key.
+        Task<bool> Left(string init) => s.EvalAsync<bool>(
+            $"document.body.dispatchEvent(new KeyboardEvent('keydown', {{ bubbles: true, cancelable: true, {init} }}))");
+        Assert.True(await Left("key: 'h', metaKey: true"));
+        Assert.True(await Left("key: 'm', metaKey: true"));
+        Assert.True(await Left("key: 'h', metaKey: true, altKey: true"));
+        Assert.False(await Left("key: 'k', metaKey: true"));
+        await Expect(s.Page.Locator("#treeFilterInput")).ToBeFocusedAsync();
+    }
+
+    [UiFact]
+    public async Task OtherSystems_KeepCtrl()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.Page.AddInitScriptAsync("Object.defineProperty(navigator, 'platform', { get: () => 'Win32' });");
+        await s.OpenAsync();
+        Assert.Contains("Ctrl+B", await s.EvalAsync<string>("t('sidebar.closeTitle')"));
+        Assert.False(await s.EvalAsync<bool>(
+            "document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'h', ctrlKey: true }))"));
+    }
+}
