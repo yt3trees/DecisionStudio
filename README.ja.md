@@ -34,4 +34,4 @@ Windows x64 では [Releases](https://github.com/yt3trees/DecisionStudio/release
 - [質問の保存・判定のテスト・結果の確認](docs/workflows.ja.md)
 - [CLI・PowerShell・MCP からの実行](docs/automation.ja.md)
 
-[MIT ライセンス](LICENSE) · [同梱ライブラリのライセンス](THIRD-PARTY-NOTICES.txt)
+[GNU Affero General Public License v3.0 以降 (AGPL-3.0-or-later)](LICENSE) · [同梱ライブラリのライセンス](THIRD-PARTY-NOTICES.txt)

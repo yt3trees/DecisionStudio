@@ -34,4 +34,4 @@ On Windows x64, download the ZIP from [Releases](https://github.com/yt3trees/Dec
 - [Save questions, test decisions, and review results](docs/workflows.md)
 - [Run decisions from the CLI, PowerShell, or MCP](docs/automation.md)
 
-[MIT License](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.txt)
+[GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.txt)

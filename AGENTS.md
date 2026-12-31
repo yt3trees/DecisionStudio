@@ -683,7 +683,7 @@ Decision Studio の GUI 画面・タブ・編集可能項目・データモデ�
 
 - ルートの `THIRD-PARTY-NOTICES.txt` に、名前・版・ライセンスの原文を載せる。先頭の一覧の「名前 版」は csproj と揃える (`ThirdPartyNoticesTests` が確かめる)
 - `Microsoft.Copilot.SDK` を更新したら、一緒に入る Copilot ランタイムの版とライセンス (`obj/**/copilot-cli/<版>/*/LICENSE.md`)、推移的に入るパッケージの版も直す
-- 発行 (`Publish-Desktop.ps1`) は exe の隣に、ポータブル版は `bin/` に、これとアプリ本体の `LICENSE` (MIT、`LICENSE.txt` として) を置く
+- 発行 (`Publish-Desktop.ps1`) は exe の隣に、ポータブル版は `bin/` に、これとアプリ本体の `LICENSE` (AGPL-3.0、`LICENSE.txt` として) を置く
 - main に push すると CI がリリース「latest」を公開するので、push の前に済ませる
 
 ### 改修チェックリスト

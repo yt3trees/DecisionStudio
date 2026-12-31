@@ -595,7 +595,10 @@ public sealed class PortableExportTests : IDisposable
         Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(Path.Combine(result.OutputDirectory, "bin", "Decision.Cli.exe")));
         Assert.Equal(2_500_000, new FileInfo(Path.Combine(result.OutputDirectory, "bin", "runtimes", "win-x64", "native", "copilot.exe")).Length);
         Assert.False(File.Exists(Path.Combine(result.OutputDirectory, "bin", "DecisionStudio.exe")));
-        Assert.StartsWith("MIT License", File.ReadAllText(Path.Combine(result.OutputDirectory, "bin", "LICENSE.txt")));
+        var licenseText = File.ReadAllText(Path.Combine(result.OutputDirectory, "bin", "LICENSE.txt"));
+        Assert.Contains("Copyright (C) 2026 yt3trees", licenseText);
+        Assert.Contains("GNU AFFERO GENERAL PUBLIC LICENSE", licenseText);
+        Assert.Contains("Version 3, 19 November 2007", licenseText);
         Assert.Contains("PdfPig", File.ReadAllText(Path.Combine(result.OutputDirectory, "bin", "THIRD-PARTY-NOTICES.txt")));
         Assert.True(result.Plan.Runtime.Found);
         Assert.Equal(2_500_004, result.Plan.Runtime.SizeBytes);
