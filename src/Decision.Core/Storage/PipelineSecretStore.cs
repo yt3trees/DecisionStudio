@@ -10,6 +10,7 @@ namespace Decision.Core.Storage;
 /// Stores secret environment variable values per pipeline outside the repository / .pipeline.json files.
 /// On Windows, values are encrypted per-user with DPAPI (CryptProtectData, CurrentUser scope) so the same user's
 /// Web GUI, CLI, and scheduled tasks can decrypt them without exposing plaintext on disk.
+/// On macOS and Linux, values are stored as plaintext with owner-only (0600) file permissions.
 /// </summary>
 public sealed class PipelineSecretStore
 {
@@ -58,7 +59,18 @@ public sealed class PipelineSecretStore
         var dir = Path.GetDirectoryName(settingsPath);
         if (!string.IsNullOrWhiteSpace(dir))
         {
-            return Path.Combine(dir, "pipeline-secrets.json");
+            var target = Path.Combine(dir, "pipeline-secrets.json");
+            if (OperatingSystem.IsMacOS() && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DECISION_SETTINGS_FILE")))
+            {
+                var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                UserSettingsStore.TryMigrateLegacyFile(
+                    UserSettingsStore.ResolveLegacyDirectory(localAppData, userProfile),
+                    "pipeline-secrets.json",
+                    target);
+            }
+
+            return target;
         }
 
         return Path.Combine(AppContext.BaseDirectory, "pipeline-secrets.json");

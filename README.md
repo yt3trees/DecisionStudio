@@ -1,6 +1,6 @@
 # Decision Studio
 
-English | [日本語](README.ja.md) · [Download for Windows](https://github.com/yt3trees/DecisionStudio/releases) · [User guide](docs/workflows.md)
+English | [日本語](README.ja.md) · [Download (Windows / macOS)](https://github.com/yt3trees/DecisionStudio/releases) · [User guide](docs/workflows.md)
 
 Decision Studio checks spreadsheets and documents with AI, then routes each item according to your rules. For expense claims, it can compare receipt totals and use AI to assess the stated business purpose, then route each claim for approval, review, or return.
 

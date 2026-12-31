@@ -135,8 +135,8 @@ public sealed partial class ConnectorCatalog(Func<string> _directory)
         Name = "SQL Server",
         Engine = ConnectorManifest.BuiltIn,
         Kinds = [ConnectorKinds.Input, ConnectorKinds.Output],
-        Description = "Reads one record per row of a query, and writes results back with an SQL statement. Works with Windows sign-in or an SQL login.",
-        DescriptionJa = "クエリの 1 行を 1 レコードとして読み、SQL 文で結果を書き戻します。Windows 認証と SQL Server 認証に対応します。",
+        Description = "Reads one record per row of a query, and writes results back with an SQL statement. Works with Windows sign-in or an SQL login. Windows only.",
+        DescriptionJa = "クエリの 1 行を 1 レコードとして読み、SQL 文で結果を書き戻します。Windows 認証と SQL Server 認証に対応します。Windows 専用です。",
         Settings =
         [
             new() { Name = "server", Label = "Server", LabelJa = "サーバー", Required = true, Placeholder = "dbserver\\instance",

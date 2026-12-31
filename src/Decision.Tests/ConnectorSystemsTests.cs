@@ -255,6 +255,17 @@ public sealed class ConnectorSystemsTests : IDisposable
     }
 
     [Fact]
+    public void SqlServer_IsMarkedWindowsOnlyAndGuardsNonWindows()
+    {
+        var manifest = _service.Connectors.Find("sqlserver")!;
+        Assert.Contains("Windows only", manifest.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Windows 専用", manifest.DescriptionJa);
+        var script = ConnectorCatalog.BuiltInScript(manifest)!;
+        Assert.Contains("$IsMacOS -or $IsLinux", script);
+        Assert.Contains("Windows-only", script, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Outlook_RefusesRecordsThatAreNotMails()
     {
         _api.Answer = (_, _) => (HttpStatusCode.OK, """[{"number":1,"title":"a"}]""");

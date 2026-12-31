@@ -4,11 +4,19 @@
 
 ## Test profiles from the CLI
 
-Run these commands in the extracted Windows folder. From the repository root, replace `.\Decision.Cli.exe` with `dotnet run --project src/Decision.Cli --` to run from source.
+On Windows, run these commands in the extracted folder. From the repository root, replace `.\Decision.Cli.exe` with `dotnet run --project src/Decision.Cli --` to run from source.
 
 ```powershell
 .\Decision.Cli.exe list
 .\Decision.Cli.exe test --mode mock
+```
+
+On macOS or Linux, use the bundled binary inside the app bundle (on macOS: `/Applications/Decision Studio.app/Contents/Resources/app/Decision.Cli`) or run from source:
+
+```sh
+CLI="/Applications/Decision Studio.app/Contents/Resources/app/Decision.Cli"
+"$CLI" list
+"$CLI" test --mode mock
 ```
 
 Use `list` to find profile keys. With no key, `test` checks every profile and exits with a nonzero code on failure, suitable for CI.
@@ -26,11 +34,63 @@ $pipelineKey = Read-Host "Pipeline key"
 .\Decision.Cli.exe pipeline-run $pipelineKey --mode live --output .\results.xlsx
 ```
 
+On macOS or Linux:
+
+```sh
+CLI="/Applications/Decision Studio.app/Contents/Resources/app/Decision.Cli"
+printf "Profile key: "; read -r profile_key
+printf "Text: "; read -r text
+"$CLI" run "$profile_key" --text "$text" --mode live
+
+"$CLI" pipelines
+printf "Pipeline key: "; read -r pipeline_key
+"$CLI" pipeline-run "$pipeline_key" --mode live --output ./results.xlsx
+```
+
 From the repository root, the [PowerShell wrapper](../scripts/Invoke-Decision.ps1) returns a result object.
 
 ```powershell
 $result = .\scripts\Invoke-Decision.ps1 -Profile $profileKey -Text (Read-Host "Text") -Mode live
 $result.route
+```
+
+## Schedule on macOS or Linux
+
+The GUI's built-in scheduler uses Windows Task Scheduler. On macOS, use `launchd`; on Linux (or macOS), you can also use `cron`. Pass explicit paths (`--profiles`, `--pipelines`) and load any API keys through environment variables.
+
+### macOS (`launchd`)
+
+Save a plist such as `~/Library/LaunchAgents/io.github.yt3trees.decisionstudio.daily.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>io.github.yt3trees.decisionstudio.daily</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Applications/Decision Studio.app/Contents/Resources/app/Decision.Cli</string>
+    <string>pipeline-run</string>
+    <string>Sample/my-pipeline</string>
+    <string>--profiles</string><string>/Users/you/Library/Application Support/DecisionStudio/workspace/profiles</string>
+    <string>--pipelines</string><string>/Users/you/Library/Application Support/DecisionStudio/workspace/pipelines</string>
+    <string>--mode</string><string>live</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>/Users/you/Library/Logs/DecisionStudio/daily.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/Library/Logs/DecisionStudio/daily.err.log</string>
+</dict>
+</plist>
+```
+
+Load it with `launchctl load ~/Library/LaunchAgents/io.github.yt3trees.decisionstudio.daily.plist` (or `launchctl bootstrap gui/$(id -u) <plist>`).
+
+### Linux / macOS (`cron`)
+
+```cron
+0 9 * * * /path/to/Decision.Cli pipeline-run Sample/my-pipeline --profiles /path/to/profiles --pipelines /path/to/pipelines --mode live >> /tmp/decision-daily.log 2>&1
 ```
 
 ## Connect over MCP

@@ -311,7 +311,8 @@
   }
 
   function homeOcrMode() {
-    return document.querySelector('input[name="homeOcrMode"]:checked')?.value || 'local';
+    const fallback = (typeof IS_MAC !== 'undefined' && IS_MAC) ? 'ai' : 'local';
+    return document.querySelector('input[name="homeOcrMode"]:checked')?.value || fallback;
   }
 
   function updateHomeOcrWarning(hasVisual) {
@@ -821,7 +822,7 @@
   });
   document.addEventListener('input', e => { if (e.target.id === 'homeWhy') home.why = e.target.value; });
   $('homeAsk').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); start(e.target.value.trim()); }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !isImeComposing(e)) { e.preventDefault(); start(e.target.value.trim()); }
   });
   $('homeFile').addEventListener('change', async e => { const files = [...e.target.files]; e.target.value = ''; await addChatFiles(files); });
 
@@ -860,7 +861,7 @@
     else if (text.trim() && !e.target.closest?.('input, textarea, select, [contenteditable]')) { e.preventDefault(); paste(text); }
   });
   for (const id of ['homeQuestions', 'homeItems']) $(id).addEventListener('keydown', e => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); ask(); }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !isImeComposing(e)) { e.preventDefault(); ask(); }
   });
   // A pasted list that already has headings or standards opens the table with them in their fields.
   $('homeQuestions').addEventListener('paste', async e => {
@@ -873,6 +874,8 @@
 
   window.openHomeView = () => { home.html = ''; dropError(''); render(); loadRecent().then(render); loadSamples(); checkAi(); }; // The list tells what is on disk.
   window.renderHome = render;
+  window.homeSubmitGoal = () => start($('homeAsk').value.trim());
+  window.homeSubmitAsk = () => ask();
   window.homeSessionChanged = resetSession;
   /* The same sample lists, for the start of "Ask in bulk". */
   window.homeSample = {

@@ -308,7 +308,7 @@ function pickItem(index) {
   // Capture: Escape and Enter must not also reach the shortcuts and dialogs of the page.
   document.addEventListener('keydown', e => {
     const input = fieldOf(e);
-    if (!input || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!input || isImeComposing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     const open = pickOpen?.input === input;
     const take = () => { e.preventDefault(); e.stopPropagation(); };
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

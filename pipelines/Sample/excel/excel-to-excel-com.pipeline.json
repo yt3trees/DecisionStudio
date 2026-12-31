@@ -1,7 +1,7 @@
 {
   "id": "excel-to-excel-com",
-  "name": "Excel→Excel サンプル: 障害報告 Excel 判定 → 判定列付きコピー出力 (PowerShell Excel COM 版)",
-  "description": "Excel→Excel の流れを示すサンプル。samples/bug-triage-excel/inbox の障害報告 Excel (報告一覧シート) を前処理で 1 行 = 1 レコードにし、障害トリアージで行ごとに判定したあと、後続処理で元のブックを samples/bug-triage-excel/output にコピーして、コピーの各行に判定・確率・領域・重大度・判定理由の列を書き込む (元のブックは変更しない)。Excel 本体を COM で操作する (Excel がインストールされた Windows が必要)。",
+  "name": "Excel→Excel サンプル: 障害報告 Excel 判定 → 判定列付きコピー出力 (Windows 専用・PowerShell Excel COM 版)",
+  "description": "[Windows 専用 / Windows only] Excel→Excel の流れを示すサンプル。samples/bug-triage-excel/inbox の障害報告 Excel (報告一覧シート) を前処理で 1 行 = 1 レコードにし、障害トリアージで行ごとに判定したあと、後続処理で元のブックを samples/bug-triage-excel/output にコピーして、コピーの各行に判定・確率・領域・重大度・判定理由の列を書き込む (元のブックは変更しない)。Excel 本体を COM で操作する (Excel がインストールされた Windows が必要)。",
   "profileKey": "Sample/engineering/bug-triage-ja",
   "input": {
     "sourceType": "folder",

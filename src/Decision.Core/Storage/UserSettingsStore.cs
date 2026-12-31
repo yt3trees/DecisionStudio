@@ -74,12 +74,96 @@ public sealed class UserSettingsStore
         }
 
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (!string.IsNullOrWhiteSpace(localAppData))
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var dir = ResolveDefaultDirectory(OperatingSystem.IsMacOS(), localAppData, userProfile, AppContext.BaseDirectory);
+        var target = Path.Combine(dir, "settings.json");
+
+        if (OperatingSystem.IsMacOS())
         {
-            return Path.Combine(localAppData, "DecisionStudio", "settings.json");
+            TryMigrateLegacyFile(ResolveLegacyDirectory(localAppData, userProfile), "settings.json", target);
         }
 
-        return Path.Combine(AppContext.BaseDirectory, "settings.json");
+        return target;
+    }
+
+    internal static string ResolveDefaultDirectory(bool isMacOs, string? localAppData, string? userProfile, string baseDirectory)
+    {
+        if (isMacOs && !string.IsNullOrWhiteSpace(userProfile))
+        {
+            return Path.Combine(userProfile, "Library", "Application Support", "DecisionStudio");
+        }
+
+        if (!string.IsNullOrWhiteSpace(localAppData))
+        {
+            return Path.Combine(localAppData, "DecisionStudio");
+        }
+
+        return baseDirectory;
+    }
+
+    internal static string ResolveLegacyDirectory(string? localAppData, string? userProfile)
+    {
+        if (!string.IsNullOrWhiteSpace(localAppData))
+        {
+            return Path.Combine(localAppData, "DecisionStudio");
+        }
+
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            return Path.Combine(userProfile, ".local", "share", "DecisionStudio");
+        }
+
+        return string.Empty;
+    }
+
+    internal static void TryMigrateLegacyFile(string legacyDir, string fileName, string targetPath)
+    {
+        if (string.IsNullOrWhiteSpace(legacyDir))
+        {
+            return;
+        }
+
+        try
+        {
+            MigrateLegacyFileIfNeeded(Path.Combine(legacyDir, fileName), targetPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Keep startup working even if the legacy folder cannot be read.
+        }
+    }
+
+    /// <summary>Copies a legacy Unix file to the target path with 0600 permissions when the target does not exist yet.</summary>
+    internal static bool MigrateLegacyFileIfNeeded(string legacyPath, string targetPath)
+    {
+        if (string.IsNullOrWhiteSpace(legacyPath) || string.IsNullOrWhiteSpace(targetPath))
+        {
+            return false;
+        }
+
+        var fullLegacy = Path.GetFullPath(legacyPath);
+        var fullTarget = Path.GetFullPath(targetPath);
+        if (string.Equals(fullLegacy, fullTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (File.Exists(fullTarget) || !File.Exists(fullLegacy))
+        {
+            return false;
+        }
+
+        return StoreFileLock.WithWriteLock(fullTarget, () =>
+        {
+            if (File.Exists(fullTarget) || !File.Exists(fullLegacy))
+            {
+                return false;
+            }
+
+            var content = StoreFileLock.ReadAllTextWithRetry(fullLegacy);
+            StoreFileLock.WriteAllTextAtomic(fullTarget, content, ownerOnly: true);
+            return true;
+        });
     }
 
     public UserSettings Load()

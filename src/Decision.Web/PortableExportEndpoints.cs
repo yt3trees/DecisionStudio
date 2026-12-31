@@ -138,11 +138,28 @@ public sealed class PortableExportJobStore
 
     private static bool LaunchExplorer(string folder)
     {
-        if (!OperatingSystem.IsWindows()) return false;
         try
         {
-            var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
-            psi.ArgumentList.Add(Path.GetFullPath(folder));
+            var fullPath = Path.GetFullPath(folder);
+            string command;
+            if (OperatingSystem.IsWindows())
+            {
+                command = "explorer.exe";
+            }
+            else if (OperatingSystem.IsMacOS())
+            {
+                command = "open";
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                command = "xdg-open";
+            }
+            else
+            {
+                return false;
+            }
+            var psi = new ProcessStartInfo(command) { UseShellExecute = false };
+            psi.ArgumentList.Add(fullPath);
             using var process = Process.Start(psi);
             return process is not null;
         }

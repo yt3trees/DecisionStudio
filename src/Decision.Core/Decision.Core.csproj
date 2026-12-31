@@ -6,6 +6,9 @@
     <NoWarn>$(NoWarn);MCPSDK001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Decision.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <EmbeddedResource Include="Connectors\Scripts\*.ps1" LogicalName="connectors/%(Filename)%(Extension)" />
     <!-- The portable export writes these next to Decision.Cli.exe. -->
     <EmbeddedResource Include="..\..\LICENSE" LogicalName="LICENSE.txt" />

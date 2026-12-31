@@ -709,8 +709,23 @@ function handleCommand(cmd) {
   const tabs = PROFILE_MODES;
   switch (cmd) {
     // The open profile stays loaded behind the other screens: never judge or save what is not on screen.
-    case 'run': return onProfileScreen() && state.doc && runPlayground();
-    case 'run-tests': return onProfileScreen() && state.doc && runCurrentTests();
+    case 'run': {
+      const active = document.activeElement;
+      if (active?.id === 'chatInput' && active.closest?.('#chatDrawer:not(.hidden)')) {
+        return window.sendChatMessage?.();
+      }
+      if (state.view === 'home') {
+        if (active?.id === 'homeAsk') return window.homeSubmitGoal?.();
+        if (active && ['homeQuestions', 'homeItems', 'homePaste'].includes(active.id)) return window.homeSubmitAsk?.();
+        if (active?.closest?.('#homeItems')) return window.homeSubmitAsk?.();
+        return undefined;
+      }
+      if (getTopOpenModal()) return undefined;
+      return onProfileScreen() && state.doc && runPlayground();
+    }
+    case 'run-tests':
+      if (getTopOpenModal()) return undefined;
+      return onProfileScreen() && state.doc && runCurrentTests();
     case 'run-all': return runAllTests();
     case 'save':
       if (state.view === 'pipeline') return saveShownPipeline();
@@ -821,7 +836,16 @@ if (isDesktop) {
 
 function filesFromDesktop(items) {
   return (items || []).map(f => {
-    const file = new File([f.text ?? ''], f.name, { lastModified: f.lastModified || Date.now() });
+    let part;
+    if (f.data) {
+      const bin = atob(f.data);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      part = bytes;
+    } else {
+      part = f.text ?? '';
+    }
+    const file = new File([part], f.name, { lastModified: f.lastModified || Date.now() });
     if (f.relativePath) Object.defineProperty(file, 'webkitRelativePath', { value: f.relativePath });
     return file;
   });
@@ -2938,15 +2962,21 @@ async function loadSingleFileObject(file) {
     let text = '';
     const isJson = file.name.toLowerCase().endsWith('.json');
     if (window.imageUi?.isExtractable(file.name)) {
-      const extracted = await window.imageUi.extractFile(file, { imageReadMode: 'local' });
+      const defaultReadMode = (typeof IS_MAC !== 'undefined' && IS_MAC) ? 'ai' : 'local';
+      const extracted = await window.imageUi.extractFile(file, { imageReadMode: defaultReadMode });
       if (extracted?.problem) {
         throw new Error(extracted.problem);
       }
       text = extracted?.text || '';
       if (extracted?.warningCode === 'ocr_no_japanese_pack') {
-        showToast(getLang() === 'ja'
-          ? 'Windows 日本語 OCR パックが未導入です (設定 > 時刻と言語 > 言語と地域 > 日本語 > OCR から導入、または AI 読み取りを利用できます)'
-          : 'Windows Japanese OCR language pack is not installed.', true);
+        const msg = (typeof IS_MAC !== 'undefined' && IS_MAC)
+          ? (getLang() === 'ja'
+            ? 'macOS ではローカル OCR を利用できません。AI 読み取り (Claude / Copilot) を利用してください'
+            : 'Local Windows OCR is not available on macOS. Switch to AI reading (Claude / Copilot).')
+          : (getLang() === 'ja'
+            ? 'Windows 日本語 OCR パックが未導入です (設定 > 時刻と言語 > 言語と地域 > 日本語 > OCR から導入、または AI 読み取りを利用できます)'
+            : 'Windows Japanese OCR language pack is not installed.');
+        showToast(msg, true);
       }
     } else {
       text = await file.text();
@@ -3115,7 +3145,8 @@ async function runBrowserBatchFiles(fileList, inputEl) {
     try {
       let text = '';
       if (window.imageUi?.isExtractable(fileName)) {
-        const extracted = await window.imageUi.extractFile(file, { imageReadMode: 'local' });
+        const defaultReadMode = (typeof IS_MAC !== 'undefined' && IS_MAC) ? 'ai' : 'local';
+        const extracted = await window.imageUi.extractFile(file, { imageReadMode: defaultReadMode });
         if (extracted?.problem || !extracted?.text?.trim()) {
           skippedCount++;
           state.batchItems.push({ relativePath: relPath, sizeBytes: file.size, status: 'skipped', skipReasonKey: 'batch.skipBinary', skipReasonParams: { ext } });

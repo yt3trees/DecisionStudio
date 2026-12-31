@@ -55,7 +55,7 @@
       changed();
     });
     host.addEventListener('keydown', e => {
-      if (e.key !== 'Enter' || e.isComposing || e.ctrlKey || e.metaKey || !e.target.matches('textarea')) return;
+      if (e.key !== 'Enter' || isImeComposing(e) || e.ctrlKey || e.metaKey || !e.target.matches('textarea')) return;
       e.preventDefault(); // One line per field: Enter goes down, as in a spreadsheet.
       focus(at(e.target) + 1, e.target.dataset.part);
     });

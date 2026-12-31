@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -23,6 +25,8 @@ namespace Decision.Web
         public string? SettingsFilePath { get; init; }
         public string? PipelineSecretsFilePath { get; init; }
         public IReadOnlyList<string>? Urls { get; init; }
+        /// <summary>When set (desktop native shells), requires this token in X-Decision-Token for /api/* requests.</summary>
+        public string? DesktopAuthToken { get; init; }
         /// <summary>Tests only: judges Live runs instead of the real engines.</summary>
         public IDecisionBackend? LiveBackend { get; init; }
     }
@@ -55,6 +59,8 @@ namespace Decision.Web
 
     public static class DecisionWebApp
     {
+        public const string DesktopAuthTokenHeader = "X-Decision-Token";
+
         public static WebApplication Create(string[] args, DecisionWebAppOptions? options = null)
         {
             var builder = WebApplication.CreateBuilder(BuildWebOptions(args, options));
@@ -137,6 +143,48 @@ namespace Decision.Web
             });
 
             var app = builder.Build();
+            if (!string.IsNullOrEmpty(options?.DesktopAuthToken))
+            {
+                var expectedTokenBytes = Encoding.UTF8.GetBytes(options.DesktopAuthToken);
+                app.Use(async (context, next) =>
+                {
+                    var path = context.Request.Path;
+                    // Guard hook requests come from an external process and enforce their own X-Guard-Token.
+                    if (!path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
+                        || path.StartsWithSegments("/api/guard/check", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await next();
+                        return;
+                    }
+
+                    if (context.Request.Headers.TryGetValue("Origin", out var originValues))
+                    {
+                        var originRaw = originValues.ToString();
+                        var expectedOrigin = $"{context.Request.Scheme}://{context.Request.Host}";
+                        if (string.IsNullOrWhiteSpace(originRaw)
+                            || !Uri.TryCreate(originRaw, UriKind.Absolute, out var originUri)
+                            || !originUri.IsLoopback
+                            || !string.Equals(originUri.GetLeftPart(UriPartial.Authority), expectedOrigin, StringComparison.OrdinalIgnoreCase))
+                        {
+                            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                            await context.Response.WriteAsJsonAsync(new { error = "Forbidden origin." });
+                            return;
+                        }
+                    }
+
+                    var providedToken = context.Request.Headers[DesktopAuthTokenHeader].ToString();
+                    var providedBytes = Encoding.UTF8.GetBytes(providedToken);
+                    if (providedBytes.Length == 0 || !CryptographicOperations.FixedTimeEquals(providedBytes, expectedTokenBytes))
+                    {
+                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                        await context.Response.WriteAsJsonAsync(new { error = "Missing or invalid desktop session token." });
+                        return;
+                    }
+
+                    await next();
+                });
+            }
+
             // Attached here, not only by the pipeline service: a save may come before the first run.
             DefinitionVersionStore.Attach(
                 app.Services.GetRequiredService<DecisionProfileStore>(),
