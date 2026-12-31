@@ -537,6 +537,10 @@ internal sealed partial class MainForm : Form
 
         var id = TryJsonValue<int>(request?["id"]) ?? 0;
         var type = TryJsonString(request?["type"]);
+        if (type == "windowState")
+        {
+            return;
+        }
         try
         {
             object? result = type switch

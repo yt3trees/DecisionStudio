@@ -145,6 +145,8 @@ output_records = rows`
   const pState = {
     // > 0 while pState.pipeline has been replaced but the form still shows the previous pipeline.
     formSyncSuspended: 0,
+    // Re-entrancy guard: syncPipelineFromForm() updates dirty UI and desktop window state, which must not re-enter sync.
+    syncingForm: false,
     // True while no pipeline is open: the editor is hidden and nothing can be saved or run.
     emptyState: false,
     pipelines: [],
@@ -1359,8 +1361,11 @@ output_records = rows`
   function hasPendingSecretChanges() {
     return Object.keys(pState.pendingSecrets || {}).length > 0;
   }
+  function isPipelineDirtyRaw() {
+    return (pState.savedSnapshot != null && buildRawSnapshot() !== pState.savedSnapshot) || hasPendingSecretChanges();
+  }
   function updatePipelineDirtyUi() {
-    const dirty = (pState.savedSnapshot != null && buildRawSnapshot() !== pState.savedSnapshot) || hasPendingSecretChanges();
+    const dirty = isPipelineDirtyRaw();
     document.getElementById('pipelineDirtyBadge')?.classList.toggle('hidden', !dirty);
     window.renderUse?.();
     const saveBtn = document.getElementById('pipelineSaveBtn');
@@ -1764,7 +1769,9 @@ output_records = rows`
   }
 
   function syncPipelineFromForm() {
-    if (pState.formSyncSuspended > 0) return;
+    if (pState.formSyncSuspended > 0 || pState.syncingForm) return;
+    pState.syncingForm = true;
+    try {
     const p = pState.pipeline;
     p.name = document.getElementById('pipelineNameInput')?.value.trim() || p.name;
     const rawKey = document.getElementById('pipelineKeyInput')?.value.trim() || '';
@@ -1904,6 +1911,9 @@ output_records = rows`
     syncCodeHighlight(document.getElementById('pipePreScript'));
     renderPipelineFlowDiagram();
     updatePipelineDirtyUi();
+    } finally {
+      pState.syncingForm = false;
+    }
   }
 
   function setPipelineSourceType(srcType, sync = true) {
@@ -12821,6 +12831,7 @@ output_records = rows`
     isHanded,
     // For use.js, the other side of the same pipeline.
     isDirty: isPipelineDirty,
+    isDirtyRaw: isPipelineDirtyRaw,
     isForeignRun,
     issues: collectPipelineIssues,
     pendingSteps: listPendingEntries,

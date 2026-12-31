@@ -39,18 +39,43 @@ public sealed class MacShellTests(BrowserFixture fixture)
         Assert.True(await s.EvalAsync<bool>("isDesktop && document.documentElement.classList.contains('is-desktop')"));
 
         await s.EvalAsync<object?>("void (window.answer = desktopRequest('pickFolder', { initial: undefined, title: 'x' }))");
-        Assert.Equal("pickFolder|x|false", await s.EvalAsync<string>("[sent[0].type, sent[0].title, 'initial' in sent[0]].join('|')"));
+        Assert.Equal("pickFolder|x|false", await s.EvalAsync<string>(
+            "(() => { const m = sent.find(x => x.type === 'pickFolder'); return [m.type, m.title, 'initial' in m].join('|'); })()"));
         Assert.False(await s.EvalAsync<bool>("'__decisionDesktopReceive' in window"));
         Assert.Equal("/Users/me/メモ", await s.EvalAsync<string>(
-            "(document.dispatchEvent(new CustomEvent('__decisionDesktopEvent_test', { detail: { id: sent[0].id, result: '/Users/me/メモ' } })), window.answer)"));
+            "(document.dispatchEvent(new CustomEvent('__decisionDesktopEvent_test', { detail: { id: sent.find(x => x.type === 'pickFolder').id, result: '/Users/me/メモ' } })), window.answer)"));
 
         Assert.Equal("nope", await s.EvalAsync<string>(
-            "(() => { const p = desktopRequest('openFiles').catch(e => e.message); document.dispatchEvent(new CustomEvent('__decisionDesktopEvent_test', { detail: { id: sent.at(-1).id, error: 'nope' } })); return p; })()"));
+            "(() => { const p = desktopRequest('openFiles').catch(e => e.message); const m = sent.filter(x => x.type === 'openFiles').at(-1); document.dispatchEvent(new CustomEvent('__decisionDesktopEvent_test', { detail: { id: m.id, error: 'nope' } })); return p; })()"));
 
         var collapsed = "document.getElementById('appShell').classList.contains('sidebar-collapsed')";
         var before = await s.EvalAsync<bool>(collapsed);
         await s.EvalAsync<object?>("document.dispatchEvent(new CustomEvent('__decisionDesktopEvent_test', { detail: { command: 'toggle-sidebar' } }))");
         Assert.Equal(!before, await s.EvalAsync<bool>(collapsed));
+        await s.AssertNoProblemsAsync();
+    }
+
+    [UiFact]
+    public async Task DesktopBridge_OpeningPipelineAndProfile_DoesNotRecurseOnWindowStateSync()
+    {
+        await using var s = await AppSession.StartAsync(fixture);
+        await s.Page.AddInitScriptAsync(MacPlatform + Bridge(s.BaseUrl));
+        await s.OpenAsync();
+        Assert.True(await s.EvalAsync<bool>("isDesktop"));
+
+        await s.Page.Locator("#viewTabPipeline").ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => window.kitPipeline?.state?.initialized && !document.getElementById('pipelineWorkspace').classList.contains('hidden')");
+        await s.Page.Locator("#pipelineTree .tree-item[data-tree-kind='pipeline']").First.ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => !!window.kitPipeline?.state?.currentKey");
+
+        await s.Page.Locator("#viewTabProfile").ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => state.view === 'profile'");
+        var secondProfile = s.Page.Locator("#folderTree .tree-item[data-tree-kind='profile']").Nth(1);
+        await secondProfile.ClickAsync();
+        await s.Page.WaitForFunctionAsync("() => !!state.doc?.profileKey");
+
+        Assert.True(await s.EvalAsync<bool>("sent.some(m => m && m.type === 'windowState')"));
+        Assert.False(await s.EvalAsync<bool>("window.decisionPipelineUpdateState().dirty"));
         await s.AssertNoProblemsAsync();
     }
 

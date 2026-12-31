@@ -80,11 +80,15 @@ public sealed class FrontendMediumFixesTests
         var appJs = File.ReadAllText(Path.Combine(WwwRoot(), "app.js"));
         Assert.Contains("function syncDesktopWindowState()", appJs);
         Assert.Contains("type: 'windowState'", appJs);
+        Assert.Contains("window.kitPipeline?.isDirtyRaw", appJs);
         Assert.Contains("case 'settings': return openProviderModal();", appJs);
         Assert.Contains("case 'print': return window.print();", appJs);
 
         var pipeJs = File.ReadAllText(Path.Combine(WwwRoot(), "pipeline.js"));
         Assert.Contains("window.syncDesktopWindowState?.();", pipeJs);
+        Assert.Contains("function isPipelineDirtyRaw()", pipeJs);
+        Assert.Contains("isDirtyRaw: isPipelineDirtyRaw", pipeJs);
+        Assert.Contains("if (pState.formSyncSuspended > 0 || pState.syncingForm) return;", pipeJs);
 
         var css = File.ReadAllText(Path.Combine(WwwRoot(), "styles.css"));
         Assert.Contains("@media print", css);

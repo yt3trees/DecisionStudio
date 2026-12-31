@@ -818,7 +818,10 @@ let lastWindowStateJson = '';
 function syncDesktopWindowState() {
   if (!isDesktop || !window.chrome?.webview?.postMessage) return;
   const pipe = window.kitPipeline?.state;
-  const pipeDirty = !!window.decisionPipelineUpdateState?.().dirty;
+  // Read dirty state without triggering syncPipelineFromForm() -> updatePipelineDirtyUi() -> syncDesktopWindowState() recursion.
+  const pipeDirty = window.kitPipeline?.isDirtyRaw
+    ? !!window.kitPipeline.isDirtyRaw()
+    : !!window.decisionPipelineUpdateState?.().dirty;
   const profileDirty = !!state.dirty;
   const view = state.view || 'home';
   const canSave = (view === 'profile' && !!state.doc)
