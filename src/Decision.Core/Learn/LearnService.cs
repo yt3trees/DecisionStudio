@@ -460,7 +460,7 @@ public sealed partial class LearnService(
                     SourceType = "folder",
                     FolderPath = "inbox/" + key,
                     SearchPattern = "*.csv;*.xlsx;*.xlsm",
-                    ExcludePattern = "~$*",
+                    ExcludePattern = "~$*;.DS_Store;._*;*.icloud",
                     ExpandStructuredFiles = true,
                     MaxRecords = MaxRows
                 },

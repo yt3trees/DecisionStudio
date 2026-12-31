@@ -188,36 +188,88 @@ public sealed class UserSettingsStore
         }
     }
 
-    private UserSettings LoadForWrite()
+    private UserSettings? LoadRawInternal(bool throwOnError)
     {
-        if (!File.Exists(FilePath))
+        try
         {
-            return new UserSettings();
+            if (!File.Exists(FilePath))
+            {
+                return new UserSettings();
+            }
+
+            var json = StoreFileLock.ReadAllTextWithRetry(FilePath);
+            var settings = JsonSerializer.Deserialize<UserSettings>(json, JsonOptions);
+            if (settings is null)
+            {
+                if (throwOnError)
+                {
+                    throw new InvalidDataException($"Settings file '{FilePath}' is empty or invalid JSON.");
+                }
+
+                return null;
+            }
+
+            return settings;
+        }
+        catch (Exception ex) when (!throwOnError && ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Returns provider key names ("jev", "openai", "foundry") stored with Windows DPAPI that cannot be decrypted on this OS.</summary>
+    public HashSet<string> GetKeysNeedingReentry()
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        lock (StoreFileLock.GetInProcessLock(FilePath))
+        {
+            var raw = LoadRawInternal(throwOnError: false);
+            if (raw is null) return result;
+            if (PipelineSecretStore.NeedsReentryOnCurrentOs(raw.JevApiKey)) result.Add(ProviderJev);
+            if (PipelineSecretStore.NeedsReentryOnCurrentOs(raw.OpenAiApiKey)) result.Add(ProviderOpenAi);
+            if (PipelineSecretStore.NeedsReentryOnCurrentOs(raw.FoundryApiKey)) result.Add(ProviderFoundry);
         }
 
-        var json = StoreFileLock.ReadAllTextWithRetry(FilePath);
-        var settings = JsonSerializer.Deserialize<UserSettings>(json, JsonOptions)
-            ?? throw new InvalidDataException($"Settings file '{FilePath}' is empty or invalid JSON.");
-        return UnprotectKeys(settings);
+        return result;
     }
+
+    private static UserSettings Clone(UserSettings s) => new()
+    {
+        ProfilesDir = s.ProfilesDir,
+        DecisionProvider = s.DecisionProvider,
+        JevApiKey = s.JevApiKey,
+        JevDefaultModel = s.JevDefaultModel,
+        OpenAiApiKey = s.OpenAiApiKey,
+        OpenAiBaseUrl = s.OpenAiBaseUrl,
+        OpenAiDefaultModel = s.OpenAiDefaultModel,
+        FoundryApiKey = s.FoundryApiKey,
+        FoundryEndpoint = s.FoundryEndpoint,
+        FoundryDefaultDeployment = s.FoundryDefaultDeployment,
+        Guard = s.Guard
+    };
 
     public void Save(UserSettings settings)
     {
-        StoreFileLock.WithWriteLock(FilePath, () => SaveUnlocked(settings));
+        StoreFileLock.WithWriteLock(FilePath, () => SaveUnlocked(settings, null, clearJev: false, clearOpenAi: false, clearFoundry: false));
     }
 
-    private void SaveUnlocked(UserSettings settings)
+    private void SaveUnlocked(UserSettings settings, UserSettings? rawOriginal, bool clearJev, bool clearOpenAi, bool clearFoundry)
     {
+        static string? ProtectOrPreserve(string? next, string? original, bool clear) =>
+            next is null && !clear && PipelineSecretStore.NeedsReentryOnCurrentOs(original)
+                ? original
+                : PipelineSecretStore.ProtectForSettings(next);
+
         var copy = new UserSettings
         {
             ProfilesDir = settings.ProfilesDir,
             DecisionProvider = settings.DecisionProvider,
-            JevApiKey = PipelineSecretStore.ProtectForSettings(settings.JevApiKey),
+            JevApiKey = ProtectOrPreserve(settings.JevApiKey, rawOriginal?.JevApiKey, clearJev),
             JevDefaultModel = settings.JevDefaultModel,
-            OpenAiApiKey = PipelineSecretStore.ProtectForSettings(settings.OpenAiApiKey),
+            OpenAiApiKey = ProtectOrPreserve(settings.OpenAiApiKey, rawOriginal?.OpenAiApiKey, clearOpenAi),
             OpenAiBaseUrl = settings.OpenAiBaseUrl,
             OpenAiDefaultModel = settings.OpenAiDefaultModel,
-            FoundryApiKey = PipelineSecretStore.ProtectForSettings(settings.FoundryApiKey),
+            FoundryApiKey = ProtectOrPreserve(settings.FoundryApiKey, rawOriginal?.FoundryApiKey, clearFoundry),
             FoundryEndpoint = settings.FoundryEndpoint,
             FoundryDefaultDeployment = settings.FoundryDefaultDeployment,
             Guard = settings.Guard
@@ -266,13 +318,21 @@ public sealed class UserSettingsStore
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     /// <summary>Reads, changes and saves the settings under the cross-process store lock without overwriting unreadable files.</summary>
-    public void Update(Action<UserSettings> change)
+    public void Update(Action<UserSettings> change) =>
+        Update(change, clearJev: false, clearOpenAi: false, clearFoundry: false);
+
+    /// <summary>
+    /// Reads, changes and saves settings while preserving undecryptable Windows DPAPI entries on non-Windows
+    /// unless the caller explicitly sets the corresponding clear flag or provides a replacement key.
+    /// </summary>
+    public void Update(Action<UserSettings> change, bool clearJev, bool clearOpenAi, bool clearFoundry)
     {
         StoreFileLock.WithWriteLock(FilePath, () =>
         {
-            var settings = LoadForWrite();
+            var raw = LoadRawInternal(throwOnError: true) ?? new UserSettings();
+            var settings = UnprotectKeys(Clone(raw));
             change(settings);
-            SaveUnlocked(settings);
+            SaveUnlocked(settings, raw, clearJev, clearOpenAi, clearFoundry);
         });
     }
 
@@ -301,7 +361,7 @@ public sealed class UserSettingsStore
     public void SetJevApiKey(string? apiKey)
     {
         var cleaned = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim();
-        Update(settings => settings.JevApiKey = cleaned);
+        Update(settings => settings.JevApiKey = cleaned, clearJev: cleaned is null, clearOpenAi: false, clearFoundry: false);
     }
 
     public string GetJevDefaultModel()

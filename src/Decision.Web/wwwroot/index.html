@@ -222,7 +222,7 @@
           <nav class="settings-pop foot-list-pop" aria-label="Help" data-i18n-aria-label="nav.help">
             <a id="manualLink" class="nav-item foot-pop-item" href="/manual?lang=en" data-manual-link target="_blank" rel="noopener noreferrer" data-opens="page">
               <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M8 8a2 2 0 113 1.7c-.7.4-1 .8-1 1.5"></path><path d="M10 13.8v.2"></path></svg>
-              <span data-i18n="tools.manual">Manual</span><kbd>F1</kbd><i class="nav-opens" aria-hidden="true">↗</i>
+              <span data-i18n="tools.manual">Manual</span><kbd data-non-mac-shortcut>F1</kbd><i class="nav-opens" aria-hidden="true">↗</i>
             </a>
             <button id="tourNavBtn" class="nav-item foot-pop-item" type="button" onclick="startGuidedTour()">
               <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5l4.2-1.6 4.6 1.6 4.2-1.6V3.5l-4.2 1.6-4.6-1.6-4.2 1.6z"></path><path d="M7.7 3.5v11.4M12.3 5.1v11.4"></path></svg>
@@ -365,7 +365,7 @@
         <section class="canvas-card" aria-label="Decision flow" data-i18n-aria-label="flow.aria">
           <div class="card-head">
             <div class="card-title-row">
-              <button id="flowCollapseBtn" class="icon-btn flow-collapse-btn" type="button" aria-expanded="true" aria-controls="flowCanvasStage" title="Collapse flow diagram" onclick="toggleFlowCollapsed()">
+              <button id="flowCollapseBtn" class="icon-btn flow-collapse-btn" type="button" aria-expanded="true" aria-controls="flowCanvasStage" title="Collapse flow diagram" data-i18n-title="flow.collapse" data-i18n-aria-label="flow.collapse" onclick="toggleFlowCollapsed()">
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
               </button>
               <h2 data-i18n="flow.heading">Decision flow</h2>
@@ -744,9 +744,9 @@
 
         <div class="pipeline-shell">
           <div id="pipeStudio" class="pipe-studio" data-view="canvas">
-            <section class="panel-card pipe-canvas-pane" aria-label="Pipeline flow">
+            <section class="panel-card pipe-canvas-pane" aria-label="Pipeline flow" data-i18n-aria-label="pipe.flowAria">
               <div class="pipe-canvas-toolbar">
-                <nav id="pipeCanvasCrumbs" class="pipe-crumbs" aria-label="Breadcrumb"></nav>
+                <nav id="pipeCanvasCrumbs" class="pipe-crumbs" aria-label="Breadcrumb" data-i18n-aria-label="pipe.crumbsAria"></nav>
                 <div class="pipe-canvas-tools">
                   <div class="pipe-history" role="group">
                     <button id="pipeUndoBtn" class="pipe-history-btn" type="button" onclick="undoPipelineEdit()" disabled data-i18n-title="pipe.undo" title="Undo (Ctrl+Z)" data-i18n-aria-label="pipe.undo" aria-label="Undo (Ctrl+Z)"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.5 6.5h7a4 4 0 0 1 0 8H7"/></svg></button>
@@ -793,7 +793,7 @@
             </section>
 
             <div class="inspector-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="pipeInspector" aria-valuemin="340" data-i18n-aria-label="inspector.resize" data-i18n-title="inspector.resize"></div>
-            <aside id="pipeInspector" class="pipe-inspector" aria-label="Inspector">
+            <aside id="pipeInspector" class="pipe-inspector" aria-label="Inspector" data-i18n-aria-label="pipe.inspectorAria">
               <div class="pipe-inspector-bar">
                 <div id="pipeInspHead" class="pipe-insp-head"></div>
                 <div class="pipe-focus-steps">
@@ -1028,7 +1028,7 @@
                   </div>
                   <div id="pipePreScriptBox" class="pipe-pre-script-box hidden">
                     <div class="pipe-inline-toolbar">
-                      <select id="pipePreEngine" class="input-sm mono" aria-label="Script engine" onchange="syncPipelineFromForm()">
+                      <select id="pipePreEngine" class="input-sm mono" aria-label="Script engine" data-i18n-aria-label="pipe.preEngineAria" onchange="syncPipelineFromForm()">
                         <option value="powershell">PowerShell</option>
                         <option value="pwsh">PowerShell 7 (pwsh)</option>
                         <option value="python">Python</option>
@@ -1037,7 +1037,7 @@
                         <span class="muted small" data-i18n="pipe.preLlmTimeout">Timeout (s)</span>
                         <input id="pipePreTimeout" class="input-sm mono" type="number" min="5" max="3600" value="60" style="width:68px;" oninput="syncPipelineFromForm()" />
                       </label>
-                      <select id="pipePreTemplateSelect" class="input-sm" aria-label="Script template" onchange="applyPreprocessScriptTemplate(this.value); this.value=''">
+                      <select id="pipePreTemplateSelect" class="input-sm" aria-label="Script template" data-i18n-aria-label="pipe.scriptTemplatesAria" onchange="applyPreprocessScriptTemplate(this.value); this.value=''">
                         <option value="" data-i18n="pipe.scriptTemplates">Templates…</option>
                         <option value="excel-importexcel" data-i18n="pipe.tplImportExcel">Excel (ImportExcel module)</option>
                         <option value="excel-com" data-i18n="pipe.tplExcelCom">Excel (COM / no module)</option>
@@ -1080,7 +1080,7 @@
                   </div>
                   <div id="pipePreLlmBox" class="pipe-pre-script-box hidden">
                     <div class="pipe-inline-toolbar" style="flex-wrap:wrap;gap:6px;">
-                      <select id="pipePreLlmEngine" class="input-sm mono" aria-label="LLM engine" onchange="syncPipelineFromForm()">
+                      <select id="pipePreLlmEngine" class="input-sm mono" aria-label="LLM engine" data-i18n-aria-label="pipe.llmEngineAria" onchange="syncPipelineFromForm()">
                         <option value="claude">Claude Code</option>
                         <option value="copilot">GitHub Copilot</option>
                       </select>
@@ -1173,7 +1173,7 @@
               <div class="pipe-acc-body">
                 <div class="pipe-decision-mode-row">
                   <span class="muted small" data-i18n="pipe.step3ModeLabel">Routing mode</span>
-                  <div class="pipe-mode-seg" role="tablist" aria-label="Routing mode">
+                  <div class="pipe-mode-seg" role="tablist" aria-label="Routing mode" data-i18n-aria-label="pipe.routingModeAria">
                     <button type="button" id="pipeModeSingleBtn" class="pipe-mode-seg-btn is-active" onclick="setPipelineDecisionMode('single')" data-i18n="pipe.modeSingle">Single profile</button>
                     <button type="button" id="pipeModeBranchBtn" class="pipe-mode-seg-btn" onclick="setPipelineDecisionMode('branched')" data-i18n="pipe.modeBranched">Route by conditions</button>
                   </div>
@@ -1223,14 +1223,14 @@
             </aside>
           </div>
 
-          <section id="pipeDrawer" class="panel-card pipe-drawer is-collapsed" aria-label="Results">
+          <section id="pipeDrawer" class="panel-card pipe-drawer is-collapsed" aria-label="Results" data-i18n-aria-label="pipe.resultsAria">
             <div id="pipeDrawerResize" class="height-resizer" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="pipeDrawer" aria-valuemin="150" data-i18n-title="pipe.resizeResults" data-i18n-aria-label="pipe.resizeResults"></div>
             <div class="pipe-drawer-head">
               <button id="pipeDrawerToggle" class="icon-btn pipe-drawer-toggle" type="button" aria-expanded="false" onclick="togglePipelineDrawer()" data-i18n-title="pipe.drawerToggle" title="Toggle results">
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 12l4.5-4.5L14.5 12"></path></svg>
               </button>
               <strong class="pipe-drawer-title" data-i18n="pipe.drawerTitle">Run results</strong>
-              <nav class="mode-tabs pipeline-mode-tabs" role="tablist" aria-label="Pipeline views">
+              <nav class="mode-tabs pipeline-mode-tabs" role="tablist" aria-label="Pipeline views" data-i18n-aria-label="pipe.viewsAria">
             <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="preview" onclick="switchPipelineSubTab('preview')"><span data-i18n="pipe.subPreview">Input preview</span> <span id="pipePreviewCount" class="counter hidden">0</span></button>
             <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="results" onclick="switchPipelineSubTab('results')"><span data-i18n="pipe.subResults">Results</span> <span id="pipeResultCount" class="counter hidden">0</span></button>
             <button type="button" class="nav-tab" role="tab" aria-selected="false" data-subtab="post" onclick="switchPipelineSubTab('post')"><span data-i18n="pipe.subPost">Post-actions</span> <span id="pipePostCount" class="counter hidden">0</span></button>
@@ -1659,9 +1659,9 @@
 
   <!-- All Suites Test Modal -->
   <div id="allSuitesModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'allSuitesModal')">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="allSuitesModalTitle">
       <div class="modal-head">
-        <h3 data-i18n="allSuites.title"></h3>
+        <h3 id="allSuitesModalTitle" data-i18n="allSuites.title"></h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('allSuitesModal')">✕</button>
       </div>
       <div id="allSuitesBody" class="modal-body"></div>
@@ -1703,9 +1703,9 @@
 
   <!-- MCP / CLI Integration Modal -->
   <div id="mcpModal" data-chat-modal class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'mcpModal')">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="mcpModalTitle">
       <div class="modal-head">
-        <h3 data-i18n="mcp.title"></h3>
+        <h3 id="mcpModalTitle" data-i18n="mcp.title"></h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('mcpModal')">✕</button>
       </div>
       <div class="modal-body">
@@ -1752,9 +1752,9 @@
 
   <!-- New Profile Modal (with Templates) -->
   <div id="newProfileModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'newProfileModal')">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="newProfileModalTitle">
       <div class="modal-head">
-        <h3 data-i18n="newProfile.title"></h3>
+        <h3 id="newProfileModalTitle" data-i18n="newProfile.title"></h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('newProfileModal')">✕</button>
       </div>
       <form class="modal-body" onsubmit="submitNewProfileModal(event)">
@@ -1794,7 +1794,7 @@
 
   <!-- Folder Create / Rename Modal -->
   <div id="folderModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'folderModal')">
-    <div class="modal-dialog modal-sm">
+    <div class="modal-dialog modal-sm" role="dialog" aria-modal="true" aria-labelledby="folderModalTitle">
       <div class="modal-head">
         <h3 id="folderModalTitle" data-i18n="folder.createTitle"></h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('folderModal')">✕</button>
@@ -1814,7 +1814,7 @@
 
   <!-- Profile Duplicate / Move Modal -->
   <div id="transferProfileModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'transferProfileModal')">
-    <div class="modal-dialog modal-sm">
+    <div class="modal-dialog modal-sm" role="dialog" aria-modal="true" aria-labelledby="transferModalTitle">
       <div class="modal-head">
         <h3 id="transferModalTitle" data-i18n="transfer.titleMove"></h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('transferProfileModal')">✕</button>
@@ -1841,9 +1841,9 @@
 
   <!-- Profiles Folder Modal -->
   <div id="profilesDirModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'profilesDirModal')">
-    <div class="modal-dialog">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="profilesDirModalTitle">
       <div class="modal-head">
-        <h3 data-i18n="profilesDirModal.title">Change profiles folder</h3>
+        <h3 id="profilesDirModalTitle" data-i18n="profilesDirModal.title">Change profiles folder</h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('profilesDirModal')">✕</button>
       </div>
       <form class="modal-body" onsubmit="submitProfilesDirModal(event)">
@@ -1875,9 +1875,9 @@
 
   <!-- Decision Engine Modal -->
   <div id="providerModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'providerModal')">
-    <div class="modal-dialog">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="providerModalTitle">
       <div class="modal-head">
-        <h3 data-i18n="provider.title">Decision engine</h3>
+        <h3 id="providerModalTitle" data-i18n="provider.title">Decision engine</h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('providerModal')">✕</button>
       </div>
       <form class="modal-body" onsubmit="submitProviderModal(event)">
@@ -1994,7 +1994,7 @@
 
   <!-- Confirm Modal -->
   <div id="confirmModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'confirmModal')">
-    <div class="modal-dialog modal-sm">
+    <div class="modal-dialog modal-sm" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
       <div class="modal-head">
         <h3 id="confirmModalTitle" data-i18n="confirm.title"></h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('confirmModal')">✕</button>
@@ -2012,9 +2012,9 @@
 
   <!-- Bulk Approval Modal -->
   <div id="bulkApproveModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'bulkApproveModal')">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="bulkApproveModalTitle">
       <div class="modal-head">
-        <h3 data-i18n="pipe.bulkApproveTitle">Review pending post-actions</h3>
+        <h3 id="bulkApproveModalTitle" data-i18n="pipe.bulkApproveTitle">Review pending post-actions</h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('bulkApproveModal')">✕</button>
       </div>
       <div class="modal-body">
@@ -2033,7 +2033,7 @@
 
   <!-- Pipeline Record Detail Modal -->
   <div id="recordDetailModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'recordDetailModal')">
-    <div class="modal-dialog modal-lg rec-detail-dialog">
+    <div class="modal-dialog modal-lg rec-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="recordDetailHead">
       <div class="modal-head">
         <div id="recordDetailHead" class="rec-detail-head"></div>
         <div class="rec-detail-nav">
@@ -2049,7 +2049,7 @@
 
   <!-- Script Confirmation Modal -->
   <div id="scriptConfirmModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'scriptConfirmModal')">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="scriptConfirmTitle">
       <div class="modal-head">
         <h3 id="scriptConfirmTitle" data-i18n="pipe.confirmScriptTitle">Confirm local script execution</h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('scriptConfirmModal')">✕</button>
@@ -2067,9 +2067,9 @@
 
   <!-- Chain Other Profile Modal -->
   <div id="chainProfileModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'chainProfileModal')">
-    <div class="modal-dialog modal-sm">
+    <div class="modal-dialog modal-sm" role="dialog" aria-modal="true" aria-labelledby="chainProfileModalTitle">
       <div class="modal-head">
-        <h3 data-i18n="pipe.chainModalTitle">Run selected records with another profile</h3>
+        <h3 id="chainProfileModalTitle" data-i18n="pipe.chainModalTitle">Run selected records with another profile</h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('chainProfileModal')">✕</button>
       </div>
       <div class="modal-body">
@@ -2093,9 +2093,9 @@
 
   <!-- Adhoc Script Modal for Selected Rows -->
   <div id="adhocScriptModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'adhocScriptModal')">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="adhocScriptModalTitle">
       <div class="modal-head">
-        <h3 data-i18n="pipe.adhocScriptTitle">Run script on selected records</h3>
+        <h3 id="adhocScriptModalTitle" data-i18n="pipe.adhocScriptTitle">Run script on selected records</h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('adhocScriptModal')">✕</button>
       </div>
       <div class="modal-body">
@@ -2131,7 +2131,7 @@
 
   <!-- Expanded Script / Template Editor Modal -->
   <div id="pipeCodeEditorModal" data-chat-modal class="modal-backdrop pipe-editor-modal hidden" onclick="closeModalOnBackdrop(event, 'pipeCodeEditorModal')">
-    <div class="modal-dialog modal-xl pipe-editor-dialog">
+    <div class="modal-dialog modal-xl pipe-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="pipeCodeEditorTitle">
       <div class="modal-head">
         <div class="pipe-editor-head-title">
           <h3 id="pipeCodeEditorTitle" data-i18n="pipe.editorTitlePre">Edit preprocess script</h3>
@@ -2144,16 +2144,16 @@
       </div>
       <div class="modal-body pipe-editor-body">
         <div id="pipeCodeEditorToolbar" class="pipe-inline-toolbar pipe-editor-toolbar">
-          <select id="pipeCodeEditorEngine" class="input-sm mono hidden" aria-label="Script engine" onchange="onCodeEditorEngineChanged(this.value)">
+          <select id="pipeCodeEditorEngine" class="input-sm mono hidden" aria-label="Script engine" data-i18n-aria-label="pipe.preEngineAria" onchange="onCodeEditorEngineChanged(this.value)">
             <option value="powershell">PowerShell</option>
             <option value="pwsh">PowerShell 7 (pwsh)</option>
             <option value="python">Python</option>
           </select>
-          <select id="pipeCodeEditorMode" class="input-sm hidden" aria-label="Execution mode" onchange="onCodeEditorModeChanged(this.value)">
+          <select id="pipeCodeEditorMode" class="input-sm hidden" aria-label="Execution mode" data-i18n-aria-label="pipe.execMode" onchange="onCodeEditorModeChanged(this.value)">
             <option value="batch" data-i18n="pipe.modeBatch">Batch ($Records)</option>
             <option value="per-item" data-i18n="pipe.modePerItem">Per item ($Record)</option>
           </select>
-          <select id="pipeCodeEditorPreTpl" class="input-sm hidden" aria-label="Script template" onchange="applyPreprocessScriptTemplate(this.value); this.value=''">
+          <select id="pipeCodeEditorPreTpl" class="input-sm hidden" aria-label="Script template" data-i18n-aria-label="pipe.scriptTemplatesAria" onchange="applyPreprocessScriptTemplate(this.value); this.value=''">
             <option value="" data-i18n="pipe.scriptTemplates">Templates…</option>
             <option value="excel-importexcel" data-i18n="pipe.tplImportExcel">Excel (ImportExcel module)</option>
             <option value="excel-com" data-i18n="pipe.tplExcelCom">Excel (COM / no module)</option>
@@ -2195,7 +2195,7 @@
               <textarea id="pipeCodeEditorTextarea" class="code-textarea pipe-editor-textarea" spellcheck="false" oninput="onCodeEditorInput()"></textarea>
             </div>
           </div>
-          <aside id="pipeCodeEditorInspector" class="pipe-editor-inspector hidden" aria-label="Sample data preview"></aside>
+          <aside id="pipeCodeEditorInspector" class="pipe-editor-inspector hidden" aria-label="Sample data preview" data-i18n-aria-label="pipe.samplePreviewAria"></aside>
         </div>
         <div id="pipeCodeEditorSample" class="pipe-tpl-sample pipe-editor-sample hidden"></div>
         <div id="pipeCodeEditorTestResult" class="pipe-test-result hidden" role="status" aria-live="polite"></div>
@@ -2215,7 +2215,7 @@
 
   <!-- Script & Template Variables Guide Modal -->
   <div id="pipelineVarsHelpModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'pipelineVarsHelpModal')">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="pipeVarsHelpTitle">
       <div class="modal-head">
         <h3 id="pipeVarsHelpTitle" data-i18n="pipe.varsGuideTitle">Variables &amp; syntax guide</h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('pipelineVarsHelpModal')">✕</button>
@@ -2227,9 +2227,9 @@
   <!-- AI Script Helper & Schedule Modal -->
   <!-- Pipeline Environment Variables Modal -->
   <div id="pipelineEnvModal" data-chat-modal class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'pipelineEnvModal')">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="pipelineEnvModalTitle">
       <div class="modal-head">
-        <h3 data-i18n="pipe.envModalTitle">Environment variables</h3>
+        <h3 id="pipelineEnvModalTitle" data-i18n="pipe.envModalTitle">Environment variables</h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('pipelineEnvModal')">✕</button>
       </div>
       <div class="modal-body">
@@ -2248,9 +2248,9 @@
 
   <!-- Scheduled Execution Modal -->
   <div id="pipelineScheduleModal" data-chat-modal class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'pipelineScheduleModal')">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="pipelineScheduleModalTitle">
       <div class="modal-head">
-        <h3 data-i18n="pipe.scheduleModalTitle">Scheduled execution</h3>
+        <h3 id="pipelineScheduleModalTitle" data-i18n="pipe.scheduleModalTitle">Scheduled execution</h3>
         <button class="icon-btn" type="button" aria-label="Close" data-i18n-aria-label="modal.close" title="Close (Esc)" data-i18n-title="modal.closeTitle" onclick="closeModal('pipelineScheduleModal')">✕</button>
       </div>
       <div class="modal-body">
@@ -2283,16 +2283,16 @@
           <button type="button" class="btn btn-default btn-sm" onclick="enableNewOnlyFromSchedule()" data-i18n="pipe.schedOnlyNew">Judge only what is new</button>
         </div>
         <div class="panel-head" style="margin-top:20px;">
-          <span data-i18n="pipe.cliSchedHeading">Register in Windows Task Scheduler</span>
+          <span id="pipeOsSchedHeading" data-i18n="pipe.cliSchedHeading">Register in Windows Task Scheduler</span>
           <button type="button" class="btn btn-default btn-sm" id="winRefresh" onclick="loadWindowsTask()" data-i18n="pipe.winRefresh">Refresh</button>
         </div>
         <p id="winStatus" role="status" class="small"></p>
         <p id="winNotice" class="small muted"></p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <div id="pipeWinActions" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
           <button type="button" class="btn btn-primary btn-sm hidden" id="winSubmit" onclick="confirmWindowsTask(false)"></button>
           <button type="button" class="btn btn-danger btn-sm hidden" id="winRemove" onclick="confirmWindowsTask(true)" data-i18n="pipe.winDelete">Remove task</button>
         </div>
-        <details>
+        <details id="pipeWinAdvanced">
         <summary class="small" data-i18n="pipe.winAdvanced">Advanced options</summary>
         <p id="pipeTaskCaption" class="small"></p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -2305,10 +2305,28 @@
           <pre id="pipeTaskSnippetPre" class="code-pre" style="white-space:pre-wrap;overflow-wrap:anywhere;"></pre>
         </details>
         </details>
+        <div id="pipePosixSched" class="hidden">
+          <p id="pipePosixCaption" class="small"></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="pipeLaunchdPlist" class="btn btn-default btn-sm" type="button" onclick="downloadLaunchdPlist()" data-i18n="pipe.launchdDownload">Download launchd plist</button>
+            <button id="pipeCopyLaunchd" class="btn btn-default btn-sm" type="button" onclick="copyTextById('pipeLaunchdSnippetPre')" data-i18n="pipe.launchdCopy">Copy launchd plist</button>
+            <button id="pipeCopyLaunchctl" class="btn btn-default btn-sm" type="button" onclick="copyTextById('pipeLaunchctlPre')" data-i18n="pipe.launchctlCopy">Copy launchctl commands</button>
+          </div>
+          <p class="muted small" data-i18n="pipe.launchdHint"></p>
+          <details>
+            <summary class="small" data-i18n="pipe.launchdPreview">Preview launchd plist &amp; commands</summary>
+            <pre id="pipeLaunchctlPre" class="code-pre" style="white-space:pre-wrap;overflow-wrap:anywhere;"></pre>
+            <pre id="pipeLaunchdSnippetPre" class="code-pre" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;"></pre>
+          </details>
+          <div id="pipeCronWrap" class="hidden" style="margin-top:10px;">
+            <p id="pipeCronNote" class="small muted"></p>
+            <pre id="pipeCronSnippetPre" class="code-pre" style="white-space:pre-wrap;overflow-wrap:anywhere;"></pre>
+          </div>
+        </div>
         <div class="panel-head" style="margin-top:20px;">
           <span data-i18n="pipe.manualRun">Manual run</span>
         </div>
-        <p class="small" data-i18n="pipe.schedRun"></p>
+        <p id="pipeSchedRunHint" class="small" data-i18n="pipe.schedRun"></p>
         <button id="pipeCopyRun" class="btn btn-default btn-sm" type="button" onclick="copyTextById('pipeCliSnippetPre')" data-i18n="pipe.copyRun">Copy run command</button>
         <details style="margin-top:10px;">
           <summary class="small" data-i18n="pipe.showCommand">Preview command</summary>
@@ -2320,7 +2338,7 @@
 
   <!-- AI Chat Available Tools Modal -->
   <div id="chatToolsModal" class="modal-backdrop hidden" onclick="closeModalOnBackdrop(event, 'chatToolsModal')">
-    <div class="modal-dialog modal-lg chat-tools-dialog">
+    <div class="modal-dialog modal-lg chat-tools-dialog" role="dialog" aria-modal="true" aria-labelledby="chatToolsModalTitle">
       <div class="modal-head">
         <div class="chat-tools-head-title">
           <h3 id="chatToolsModalTitle" data-i18n="chat.toolsTitle">Tools available in AI chat</h3>
@@ -2340,7 +2358,7 @@
 
   <!-- AI chat drawer -->
   <aside id="chatDrawer" class="chat-drawer hidden" aria-label="AI chat" data-i18n-aria-label="chat.title">
-    <div id="chatResizer" class="chat-resizer" role="separator" aria-orientation="vertical" aria-label="Resize AI chat" title="Drag to resize (double-click to reset)"></div>
+    <div id="chatResizer" class="chat-resizer" role="separator" aria-orientation="vertical" tabindex="0" aria-valuemin="300" aria-valuemax="820" aria-label="Resize AI chat" title="Drag to resize (double-click to reset)" data-i18n-aria-label="chat.resize" data-i18n-title="chat.resizeTitle"></div>
     <header class="chat-head">
       <span class="chat-head-title" data-i18n="chat.title">AI chat</span>
       <div class="chat-head-actions">
@@ -2380,7 +2398,7 @@
       </div>
       <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
       <div class="chat-composer">
-        <div id="chatSlashMenu" class="chat-slash-menu hidden" role="listbox" aria-label="Commands"></div>
+        <div id="chatSlashMenu" class="chat-slash-menu hidden" role="listbox" aria-label="Commands" data-i18n-aria-label="chat.commands"></div>
         <div id="chatContext" class="chat-context"></div>
         <div id="chatAttachments" class="chat-attachments hidden"></div>
         <input id="chatFileInput" type="file" multiple class="hidden" onchange="onChatFilesPicked(this)">
@@ -2389,7 +2407,7 @@
           <textarea id="chatInput" rows="2" placeholder="Message or type / for commands..." data-i18n-placeholder="chat.placeholder"></textarea>
           <div class="chat-composer-bar">
             <div class="chat-composer-left">
-              <button id="chatSlashBtn" class="chat-pill-icon" type="button" title="Commands (/)" aria-label="Commands" onclick="toggleChatSlashMenu()">
+              <button id="chatSlashBtn" class="chat-pill-icon" type="button" title="Commands (/)" aria-label="Commands" data-i18n-title="chat.commandsTitle" data-i18n-aria-label="chat.commands" onclick="toggleChatSlashMenu()">
                 <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10.5 2.5L5.5 13.5"></path></svg>
               </button>
               <button id="chatAttachBtn" class="chat-pill-icon" type="button" title="Attach files" aria-label="Attach files" data-i18n-title="chat.attach" data-i18n-aria-label="chat.attach" onclick="document.getElementById('chatFileInput').click()">

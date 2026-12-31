@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -90,12 +91,12 @@ internal static class GuardEndpoints
 
         guard.MapGet("/log", (string? date, GuardHost host) =>
         {
-            var day = DateOnly.TryParseExact(date, "yyyy-MM-dd", out var parsed) ? parsed : DateOnly.FromDateTime(DateTime.Now);
+            var day = DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed : DateOnly.FromDateTime(DateTime.Now);
             var entries = host.Log.Read(day);
             return Results.Ok(new
             {
-                date = day.ToString("yyyy-MM-dd"),
-                days = host.Log.Days().Select(d => d.ToString("yyyy-MM-dd")),
+                date = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                days = host.Log.Days().Select(d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 counts = GuardHost.Counts(entries),
                 entries = entries.Take(500)
             });

@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Decision.Core.Chat;
 using Decision.Core.Models;
 using Decision.Core.Storage;
 using Decision.Core.Work;
@@ -354,8 +356,12 @@ public sealed partial class PipelineExecutionService
                     return FailPreprocess(sw, logs, $"Folder not found: {fullFolder}");
                 }
 
-                var matchedFiles = EnumerateFilteredFiles(fullFolder, input, cancellationToken, out filteredOut);
+                var matchedFiles = EnumerateFilteredFiles(fullFolder, input, cancellationToken, out filteredOut, out var icloudPlaceholders);
                 logs.Add(Log("info", "input", $"Matched {matchedFiles.Count} file(s) in {fullFolder} (filtered out: {filteredOut})."));
+                if (icloudPlaceholders.Count > 0)
+                {
+                    logs.Add(Log("warn", "input", MacMetadataFiles.FormatICloudWarning(icloudPlaceholders)));
+                }
                 fileNames = InputFileNames(fullFolder, matchedFiles);
 
                 if (pre.Enabled)
@@ -794,7 +800,7 @@ public sealed partial class PipelineExecutionService
 
         var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
         var effectiveThreshold = Math.Clamp(request.ThresholdOverride ?? profile.Threshold, 0.0, 1.0);
-        var runId = $"{DateTimeOffset.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
+        var runId = $"{DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..6]}";
 
         List<PipelineRecord> inputRecords;
         List<string> columns;
@@ -1117,7 +1123,7 @@ public sealed partial class PipelineExecutionService
         }
 
         var mode = string.Equals(request.Mode, "live", StringComparison.OrdinalIgnoreCase) ? "live" : "mock";
-        var runId = $"{DateTimeOffset.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
+        var runId = $"{DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..6]}";
         var rawMaxChars = pipeline.Input?.MaxCharsPerRecord ?? 0;
         var maxChars = Math.Clamp(rawMaxChars <= 0 ? 32000 : rawMaxChars, 500, 200000);
 
@@ -2860,7 +2866,15 @@ public sealed partial class PipelineExecutionService
         string fullFolder,
         PipelineInputConfig input,
         CancellationToken cancellationToken,
-        out int filteredOutCount)
+        out int filteredOutCount) =>
+        EnumerateFilteredFiles(fullFolder, input, cancellationToken, out filteredOutCount, out _);
+
+    private static List<string> EnumerateFilteredFiles(
+        string fullFolder,
+        PipelineInputConfig input,
+        CancellationToken cancellationToken,
+        out int filteredOutCount,
+        out List<string> icloudPlaceholders)
     {
         var patterns = (input.SearchPattern ?? "*")
             .Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -2872,24 +2886,44 @@ public sealed partial class PipelineExecutionService
         var searchOption = input.IncludeSubdirectories
             ? SearchOption.AllDirectories
             : SearchOption.TopDirectoryOnly;
+        var enumOptions = new EnumerationOptions
+        {
+            RecurseSubdirectories = input.IncludeSubdirectories,
+            MatchCasing = MatchCasing.CaseInsensitive
+        };
 
-        var matchedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var matchedSet = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         foreach (var pattern in patterns)
         {
-            foreach (var file in Directory.EnumerateFiles(fullFolder, pattern, searchOption))
+            if (pattern.Any(c => c > 0x7F))
             {
-                matchedSet.Add(file);
+                var normPattern = pattern.Normalize(NormalizationForm.FormC);
+                foreach (var file in Directory.EnumerateFiles(fullFolder, "*", enumOptions))
+                {
+                    if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(normPattern, Path.GetFileName(file).Normalize(NormalizationForm.FormC), ignoreCase: true))
+                    {
+                        matchedSet.Add(file);
+                    }
+                }
+            }
+            else
+            {
+                foreach (var file in Directory.EnumerateFiles(fullFolder, pattern, enumOptions))
+                {
+                    matchedSet.Add(file);
+                }
             }
         }
 
-        var excludeTokens = (input.ExcludePattern ?? string.Empty)
-            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var excludeTokens = MacMetadataFiles.MergeWithDefaults(input.ExcludePattern);
         var minSize = input.MinSizeBytes is > 0 ? input.MinSizeBytes.Value : 0L;
         var modCutoff = input.ModifiedWithinHours is > 0
             ? DateTimeOffset.UtcNow.AddHours(-input.ModifiedWithinHours.Value)
             : (DateTimeOffset?)null;
 
         filteredOutCount = 0;
+        icloudPlaceholders = [];
+        var seenIcloud = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var results = new List<string>();
         foreach (var filePath in matchedSet.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
         {
@@ -2902,11 +2936,27 @@ public sealed partial class PipelineExecutionService
                 info.Length < minSize ||
                 (modCutoff.HasValue && lastModUtc < modCutoff.Value))
             {
+                if (MacMetadataFiles.IsICloudPlaceholder(info.Name) && seenIcloud.Add(relPath))
+                {
+                    icloudPlaceholders.Add(relPath);
+                }
                 filteredOutCount++;
                 continue;
             }
 
             results.Add(filePath);
+        }
+
+        // Also detect undownloaded iCloud placeholders when SearchPattern (e.g. *.pdf) did not match *.icloud.
+        foreach (var file in Directory.EnumerateFiles(fullFolder, "*", searchOption))
+        {
+            var name = Path.GetFileName(file);
+            if (!MacMetadataFiles.IsICloudPlaceholder(name)) continue;
+            var rel = Path.GetRelativePath(fullFolder, file).Replace('\\', '/');
+            if (seenIcloud.Add(rel))
+            {
+                icloudPlaceholders.Add(rel);
+            }
         }
 
         return results;
@@ -2919,12 +2969,15 @@ public sealed partial class PipelineExecutionService
             return false;
         }
 
-        var segments = relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var normFileName = fileName.Normalize(NormalizationForm.FormC);
+        var normRelPath = relativePath.Normalize(NormalizationForm.FormC);
+        var segments = normRelPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         foreach (var token in excludeTokens)
         {
-            if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(token, fileName, ignoreCase: true) ||
-                System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(token, relativePath, ignoreCase: true) ||
-                segments.Any(seg => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(token, seg, ignoreCase: true)))
+            var normToken = token.Normalize(NormalizationForm.FormC);
+            if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(normToken, normFileName, ignoreCase: true) ||
+                System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(normToken, normRelPath, ignoreCase: true) ||
+                segments.Any(seg => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(normToken, seg, ignoreCase: true)))
             {
                 return true;
             }
@@ -2947,10 +3000,15 @@ public sealed partial class PipelineExecutionService
         return probe.AsSpan(0, read).IndexOf((byte)0) >= 0;
     }
 
-    private static string NormalizeFolderPath(string path) =>
-        Path.GetFullPath(path.Trim().Trim('"'));
+    private static string NormalizeFolderPath(string path)
+    {
+        var trimmed = path.Trim().Trim('"');
+        return CrossPlatformPath.IsForeignWindowsRooted(trimmed)
+            ? trimmed
+            : Path.GetFullPath(CrossPlatformPath.NormalizeSeparatorsForOs(trimmed));
+    }
 
-    private static string? ResolveScriptText(string? inlineScript, string? scriptFile)
+    internal string? ResolveScriptText(string? inlineScript, string? scriptFile)
     {
         if (!string.IsNullOrWhiteSpace(inlineScript))
         {
@@ -2959,10 +3017,11 @@ public sealed partial class PipelineExecutionService
 
         if (!string.IsNullOrWhiteSpace(scriptFile))
         {
-            var full = Path.GetFullPath(scriptFile.Trim().Trim('"'));
-            if (File.Exists(full))
+            var dataRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(_pipelineStore.RootDirectory));
+            var full = CrossPlatformPath.ResolvePath(scriptFile, dataRoot, fallbackToCurrentIfMissing: true);
+            if (!CrossPlatformPath.IsForeignWindowsRooted(full) && File.Exists(full))
             {
-                return File.ReadAllText(full, Encoding.UTF8);
+                return TextFileCodec.Decode(File.ReadAllBytes(full)).Text;
             }
         }
 

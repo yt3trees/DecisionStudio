@@ -96,8 +96,79 @@ public static class PipelineEnvHelper
         "DECISION_INPUT_RECORDS_JSON",
         "DECISION_OUT_JSON",
         "PYTHONUTF8",
-        "PYTHONIOENCODING"
+        "PYTHONIOENCODING",
+        // Dangerous OS, shell, loader, runtime, TLS/CA, and proxy environment variables
+        "PATH",
+        "PATHEXT",
+        "IFS",
+        "CDPATH",
+        "SHELL",
+        "COMSPEC",
+        "BASH_ENV",
+        "ENV",
+        "ZDOTDIR",
+        "FPATH",
+        "SHELLOPTS",
+        "BASHOPTS",
+        "PROMPT_COMMAND",
+        "PS4",
+        "GLOBIGNORE",
+        "EXECIGNORE",
+        "PSModulePath",
+        "PSExecutionPolicyPreference",
+        "NODE_OPTIONS",
+        "NODE_PATH",
+        "NODE_EXTRA_CA_CERTS",
+        "NODE_TLS_REJECT_UNAUTHORIZED",
+        "PERL5OPT",
+        "PERL5LIB",
+        "PERL5DB",
+        "RUBYOPT",
+        "RUBYLIB",
+        "RUBYPATH",
+        "JAVA_TOOL_OPTIONS",
+        "_JAVA_OPTIONS",
+        "JDK_JAVA_OPTIONS",
+        "DOTNET_STARTUP_HOOKS",
+        "DOTNET_ADDITIONAL_DEPS",
+        "DOTNET_SHARED_STORE",
+        "DOTNET_HOST_PATH",
+        "CORECLR_ENABLE_PROFILING",
+        "COMPlus_EnableDiagnostics",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+        "OPENSSL_CONF",
+        "OPENSSL_MODULES",
+        "OPENSSL_ENGINES",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "FTP_PROXY",
+        "NO_PROXY",
+        "GIT_SSH",
+        "GIT_SSH_COMMAND",
+        "GIT_ASKPASS",
+        "GIT_EXEC_PATH",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "SSH_ASKPASS"
     };
+
+    private static readonly string[] ReservedPrefixes =
+    [
+        "DYLD_",
+        "LD_",
+        "PYTHON",
+        "CORECLR_PROFILER",
+        "BASH_FUNC_"
+    ];
+
+    private static readonly string[] ReservedSuffixes =
+    [
+        "_PROXY"
+    ];
 
     public static bool IsValidName(string? name)
     {
@@ -113,8 +184,21 @@ public static class PipelineEnvHelper
         return true;
     }
 
-    public static bool IsReservedName(string? name) =>
-        !string.IsNullOrWhiteSpace(name) && ReservedNames.Contains(name.Trim());
+    public static bool IsReservedName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var trimmed = name.Trim();
+        if (ReservedNames.Contains(trimmed)) return true;
+        foreach (var prefix in ReservedPrefixes)
+        {
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        foreach (var suffix in ReservedSuffixes)
+        {
+            if (trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
 
     /// <summary>
     /// Cleans env definitions for persistence in .pipeline.json.
@@ -229,7 +313,7 @@ public sealed class PipelineInputConfig
     public string SearchPattern { get; set; } = "*.txt;*.md;*.json;*.log;*.csv";
 
     [JsonPropertyName("excludePattern")]
-    public string? ExcludePattern { get; set; } = "*.bak;*.tmp;node_modules;bin;obj;.git";
+    public string? ExcludePattern { get; set; } = Decision.Core.Engine.MacMetadataFiles.DefaultExcludePattern;
 
     [JsonPropertyName("includeSubdirectories")]
     public bool IncludeSubdirectories { get; set; }

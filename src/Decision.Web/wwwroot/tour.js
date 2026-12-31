@@ -433,26 +433,62 @@
     try { return !!localStorage.getItem(SEEN_KEY); } catch { return true; }
   }
 
-  // First visit: wait until the app has loaded a profile (or found none), then start once.
-  function autoStart() {
-    if (seen() || /[?&]notour\b/.test(location.search)) return;
-    const begun = Date.now();
-    const tick = () => {
-      // Home explains itself; the tour is for someone who lands on the detailed screens.
-      if (tour || seen() || (typeof state !== 'undefined' && state.view === 'home')) return;
-      const loaded = typeof state !== 'undefined' && (state.doc || state.profileEmpty);
-      const modalOpen = document.querySelector('.modal-backdrop:not(.hidden)');
-      if (loaded && !modalOpen) {
-        // Shown once: mark it seen now, so closing the app mid-tour does not bring it back.
-        try { localStorage.setItem(SEEN_KEY, 'shown'); } catch { /* storage unavailable */ }
-        setTimeout(start, 400);
-        return;
-      }
-      if (Date.now() - begun < 10000) setTimeout(tick, 250);
-    };
-    tick();
+  // First visit: wait until the app navigates away from Home and loads a profile (or finds none), then start once.
+  let autoStartTimer = null;
+  let autoStartBound = false;
+
+  function stopAutoStartWait() {
+    if (autoStartTimer) {
+      clearTimeout(autoStartTimer);
+      autoStartTimer = null;
+    }
   }
 
+  function unbindAutoStart() {
+    stopAutoStartWait();
+    if (autoStartBound) {
+      window.removeEventListener('hashchange', maybeAutoStart);
+      autoStartBound = false;
+    }
+  }
+
+  function maybeAutoStart() {
+    if (tour || seen() || /[?&]notour\b/.test(location.search)) {
+      unbindAutoStart();
+      return;
+    }
+    // Home explains itself; keep waiting via navigation events instead of aborting permanently.
+    if (typeof state !== 'undefined' && state.view === 'home') {
+      stopAutoStartWait();
+      return;
+    }
+    const loaded = typeof state !== 'undefined' && (state.doc || state.profileEmpty);
+    const modalOpen = document.querySelector('.modal-backdrop:not(.hidden)');
+    if (loaded && !modalOpen) {
+      unbindAutoStart();
+      // Shown once: mark it seen now, so closing the app mid-tour does not bring it back.
+      try { localStorage.setItem(SEEN_KEY, 'shown'); } catch { /* storage unavailable */ }
+      setTimeout(start, 400);
+      return;
+    }
+    if (!autoStartTimer) {
+      autoStartTimer = setTimeout(() => {
+        autoStartTimer = null;
+        maybeAutoStart();
+      }, 250);
+    }
+  }
+
+  function autoStart() {
+    if (seen() || /[?&]notour\b/.test(location.search)) return;
+    if (!autoStartBound) {
+      window.addEventListener('hashchange', maybeAutoStart);
+      autoStartBound = true;
+    }
+    maybeAutoStart();
+  }
+
+  window.checkGuidedTourAutoStart = maybeAutoStart;
   window.startGuidedTour = start;
   window.endGuidedTour = () => end(true);
   if (document.readyState === 'complete') autoStart();

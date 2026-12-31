@@ -319,6 +319,64 @@ internal sealed class CommandLine
                 }
 
                 break;
+            case "osascript":
+                ExpandOsascript(args, depth);
+                break;
+        }
+    }
+
+    private void ExpandOsascript(List<string> args, int depth)
+    {
+        var scripts = new List<string>();
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (args[i] == "-e" && i + 1 < args.Count)
+            {
+                scripts.Add(args[++i]);
+            }
+            else if (args[i] is "-l" or "-s" && i + 1 < args.Count)
+            {
+                i++;
+            }
+            else if (args[i] == "-")
+            {
+                Opaque = true;
+            }
+        }
+
+        foreach (var script in scripts)
+        {
+            var matches = Regex.Matches(script, @"\bdo\s+shell\s+script\b\s*", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+            foreach (Match m in matches)
+            {
+                var start = m.Index + m.Length;
+                if (start < script.Length && script[start] == '"')
+                {
+                    var inner = new StringBuilder();
+                    var closed = false;
+                    for (var j = start + 1; j < script.Length; j++)
+                    {
+                        var ch = script[j];
+                        if (ch == '\\' && j + 1 < script.Length)
+                        {
+                            inner.Append(script[++j]);
+                            continue;
+                        }
+                        if (ch == '"')
+                        {
+                            closed = true;
+                            break;
+                        }
+                        inner.Append(ch);
+                    }
+                    if (closed) Add(inner.ToString(), false, depth + 1);
+                    else Opaque = true;
+                }
+                else
+                {
+                    Opaque = true;
+                }
+            }
         }
     }
 

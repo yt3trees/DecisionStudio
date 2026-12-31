@@ -11,7 +11,8 @@
         "<path-to-repo>/profiles"
       ],
       "env": {
-        "DECISION_MODE": "live"
+        "DECISION_MODE": "live",
+        "DECISION_MCP_ALLOWED_PATHS": "<path-to-repo>"
       }
     }
   }

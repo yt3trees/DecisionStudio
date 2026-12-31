@@ -1852,15 +1852,23 @@ function initChatResizer() {
   const handle = chatEl('chatResizer');
   if (!handle) return;
   const KEY = 'decision.chat.width';
-  const clamp = px => Math.round(Math.max(300, Math.min(Math.min(820, window.innerWidth - 260), px)));
+  const maxWidth = () => Math.max(300, Math.min(820, window.innerWidth - 260));
+  const clamp = px => Math.round(Math.max(300, Math.min(maxWidth(), px)));
   const apply = px => {
     const w = clamp(px);
     document.documentElement.style.setProperty('--chat-width', `${w}px`);
+    handle.setAttribute('aria-valuemin', '300');
+    handle.setAttribute('aria-valuemax', String(Math.round(maxWidth())));
+    handle.setAttribute('aria-valuenow', String(w));
     return w;
   };
   try {
     const saved = Number(localStorage.getItem(KEY));
     if (saved >= 300) apply(saved);
+    else {
+      const current = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--chat-width'), 10);
+      handle.setAttribute('aria-valuenow', String(Number.isFinite(current) && current >= 300 ? clamp(current) : 380));
+    }
   } catch { /* ignore */ }
 
   let dragging = false;
@@ -1886,8 +1894,25 @@ function initChatResizer() {
   };
   handle.addEventListener('pointerup', end);
   handle.addEventListener('pointercancel', end);
+  handle.addEventListener('keydown', e => {
+    if (window.isImeComposing?.(e)) return;
+    const drawer = chatEl('chatDrawer');
+    const current = drawer ? drawer.getBoundingClientRect().width : (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--chat-width'), 10) || 380);
+    let next = null;
+    if (e.key === 'ArrowLeft') next = current + 16;
+    else if (e.key === 'ArrowRight') next = current - 16;
+    else if (e.key === 'Home') next = 300;
+    else if (e.key === 'End') next = maxWidth();
+    if (next === null) return;
+    e.preventDefault();
+    try {
+      const w = apply(next);
+      localStorage.setItem(KEY, String(w));
+    } catch { /* ignore */ }
+  });
   handle.addEventListener('dblclick', () => {
     document.documentElement.style.removeProperty('--chat-width');
+    handle.removeAttribute('aria-valuenow');
     try { localStorage.removeItem(KEY); } catch { /* ignore */ }
   });
 }

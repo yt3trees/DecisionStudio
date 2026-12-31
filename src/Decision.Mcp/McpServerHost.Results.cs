@@ -38,6 +38,13 @@ public sealed partial class McpServerHost
         if (paths.Count == 0 && text is null) return null;
 
         var pipeline = _pipelineStore.GetPipeline(pipelineKey)?.Pipeline ?? throw new FileNotFoundException($"Pipeline not found: {pipelineKey}");
+        if (!_chatMode)
+        {
+            foreach (var p in paths)
+            {
+                EnsureAllowedExternalPath(p, "run_decision_pipeline inputFiles");
+            }
+        }
         var files = await PipelineExecutionService.LoadHandedOverFilesAsync(pipeline, paths, cancellationToken);
         if (text is not null) files.Add(PipelineExecutionService.HandedOverText(pipeline, text, args["inputTextName"]?.GetValue<string>()));
         return files;

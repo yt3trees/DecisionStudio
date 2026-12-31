@@ -9,7 +9,7 @@ if ([string]::IsNullOrWhiteSpace($path)) {
 }
 if (-not [System.IO.Path]::IsPathRooted($path)) {
     # connectors/<id>/ -> the folder that holds connectors/
-    $path = Join-Path (Join-Path $env:CONNECTOR_DIR '..\..') $path
+    $path = Join-Path (Join-Path (Join-Path $env:CONNECTOR_DIR '..') '..') $path
 }
 if (-not (Test-Path -LiteralPath $path)) {
     throw "File not found: $path"

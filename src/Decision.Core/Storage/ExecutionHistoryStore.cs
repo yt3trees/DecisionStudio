@@ -130,13 +130,17 @@ public sealed class ExecutionHistoryStore
         var line = JsonSerializer.Serialize(entry, JsonOptions);
         lock (_lock)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.AppendAllText(FilePath, line + Environment.NewLine, new UTF8Encoding(false));
-            if (++_appendsSinceTrim >= 200)
+            var filePath = FilePath;
+            StoreFileLock.WithWriteLock(filePath, () =>
             {
-                _appendsSinceTrim = 0;
-                TrimUnlocked();
-            }
+                OwnerOnlyStorage.EnsurePrivateDirectory(Path.GetDirectoryName(filePath)!);
+                OwnerOnlyStorage.AppendAllTextPrivate(filePath, line + Environment.NewLine, new UTF8Encoding(false));
+                if (++_appendsSinceTrim >= 200)
+                {
+                    _appendsSinceTrim = 0;
+                    TrimUnlocked();
+                }
+            });
         }
     }
 
@@ -169,10 +173,14 @@ public sealed class ExecutionHistoryStore
     {
         lock (_lock)
         {
-            if (File.Exists(FilePath))
+            var filePath = FilePath;
+            StoreFileLock.WithWriteLock(filePath, () =>
             {
-                File.Delete(FilePath);
-            }
+                if (File.Exists(filePath))
+                {
+                    File.Delete(filePath);
+                }
+            });
         }
     }
 
@@ -219,7 +227,11 @@ public sealed class ExecutionHistoryStore
                 return [];
             }
 
-            lines = File.ReadAllLines(FilePath, Encoding.UTF8);
+            using var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var list = new List<string>();
+            while (reader.ReadLine() is { } l) list.Add(l);
+            lines = [.. list];
         }
 
         var entries = new List<ExecutionHistoryEntry>(lines.Length);
@@ -260,6 +272,6 @@ public sealed class ExecutionHistoryStore
             return;
         }
 
-        StoreFileLock.WriteAllTextAtomic(FilePath, string.Join(Environment.NewLine, lines[^MaxEntries..]) + Environment.NewLine);
+        StoreFileLock.WriteAllTextAtomic(FilePath, string.Join(Environment.NewLine, lines[^MaxEntries..]) + Environment.NewLine, ownerOnly: true);
     }
 }

@@ -605,6 +605,7 @@ function markDirty(flag = true) {
     state.savedSuite = JSON.stringify(state.doc.testSuite ?? null);
   }
   renderThresholdDraftHint();
+  syncDesktopWindowState();
 }
 
 function renderThresholdDraftHint() {
@@ -752,6 +753,8 @@ function handleCommand(cmd) {
     case 'new-folder': return openCreateFolderModal('', state.sidebarList);
     case 'open-file': return pickSingleFile();
     case 'mcp': return openMcpModal();
+    case 'settings': return openProviderModal();
+    case 'print': return window.print();
     case 'manual': return window.open(manualUrl(), '_blank');
     case 'reload': return location.reload();
     case 'mode-mock': return setMode('mock');
@@ -810,6 +813,36 @@ function focusPlayground() {
 /* Desktop bridge (WebView2 host): native dialogs */
 const desktopRequests = new Map();
 let desktopRequestSeq = 0;
+let lastWindowStateJson = '';
+
+function syncDesktopWindowState() {
+  if (!isDesktop || !window.chrome?.webview?.postMessage) return;
+  const pipe = window.kitPipeline?.state;
+  const pipeDirty = !!window.decisionPipelineUpdateState?.().dirty;
+  const profileDirty = !!state.dirty;
+  const view = state.view || 'home';
+  const canSave = (view === 'profile' && !!state.doc)
+    || (view === 'pipeline' && !!pipe && !pipe.emptyState && (!window.isUseSide?.() || pipeDirty));
+  const canRun = view === 'profile' && !!state.doc;
+  const canRunTests = view === 'profile' && !!state.doc;
+  const canNew = !getTopOpenModal();
+  const payload = {
+    type: 'windowState',
+    title: document.title || 'Decision Studio',
+    dirty: profileDirty || pipeDirty,
+    view,
+    canSave,
+    canRun,
+    canRunTests,
+    canNew,
+    lang: getLang()
+  };
+  const json = JSON.stringify(payload);
+  if (json === lastWindowStateJson) return;
+  lastWindowStateJson = json;
+  window.chrome.webview.postMessage(payload);
+}
+window.syncDesktopWindowState = syncDesktopWindowState;
 
 function desktopRequest(type, payload = {}) {
   return new Promise((resolve, reject) => {
@@ -908,6 +941,10 @@ function applyMeta(meta) {
   }
   const btn = document.getElementById('profilesPathBtn');
   if (btn) btn.title = meta.profilesDir || '';
+  if (meta.seedWarning && !state.seedWarningShown) {
+    state.seedWarningShown = true;
+    showToast(t('toast.seedWarning', { msg: meta.seedWarning }), true);
+  }
 }
 
 /* ---- Decision engine (GitHub Copilot / TypeSafe Jev / OpenAI / Microsoft Foundry) and connection checks ---- */
@@ -943,17 +980,26 @@ function renderProviderHint() {
 
 function renderProviderKeyFields(ps) {
   KEYED_PROVIDERS.forEach(p => {
-    const source = ps?.[`${p === 'openai' ? 'openAi' : p}KeySource`] || null;
+    const prefix = p === 'openai' ? 'openAi' : p;
+    const source = ps?.[`${prefix}KeySource`] || null;
+    const needsReentry = !!ps?.[`${prefix}KeyNeedsReentry`];
     const key = document.getElementById(`providerKey-${p}`);
     if (key) {
       key.value = '';
       key.placeholder = source === 'settings' ? t('provider.keySaved')
         : source === 'env' ? t('provider.keyEnvFor', { env: PROVIDER_KEY_ENV[p] })
+        : source === 'needs_reentry' ? t('provider.keyNeedsReentryPh')
         : t(`provider.keyPh.${p}`);
     }
     const src = document.getElementById(`providerKeySource-${p}`);
-    if (src) src.textContent = source ? `(${t(`provider.source.${source}`)})` : '';
-    document.getElementById(`providerClearKeyBtn-${p}`)?.classList.toggle('hidden', source !== 'settings');
+    if (src) {
+      const label = source === 'env' && needsReentry
+        ? `${t('provider.source.env')} · ${t('provider.source.needs_reentry')}`
+        : source ? t(`provider.source.${source}`) : '';
+      src.textContent = label ? `(${label})` : '';
+      src.classList.toggle('is-warn', needsReentry);
+    }
+    document.getElementById(`providerClearKeyBtn-${p}`)?.classList.toggle('hidden', source !== 'settings' && !needsReentry);
   });
 }
 
@@ -1042,7 +1088,8 @@ async function submitProviderModal(event) {
   try {
     const body = { provider, ...providerFormFields('jev'), ...providerFormFields('openai'), ...providerFormFields('foundry') };
     const ps = await saveProviderSettings(body);
-    if (KEYED_PROVIDERS.includes(ps.provider) && !ps[`${ps.provider === 'openai' ? 'openAi' : ps.provider}KeySource`]) {
+    const activeKeySource = ps[`${ps.provider === 'openai' ? 'openAi' : ps.provider}KeySource`];
+    if (KEYED_PROVIDERS.includes(ps.provider) && (!activeKeySource || activeKeySource === 'needs_reentry')) {
       showToast(t('provider.noKeyWarnFor', { p: PROVIDER_NAMES[ps.provider] }), true);
     } else if (ps.provider === 'foundry' && !ps.foundryEndpoint && !ps.foundryEndpointFromEnv) {
       showToast(t('provider.noEndpointWarn'), true);
@@ -1208,18 +1255,19 @@ async function init() {
     if (cmd) {
       e.preventDefault();
       handleCommand(cmd);
-    } else if (e.key === 'Escape' && !e.isComposing) {
-      if (!getTopOpenModal() && !state.playAbort && !document.querySelector('.sidebar-open')) {
-        if (state.flowSelection) clearFlowSelection(true);
-        else if (state.flowFocused) toggleFlowFocus(false);
-      }
-      if (e.target.closest?.('#chatDrawer')) return;
+    } else if (e.key === 'Escape' && !window.isImeComposing?.(e)) {
       const top = getTopOpenModal();
       if (top) {
         // This Esc is spent on the dialog; the full-size view behind it stays.
         e.preventDefault();
         closeModal(top.id);
+        return;
       }
+      if (!state.playAbort && !document.querySelector('.sidebar-open')) {
+        if (state.flowSelection) clearFlowSelection(true);
+        else if (state.flowFocused) toggleFlowFocus(false);
+      }
+      if (e.target.closest?.('#chatDrawer')) return;
       document.getElementById('appShell').classList.remove('sidebar-open');
     }
   });
@@ -1545,6 +1593,8 @@ function showView(view) {
   if (view === 'history' && panelHost !== 'historyHostGlobal') mountHistory('global');
   else if (view === 'profile' && state.profileMode === 'history' && panelHost !== 'historyHostProfile') mountHistory('profile');
   window.renderChatContext?.();
+  window.checkGuidedTourAutoStart?.();
+  syncDesktopWindowState();
 }
 
 function renderSidebarChrome() {
@@ -1839,7 +1889,8 @@ function renderTreeNodes(nodes, depth, filter) {
       const expanded = filter ? true : (state.expandedFolders ? state.expandedFolders.has(node.path) : true);
       const safePath = esc(node.path);
       html += `
-        <div class="tree-item tree-folder" style="padding-left:${indent}px;" role="treeitem" aria-expanded="${expanded}"
+        <div class="tree-item tree-folder" style="padding-left:${indent}px;" role="treeitem" tabindex="0" aria-expanded="${expanded}"
+             data-tree-kind="folder" data-tree-path="${safePath}"
              onclick="toggleFolder('${jsAttr(safePath)}')">
           <span class="tree-caret ${expanded ? 'is-open' : ''}" aria-hidden="true">${TREE_ICONS.chevron}</span>
           <span class="tree-label" title="${esc(node.name)}">${esc(node.name)}</span>
@@ -1858,7 +1909,8 @@ function renderTreeNodes(nodes, depth, filter) {
       const selected = state.selectedKey === node.path;
       const safePath = esc(node.path);
       html += `
-        <div class="tree-item ${selected ? 'selected' : ''}" style="padding-left:${indent}px;" role="treeitem"
+        <div class="tree-item ${selected ? 'selected' : ''}" style="padding-left:${indent}px;" role="treeitem" tabindex="0" aria-selected="${selected}"
+             data-tree-kind="profile" data-tree-path="${safePath}"
              onclick="selectProfile('${jsAttr(safePath)}')">
           <span class="tree-icon tree-icon-profile" aria-hidden="true">${TREE_ICONS.profile}</span>
           <span class="tree-label" title="${esc(node.name)}&#10;${esc(node.path)}">${esc(node.name)}</span>
@@ -2324,6 +2376,7 @@ function renderProfileHeader() {
   const p = state.doc.profile;
   document.getElementById('profileTitle').textContent = p.name || p.id;
   document.title = `${p.name || p.id} — Decision Studio`;
+  syncDesktopWindowState();
   document.getElementById('profileKeyChip').textContent = `${state.doc.profileKey}.decision.json`;
   document.getElementById('mcpChip').textContent = `MCP: run_decision_profile("${state.doc.profileKey}")`;
   document.getElementById('profileDesc').textContent = p.description || '';
@@ -3280,7 +3333,7 @@ function renderBatchTable() {
     const sizeKb = it.sizeBytes != null ? `${(it.sizeBytes / 1024).toFixed(1)} KB` : '';
 
     return `
-      <tr class="batch-row-clickable ${selected}" onclick="selectBatchItem(${idx})">
+      <tr class="batch-row-clickable ${selected}" tabindex="0" onclick="selectBatchItem(${idx})">
         <td>
           <div class="mono" style="font-weight:600;">${esc(it.relativePath)}</div>
           <div class="muted small mono">${esc(sizeKb)} ${it.contextKind ? `· ${esc(it.contextKind)}` : ''}</div>
@@ -5823,10 +5876,14 @@ function fillMcpModal() {
   const key = state.selectedKey || 'security/agent-safety-gate';
   const name = state.doc?.profile?.name || key;
   document.getElementById('mcpSnippetPre').textContent = state.meta?.mcpSnippet || '{}';
-  const cli = state.meta?.cliCommand || 'dotnet run --project src\\Decision.Cli --';
+  const mac = typeof IS_MAC !== 'undefined' && IS_MAC;
+  const cli = state.meta?.cliCommand || (mac ? 'dotnet run --project src/Decision.Cli --' : 'dotnet run --project src\\Decision.Cli --');
+  const singleCmd = mac
+    ? `pwsh ./scripts/Invoke-Decision.ps1 -Profile "${key}" -Text "rm -rf /tmp/old-backup" -Mode ${state.mode}`
+    : `.\\scripts\\Invoke-Decision.ps1 -Profile "${key}" -Text "Remove-Item C:\\Prod\\*.bak -Force" -Mode ${state.mode}`;
   document.getElementById('cliSnippetPre').textContent = [
     t('cli.single'),
-    `.\\scripts\\Invoke-Decision.ps1 -Profile "${key}" -Text "Remove-Item C:\\Prod\\*.bak -Force" -Mode ${state.mode}`,
+    singleCmd,
     ``,
     t('cli.tests'),
     `${cli} test "${key}" --mode ${state.mode}`,
@@ -5985,6 +6042,7 @@ function setLanguage(lang) {
   storeLang(lang);
   applyI18n();
   rerenderForLanguage();
+  syncDesktopWindowState();
 }
 
 function isModalOpen(id) {
@@ -6246,7 +6304,7 @@ function onModalOpened(backdrop) {
     backdrop.querySelector('.modal-dialog').setAttribute('aria-modal', String(!document.documentElement.classList.contains('chat-open')));
   }
   const active = document.activeElement;
-  const opener = active && active !== document.body && !active.closest('.modal-backdrop') ? active : lastFocusOutsideModal;
+  const opener = active && active !== document.body && !backdrop.contains(active) ? active : lastFocusOutsideModal;
   modalOpeners.set(backdrop.id, opener);
   requestAnimationFrame(() => {
     if (backdrop.classList.contains('hidden') || backdrop.contains(document.activeElement)) return;
@@ -6262,7 +6320,16 @@ function onModalOpened(backdrop) {
 function onModalClosed(backdrop) {
   const opener = modalOpeners.get(backdrop.id);
   modalOpeners.delete(backdrop.id);
-  if (getTopOpenModal()) return;
+  const nextTop = getTopOpenModal();
+  if (nextTop) {
+    if (opener && nextTop.contains(opener) && isVisibleEl(opener)) {
+      opener.focus();
+    } else if (!nextTop.contains(document.activeElement)) {
+      const focusables = getModalFocusables(nextTop);
+      (focusables[0] || nextTop.querySelector('.modal-dialog'))?.focus();
+    }
+    return;
+  }
   if (backdrop.contains(document.activeElement) || document.activeElement === document.body) {
     if (opener && document.contains(opener) && isVisibleEl(opener)) opener.focus();
   }
@@ -6274,6 +6341,90 @@ function setupModalChat(backdrop) {
   button.title = t('pipe.modalChat');
   button.setAttribute('aria-controls', 'chatDrawer');
   backdrop.querySelector('.modal-head .icon-btn, .modal-head .pipe-help-btn').before(button);
+}
+
+function setupTreeKeyboardNav() {
+  const getVisibleItems = tree =>
+    Array.from(tree.querySelectorAll('[role="treeitem"]')).filter(el => el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+
+  const restoreFocus = (tree, kind, path) => {
+    if (!path) return;
+    requestAnimationFrame(() => {
+      const target = Array.from(tree.querySelectorAll('[role="treeitem"]')).find(
+        el => el.dataset.treePath === path && (!kind || el.dataset.treeKind === kind)
+      );
+      target?.focus();
+    });
+  };
+
+  ['folderTree', 'pipelineTree'].forEach(id => {
+    const tree = document.getElementById(id);
+    if (!tree) return;
+    tree.addEventListener('keydown', e => {
+      if (window.isImeComposing?.(e)) return;
+      const item = e.target.closest?.('[role="treeitem"]');
+      if (!item || !tree.contains(item)) return;
+      if (e.target !== item && e.target.closest?.('button, a, input, select, textarea, .tree-row-actions')) return;
+
+      const items = getVisibleItems(tree);
+      const idx = items.indexOf(item);
+      if (idx < 0) return;
+      const expanded = item.getAttribute('aria-expanded');
+      const caretBtn = item.querySelector('.tree-caret-btn');
+      const caretExpanded = caretBtn?.getAttribute('aria-expanded');
+      const path = item.dataset.treePath;
+      const kind = item.dataset.treeKind;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        items[Math.min(items.length - 1, idx + 1)]?.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[Math.max(0, idx - 1)]?.focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0]?.focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (expanded === 'false') {
+          item.click();
+          restoreFocus(tree, kind, path);
+        } else if (caretBtn && caretExpanded === 'false') {
+          caretBtn.click();
+          restoreFocus(tree, kind, path);
+        } else if (expanded === 'true' || caretExpanded === 'true') {
+          items[idx + 1]?.focus();
+        }
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (expanded === 'true') {
+          item.click();
+          restoreFocus(tree, kind, path);
+        } else if (caretBtn && caretExpanded === 'true') {
+          caretBtn.click();
+          restoreFocus(tree, kind, path);
+        }
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        if (item.getAttribute('aria-disabled') === 'true') return;
+        e.preventDefault();
+        item.click();
+        if (item.classList.contains('tree-folder')) restoreFocus(tree, kind, path);
+      }
+    });
+  });
+
+  document.addEventListener('keydown', e => {
+    if (window.isImeComposing?.(e)) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const row = e.target.closest?.('tr.batch-row-clickable, tr.history-row, .pipe-branch-item');
+    if (!row) return;
+    if (e.target !== row && e.target.closest?.('button, a, input, select, textarea, [contenteditable]')) return;
+    e.preventDefault();
+    row.click();
+  });
 }
 
 function setupModalA11y() {
@@ -6313,7 +6464,7 @@ function setupModalA11y() {
     }).observe(backdrop, { attributes: true, attributeFilter: ['class'] });
   });
   document.addEventListener('keydown', e => {
-    if (e.key !== 'Tab' || e.defaultPrevented) return;
+    if (e.key !== 'Tab' || e.defaultPrevented || window.isImeComposing?.(e)) return;
     const modal = getTopOpenModal();
     if (!modal) return;
     const focusables = getModalFocusables(modal);
@@ -6441,6 +6592,7 @@ window.addEventListener('DOMContentLoaded', () => {
   setupLanguageSwitch();
   updateFlowCollapseButton();
   setupSidebarResizer();
+  setupTreeKeyboardNav();
   setupProfileFlowResize();
   setupTryInput();
   showProfileStep(1);
@@ -6640,7 +6792,7 @@ function renderHistoryRunRow(r, scoped, childCount = 0) {
     ? `<button type="button" class="history-run-toggle ${open ? 'is-open' : ''}" aria-expanded="${open}" title="${esc(t(open ? 'history.collapseRun' : 'history.expandRun', { n: childCount }))}" data-run-id="${esc(r.runId)}" onclick="event.stopPropagation();toggleHistoryRunGroup(this.dataset.runId)"><span aria-hidden="true">▸</span> <span class="mono small">${childCount}</span></button>`
     : '<span class="history-run-toggle-spacer"></span>';
   return `
-    <tr class="history-row history-run-row" data-pipeline-key="${esc(r.pipelineKey)}" data-run-id="${esc(r.runId)}" onclick="openPipelineRunFromHistory(this.dataset.pipelineKey, this.dataset.runId)" title="${esc(t('history.openRun'))}">
+    <tr class="history-row history-run-row" tabindex="0" data-pipeline-key="${esc(r.pipelineKey)}" data-run-id="${esc(r.runId)}" onclick="openPipelineRunFromHistory(this.dataset.pipelineKey, this.dataset.runId)" title="${esc(t('history.openRun'))}">
       <td class="mono nowrap">${toggle}${formatHistoryTime(r.timestamp)}</td>
       ${scoped ? '' : `<td class="mono nowrap history-profile" title="${esc(r.pipelineKey)}">${esc(r.pipelineName || r.pipelineKey)}</td>`}
       <td class="nowrap"><span class="badge badge-purple">${esc(t('source.pipelineRun'))}</span></td>
@@ -6706,7 +6858,7 @@ function clearHistoryFilters() {
 
 function renderHistoryDecisionRow(e, i, scoped, colCount, child) {
   return `
-            <tr class="history-row${child ? ' history-child-row' : ''}" onclick="toggleHistoryDetail(${i})">
+            <tr class="history-row${child ? ' history-child-row' : ''}" tabindex="0" onclick="toggleHistoryDetail(${i})">
               <td class="mono nowrap">${formatHistoryTime(e.timestamp)}</td>
               ${scoped ? '' : `<td class="mono nowrap history-profile" title="${esc(e.profileName || e.profileKey)}">${esc(e.profileKey)}</td>`}
               <td class="nowrap">${esc(historySourceLabel(e.source))}</td>

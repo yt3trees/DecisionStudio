@@ -135,7 +135,7 @@ public sealed partial class AskService
                     SourceType = "folder",
                     FolderPath = folderPath,
                     SearchPattern = documents ? documentPattern : "*.csv;*.xlsx;*.xlsm",
-                    ExcludePattern = "~$*",
+                    ExcludePattern = "~$*;.DS_Store;._*;*.icloud",
                     ExpandStructuredFiles = !documents, // Off, a workbook is one document.
                     MaxRecords = MaxRows,
                     MaxSizeBytes = 50L * 1024 * 1024,

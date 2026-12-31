@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Decision.Core.Storage;
 using Decision.Core.Work;
 
 namespace Decision.Core.Chat;
@@ -59,7 +60,13 @@ public sealed class ChatFileScope
     public string Resolve(string path)
     {
         var p = path.Trim().Trim('"', '\'');
-        return Normalize(Path.IsPathFullyQualified(p) ? p : Path.Combine(BaseDirectory, p.Replace('/', Path.DirectorySeparatorChar)));
+        if (CrossPlatformPath.IsAnyRootedPath(p))
+        {
+            return CrossPlatformPath.IsForeignWindowsRooted(p) ? p : Normalize(p);
+        }
+
+        var relative = CrossPlatformPath.NormalizeSeparatorsForOs(p).Replace('/', Path.DirectorySeparatorChar);
+        return Normalize(Path.Combine(BaseDirectory, relative));
     }
 
     public static bool IsUnder(string fullPath, string root) =>
@@ -174,7 +181,10 @@ public sealed class ChatFileScope
     {
         if (string.IsNullOrWhiteSpace(rawPath)) return false;
         var trimmed = rawPath.Trim().Trim('"', '\'');
-        var parts = trimmed.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        var normalizedRaw = CrossPlatformPath.IsForeignWindowsRooted(trimmed)
+            ? trimmed
+            : CrossPlatformPath.NormalizeSeparatorsForOs(trimmed);
+        var parts = normalizedRaw.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
         if (!parts.Any(p => p == "..")) return false;
         var current = Path.IsPathFullyQualified(trimmed)
             ? (Path.GetPathRoot(trimmed) ?? Path.DirectorySeparatorChar.ToString())

@@ -327,10 +327,15 @@
         host.innerHTML = '';
         return;
       }
-      if (!st.hasJapanese && getLang() === 'ja') {
+      if (st.available === false) {
+        host.innerHTML = window.imageUi.warningBannerHtml('ocr_unavailable', {
+          fallbackAttr: 'data-home="ocr-ai"',
+          fallbackLabel: t('ocr.switchAi')
+        });
+      } else if (!st.hasJapanese && getLang() === 'ja') {
         host.innerHTML = window.imageUi.warningBannerHtml('ocr_no_japanese_pack', {
           fallbackAttr: 'data-home="ocr-ai"',
-          fallbackLabel: 'AI 読み取りに切り替える'
+          fallbackLabel: t('ocr.switchAi')
         });
       } else {
         host.innerHTML = '';
@@ -583,10 +588,20 @@
 
   /* ---------- Saving ---------- */
   const isAbsolute = p => /^([a-z]:[\\/]|[\\/]{2}|\/)/i.test(p);
+  function joinInputPath(root, p) {
+    if (!p || !root || isAbsolute(p)) return p;
+    const base = String(root).replace(/[\\/]+$/, '');
+    if (!base) return p;
+    const isPosix = base.startsWith('/') || (base.includes('/') && !/^[a-z]:/i.test(base) && !base.includes('\\'));
+    const rel = String(p).replace(/^\.[\\/]+/, '');
+    return isPosix
+      ? base + '/' + rel.replace(/\\/g, '/').replace(/^\/+/, '')
+      : base + '\\' + rel.replace(/\//g, '\\').replace(/^\\+/, '');
+  }
   /* The AI writes samples/... relative to the work folder; the server would resolve it against its own start folder. */
   function withAbsoluteInput(pipeline) {
     const root = String(state.meta?.profilesDir || '').replace(/[\\/]+[^\\/]+[\\/]*$/, '');
-    const full = p => !p || !root || isAbsolute(p) ? p : root + '\\' + p.replace(/^\.[\\/]/, '').replace(/\//g, '\\');
+    const full = p => joinInputPath(root, p);
     const next = cloneJson(pipeline);
     if (!next.input) return next;
     if (next.input.folderPath) next.input.folderPath = full(next.input.folderPath);

@@ -88,22 +88,43 @@ public sealed class PipelineSecretStore
         return string.Join('/', segments);
     }
 
-    /// <summary>Returns the set of secret variable names that currently have a saved value for the pipeline.</summary>
-    public HashSet<string> GetSecretNames(string pipelineKey)
+    /// <summary>Returns the set of secret variable names that currently have a usable (decryptable) saved value for the pipeline.</summary>
+    public HashSet<string> GetSecretNames(string pipelineKey) => GetSecretStatus(pipelineKey).Usable;
+
+    /// <summary>Returns secret variable names stored with Windows DPAPI that cannot be decrypted on the current OS.</summary>
+    public HashSet<string> GetUnreadableSecretNames(string pipelineKey) => GetSecretStatus(pipelineKey).NeedsReentry;
+
+    /// <summary>Returns both usable (decryptable) and unreadable (needs re-entry) secret variable names for the pipeline.</summary>
+    public (HashSet<string> Usable, HashSet<string> NeedsReentry) GetSecretStatus(string pipelineKey)
     {
+        var usable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var needsReentry = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var key = NormalizePipelineKey(pipelineKey);
-        if (string.IsNullOrEmpty(key)) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrEmpty(key)) return (usable, needsReentry);
 
         lock (StoreFileLock.GetInProcessLock(FilePath))
         {
             var data = LoadInternal(throwOnError: false);
             if (!data.Pipelines.TryGetValue(key, out var map) || map.Count == 0)
             {
-                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                return (usable, needsReentry);
             }
 
-            return new HashSet<string>(map.Keys, StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, encoded) in map)
+            {
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrEmpty(encoded)) continue;
+                if (NeedsReentryOnCurrentOs(encoded))
+                {
+                    needsReentry.Add(name);
+                }
+                else
+                {
+                    usable.Add(name);
+                }
+            }
         }
+
+        return (usable, needsReentry);
     }
 
     /// <summary>Decrypts and returns all saved secret values for the pipeline. Internal execution use only.</summary>
@@ -140,6 +161,10 @@ public sealed class PipelineSecretStore
         var key = NormalizePipelineKey(pipelineKey);
         var name = (varName ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(name)) return;
+        if (!Decision.Core.Models.PipelineEnvHelper.IsValidName(name) || Decision.Core.Models.PipelineEnvHelper.IsReservedName(name))
+        {
+            throw new ArgumentException($"Invalid or reserved environment variable name: {name}", nameof(varName));
+        }
 
         StoreFileLock.WithWriteLock(FilePath, () =>
         {
@@ -207,6 +232,10 @@ public sealed class PipelineSecretStore
                     }
                     else
                     {
+                        if (!Decision.Core.Models.PipelineEnvHelper.IsValidName(name) || Decision.Core.Models.PipelineEnvHelper.IsReservedName(name))
+                        {
+                            throw new ArgumentException($"Invalid or reserved environment variable name: {name}", nameof(updates));
+                        }
                         map[name] = Protect(val);
                         changed = true;
                     }
@@ -400,12 +429,18 @@ public sealed class PipelineSecretStore
         StoreFileLock.WriteAllTextAtomic(FilePath, json, ownerOnly: true);
     }
 
+    internal static bool IsDpapiProtected(string? stored) =>
+        !string.IsNullOrEmpty(stored) && stored.StartsWith(DpapiPrefix, StringComparison.Ordinal);
+
+    internal static bool NeedsReentryOnCurrentOs(string? stored) =>
+        !OperatingSystem.IsWindows() && IsDpapiProtected(stored);
+
     internal static string? ProtectForSettings(string? plainText) =>
         string.IsNullOrEmpty(plainText) || !OperatingSystem.IsWindows() ? plainText : Protect(plainText);
 
     internal static string? UnprotectForSettings(string? stored) =>
-        !string.IsNullOrEmpty(stored) && stored.StartsWith(DpapiPrefix, StringComparison.Ordinal)
-            ? Unprotect(stored)
+        IsDpapiProtected(stored)
+            ? Unprotect(stored!)
             : stored;
 
     private static string Protect(string plainText)

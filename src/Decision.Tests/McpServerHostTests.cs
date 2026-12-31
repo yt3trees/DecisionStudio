@@ -727,4 +727,126 @@ public sealed class McpServerHostTests : IDisposable
         var text = doc.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
         Assert.Contains("branches/b1/postActions/branch-py", text);
     }
+
+    [Fact]
+    public async Task ExternalMcp_RestrictsPathsToWorkspace_AndRequiresOptInForAllowScripts()
+    {
+        var outside = Path.Combine(Path.GetTempPath(), "decision-mcp-outside-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(outside);
+        try
+        {
+            var outsideFile = Path.Combine(outside, "secret.txt");
+            File.WriteAllText(outsideFile, "top secret");
+
+            // 1. run_decision_folder rejects outside folder
+            var folderErr = await CallToolAsync("run_decision_folder", new
+            {
+                profileKey = "security/agent-safety-gate",
+                folderPath = outside,
+                dryRun = true,
+                mode = "mock"
+            });
+            Assert.True(folderErr.GetProperty("isError").GetBoolean());
+            Assert.Contains("outside the allowed MCP workspace", folderErr.ToString(), StringComparison.OrdinalIgnoreCase);
+
+            // 2. save_decision_pipeline rejects outside input.folderPath and dangerous env vars
+            var saveOutside = await CallToolAsync("save_decision_pipeline", new
+            {
+                pipelineKey = "ops/outside",
+                pipeline = new
+                {
+                    id = "outside",
+                    name = "Outside",
+                    profileKey = "security/agent-safety-gate",
+                    input = new { sourceType = "folder", folderPath = outside }
+                }
+            });
+            Assert.True(saveOutside.GetProperty("isError").GetBoolean());
+
+            var saveBadEnv = await CallToolAsync("save_decision_pipeline", new
+            {
+                pipelineKey = "ops/badenv",
+                pipeline = new
+                {
+                    id = "badenv",
+                    name = "Bad Env",
+                    profileKey = "security/agent-safety-gate",
+                    env = new[] { new { name = "DYLD_INSERT_LIBRARIES", value = "/tmp/evil.dylib" } }
+                }
+            });
+            Assert.True(saveBadEnv.GetProperty("isError").GetBoolean());
+
+            // 3. run_decision_pipeline rejects allowScripts=true by default and rejects outside inputFiles
+            await SaveFolderPipelineAsync();
+            var scriptDenied = await CallToolAsync("run_decision_pipeline", new
+            {
+                pipelineKey = "ops/inbox",
+                allowScripts = true,
+                mode = "mock"
+            });
+            Assert.True(scriptDenied.GetProperty("isError").GetBoolean());
+            Assert.Contains("allowScripts=true is disabled", scriptDenied.ToString(), StringComparison.OrdinalIgnoreCase);
+
+            var outsideInputErr = await CallToolAsync("run_decision_pipeline", new
+            {
+                pipelineKey = "ops/inbox",
+                inputFiles = new[] { outsideFile },
+                mode = "mock"
+            });
+            Assert.True(outsideInputErr.GetProperty("isError").GetBoolean());
+            Assert.Contains("outside the allowed MCP workspace", outsideInputErr.ToString(), StringComparison.OrdinalIgnoreCase);
+
+            // 4. export_pipeline_portable rejects outside outputDirectory
+            var exportErr = await CallToolAsync("export_pipeline_portable", new
+            {
+                pipelineKey = "ops/inbox",
+                outputDirectory = outside,
+                definitionsOnly = true
+            });
+            Assert.True(exportErr.GetProperty("isError").GetBoolean());
+            Assert.Contains("outside the allowed MCP workspace", exportErr.ToString(), StringComparison.OrdinalIgnoreCase);
+
+            // 5. Explicit opt-in allows the extra root and allowScripts
+            var store = new DecisionProfileStore(_tempDirectory);
+            var backend = new MockDecisionBackend();
+            var exec = new DecisionExecutionService(store, backend, backend);
+            var optedIn = new McpServerHost(
+                store,
+                exec,
+                defaultMode: "mock",
+                allowedRoots: [outside],
+                allowScripts: true);
+            var req = JsonSerializer.Serialize(new
+            {
+                jsonrpc = "2.0",
+                id = 99,
+                method = "tools/call",
+                @params = new
+                {
+                    name = "run_decision_folder",
+                    arguments = new { profileKey = "security/agent-safety-gate", folderPath = outside, dryRun = true, mode = "mock" }
+                }
+            });
+            var resp = JsonDocument.Parse((await optedIn.HandleMessageAsync(req))!).RootElement.GetProperty("result");
+            Assert.False(resp.GetProperty("isError").GetBoolean());
+
+            var optInRun = JsonSerializer.Serialize(new
+            {
+                jsonrpc = "2.0",
+                id = 100,
+                method = "tools/call",
+                @params = new
+                {
+                    name = "run_decision_pipeline",
+                    arguments = new { pipelineKey = "ops/inbox", allowScripts = true, dryRun = true, mode = "mock" }
+                }
+            });
+            var optInRunResp = JsonDocument.Parse((await optedIn.HandleMessageAsync(optInRun))!).RootElement.GetProperty("result");
+            Assert.False(optInRunResp.GetProperty("isError").GetBoolean());
+        }
+        finally
+        {
+            try { if (Directory.Exists(outside)) Directory.Delete(outside, recursive: true); } catch { }
+        }
+    }
 }

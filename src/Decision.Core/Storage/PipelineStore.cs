@@ -27,13 +27,8 @@ public sealed class PipelineStore
     /// </summary>
     public string ResolveInputPath(string path)
     {
-        var trimmed = path.Trim().Trim('"');
-        var fromCurrent = Path.GetFullPath(trimmed);
-        if (Path.IsPathRooted(trimmed)) return fromCurrent;
         var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(RootDirectory));
-        if (string.IsNullOrEmpty(parent)) return fromCurrent;
-        var fromData = Path.GetFullPath(Path.Combine(parent, trimmed));
-        return !Path.Exists(fromData) && Path.Exists(fromCurrent) ? fromCurrent : fromData;
+        return CrossPlatformPath.ResolvePath(path, parent, fallbackToCurrentIfMissing: true);
     }
 
     /// <summary>Past versions of the pipelines. Null keeps no history.</summary>
@@ -107,9 +102,10 @@ public sealed class PipelineStore
         }
 
         var all = ListAllPipelines();
+        var trimmedId = idOrKey.Trim().Normalize(NormalizationForm.FormC);
         var match = all.FirstOrDefault(p =>
-            string.Equals(p.Pipeline.Id, idOrKey.Trim(), StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(Path.GetFileName(p.PipelineKey), normalized, StringComparison.OrdinalIgnoreCase));
+            string.Equals(p.Pipeline.Id.Normalize(NormalizationForm.FormC), trimmedId, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Path.GetFileName(p.PipelineKey).Normalize(NormalizationForm.FormC), normalized, StringComparison.OrdinalIgnoreCase));
 
         return match?.PipelineKey;
     }
@@ -150,7 +146,9 @@ public sealed class PipelineStore
         return LoadDocumentByKey(normalizedKey)!;
     }
 
-    public bool DeletePipeline(string idOrKey)
+    public bool DeletePipeline(string idOrKey) => DeletePipelineCore(idOrKey, deleteVersions: true);
+
+    private bool DeletePipelineCore(string idOrKey, bool deleteVersions)
     {
         var key = ResolvePipelineKey(idOrKey);
         if (key is null)
@@ -164,8 +162,12 @@ public sealed class PipelineStore
             return false;
         }
 
-        CaptureOnDisk(key, filePath);
+        if (deleteVersions) CaptureOnDisk(key, filePath);
         File.Delete(filePath);
+        if (deleteVersions)
+        {
+            Versions?.DeleteKey(DefinitionVersionStore.PipelineKind, key);
+        }
         return true;
     }
 
@@ -217,8 +219,8 @@ public sealed class PipelineStore
         var moved = DeepClone(source.Pipeline);
         moved.Id = targetId;
         var saved = SavePipeline(normalizedTarget, moved);
-        DeletePipeline(source.PipelineKey);
         Versions?.MoveKey(DefinitionVersionStore.PipelineKind, source.PipelineKey, normalizedTarget);
+        DeletePipelineCore(source.PipelineKey, deleteVersions: false);
         return saved;
     }
 
@@ -250,6 +252,10 @@ public sealed class PipelineStore
         }
 
         Directory.Delete(absPath, recursive);
+        if (recursive)
+        {
+            Versions?.DeleteFolder(DefinitionVersionStore.PipelineKind, normalized);
+        }
         return true;
     }
 
@@ -345,7 +351,7 @@ public sealed class PipelineStore
 
     private string FilePathToPipelineKey(string absoluteFilePath)
     {
-        var relative = Path.GetRelativePath(RootDirectory, absoluteFilePath).Replace('\\', '/');
+        var relative = Path.GetRelativePath(RootDirectory, absoluteFilePath).Replace('\\', '/').Normalize(NormalizationForm.FormC);
         if (relative.EndsWith(PipelineSuffix, StringComparison.OrdinalIgnoreCase))
         {
             relative = relative[..^PipelineSuffix.Length];
@@ -360,6 +366,17 @@ public sealed class PipelineStore
         {
             var validated = ValidateAndNormalizeKey(normalizedKey);
             fullPath = GetSafeAbsolutePath(validated + PipelineSuffix);
+            if (!File.Exists(fullPath) && Directory.Exists(RootDirectory))
+            {
+                // On normalization-sensitive filesystems (e.g. Linux or imported NFD names),
+                // locate the actual on-disk path while keeping NFC keys for comparison.
+                var found = Directory.EnumerateFiles(RootDirectory, $"*{PipelineSuffix}", SearchOption.AllDirectories)
+                    .FirstOrDefault(f => string.Equals(FilePathToPipelineKey(f), validated, StringComparison.OrdinalIgnoreCase));
+                if (found is not null)
+                {
+                    fullPath = found;
+                }
+            }
             return true;
         }
         catch
@@ -376,7 +393,8 @@ public sealed class PipelineStore
             ? RootDirectory
             : RootDirectory + Path.DirectorySeparatorChar;
 
-        if (!combined.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!combined.StartsWith(rootWithSep, comparison))
         {
             throw new InvalidOperationException($"Path escapes root directory: {normalizedRelativePath}");
         }
@@ -386,7 +404,7 @@ public sealed class PipelineStore
 
     private static string NormalizeKey(string raw)
     {
-        var key = raw.Trim().Replace('\\', '/').Trim('/');
+        var key = raw.Normalize(NormalizationForm.FormC).Trim().Replace('\\', '/').Trim('/');
         if (key.EndsWith(PipelineSuffix, StringComparison.OrdinalIgnoreCase))
         {
             key = key[..^PipelineSuffix.Length];
@@ -431,13 +449,8 @@ public sealed class PipelineStore
         return string.Join('/', segments);
     }
 
-    private static void WriteJsonAtomic<T>(string path, T value)
-    {
-        var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        var json = JsonSerializer.Serialize(value, JsonOptions);
-        File.WriteAllText(tempPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(tempPath, path, overwrite: true);
-    }
+    private static void WriteJsonAtomic<T>(string path, T value) =>
+        StoreFileLock.WriteAllTextAtomic(path, JsonSerializer.Serialize(value, JsonOptions));
 
     /// <summary>保存時と同じ書式でパイプライン定義を JSON にする (ポータブル出力など、別の場所へ書き出す用途)。</summary>
     public static string SerializeDefinition(PipelineDefinition pipeline) => JsonSerializer.Serialize(pipeline, JsonOptions);

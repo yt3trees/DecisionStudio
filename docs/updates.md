@@ -33,6 +33,14 @@ Configure the following five GitHub Actions secrets to have CI sign the macOS bu
 
 An Apple Developer Program membership (paid) is required to obtain a Developer ID certificate.
 
+### Entitlements separation
+
+`scripts/publish-mac.sh` signs the macOS bundle with separated entitlements:
+
+- `mac/DecisionStudio.entitlements` (Swift shell app): hardened runtime only; no JIT, unsigned-memory, library-validation bypass, or `automation.apple-events` entitlements.
+- `mac/DecisionStudio.dotnet.entitlements` (`Decision.Web`, `Decision.Mcp`, `Decision.Cli`): `allow-jit`, `allow-unsigned-executable-memory`, and `disable-library-validation` (kept only on the .NET executables pending real-hardware macOS verification with Copilot SDK, SkiaSharp, and PDFium).
+- Native libraries (`.dylib` / `.so`): signed with hardened runtime only and no app entitlements.
+
 ## Mac の署名と公証
 
 次の Secrets を登録すると、CI が Developer ID で署名し、公証まで行います。登録しない場合は簡易署名 (ad hoc) になり、利用者は初回に「このまま開く」の操作が必要です。
@@ -42,3 +50,11 @@ An Apple Developer Program membership (paid) is required to obtain a Developer I
 - `APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_PASSWORD`: 公証に使う Apple ID、チーム ID、App 用パスワード
 
 証明書の作成には Apple Developer Program への登録 (有料) が必要です。
+
+### Entitlements の分離
+
+`scripts/publish-mac.sh` では対象ごとに entitlements を分けて署名します。
+
+- `mac/DecisionStudio.entitlements` (Swift シェル本体): Hardened Runtime のみ。JIT・未署名実行メモリ・ライブラリ検証無効化・`automation.apple-events` は付与しません。
+- `mac/DecisionStudio.dotnet.entitlements` (`Decision.Web` / `Decision.Mcp` / `Decision.Cli`): `allow-jit`、`allow-unsigned-executable-memory`、`disable-library-validation` のみ（`disable-library-validation` は Copilot SDK・SkiaSharp・PDFium の Mac 実機検証が完了するまで .NET 実行ファイルだけに限定して保持）。
+- ネイティブライブラリ (`.dylib` / `.so`): Hardened Runtime のみで、アプリ用の entitlements は付与しません。

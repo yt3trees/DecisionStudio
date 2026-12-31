@@ -164,6 +164,68 @@ public sealed class PipelineEnvTests : IDisposable
     }
 
     [Fact]
+    public void PipelineEnvHelper_BlocksDangerousOsAndRuntimeEnvVars()
+    {
+        var blocked = new[]
+        {
+            "DYLD_INSERT_LIBRARIES",
+            "dyld_library_path",
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "PYTHONPATH",
+            "PYTHONSTARTUP",
+            "pythonhome",
+            "PATH",
+            "path",
+            "BASH_ENV",
+            "ENV",
+            "ZDOTDIR",
+            "SHELLOPTS",
+            "BASHOPTS",
+            "PSModulePath",
+            "NODE_OPTIONS",
+            "NODE_EXTRA_CA_CERTS",
+            "SSL_CERT_FILE",
+            "REQUESTS_CA_BUNDLE",
+            "HTTP_PROXY",
+            "https_proxy",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "CUSTOM_PROXY",
+            "IFS",
+            "CDPATH",
+            "PERL5OPT",
+            "RUBYOPT",
+            "DOTNET_STARTUP_HOOKS",
+            "CORECLR_ENABLE_PROFILING",
+            "CORECLR_PROFILER",
+            "CORECLR_PROFILER_PATH",
+            "BASH_FUNC_foo"
+        };
+
+        foreach (var name in blocked)
+        {
+            Assert.True(PipelineEnvHelper.IsReservedName(name), $"Expected '{name}' to be reserved.");
+            var errs = PipelineEnvHelper.Validate([new PipelineEnvVarDef { Name = name, Value = "bad" }]);
+            Assert.NotEmpty(errs);
+        }
+
+        // Legitimate user variables remain allowed.
+        var allowed = new[] { "TARGET_MONTH", "API_TOKEN", "GITHUB_TOKEN", "MY_PYTHON_APP", "PROXY_URL" };
+        foreach (var name in allowed)
+        {
+            Assert.False(PipelineEnvHelper.IsReservedName(name), $"Expected '{name}' to be allowed.");
+        }
+
+        // PipelineSecretStore also enforces reserved names.
+        var secretStore = new PipelineSecretStore(Path.Combine(_tempDir, "reserved-secrets.json"));
+        Assert.Throws<ArgumentException>(() => secretStore.SetSecret("demo/pipe", "DYLD_INSERT_LIBRARIES", "/tmp/evil.dylib"));
+        Assert.Throws<ArgumentException>(() => secretStore.ApplyUpdates(
+            "demo/pipe",
+            new Dictionary<string, string?> { ["PYTHONPATH"] = "/tmp/evil" }));
+    }
+
+    [Fact]
     public async Task ScriptExecutionService_InjectsEnv_ProtectsReserved_And_MasksSecrets()
     {
         var service = new ScriptExecutionService();

@@ -187,10 +187,14 @@ public sealed partial class PipelineExecutionService
         {
             try
             {
-                foreach (var file in Directory.EnumerateFiles(dir, "*.xls?"))
+                var workbookEnumOptions = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive };
+                foreach (var file in Directory.EnumerateFiles(dir, "*.xls?", workbookEnumOptions))
                 {
                     if (found.Count >= 200) return;
-                    if (Decision.Core.Portable.PortableConnectors.IsWorkbook(file) && !Path.GetFileName(file).StartsWith("~$", StringComparison.Ordinal))
+                    var fileName = Path.GetFileName(file);
+                    if (Decision.Core.Portable.PortableConnectors.IsWorkbook(file)
+                        && !fileName.StartsWith("~$", StringComparison.Ordinal)
+                        && !MacMetadataFiles.IsMacMetadataFile(fileName))
                         found.Add(Path.GetRelativePath(root, file).Replace('\\', '/'));
                 }
                 if (depth == 4) return;
@@ -337,7 +341,7 @@ public sealed partial class PipelineExecutionService
         var output = Setting(manifest, cfg, "outputPath");
         var target = overwrite ? source
             : string.IsNullOrWhiteSpace(output)
-                ? Path.Combine(Path.GetDirectoryName(source)!, $"{Path.GetFileNameWithoutExtension(source)}-result-{DateTime.Now:yyyyMMdd-HHmmss}{Path.GetExtension(source)}")
+                ? Path.Combine(Path.GetDirectoryName(source)!, $"{Path.GetFileNameWithoutExtension(source)}-result-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}{Path.GetExtension(source)}")
                 : ResolveDataPath(output);
         if (!overwrite && string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
             return "outputPath is the source workbook. Turn on overwriteSource to write into it.";

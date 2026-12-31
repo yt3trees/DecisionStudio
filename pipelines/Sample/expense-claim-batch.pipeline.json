@@ -31,9 +31,9 @@
       "enabled": true,
       "requireConfirmation": true,
       "scriptEngine": "powershell",
-      "script": "# hold と判定された申請を output\\hold.csv に書き出す (差し戻し・確認の対象一覧)\nif ($Records.Count -eq 0) {\n    return\n}\n$out = Join-Path $Records[0].root 'output'\nNew-Item -ItemType Directory -Force -Path $out | Out-Null\n$path = Join-Path $out 'hold.csv'\n$Records | Sort-Object source | ForEach-Object {\n    [PSCustomObject]@{\n        申請ID = $_.source\n        申請者 = $_.employee\n        区分 = $_.category\n        金額 = $_.amountYen\n        機械チェック = $_.issuesText\n    }\n} | Export-Csv -Path $path -NoTypeInformation -Encoding UTF8\nWrite-Output \"$($Records.Count) 件を $path に出力しました\"\n$Records | ForEach-Object {\n    Write-Output (\"  {0}  {1}  {2:N0}円  {3}\" -f $_.source, $_.category, [long]$_.amountYen, $_.issuesText)\n}",
+      "script": "# hold と判定された申請を output/hold.csv に書き出す (差し戻し・確認の対象一覧)\nif ($Records.Count -eq 0) {\n    return\n}\n$out = Join-Path $Records[0].root 'output'\nNew-Item -ItemType Directory -Force -Path $out | Out-Null\n$path = Join-Path $out 'hold.csv'\n$Records | Sort-Object source | ForEach-Object {\n    [PSCustomObject]@{\n        申請ID = $_.source\n        申請者 = $_.employee\n        区分 = $_.category\n        金額 = $_.amountYen\n        機械チェック = $_.issuesText\n    }\n} | Export-Csv -Path $path -NoTypeInformation -Encoding UTF8\nWrite-Output \"$($Records.Count) 件を $path に出力しました\"\n$Records | ForEach-Object {\n    Write-Output (\"  {0}  {1}  {2:N0}円  {3}\" -f $_.source, $_.category, [long]$_.amountYen, $_.issuesText)\n}",
       "timeoutSec": 60,
-      "description": "差し戻しの申請を output\\hold.csv に出力"
+      "description": "差し戻しの申請を output/hold.csv に出力"
     },
     {
       "id": "export-review",
@@ -44,9 +44,9 @@
       "enabled": true,
       "requireConfirmation": true,
       "scriptEngine": "powershell",
-      "script": "# review と判定された申請を output\\review.csv に書き出す (差し戻し・確認の対象一覧)\nif ($Records.Count -eq 0) {\n    return\n}\n$out = Join-Path $Records[0].root 'output'\nNew-Item -ItemType Directory -Force -Path $out | Out-Null\n$path = Join-Path $out 'review.csv'\n$Records | Sort-Object source | ForEach-Object {\n    [PSCustomObject]@{\n        申請ID = $_.source\n        申請者 = $_.employee\n        区分 = $_.category\n        金額 = $_.amountYen\n        機械チェック = $_.issuesText\n    }\n} | Export-Csv -Path $path -NoTypeInformation -Encoding UTF8\nWrite-Output \"$($Records.Count) 件を $path に出力しました\"\n$Records | ForEach-Object {\n    Write-Output (\"  {0}  {1}  {2:N0}円  {3}\" -f $_.source, $_.category, [long]$_.amountYen, $_.issuesText)\n}",
+      "script": "# review と判定された申請を output/review.csv に書き出す (差し戻し・確認の対象一覧)\nif ($Records.Count -eq 0) {\n    return\n}\n$out = Join-Path $Records[0].root 'output'\nNew-Item -ItemType Directory -Force -Path $out | Out-Null\n$path = Join-Path $out 'review.csv'\n$Records | Sort-Object source | ForEach-Object {\n    [PSCustomObject]@{\n        申請ID = $_.source\n        申請者 = $_.employee\n        区分 = $_.category\n        金額 = $_.amountYen\n        機械チェック = $_.issuesText\n    }\n} | Export-Csv -Path $path -NoTypeInformation -Encoding UTF8\nWrite-Output \"$($Records.Count) 件を $path に出力しました\"\n$Records | ForEach-Object {\n    Write-Output (\"  {0}  {1}  {2:N0}円  {3}\" -f $_.source, $_.category, [long]$_.amountYen, $_.issuesText)\n}",
       "timeoutSec": 60,
-      "description": "要確認の申請を output\\review.csv に出力"
+      "description": "要確認の申請を output/review.csv に出力"
     },
     {
       "id": "export-summary",
@@ -58,7 +58,7 @@
       "scriptEngine": "powershell",
       "script": "# 全件の判定結果を正解表 (manifest.csv) と突き合わせて CSV に出力する\nif ($Records.Count -eq 0) {\n    return\n}\n$root = $Records[0].root\n$out = Join-Path $root 'output'\nNew-Item -ItemType Directory -Force -Path $out | Out-Null\n$answer = @{}\n$manifestPath = Join-Path $root 'manifest.csv'\nif (Test-Path $manifestPath) {\n    Import-Csv -Path $manifestPath -Encoding UTF8 | ForEach-Object { $answer[$_.claimId] = $_ }\n}\n\n$rows = @($Records | Sort-Object source | ForEach-Object {\n    $a = $answer[$_.source]\n    [PSCustomObject]@{\n        申請ID = $_.source\n        申請者 = $_.employee\n        区分 = $_.category\n        金額 = $_.amountYen\n        判定 = $_._route\n        判定ラベル = $_._routeLabel\n        機械チェック = $_.issuesText\n        仕込んだ問題 = $a.plantedIssue\n        期待ルート = $a.expectedRoute\n        一致 = if (-not $a) { '' } elseif ($a.expectedRoute -eq $_._route) { '○' } else { '×' }\n    }\n})\n$csvPath = Join-Path $out 'expense-claim-summary.csv'\n$rows | Export-Csv -Path $csvPath -NoTypeInformation -Encoding UTF8\n\n$hit = @($rows | Where-Object { $_.一致 -eq '○' }).Count\nWrite-Output \"集計: $($rows.Count) 件中 $hit 件が正解表と一致 -> $csvPath\"\n$rows | Group-Object 判定 | ForEach-Object { Write-Output (\"  {0,-8} {1} 件\" -f $_.Name, $_.Count) }\n$rows | Where-Object { $_.一致 -eq '×' } | ForEach-Object {\n    Write-Output (\"  不一致: {0}  期待={1}  判定={2}  ({3})\" -f $_.申請ID, $_.期待ルート, $_.判定, $_.仕込んだ問題)\n}",
       "timeoutSec": 60,
-      "description": "全件の判定結果を正解表と突き合わせて output\\expense-claim-summary.csv に出力"
+      "description": "全件の判定結果を正解表と突き合わせて output/expense-claim-summary.csv に出力"
     }
   ],
   "tableConfig": {

@@ -337,7 +337,7 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
         }
 
         var workDir = Path.Combine(Path.GetTempPath(), "decision-script-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(workDir);
+        Decision.Core.Storage.OwnerOnlyStorage.EnsurePrivateDirectory(workDir);
         var executable = string.Empty;
 
         try
@@ -352,11 +352,13 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 JsonSerializer.Serialize(inputFiles ?? []),
                 utf8NoBom,
                 cancellationToken);
+            Decision.Core.Storage.OwnerOnlyStorage.SetPrivateFile(inputFilesJsonPath);
             await File.WriteAllTextAsync(
                 inputRecordsJsonPath,
                 JsonSerializer.Serialize(inputRecords ?? []),
                 utf8NoBom,
                 cancellationToken);
+            Decision.Core.Storage.OwnerOnlyStorage.SetPrivateFile(inputRecordsJsonPath);
 
             string arguments;
             (executable, arguments) = await PrepareCommandAsync(

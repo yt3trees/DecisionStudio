@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Decision.Core.Portable;
@@ -196,7 +197,7 @@ public static class PortableTemplates
         }
 
         sb.AppendLine();
-        sb.AppendLine($"出力日時: {manifest.ExportedAt:yyyy-MM-dd HH:mm:ss}");
+        sb.AppendLine($"出力日時: {manifest.ExportedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}");
         return sb.ToString();
     }
 

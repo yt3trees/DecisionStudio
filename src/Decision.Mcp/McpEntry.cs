@@ -21,6 +21,8 @@ public static class McpEntry
         string? chatAttachments = null;
         string? chatDraft = null;
         var chatAllowed = new List<string>();
+        var allowedRoots = new List<string>();
+        bool? allowScripts = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -35,6 +37,14 @@ public static class McpEntry
             else if (args[i] is "--mode" or "-m" && i + 1 < args.Length)
             {
                 defaultMode = args[++i];
+            }
+            else if (args[i] is "--allowed-root" && i + 1 < args.Length)
+            {
+                allowedRoots.Add(args[++i]);
+            }
+            else if (args[i] is "--allow-scripts")
+            {
+                allowScripts = true;
             }
             else if (args[i] is "--chat-attachments" && i + 1 < args.Length)
             {
@@ -54,6 +64,15 @@ public static class McpEntry
             }
         }
 
+        var envAllowed = Environment.GetEnvironmentVariable("DECISION_MCP_ALLOWED_PATHS");
+        if (!string.IsNullOrWhiteSpace(envAllowed))
+        {
+            foreach (var part in envAllowed.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                allowedRoots.Add(part);
+            }
+        }
+
         var profilesDir = ProfilesPathResolver.Resolve(profilesArg);
         var pipelinesDir = pipelinesArg ?? PipelineStore.DefaultDirectoryFor(profilesDir);
         var pipelineRunsDir = PipelineRunStore.DefaultDirectoryFor(profilesDir);
@@ -65,7 +84,7 @@ public static class McpEntry
         await using var liveBackend = RoutingDecisionBackend.CreateDefault(settingsStore);
         var service = new DecisionExecutionService(store, liveBackend);
         var pipelineService = new PipelineExecutionService(store, service, pipelineStore, pipelineRunStore, scriptService);
-        var server = new McpServerHost(store, service, defaultMode, pipelineStore, pipelineService, pipelineRunStore, chatMode, chatAttachments, chatAllowed, chatDraft);
+        var server = new McpServerHost(store, service, defaultMode, pipelineStore, pipelineService, pipelineRunStore, chatMode, chatAttachments, chatAllowed, chatDraft, allowedRoots, allowScripts);
 
         using var cts = new CancellationTokenSource();
         try

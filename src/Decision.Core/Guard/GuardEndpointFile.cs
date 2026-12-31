@@ -21,6 +21,7 @@ public sealed record GuardEndpoint(string Url, string Token, int Pid)
     {
         var path = PathFor(settingsPath);
         StoreFileLock.WriteAllTextAtomic(path, JsonSerializer.Serialize(this, WorkFolder.Json), ownerOnly: true);
+        MacBackupExclusion.ExcludeFromBackup(path);
     }
 
     public static GuardEndpoint? Read(string settingsPath)

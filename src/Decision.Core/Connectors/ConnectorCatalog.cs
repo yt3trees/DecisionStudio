@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Decision.Core.Chat;
 
 namespace Decision.Core.Connectors;
 
@@ -61,7 +62,7 @@ public sealed partial class ConnectorCatalog(Func<string> _directory)
     }
 
     public static string ReadScript(ConnectorManifest manifest) =>
-        File.ReadAllText(Path.Combine(manifest.Directory!, manifest.Script!), Encoding.UTF8);
+        TextFileCodec.Decode(File.ReadAllBytes(Path.Combine(manifest.Directory!, manifest.Script!))).Text;
 
     private static ConnectorManifest Load(string folder)
     {

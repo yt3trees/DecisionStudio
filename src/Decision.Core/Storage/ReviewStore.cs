@@ -214,6 +214,7 @@ public sealed class ReviewStore
         foreach (var batch in drop)
         {
             if (TryPath(batch.RunId) is not { } path) continue;
+            var deleted = false;
             try
             {
                 using (Lock(batch.RunId))
@@ -222,30 +223,35 @@ public sealed class ReviewStore
                     // Re-check under the batch lock in case Update changed it before we acquired the lock.
                     if (Read(path) is { } current && IsLiveMode(current.Mode) && current.HasOpen) continue;
                     File.Delete(path);
+                    deleted = true;
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* next time */ }
+            if (deleted)
+            {
+                TryDeleteLockFile(batch.RunId, path);
+            }
+        }
+    }
+
+    private void TryDeleteLockFile(string runId, string batchPath)
+    {
+        try
+        {
+            if (File.Exists(batchPath)) return;
+            var lockPath = Path.Combine(RootDirectory, runId + ".lock");
+            if (File.Exists(lockPath)) File.Delete(lockPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort cleanup of stale Unix lock files.
         }
     }
 
     private void Write(ReviewBatch batch)
     {
         var path = TryPath(batch.RunId) ?? throw new ArgumentException($"Invalid runId: {batch.RunId}");
-        Directory.CreateDirectory(RootDirectory);
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(batch, JsonOptions), new UTF8Encoding(false));
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                File.Move(temp, path, overwrite: true);
-                return;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 20)
-            {
-                Thread.Sleep(25); // a reader has the file open
-            }
-        }
+        StoreFileLock.WriteAllTextAtomic(path, JsonSerializer.Serialize(batch, JsonOptions), moveRetryAttempts: 20);
     }
 
     private static ReviewBatch? Read(string path)
@@ -271,7 +277,9 @@ public sealed class ReviewStore
             {
                 // Avoid DeleteOnClose on Unix: unlinking lets concurrent processes lock different inodes.
                 var options = OperatingSystem.IsWindows() ? FileOptions.DeleteOnClose : FileOptions.None;
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, options);
+                var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, options);
+                MacBackupExclusion.ExcludeFromBackup(path);
+                return stream;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 400)
             {

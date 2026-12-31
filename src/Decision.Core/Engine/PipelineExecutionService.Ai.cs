@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -230,7 +231,7 @@ public sealed partial class PipelineExecutionService
         }
 
         var workDir = ResolveDataPath(cfg.WorkDirectory);
-        var runRel = Path.Combine(".decision-agent", $"{DateTime.Now:yyyyMMdd-HHmmss}-{SafeName(action.Id)}");
+        var runRel = Path.Combine(".decision-agent", $"{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{SafeName(action.Id)}");
         var runDir = Path.Combine(workDir, runRel);
         var recordsRel = Path.Combine(runRel, "records.json").Replace('\\', '/');
         var resultsRel = Path.Combine(runRel, "results.json").Replace('\\', '/');

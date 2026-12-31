@@ -28,6 +28,7 @@ internal static partial class DesktopHost
         // Scripts started by a run share this group, so none of them outlives the app.
         var ownGroup = !OperatingSystem.IsWindows() && SetProcessGroup(0, 0) == 0;
         var (port, seed, rest) = ParseArgs(args);
+        string? seedWarning = null;
         if (seed is not null)
         {
             try
@@ -36,12 +37,13 @@ internal static partial class DesktopHost
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
+                seedWarning = ex.Message;
                 Console.Error.WriteLine($"Samples not copied: {ex.Message}");
             }
         }
 
         var authToken = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-        var app = await StartAsync(rest, port, authToken);
+        var app = await StartAsync(rest, port, authToken, seedWarning);
         var activity = app.Services.GetRequiredService<AppActivity>();
         activity.RunningChanged += _ => Send(new { type = "running", count = activity.Running });
         activity.Completed += report =>
@@ -97,7 +99,7 @@ internal static partial class DesktopHost
     }
 
     /// <summary>The last port keeps the page origin, and so its localStorage. Any free port will do when it is taken.</summary>
-    private static async Task<WebApplication> StartAsync(string[] args, int port, string authToken)
+    private static async Task<WebApplication> StartAsync(string[] args, int port, string authToken, string? seedWarning)
     {
         var baseDir = AppContext.BaseDirectory;
         while (true)
@@ -107,7 +109,8 @@ internal static partial class DesktopHost
                 ContentRootPath = baseDir,
                 WebRootPath = Path.Combine(baseDir, "wwwroot"),
                 Urls = [$"http://127.0.0.1:{port}"],
-                DesktopAuthToken = authToken
+                DesktopAuthToken = authToken,
+                SeedWarning = seedWarning
             });
             try
             {

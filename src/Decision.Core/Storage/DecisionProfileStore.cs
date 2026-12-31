@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -85,9 +86,10 @@ public sealed class DecisionProfileStore
         }
 
         var all = ListAllProfiles();
+        var trimmedId = idOrKey.Trim().Normalize(NormalizationForm.FormC);
         var exactIdMatch = all.FirstOrDefault(p =>
-            string.Equals(p.Profile.Id, idOrKey.Trim(), StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(Path.GetFileName(p.ProfileKey), normalized, StringComparison.OrdinalIgnoreCase));
+            string.Equals(p.Profile.Id.Normalize(NormalizationForm.FormC), trimmedId, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Path.GetFileName(p.ProfileKey).Normalize(NormalizationForm.FormC), normalized, StringComparison.OrdinalIgnoreCase));
 
         return exactIdMatch?.ProfileKey;
     }
@@ -155,7 +157,9 @@ public sealed class DecisionProfileStore
         return suite;
     }
 
-    public bool DeleteProfile(string idOrKey)
+    public bool DeleteProfile(string idOrKey) => DeleteProfileCore(idOrKey, deleteVersions: true);
+
+    private bool DeleteProfileCore(string idOrKey, bool deleteVersions)
     {
         var key = ResolveProfileKey(idOrKey);
         if (key is null)
@@ -169,7 +173,7 @@ public sealed class DecisionProfileStore
         var deleted = false;
         if (File.Exists(profilePath))
         {
-            CaptureOnDisk(key, profilePath);
+            if (deleteVersions) CaptureOnDisk(key, profilePath);
             File.Delete(profilePath);
             deleted = true;
         }
@@ -177,6 +181,11 @@ public sealed class DecisionProfileStore
         if (File.Exists(testPath))
         {
             File.Delete(testPath);
+        }
+
+        if (deleted && deleteVersions)
+        {
+            Versions?.DeleteKey(DefinitionVersionStore.ProfileKind, key);
         }
 
         return deleted;
@@ -227,8 +236,8 @@ public sealed class DecisionProfileStore
         movedTests.ProfileId = movedProfile.Id;
 
         var saved = SaveProfile(normalizedTarget, movedProfile, movedTests);
-        DeleteProfile(source.ProfileKey);
         Versions?.MoveKey(DefinitionVersionStore.ProfileKind, source.ProfileKey, normalizedTarget);
+        DeleteProfileCore(source.ProfileKey, deleteVersions: false);
         return saved;
     }
 
@@ -250,6 +259,10 @@ public sealed class DecisionProfileStore
         }
 
         Directory.Delete(absPath, recursive);
+        if (recursive)
+        {
+            Versions?.DeleteFolder(DefinitionVersionStore.ProfileKind, normalized);
+        }
         return true;
     }
 
@@ -371,6 +384,14 @@ public sealed class DecisionProfileStore
         }
 
         var testPath = GetSafeAbsolutePath(normalizedKey + TestSuffix);
+        if (!File.Exists(testPath) && profilePath.EndsWith(ProfileSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            var siblingTestPath = profilePath[..^ProfileSuffix.Length] + TestSuffix;
+            if (File.Exists(siblingTestPath))
+            {
+                testPath = siblingTestPath;
+            }
+        }
         DecisionTestSuite testSuite;
         if (File.Exists(testPath))
         {
@@ -405,7 +426,8 @@ public sealed class DecisionProfileStore
     private string FilePathToProfileKey(string absoluteFilePath)
     {
         var relative = Path.GetRelativePath(RootDirectory, absoluteFilePath)
-            .Replace('\\', '/');
+            .Replace('\\', '/')
+            .Normalize(NormalizationForm.FormC);
 
         if (relative.EndsWith(ProfileSuffix, StringComparison.OrdinalIgnoreCase))
         {
@@ -421,6 +443,17 @@ public sealed class DecisionProfileStore
         {
             var validated = ValidateAndNormalizeKey(normalizedKey);
             fullPath = GetSafeAbsolutePath(validated + ProfileSuffix);
+            if (!File.Exists(fullPath) && Directory.Exists(RootDirectory))
+            {
+                // On normalization-sensitive filesystems (e.g. Linux or imported NFD names),
+                // locate the actual on-disk path while keeping NFC keys for comparison.
+                var found = Directory.EnumerateFiles(RootDirectory, $"*{ProfileSuffix}", SearchOption.AllDirectories)
+                    .FirstOrDefault(f => string.Equals(FilePathToProfileKey(f), validated, StringComparison.OrdinalIgnoreCase));
+                if (found is not null)
+                {
+                    fullPath = found;
+                }
+            }
             return true;
         }
         catch
@@ -437,7 +470,8 @@ public sealed class DecisionProfileStore
             ? RootDirectory
             : RootDirectory + Path.DirectorySeparatorChar;
 
-        if (!combined.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!combined.StartsWith(rootWithSep, comparison))
         {
             throw new InvalidOperationException($"Path escapes root directory: {normalizedRelativePath}");
         }
@@ -447,7 +481,7 @@ public sealed class DecisionProfileStore
 
     private static string NormalizeKey(string raw)
     {
-        var key = raw.Trim().Replace('\\', '/').Trim('/');
+        var key = raw.Normalize(NormalizationForm.FormC).Trim().Replace('\\', '/').Trim('/');
         if (key.EndsWith(ProfileSuffix, StringComparison.OrdinalIgnoreCase))
         {
             key = key[..^ProfileSuffix.Length];
@@ -492,13 +526,8 @@ public sealed class DecisionProfileStore
         return string.Join('/', segments);
     }
 
-    private static void WriteJsonAtomic<T>(string path, T value)
-    {
-        var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        var json = JsonSerializer.Serialize(value, JsonOptions);
-        File.WriteAllText(tempPath, json, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(tempPath, path, overwrite: true);
-    }
+    private static void WriteJsonAtomic<T>(string path, T value) =>
+        StoreFileLock.WriteAllTextAtomic(path, JsonSerializer.Serialize(value, JsonOptions));
 
     private static T DeepClone<T>(T value)
     {

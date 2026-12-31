@@ -30,6 +30,13 @@ public sealed class JevDecisionBackend : IDecisionBackend
         ("jev-1.13.0", "Jev 1.13.0")
     ];
 
+    internal static readonly TimeSpan ConnectionLifetime = TimeSpan.FromMinutes(5);
+
+    internal static SocketsHttpHandler CreateHttpHandler() => new()
+    {
+        PooledConnectionLifetime = ConnectionLifetime
+    };
+
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
     private readonly Func<string?>? _apiKeyProvider;
@@ -45,7 +52,7 @@ public sealed class JevDecisionBackend : IDecisionBackend
     public JevDecisionBackend(Func<string?>? apiKeyProvider, HttpClient? http = null, string? baseUrl = null)
     {
         _apiKeyProvider = apiKeyProvider;
-        _http = http ?? new HttpClient();
+        _http = http ?? new HttpClient(CreateHttpHandler());
         _ownsHttp = http is null;
         _baseUrlOverride = baseUrl;
     }

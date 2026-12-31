@@ -1,1 +1,5 @@
-"NSAppleEventsUsageDescription" = "Scripts in your pipelines may control other apps.";
+"NSDesktopFolderUsageDescription" = "Pipelines read and write the files you point them at.";
+"NSDocumentsFolderUsageDescription" = "Pipelines read and write the files you point them at.";
+"NSDownloadsFolderUsageDescription" = "Pipelines read and write the files you point them at.";
+"NSLocalNetworkUsageDescription" = "Decision Studio connects to local servers and configured endpoints on your network.";
+"NSHumanReadableCopyright" = "Copyright © 2026 yt3trees";

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -177,10 +178,24 @@ public static class ChatEndpoints
             return text is null ? Results.NotFound(new { error = "Log not found." }) : Results.Text(text, "text/plain; charset=utf-8");
         });
 
-        chat.MapDelete("/sessions/{chatId}", (string chatId, ChatLogStore logs) =>
+        chat.MapDelete("/sessions/{chatId}", (string chatId, ChatLogStore logs, ChatService service) =>
         {
             if (!ChatLogStore.IsValidChatId(chatId)) return Results.BadRequest(new { error = "Invalid chat id." });
-            return logs.Delete(chatId) ? Results.Ok(new { deleted = true }) : Results.NotFound(new { error = "Chat not found." });
+            var ownedAttachmentDirs = FindExclusiveAttachmentFolders(chatId, logs, service.AttachmentsDirectory);
+            var deleted = logs.Delete(chatId);
+            if (!deleted) return Results.NotFound(new { error = "Chat not found." });
+            foreach (var dir in ownedAttachmentDirs)
+            {
+                try
+                {
+                    if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Best-effort cleanup of exclusively owned attachments.
+                }
+            }
+            return Results.Ok(new { deleted = true, attachmentsDeleted = ownedAttachmentDirs.Count });
         });
 
         chat.MapGet("/log-folder", (ChatLogStore logs) => Results.Ok(new { path = logs.Directory }));
@@ -201,14 +216,15 @@ public static class ChatEndpoints
             if (http.Request.ContentLength is > maxBytes) return Results.BadRequest(new { error = "The file is larger than 20 MB." });
             var fileName = SafeFileName(name);
             if (fileName is null) return Results.BadRequest(new { error = "A file name is required." });
-            var folder = Path.Combine(service.AttachmentsDirectory, $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}");
-            Directory.CreateDirectory(folder);
+            var folder = Path.Combine(service.AttachmentsDirectory, $"{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..6]}");
+            Decision.Core.Storage.OwnerOnlyStorage.EnsurePrivateDirectory(service.AttachmentsDirectory);
+            Decision.Core.Storage.OwnerOnlyStorage.EnsurePrivateDirectory(folder);
             var path = Path.Combine(folder, fileName);
-            long size;
-            await using (var fs = File.Create(path))
+            long size = 0;
+            try
             {
+                await using var fs = Decision.Core.Storage.OwnerOnlyStorage.CreatePrivateFile(path);
                 var buffer = new byte[81920];
-                size = 0;
                 int read;
                 while ((read = await http.Request.Body.ReadAsync(buffer, http.RequestAborted)) > 0)
                 {
@@ -217,9 +233,14 @@ public static class ChatEndpoints
                     await fs.WriteAsync(buffer.AsMemory(0, read), http.RequestAborted);
                 }
             }
+            catch
+            {
+                try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); } catch { }
+                throw;
+            }
             if (size > maxBytes)
             {
-                try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
+                try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); } catch (IOException) { }
                 return Results.BadRequest(new { error = "The file is larger than 20 MB." });
             }
             return Results.Ok(new ChatAttachment { Name = fileName, Path = path, Size = size });
@@ -256,6 +277,62 @@ public static class ChatEndpoints
             }
             return result.Ok ? Results.Ok(result) : Results.Json(result, statusCode: result.Conflict ? 409 : 400);
         });
+    }
+
+    private static List<string> FindExclusiveAttachmentFolders(string chatId, ChatLogStore logs, string attachmentsDir)
+    {
+        var result = new List<string>();
+        if (!Directory.Exists(attachmentsDir)) return result;
+        var root = Path.GetFullPath(attachmentsDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var targetFolders = CollectAttachmentFolders(chatId, logs, root, comparison);
+        if (targetFolders.Count == 0) return result;
+
+        var otherFolders = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var summary in logs.List(limit: int.MaxValue))
+        {
+            if (string.Equals(summary.ChatId, chatId, StringComparison.Ordinal)) continue;
+            otherFolders.UnionWith(CollectAttachmentFolders(summary.ChatId, logs, root, comparison));
+        }
+
+        foreach (var folder in targetFolders)
+        {
+            if (otherFolders.Contains(folder)) continue;
+            try
+            {
+                var info = new DirectoryInfo(folder);
+                if (info.Exists && info.LinkTarget is null) result.Add(folder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return result;
+    }
+
+    private static HashSet<string> CollectAttachmentFolders(string chatId, ChatLogStore logs, string attachmentsRoot, StringComparison comparison)
+    {
+        var folders = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var prefix = attachmentsRoot + Path.DirectorySeparatorChar;
+        foreach (var entry in logs.Read(chatId))
+        {
+            if (entry["attachments"] is not System.Text.Json.Nodes.JsonArray arr) continue;
+            foreach (var item in arr)
+            {
+                var rawPath = item?["path"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(rawPath)) continue;
+                try
+                {
+                    var full = Path.GetFullPath(rawPath);
+                    if (!full.StartsWith(prefix, comparison)) continue;
+                    var parent = Path.GetDirectoryName(full);
+                    if (parent is not null && string.Equals(Path.GetDirectoryName(parent), attachmentsRoot, comparison))
+                    {
+                        folders.Add(parent);
+                    }
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { }
+            }
+        }
+        return folders;
     }
 
     private static ChatFileService FilesFor(ChatFileEditRequest req, ChatService service, DecisionProfileStore store, PipelineStore pipelines) =>

@@ -53,7 +53,7 @@ mkdir -p "$app/Contents/MacOS" "$res/app" "$res/seed" "$out/tmp"
 for project in Decision.Web Decision.Mcp Decision.Cli; do
   echo "==> publish $project ($rid)"
   dotnet publish "$root/src/$project/$project.csproj" -c Release -r "$rid" --self-contained true -m:1 -v minimal \
-    -p:PublishSingleFile=true -p:DebugType=None -p:GenerateDocumentationFile=false \
+    -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:GenerateDocumentationFile=false \
     -p:PublishReferencesDocumentationFiles=false "-p:_CopilotRid=$rid" -o "$res/app"
 done
 for need in Decision.Web Decision.Mcp Decision.Cli wwwroot/index.html "runtimes/$rid/native"; do
@@ -71,6 +71,8 @@ cp "$root/THIRD-PARTY-NOTICES.txt" "$res/"
 cp -R "$root/mac/Resources/en.lproj" "$root/mac/Resources/ja.lproj" "$res/"
 # Committed files only: results of running the samples here are not shipped.
 git -C "$root" archive HEAD samples pipelines profiles | tar -x -C "$res/seed"
+# Exclude dev-only sample generator scripts (including Windows GDI+ generators) from user seed data.
+find "$res/seed/samples" -type f \( -name 'New-*.ps1' -o -name 'New-*.py' \) -delete
 
 iconset="$out/tmp/AppIcon.iconset"
 mkdir -p "$iconset"
@@ -88,10 +90,13 @@ plutil -lint "$app/Contents/Info.plist"
 
 echo "==> sign ($identity)"
 sign() {
-  local options=(--force --options runtime --entitlements "$root/mac/DecisionStudio.entitlements" --sign "$identity")
+  local target="$1"
+  local entitlements="${2:-}"
+  local options=(--force --options runtime --sign "$identity")
+  if [ -n "$entitlements" ]; then options+=(--entitlements "$entitlements"); fi
   # Apple's time stamp needs a real certificate.
   if [ "$identity" != "-" ]; then options+=(--timestamp); fi
-  codesign "${options[@]}" "$1"
+  codesign "${options[@]}" "$target"
 }
 is_valid_signed_dependency() {
   local target="$1"
@@ -106,11 +111,18 @@ is_valid_signed_dependency() {
 }
 while IFS= read -r -d '' file; do
   [[ "$(file -b "$file")" == *Mach-O* ]] || continue
+  case "$file" in
+    "$res/app/Decision.Web"|"$res/app/Decision.Mcp"|"$res/app/Decision.Cli")
+      sign "$file" "$root/mac/DecisionStudio.dotnet.entitlements"
+      continue
+      ;;
+  esac
   # Keep the signature GitHub put on its Copilot runtime only if it passes strict Developer ID + runtime + timestamp checks.
   if is_valid_signed_dependency "$file"; then continue; fi
+  # Native libraries (.dylib/.so) are signed with hardened runtime only and no app entitlements.
   sign "$file"
 done < <(find "$res/app" -type f -print0)
-sign "$app"
+sign "$app" "$root/mac/DecisionStudio.entitlements"
 codesign --verify --strict --deep "$app"
 
 echo "==> dmg"

@@ -51,7 +51,7 @@ public sealed class NewOnlyStore(Func<string> directory)
 
     private string FileOf(string pipelineKey)
     {
-        var lower = pipelineKey.Replace('\\', '/').Trim('/').ToLowerInvariant();
+        var lower = pipelineKey.Normalize(NormalizationForm.FormC).Replace('\\', '/').Trim('/').ToLowerInvariant();
         var readable = new string(lower.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').Take(60).ToArray());
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(lower)))[..12].ToLowerInvariant();
         return Path.Combine(directory(), $"{readable}-{hash}.json");
@@ -65,20 +65,27 @@ public sealed class NewOnlyStore(Func<string> directory)
     /// <summary>Reads, changes and writes back in one step, so two runs of a pipeline do not drop each other's records.</summary>
     public void Update(string pipelineKey, Action<NewOnlyMemory> change)
     {
+        var path = FileOf(pipelineKey);
         lock (_lock)
         {
-            var memory = Read(pipelineKey);
-            change(memory);
-            Write(pipelineKey, memory);
+            StoreFileLock.WithWriteLock(path, () =>
+            {
+                var memory = Read(pipelineKey);
+                change(memory);
+                Write(pipelineKey, memory);
+            });
         }
     }
 
     public void Delete(string pipelineKey)
     {
+        var path = FileOf(pipelineKey);
         lock (_lock)
         {
-            var path = FileOf(pipelineKey);
-            if (File.Exists(path)) File.Delete(path);
+            StoreFileLock.WithWriteLock(path, () =>
+            {
+                if (File.Exists(path)) File.Delete(path);
+            });
         }
     }
 
@@ -88,16 +95,22 @@ public sealed class NewOnlyStore(Func<string> directory)
         {
             var source = FileOf(sourceKey);
             var target = FileOf(targetKey);
-            if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase)) return;
-            if (!File.Exists(source))
-            {
-                // A pipeline without memory takes the key: nothing left there may count for it.
-                if (File.Exists(target)) File.Delete(target);
-                return;
-            }
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (string.Equals(source, target, comparison)) return;
+            var (first, second) = string.Compare(source, target, comparison) <= 0 ? (source, target) : (target, source);
+            StoreFileLock.WithWriteLock(first, () =>
+                StoreFileLock.WithWriteLock(second, () =>
+                {
+                    if (!File.Exists(source))
+                    {
+                        // A pipeline without memory takes the key: nothing left there may count for it.
+                        if (File.Exists(target)) File.Delete(target);
+                        return;
+                    }
 
-            Write(targetKey, Read(sourceKey));
-            File.Delete(source);
+                    Write(targetKey, Read(sourceKey));
+                    File.Delete(source);
+                }));
         }
     }
 
@@ -107,8 +120,22 @@ public sealed class NewOnlyStore(Func<string> directory)
         if (!File.Exists(path)) return new NewOnlyMemory { PipelineKey = pipelineKey };
         try
         {
-            return JsonSerializer.Deserialize<NewOnlyMemory>(File.ReadAllText(path, Encoding.UTF8), Json)
+            var memory = JsonSerializer.Deserialize<NewOnlyMemory>(File.ReadAllText(path, Encoding.UTF8), Json)
                 ?? new NewOnlyMemory { PipelineKey = pipelineKey };
+            if (memory.Items.Keys.Any(k => !k.IsNormalized(NormalizationForm.FormC)))
+            {
+                var normalized = new Dictionary<string, NewOnlyItem>(memory.Items.Count, StringComparer.Ordinal);
+                foreach (var (k, v) in memory.Items)
+                {
+                    var nk = k.Normalize(NormalizationForm.FormC);
+                    if (!normalized.TryGetValue(nk, out var existing) || v.At >= existing.At)
+                    {
+                        normalized[nk] = v;
+                    }
+                }
+                memory.Items = normalized;
+            }
+            return memory;
         }
         catch (JsonException ex)
         {
@@ -121,9 +148,6 @@ public sealed class NewOnlyStore(Func<string> directory)
     {
         memory.PipelineKey = pipelineKey;
         var path = FileOf(pipelineKey);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = $"{path}.{Guid.NewGuid():N}.tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(memory, Json), new UTF8Encoding(false));
-        File.Move(temp, path, overwrite: true);
+        StoreFileLock.WriteAllTextAtomic(path, JsonSerializer.Serialize(memory, Json));
     }
 }

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Decision.Core.Storage;
 
 namespace Decision.Core.Chat;
 
@@ -90,9 +91,9 @@ public sealed class ChatLogStore
         var line = node.ToJsonString(JsonOptions) + "\n";
         lock (_gate)
         {
-            System.IO.Directory.CreateDirectory(Directory);
+            OwnerOnlyStorage.EnsurePrivateDirectory(Directory);
             var path = Path.Combine(Directory, chatId + (raw ? ".raw.jsonl" : ".jsonl"));
-            File.AppendAllText(path, line, new UTF8Encoding(false));
+            OwnerOnlyStorage.AppendAllTextPrivate(path, line, new UTF8Encoding(false));
         }
     }
 

@@ -1,7 +1,7 @@
 {
   "id": "scanned-receipt-check",
   "name": "スキャン請求書・領収書チェック (PNG / PDF)",
-  "description": "フォルダ内の PNG 画像やスキャン PDF をローカル OCR で読み取り、不審な振込指示・高額案件・インボイス登録番号の有無をまとめて仕分けます。",
+  "description": "フォルダ内の PNG 画像やスキャン PDF を読み取り、不審な振込指示・高額案件・インボイス登録番号の有無をまとめて仕分けます。既定は Windows のローカル OCR を使うため、Mac では画像読み取りを AI に切り替えてください。",
   "profileKey": "Sample/finance/scanned-receipt-check-ja",
   "input": {
     "sourceType": "folder",
