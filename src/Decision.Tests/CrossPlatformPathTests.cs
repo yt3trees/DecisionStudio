@@ -50,7 +50,9 @@ public sealed class CrossPlatformPathTests : IDisposable
     {
         Assert.Equal(isDrive, CrossPlatformPath.IsWindowsDrivePath(path));
         Assert.Equal(isUnc, CrossPlatformPath.IsWindowsUncPath(path));
-        Assert.Equal(isDrive || isUnc, CrossPlatformPath.IsAnyRootedPath(path));
+        // IsAnyRootedPath also honours the host OS: a drive-relative path
+        // ("C:relative.txt") is rooted on Windows but plain relative on Unix.
+        Assert.Equal(isDrive || isUnc || Path.IsPathRooted(path), CrossPlatformPath.IsAnyRootedPath(path));
     }
 
     [Fact]

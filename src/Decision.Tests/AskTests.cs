@@ -1006,8 +1006,9 @@ public sealed class AskTests : IDisposable
         await RunAsync(id);
 
         Assert.Equal(2, _live.Calls.Count);
-        Assert.Contains("hello", _live.Calls[0].Text);
-        Assert.Contains("world", _live.Calls[1].Text);
+        // Rows are processed in parallel, so do not assume call order.
+        Assert.Contains(_live.Calls, c => c.Text.Contains("hello"));
+        Assert.Contains(_live.Calls, c => c.Text.Contains("world"));
     }
 
     [Fact]

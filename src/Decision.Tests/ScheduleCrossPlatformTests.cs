@@ -76,8 +76,11 @@ public sealed class ScheduleCrossPlatformTests : IDisposable
             Mode = "live",
             AllowAutoScripts = true
         };
+        // The key itself must stay a valid pipeline path segment on every OS
+        // (no <, > or ", which Windows forbids in file names); & and ' still
+        // exercise XML escaping, as do the directory arguments below.
         var plist = ScheduleTemplateBuilder.BuildLaunchdPlist(
-            "-ops/作業 & <Test>'s \"Job\"",
+            "-ops/作業 & O'Brien's Job",
             schedule,
             "/Users/you/my profiles & data",
             "/Users/you/pipelines <prod>",
@@ -100,7 +103,7 @@ public sealed class ScheduleCrossPlatformTests : IDisposable
         Assert.Equal("/Applications/Decision Studio.app/Contents/MacOS/Decision.Cli", args[0]);
         Assert.Contains("pipeline-run", args);
         Assert.Contains("--profile", args);
-        Assert.Contains("-ops/作業 & <Test>'s \"Job\"", args);
+        Assert.Contains("-ops/作業 & O'Brien's Job", args);
         Assert.Contains("--mode", args);
         Assert.Contains("live", args);
         Assert.Contains("--exact-key", args);
