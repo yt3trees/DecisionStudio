@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import UserNotifications
 import WebKit
 
@@ -10,13 +11,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     private var page: PageController!
     private var quitting = false
     private var smokeTest: SmokeTest?
+    private var instanceLockFD: Int32 = -1
 
     private let workspace = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("DecisionStudio/workspace", isDirectory: true)
 
+    /// `UNUserNotificationCenter.current()` throws an Objective-C exception when run outside a `.app` bundle.
+    private var notificationCenter: UNUserNotificationCenter? {
+        guard Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" else { return nil }
+        return UNUserNotificationCenter.current()
+    }
+
+    deinit {
+        releaseInstanceLock()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard acquireInstanceLock() else {
+            handleAlreadyRunning()
+            return
+        }
         NSApp.mainMenu = MainMenu.build(target: self)
-        UNUserNotificationCenter.current().delegate = self
+        notificationCenter?.delegate = self
 
         let args = CommandLine.arguments
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
@@ -81,7 +97,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             content.addSubview(page.webView)
             window.makeFirstResponder(page.webView)
             page.onLoaded = { [weak self] in self?.smokeTest?.pageLoaded() }
-            page.load(url)
+            let token = event["token"] as? String
+            page.load(url, token: token)
         case "running":
             let running = event["count"] as? Int ?? 0
             NSApp.dockTile.badgeLabel = running > 0 ? "…" : nil
@@ -107,6 +124,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         NSApp.terminate(nil)
     }
 
+    // MARK: Single instance
+
+    /// Acquires an exclusive non-blocking lock on `<workspace>/.instance.lock`.
+    /// Returns false only when another instance already holds the lock.
+    private func acquireInstanceLock() -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        } catch {
+            return true
+        }
+        let lockURL = workspace.appendingPathComponent(".instance.lock")
+        let fd = open(lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(0o600))
+        guard fd >= 0 else { return true }
+        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            let err = errno
+            close(fd)
+            return err != EWOULDBLOCK && err != EAGAIN
+        }
+        instanceLockFD = fd
+        return true
+    }
+
+    private func releaseInstanceLock() {
+        guard instanceLockFD >= 0 else { return }
+        _ = flock(instanceLockFD, LOCK_UN)
+        close(instanceLockFD)
+        instanceLockFD = -1
+    }
+
+    private func handleAlreadyRunning() {
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        if let bundleID = Bundle.main.bundleIdentifier,
+           let existing = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+               .first(where: { $0.processIdentifier != selfPID }),
+           existing.activate() {
+            exit(0)
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = Strings.alreadyRunningTitle
+        alert.informativeText = Strings.alreadyRunningBody
+        alert.addButton(withTitle: Strings.ok)
+        alert.runModal()
+        exit(0)
+    }
+
     // MARK: Notifications
 
     private func notify(_ event: [String: Any]) {
@@ -117,18 +180,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             NSApp.dockTile.badgeLabel = "!"
             if state == "waiting" { NSApp.requestUserAttention(.informationalRequest) }
         }
+        guard let center = notificationCenter else { return }
         let content = UNMutableNotificationContent()
         content.title = event["title"] as? String ?? ""
         content.body = event["body"] as? String ?? ""
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            if granted { center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) }
+        content.sound = .default
+        center.requestAuthorization(options: [.alert, .sound]) { [weak self] granted, error in
+            if let error {
+                self?.host.appendLog("Notification authorization failed: \(error.localizedDescription)")
+            }
+            guard granted else { return }
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
+                if let error {
+                    self?.host.appendLog("Notification delivery failed: \(error.localizedDescription)")
+                }
+            }
         }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .list])
+        completionHandler([.banner, .list, .sound])
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
@@ -180,7 +252,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     private func stopHost() {
         quitting = true
         window.orderOut(nil)
-        host.stop {
+        host.stop { [weak self] in
+            self?.releaseInstanceLock()
             // Never answer before applicationShouldTerminate has returned.
             DispatchQueue.main.async { NSApp.reply(toApplicationShouldTerminate: true) }
         }
@@ -193,6 +266,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         page.send(["command": command])
     }
 
+    @objc func performUndo(_ sender: Any?) { page.performEditHistory(redo: false) }
+    @objc func performRedo(_ sender: Any?) { page.performEditHistory(redo: true) }
     @objc func openReleases(_ sender: Any?) { PageController.openExternal(Self.releases) }
     @objc func openWorkspace(_ sender: Any?) { NSWorkspace.shared.open(workspace) }
     @objc func reloadPage(_ sender: Any?) { page.reload() }

@@ -50,11 +50,20 @@ public sealed class FrontendImeTests
     [Fact]
     public void OtherScreens_GuardImeCompositionInInteractiveHandlers()
     {
-        Assert.Contains("if (e.isComposing) return;", File.ReadAllText(Path.Combine(WwwRoot(), "ask.js")));
-        Assert.Contains("!e.isComposing", File.ReadAllText(Path.Combine(WwwRoot(), "chat.js")));
-        Assert.Contains("!e.isComposing", File.ReadAllText(Path.Combine(WwwRoot(), "home.js")));
+        var i18nJs = File.ReadAllText(Path.Combine(WwwRoot(), "i18n.js"));
+        Assert.Contains("function isImeComposing(ev)", i18nJs);
+        Assert.Contains("ev.isComposing || ev.keyCode === 229", i18nJs);
+        Assert.Contains("compositionend", i18nJs);
+
+        Assert.Contains("if (isImeComposing(e)) return;", File.ReadAllText(Path.Combine(WwwRoot(), "ask.js")));
+        Assert.Contains("!isImeComposing(e)", File.ReadAllText(Path.Combine(WwwRoot(), "chat.js")));
+        Assert.Contains("!isImeComposing(e)", File.ReadAllText(Path.Combine(WwwRoot(), "home.js")));
         Assert.Contains("e.target.id === 'useSearch' && !e.isComposing", File.ReadAllText(Path.Combine(WwwRoot(), "use.js")));
-        Assert.Contains("e.isComposing", File.ReadAllText(Path.Combine(WwwRoot(), "guard.js")));
+        Assert.Contains("isImeComposing(e)", File.ReadAllText(Path.Combine(WwwRoot(), "use.js")));
+        Assert.Contains("isImeComposing(e)", File.ReadAllText(Path.Combine(WwwRoot(), "guard.js")));
+        Assert.Contains("isImeComposing(e)", File.ReadAllText(Path.Combine(WwwRoot(), "item-table.js")));
+        Assert.Contains("isImeComposing(e)", File.ReadAllText(Path.Combine(WwwRoot(), "pick-list.js")));
+        Assert.Contains("isImeComposing(e)", File.ReadAllText(Path.Combine(WwwRoot(), "schema-table.js")));
         Assert.Contains("e.isComposing", File.ReadAllText(Path.Combine(WwwRoot(), "tour.js")));
     }
 }

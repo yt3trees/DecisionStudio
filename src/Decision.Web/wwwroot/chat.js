@@ -1783,7 +1783,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   input.addEventListener('keydown', e => {
-    if (chatSlashState.open && !e.isComposing) {
+    if (chatSlashState.open && !isImeComposing(e)) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         chatSlashState.activeIdx = (chatSlashState.activeIdx + 1) % chatSlashState.items.length;
@@ -1807,7 +1807,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
     }
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !isImeComposing(e)) {
       e.preventDefault();
       e.stopPropagation();
       closeChatSlashMenu();

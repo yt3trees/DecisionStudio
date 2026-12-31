@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Decision.Core.Storage;
@@ -73,16 +74,6 @@ internal sealed partial class MainForm : Form
         RevealPainted();
         try
         {
-            _baseUrl = await StartWebServerAsync();
-        }
-        catch (Exception ex)
-        {
-            ShowFatal($"{Strings.ServerStartFailed}\n\n{ex.Message}");
-            return;
-        }
-
-        try
-        {
             var userDataFolder = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "DecisionStudio",
@@ -92,6 +83,17 @@ internal sealed partial class MainForm : Form
         }
         catch (WebView2RuntimeNotFoundException)
         {
+            // Browser fallback has no native script injection, so start without the desktop session token.
+            try
+            {
+                _baseUrl = await StartWebServerAsync(desktopAuthToken: null);
+            }
+            catch (Exception ex)
+            {
+                ShowFatal($"{Strings.ServerStartFailed}\n\n{ex.Message}");
+                return;
+            }
+
             var open = MessageBox.Show(
                 this,
                 Strings.WebViewMissing,
@@ -116,6 +118,17 @@ internal sealed partial class MainForm : Form
             return;
         }
 
+        var desktopAuthToken = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        try
+        {
+            _baseUrl = await StartWebServerAsync(desktopAuthToken);
+        }
+        catch (Exception ex)
+        {
+            ShowFatal($"{Strings.ServerStartFailed}\n\n{ex.Message}");
+            return;
+        }
+
         var core = _webView.CoreWebView2;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
@@ -136,10 +149,19 @@ internal sealed partial class MainForm : Form
         core.WebMessageReceived += OnWebMessageReceived;
         // Over Remote Desktop the screen is sent at a low frame rate, so fast spinners strobe and look jerky.
         // The page calms its animations while this class is set (styles.css: html.remote-session).
+        // Also attach the desktop session token to same-origin /api/* fetch calls inside a closure.
+        var originLiteral = JsonSerializer.Serialize(_baseUrl.TrimEnd('/'));
+        var tokenLiteral = JsonSerializer.Serialize(desktopAuthToken);
         await core.AddScriptToExecuteOnDocumentCreatedAsync(
             "window.__decisionRemoteSession=" + (SystemInformation.TerminalServerSession ? "true" : "false") + ";" +
             "if(window.__decisionRemoteSession){var f=function(){document.documentElement&&document.documentElement.classList.add('remote-session')};" +
-            "if(document.documentElement)f();else document.addEventListener('DOMContentLoaded',f);}");
+            "if(document.documentElement)f();else document.addEventListener('DOMContentLoaded',f);}" +
+            $"(()=>{{if(location.origin!=={originLiteral})return;const t={tokenLiteral},o=window.fetch;if(typeof o!=='function')return;" +
+            "window.fetch=function(i,n){try{const u=typeof i==='string'?i:(i instanceof Request?i.url:String(i)),r=new URL(u,location.href);" +
+            "if(r.origin===location.origin&&(r.pathname==='/api'||r.pathname.startsWith('/api/'))){" +
+            "const h=new Headers(n?.headers??(i instanceof Request?i.headers:undefined));h.set('X-Decision-Token',t);" +
+            "return i instanceof Request?o.call(this,new Request(i,{...(n||{}),headers:h})):o.call(this,i,{...(n||{}),headers:h});}}" +
+            "catch(_){}return o.apply(this,arguments);};})();");
         Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
 
         _webView.KeyDown += OnZoomKey;
@@ -585,7 +607,7 @@ internal sealed partial class MainForm : Form
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
     }
 
-    private async Task<string> StartWebServerAsync()
+    private async Task<string> StartWebServerAsync(string? desktopAuthToken)
     {
         // Prefer the port used last time so the origin (and its localStorage) stays the same;
         // fall back to any free port when it is taken.
@@ -594,7 +616,7 @@ internal sealed partial class MainForm : Form
         {
             try
             {
-                return await StartWebServerAsync(savedPort);
+                return await StartWebServerAsync(savedPort, desktopAuthToken);
             }
             catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or InvalidOperationException)
             {
@@ -606,17 +628,18 @@ internal sealed partial class MainForm : Form
             }
         }
 
-        return await StartWebServerAsync(0);
+        return await StartWebServerAsync(0, desktopAuthToken);
     }
 
-    private async Task<string> StartWebServerAsync(int port)
+    private async Task<string> StartWebServerAsync(int port, string? desktopAuthToken)
     {
         var baseDir = AppContext.BaseDirectory;
         _webApp = DecisionWebApp.Create(WebServerArgs(), new DecisionWebAppOptions
         {
             ContentRootPath = baseDir,
             WebRootPath = Path.Combine(baseDir, "wwwroot"),
-            Urls = [$"http://127.0.0.1:{port}"]
+            Urls = [$"http://127.0.0.1:{port}"],
+            DesktopAuthToken = desktopAuthToken
         });
         WatchActivity(_webApp.Services);
         await _webApp.StartAsync();

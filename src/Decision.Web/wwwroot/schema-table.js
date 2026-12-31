@@ -196,7 +196,7 @@ window.schemaTable = (() => {
     commit();
   });
   host.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.isComposing && e.target.dataset.schema === 'name') { e.preventDefault(); e.target.blur(); }
+    if (e.key === 'Enter' && !isImeComposing(e) && e.target.dataset.schema === 'name') { e.preventDefault(); e.target.blur(); }
   });
   host.addEventListener('click', e => {
     const b = e.target.closest('button');

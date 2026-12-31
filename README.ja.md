@@ -1,6 +1,6 @@
 # Decision Studio
 
-[English](README.md) | 日本語　·　[Windows 版をダウンロード](https://github.com/yt3trees/DecisionStudio/releases)　·　[使い方](docs/workflows.ja.md)
+[English](README.md) | 日本語　·　[ダウンロード (Windows / macOS)](https://github.com/yt3trees/DecisionStudio/releases)　·　[使い方](docs/workflows.ja.md)
 
 Decision Studio は、表や文書を AI でチェックし、あらかじめ決めたルールに沿って振り分けるアプリです。たとえば経費精算では、領収書との金額照合と AI による申請理由のチェックを組み合わせ、申請を「承認」「要確認」「差し戻し」に分けられます。
 

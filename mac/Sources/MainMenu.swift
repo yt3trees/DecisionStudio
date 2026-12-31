@@ -23,8 +23,9 @@ enum MainMenu {
             item.target = target
             return item
         }
-        func own(_ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
+        func own(_ title: String, _ action: Selector, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
             item.target = target
             return item
         }
@@ -64,8 +65,8 @@ enum MainMenu {
             system(l("Close Window", "ウインドウを閉じる"), #selector(NSWindow.performClose(_:)), "w")
         ])
         _ = menu(l("Edit", "編集"), [
-            system(l("Undo", "取り消す"), Selector(("undo:")), "z"),
-            system(l("Redo", "やり直す"), Selector(("redo:")), "z", [.command, .shift]),
+            own(l("Undo", "取り消す"), #selector(AppDelegate.performUndo(_:)), "z"),
+            own(l("Redo", "やり直す"), #selector(AppDelegate.performRedo(_:)), "z", [.command, .shift]),
             .separator(),
             system(l("Cut", "カット"), #selector(NSText.cut(_:)), "x"),
             system(l("Copy", "コピー"), #selector(NSText.copy(_:)), "c"),

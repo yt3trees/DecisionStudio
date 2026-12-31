@@ -45,7 +45,9 @@
     'tour.pipeline.title': 'Pipelines',
     'tour.pipeline.body': 'Connect input (folders, files, scripts), preprocessing, the decision and follow-up actions into one flow. Pipelines can run on a schedule and wait for approval.',
     'tour.nav.title': 'History and integration',
-    'tour.nav.body': 'See every run, connect Claude Code or GitHub Copilot through MCP, and open the full manual (<kbd>F1</kbd>).',
+    'tour.nav.body': (typeof IS_MAC !== 'undefined' && IS_MAC)
+      ? 'See every run, connect Claude Code or GitHub Copilot through MCP, and open the full manual (Help → Manual).'
+      : 'See every run, connect Claude Code or GitHub Copilot through MCP, and open the full manual (<kbd>F1</kbd>).',
     'tour.hello.title': 'Welcome to Decision Studio',
     'tour.hello.body': 'Let the AI read a pile of comments, inquiries or documents and answer your questions about each one.<br>Here are the places to know first. It takes about 30 seconds.',
     'tour.drop.title': 'Put your files here',
@@ -98,7 +100,9 @@
     'tour.pipeline.title': 'パイプライン',
     'tour.pipeline.body': '入力 (フォルダ・ファイル・スクリプト)、前処理、判定、後続処理を 1 本の流れにつなぎます。スケジュール実行や承認待ちも設定できます。',
     'tour.nav.title': '履歴と外部連携',
-    'tour.nav.body': 'すべての実行履歴を見たり、MCP で Claude Code や GitHub Copilot とつないだり、詳しいマニュアル (<kbd>F1</kbd>) を開いたりできます。',
+    'tour.nav.body': (typeof IS_MAC !== 'undefined' && IS_MAC)
+      ? 'すべての実行履歴を見たり、MCP で Claude Code や GitHub Copilot とつないだり、詳しいマニュアル (ヘルプ → マニュアル) を開いたりできます。'
+      : 'すべての実行履歴を見たり、MCP で Claude Code や GitHub Copilot とつないだり、詳しいマニュアル (<kbd>F1</kbd>) を開いたりできます。',
     'tour.hello.title': 'Decision Studio へようこそ',
     'tour.hello.body': 'たまっているお客様の声や問い合わせ、文書を AI が読み、聞きたいことに 1 件ずつ答えます。<br>最初に知っておくとよい場所を 30 秒ほどで案内します。',
     'tour.drop.title': 'ここにファイルを置く',

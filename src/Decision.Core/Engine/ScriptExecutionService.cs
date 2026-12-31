@@ -119,10 +119,10 @@ public sealed class ScriptExecutionService
 
         var workDir = Path.Combine(Path.GetTempPath(), "decision-syntax-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(workDir);
+        var executable = string.Empty;
         try
         {
             var outJsonPath = Path.Combine(workDir, "errors.json");
-            string executable;
             string arguments;
 
             if (normalizedEngine == "python")
@@ -207,7 +207,7 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 {
                     Valid = false,
                     DurationMs = sw.ElapsedMilliseconds,
-                    ErrorMessage = $"Failed to start {executable}."
+                    ErrorMessage = FormatStartError(executable, normalizedEngine)
                 };
             }
             process.BeginOutputReadLine();
@@ -269,6 +269,16 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 DurationMs = sw.ElapsedMilliseconds
             };
         }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            sw.Stop();
+            return new ScriptSyntaxCheckResult
+            {
+                Valid = false,
+                DurationMs = sw.ElapsedMilliseconds,
+                ErrorMessage = FormatStartError(executable, normalizedEngine, ex)
+            };
+        }
         catch (Exception ex)
         {
             sw.Stop();
@@ -328,6 +338,7 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
 
         var workDir = Path.Combine(Path.GetTempPath(), "decision-script-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(workDir);
+        var executable = string.Empty;
 
         try
         {
@@ -347,7 +358,8 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 utf8NoBom,
                 cancellationToken);
 
-            var (executable, arguments) = await PrepareCommandAsync(
+            string arguments;
+            (executable, arguments) = await PrepareCommandAsync(
                 normalizedEngine,
                 script,
                 workDir,
@@ -440,7 +452,7 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 {
                     Success = false,
                     ExitCode = -1,
-                    ErrorMessage = $"Failed to start {executable}.",
+                    ErrorMessage = FormatStartError(executable, normalizedEngine),
                     DurationMs = sw.ElapsedMilliseconds
                 };
             }
@@ -529,6 +541,17 @@ $json = ConvertTo-Json -InputObject $list -Depth 4 -Compress
                 Logs = logs,
                 Stdout = stdoutText,
                 DurationMs = sw.ElapsedMilliseconds
+            };
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            sw.Stop();
+            return new ScriptRunOutput
+            {
+                Success = false,
+                ExitCode = -1,
+                DurationMs = sw.ElapsedMilliseconds,
+                ErrorMessage = MaskSecrets(FormatStartError(executable, normalizedEngine, ex), BuildSecretMaskPatterns(secretValues))
             };
         }
         catch (Exception ex)
@@ -783,6 +806,18 @@ $Record = if ($InputRecords.Count -gt 0) { $InputRecords[0] } else { $null }
         }
 
         return FindExecutableOnPath(["pwsh", "powershell"]) ?? "pwsh";
+    }
+
+    internal static string FormatStartError(string executable, string engine, Exception? ex = null)
+    {
+        var isPowerShell = engine is "powershell" or "pwsh"
+            || executable.Contains("pwsh", StringComparison.OrdinalIgnoreCase)
+            || executable.Contains("powershell", StringComparison.OrdinalIgnoreCase);
+        if (isPowerShell && OperatingSystem.IsMacOS())
+        {
+            return "PowerShell (pwsh) is not installed. On macOS, install it with: brew install --cask powershell (PowerShell (pwsh) が見つかりません。macOS では brew install --cask powershell でインストールしてください。)";
+        }
+        return ex?.Message ?? $"Failed to start {executable}.";
     }
 
     internal static string ResolvePythonExecutable()

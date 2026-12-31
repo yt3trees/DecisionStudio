@@ -1926,7 +1926,7 @@
       if (e.target.matches('#askAddedRows textarea') && /[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, ' ');
     });
     workspace.addEventListener('keydown', e => {
-      if (e.isComposing) return;
+      if (isImeComposing(e)) return;
       if (e.repeat && e.key === 'Enter' && e.target.matches('[data-act=say]')) { e.preventDefault(); return; } // So would holding the key down.
       if (e.key === 'Enter' && e.target.matches('#askAddedRows textarea')) {
         e.preventDefault(); // Goes down, as in the table of new items; the last row is just saved.

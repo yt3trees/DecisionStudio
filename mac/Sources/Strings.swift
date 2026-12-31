@@ -23,4 +23,8 @@ enum Strings {
     static let selectFolder = l("Select a Folder Containing Files to Evaluate", "判定するファイルがあるフォルダを選択")
     static let selectProfilesFolder = l("Select Profiles Storage Folder", "プロファイルの保存先フォルダを選択")
     static let downloadFailed = l("The file could not be saved.", "ファイルを保存できませんでした。")
+    static let alreadyRunningTitle = l("Decision Studio is already running.", "Decision Studio はすでに起動しています。")
+    static let alreadyRunningBody = l(
+        "Switch to the open Decision Studio window instead of launching a second copy.",
+        "2 つ目を起動せず、すでに開いている Decision Studio のウィンドウに切り替えてください。")
 }

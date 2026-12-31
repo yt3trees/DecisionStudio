@@ -14,9 +14,19 @@ Apple の公証を受けていない版は、初回に警告が出て開けま�
 
 - プロファイル、パイプライン、見本、履歴は `~/Library/Application Support/DecisionStudio/workspace` に保存します。メニューの ファイル → データのフォルダを開く で開けます。アプリを入れ替えても残ります。
 - PowerShell のスクリプトを使うには `brew install powershell` で PowerShell 7 を入れます。
-- Excel や Outlook の COM を使うスクリプト、Windows OCR、Windows タスクへの定期実行の登録、ポータブル版の書き出しは Windows でだけ使えます。
+- 組み込みの SQL Server・Outlook コネクタ、Excel や Outlook の COM を使うスクリプト、Windows OCR、Windows タスクへの定期実行の登録、ポータブル版の書き出しは Windows でだけ使えます。
 - 自動更新はありません。メニューの Decision Studio → 最新版を入手 から新しい DMG をダウンロードして入れ替えます。
 - 起動に失敗したときの記録は `~/Library/Logs/DecisionStudio/server.log` にあります。
+
+### Mac からのアンインストール
+
+Decision Studio を終了し、完全に削除する場合は以下の場所を削除します。
+
+- `/Applications/Decision Studio.app`
+- `~/Library/Application Support/DecisionStudio/`（ワークスペース、`settings.json`、`pipeline-secrets.json`、`guard-endpoint.json`）
+- `~/.local/share/DecisionStudio/`（旧ビルドの設定・秘密値が残っている場合）
+- `~/Library/Logs/DecisionStudio/`
+- `~/Library/Preferences/io.github.yt3trees.decisionstudio.plist`
 
 ## 判定に使う AI を選ぶ
 
@@ -29,7 +39,7 @@ Apple の公証を受けていない版は、初回に警告が出て開けま�
 | OpenAI | API キー（`OPENAI_API_KEY`）。接続先を変える場合は `OPENAI_BASE_URL` |
 | Microsoft Foundry | エンドポイント（`AZURE_OPENAI_ENDPOINT`）、API キー（`AZURE_OPENAI_API_KEY`）、デプロイ名 |
 
-アプリに保存した API キーは Windows では DPAPI で暗号化され、Linux/macOS では所有者のみ読み書き可能（`0600`）な権限で設定ファイルに保存されます。ファイルに残したくない場合は、キーの入力欄を空にして、起動前に環境変数を設定してください。
+アプリに保存した API キーやパイプラインの秘密値は、Windows では Windows DPAPI でユーザーごとに暗号化されます（`%LOCALAPPDATA%\DecisionStudio\`）。macOS（`~/Library/Application Support/DecisionStudio/`）と Linux（`~/.local/share/DecisionStudio/`）では平文・所有者のみ読み書き可能（`0600`）な権限で保存されます。API キーをファイルに残したくない場合は、キーの入力欄を空にして、起動前に環境変数を設定してください。
 
 「まとめて質問」とパイプラインの「使う」画面では、判定に Live を使います。接続前にルールだけを確かめるには、プロファイルのテストで Mock を選びます。
 

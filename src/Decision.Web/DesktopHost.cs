@@ -16,9 +16,15 @@ internal static partial class DesktopHost
     public const string Flag = "--desktop-host";
     internal const string Prefix = "@decision ";
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(3);
+    private static readonly Lock SendLock = new();
+    private static StreamWriter? _protocolOut;
 
     public static async Task<int> RunAsync(string[] args)
     {
+        // Keep stdout reserved for @decision protocol messages; send console logs elsewhere to stderr.
+        _protocolOut = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+        Console.SetOut(Console.Error);
+
         // Scripts started by a run share this group, so none of them outlives the app.
         var ownGroup = !OperatingSystem.IsWindows() && SetProcessGroup(0, 0) == 0;
         var (port, seed, rest) = ParseArgs(args);
@@ -26,7 +32,7 @@ internal static partial class DesktopHost
         {
             try
             {
-                SampleSeeder.Seed(seed, Directory.GetCurrentDirectory());
+                SampleSeeder.Seed(seed, Directory.GetCurrentDirectory(), excludeWindowsOnlySamples: OperatingSystem.IsMacOS());
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
@@ -34,7 +40,8 @@ internal static partial class DesktopHost
             }
         }
 
-        var app = await StartAsync(rest, port);
+        var authToken = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        var app = await StartAsync(rest, port, authToken);
         var activity = app.Services.GetRequiredService<AppActivity>();
         activity.RunningChanged += _ => Send(new { type = "running", count = activity.Running });
         activity.Completed += report =>
@@ -46,11 +53,18 @@ internal static partial class DesktopHost
                 state = report.PendingApprovals > 0 ? "waiting" : report.Failed ? "error" : "done"
             });
         };
-        Send(new { type = "listening", url = DecisionWebApp.GetListeningAddress(app)!.TrimEnd('/') + "/" });
+        Send(new
+        {
+            type = "listening",
+            url = DecisionWebApp.GetListeningAddress(app)!.TrimEnd('/') + "/",
+            token = authToken
+        });
 
-        // Reading a console pipe blocks, so it gets its own thread.
-        var stdin = Task.Factory.StartNew(ReadRequests, TaskCreationOptions.LongRunning);
+        // Reading a console pipe blocks, so it gets its own thread; stdin EOF cancels in-flight file reads.
+        using var requestCts = new CancellationTokenSource();
+        var stdin = Task.Factory.StartNew(() => ReadRequests(requestCts), TaskCreationOptions.LongRunning);
         await Task.WhenAny(stdin, app.WaitForShutdownAsync());
+        requestCts.Cancel();
 
         try
         {
@@ -83,7 +97,7 @@ internal static partial class DesktopHost
     }
 
     /// <summary>The last port keeps the page origin, and so its localStorage. Any free port will do when it is taken.</summary>
-    private static async Task<WebApplication> StartAsync(string[] args, int port)
+    private static async Task<WebApplication> StartAsync(string[] args, int port, string authToken)
     {
         var baseDir = AppContext.BaseDirectory;
         while (true)
@@ -92,7 +106,8 @@ internal static partial class DesktopHost
             {
                 ContentRootPath = baseDir,
                 WebRootPath = Path.Combine(baseDir, "wwwroot"),
-                Urls = [$"http://127.0.0.1:{port}"]
+                Urls = [$"http://127.0.0.1:{port}"],
+                DesktopAuthToken = authToken
             });
             try
             {
@@ -107,16 +122,34 @@ internal static partial class DesktopHost
         }
     }
 
-    private static void ReadRequests()
+    private static void ReadRequests(CancellationTokenSource requestCts)
     {
-        using var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
-        while (reader.ReadLine() is { } line)
+        var token = requestCts.Token;
+        try
         {
-            if (Handle(line) is { } reply) Send(reply);
+            using var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+            while (reader.ReadLine() is { } line)
+            {
+                var lineCopy = line;
+                _ = Task.Run(async () =>
+                {
+                    if (await HandleAsync(lineCopy, token).ConfigureAwait(false) is { } reply)
+                    {
+                        Send(reply);
+                    }
+                });
+            }
+        }
+        finally
+        {
+            requestCts.Cancel();
         }
     }
 
-    internal static object? Handle(string line)
+    internal static object? Handle(string line) =>
+        HandleAsync(line, CancellationToken.None).GetAwaiter().GetResult();
+
+    internal static async Task<object?> HandleAsync(string line, CancellationToken cancellationToken)
     {
         JsonNode? request;
         try
@@ -133,9 +166,18 @@ internal static partial class DesktopHost
         {
             return (string?)request?["type"] switch
             {
-                "readFiles" => new { type = "reply", id, result = DesktopFiles.Read([.. request["paths"]!.AsArray().Select(p => (string)p!)]) },
+                "readFiles" => new
+                {
+                    type = "reply",
+                    id,
+                    result = await DesktopFiles.ReadAsync([.. request["paths"]!.AsArray().Select(p => (string)p!)], cancellationToken).ConfigureAwait(false)
+                },
                 var type => throw new InvalidOperationException($"Unknown request: {type}")
             };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
         }
         catch (Exception ex)
         {
@@ -144,7 +186,14 @@ internal static partial class DesktopHost
     }
 
     // Serialized with \u escapes, so the line is plain ASCII whatever the console encoding is.
-    private static void Send(object message) => Console.Out.WriteLine(Prefix + JsonSerializer.Serialize(message));
+    private static void Send(object message)
+    {
+        var line = Prefix + JsonSerializer.Serialize(message);
+        lock (SendLock)
+        {
+            (_protocolOut ?? Console.Out).WriteLine(line);
+        }
+    }
 
     [LibraryImport("libc", EntryPoint = "setpgid")]
     private static partial int SetProcessGroup(int pid, int group);
@@ -161,9 +210,18 @@ internal static class SampleSeeder
 {
     private static readonly string[] Folders = ["profiles", "pipelines", "samples"];
 
+    /// <summary>
+    /// Bundled sample definitions that rely on Windows-only technologies (such as Excel COM automation)
+    /// and are skipped when seeding non-Windows workspaces.
+    /// </summary>
+    internal static readonly HashSet<string> WindowsOnlySamples = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "pipelines/Sample/excel/excel-to-excel-com.pipeline.json"
+    };
+
     internal static string StatePath(string root) => Path.Combine(root, "history", "mac-samples.json");
 
-    public static int Seed(string source, string root)
+    public static int Seed(string source, string root, bool excludeWindowsOnlySamples = false)
     {
         var state = StatePath(root);
         // Relative path -> hash of the content we wrote.
@@ -175,6 +233,10 @@ internal static class SampleSeeder
                      .SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories)))
         {
             var name = Path.GetRelativePath(source, file).Replace('\\', '/');
+            if (excludeWindowsOnlySamples && WindowsOnlySamples.Contains(name))
+            {
+                continue;
+            }
             var target = Path.Combine(root, name);
             var content = File.ReadAllBytes(file);
             var hash = Hash(content);

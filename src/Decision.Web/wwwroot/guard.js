@@ -382,7 +382,7 @@
 
   // Enter runs the trial, Shift+Enter makes a new line. Enter that ends a conversion is not a command.
   body.addEventListener('keydown', e => {
-    if (e.target.id !== 'gdCommand' || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    if (e.target.id !== 'gdCommand' || e.key !== 'Enter' || e.shiftKey || isImeComposing(e)) return;
     e.preventDefault();
     tryIt();
   });

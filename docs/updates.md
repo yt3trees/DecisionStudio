@@ -21,6 +21,18 @@ The ZIP also serves fresh installations and contains sample profiles, pipelines 
 Samples reach existing installations inside `DecisionStudio.exe`. The Prepare phase packs `samples`, `pipelines` and `profiles` from the commit into `Samples.zip`, together with the git blob ids of every past version, so the workflow checks out the full history. Once the updated window has started successfully, the app adds samples the installation has never had and replaces those that still match a past version. Edited samples and user files are left alone, and deleted samples stay deleted: the samples already delivered are recorded in `history/samples.json`. Failures are written to `%TEMP%\DecisionStudio-updater.log` and retried at the next start.
 Review the release payload and verify the manifest, signature, channel, build identity, and archive hash before publishing.
 
+## Mac signing and notarization
+
+Configure the following five GitHub Actions secrets to have CI sign the macOS builds with Developer ID and notarize the DMGs:
+
+- `MAC_CERTIFICATE_P12`: Base64-encoded Developer ID Application certificate (`.p12` containing the private key)
+- `MAC_CERTIFICATE_PASSWORD`: Password for the `.p12` archive
+- `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`: Apple ID, Team ID, and app-specific password used by `xcrun notarytool`
+
+`scripts/publish-mac.sh` validates the notarization credentials before building: if any of `APPLE_ID`, `APPLE_TEAM_ID`, or `APPLE_APP_PASSWORD` is set, all three must be non-empty and `MAC_SIGN_IDENTITY` must be configured (not ad hoc). Likewise, CI fails fast if only one of `MAC_CERTIFICATE_P12` and `MAC_CERTIFICATE_PASSWORD` is set. When none of these secrets are configured, the build falls back to ad-hoc signing, and users must use **Open Anyway** in System Settings on first launch.
+
+An Apple Developer Program membership (paid) is required to obtain a Developer ID certificate.
+
 ## Mac の署名と公証
 
 次の Secrets を登録すると、CI が Developer ID で署名し、公証まで行います。登録しない場合は簡易署名 (ad hoc) になり、利用者は初回に「このまま開く」の操作が必要です。

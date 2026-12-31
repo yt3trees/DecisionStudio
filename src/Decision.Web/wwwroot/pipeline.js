@@ -1475,23 +1475,37 @@ output_records = rows`
     if (u) u.disabled = !pHistory.undo.length;
     if (r) r.disabled = !pHistory.redo.length;
   }
+  function isPipelineStudioActive() {
+    if (document.getElementById('pipelineWorkspace')?.classList.contains('hidden')) return false;
+    const studio = document.getElementById('pipeStudio');
+    if (!studio || !studio.getClientRects().length) return false;
+    if (document.querySelector('.modal-backdrop:not(.hidden)')) return false;
+    return true;
+  }
   document.addEventListener('keydown', ev => {
-    if (ev.isComposing || ev.altKey || !(ev.ctrlKey || ev.metaKey)) return;
+    if (ev.isComposing || ev.altKey || (ev.ctrlKey === ev.metaKey)) return;
     const key = ev.key.toLowerCase();
     const isUndo = key === 'z' && !ev.shiftKey;
     const isRedo = key === 'y' || (key === 'z' && ev.shiftKey);
     if (!isUndo && !isRedo) return;
     // Not offsetParent: the full-screen canvas is position: fixed, which makes offsetParent null.
-    if (document.getElementById('pipelineWorkspace')?.classList.contains('hidden')) return;
-    const studio = document.getElementById('pipeStudio');
-    if (!studio || !studio.getClientRects().length) return;
-    if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
+    if (!isPipelineStudioActive()) return;
     // Text fields keep their own native undo while they have focus. Checkboxes, selects and buttons have none,
     // so the pipeline history handles Ctrl+Z right after toggling one in the inspector.
     if (isTextEditTarget(ev.target)) return;
     ev.preventDefault();
     if (isUndo) undoPipelineEdit(); else redoPipelineEdit();
   });
+  window.decisionUndoPipeline = () => {
+    if (!isPipelineStudioActive()) return false;
+    undoPipelineEdit();
+    return true;
+  };
+  window.decisionRedoPipeline = () => {
+    if (!isPipelineStudioActive()) return false;
+    redoPipelineEdit();
+    return true;
+  };
   window.decisionPipelineUpdateState = () => ({ dirty: isPipelineDirty(), running: !!pState.abortController });
   function isPipelineDirty() {
     return (pState.savedSnapshot != null && pipelineSnapshot() !== pState.savedSnapshot) || hasPendingSecretChanges();
@@ -1611,6 +1625,13 @@ output_records = rows`
     const warnHost = document.getElementById('pipeOcrWarnHost');
     if (!warnHost) return;
     if (mode !== 'local' || !window.imageUi) { warnHost.innerHTML = ''; return; }
+    if (typeof IS_MAC !== 'undefined' && IS_MAC) {
+      warnHost.innerHTML = window.imageUi.warningBannerHtml('ocr_no_japanese_pack', {
+        fallbackAttr: 'onclick="switchPipelineImageModeToAi()"',
+        fallbackLabel: getLang() === 'ja' ? 'AI 読み取りに切り替える' : 'Switch to AI reading'
+      });
+      return;
+    }
     window.imageUi.getOcrStatus().then(st => {
       if (!st || (document.getElementById('pipeImageReadMode')?.value || 'local') !== 'local') { warnHost.innerHTML = ''; return; }
       if (!st.hasJapanese && getLang() === 'ja') {
@@ -9123,7 +9144,7 @@ output_records = rows`
       }
       if (isCodeEditorModalOpen() && ev.target.closest?.('#pipeCodeEditorModal')) {
         const keyLow = (ev.key || '').toLowerCase();
-        if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && keyLow === 'f') {
+        if ((ev.ctrlKey !== ev.metaKey) && !ev.altKey && keyLow === 'f') {
           ev.preventDefault();
           ev.stopPropagation();
           openCodeEditorFind();
@@ -9156,7 +9177,7 @@ output_records = rows`
           return;
         }
       }
-      if (ev.target?.id === 'pipeCodeEditorTextarea' && ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+      if (ev.target?.id === 'pipeCodeEditorTextarea' && ev.key === 'Enter' && (ev.ctrlKey !== ev.metaKey)) {
         ev.preventDefault();
         ev.stopPropagation();
         closeCodeEditorModal();
@@ -12193,6 +12214,7 @@ output_records = rows`
     const ready = registered || winTask?.state === 'absent';
     const sched = pState.pipeline.schedule;
     const notice = [];
+    if (typeof IS_MAC !== 'undefined' && IS_MAC) notice.push(t('pipe.winMacNote'));
     if (!saved) notice.push(t('pipe.win_saveFirst'));
     if (winTask?.state === 'invalidInterval') notice.push(t('pipe.schedInvalid'));
     if (ready && sched.enabled) notice.push(t('pipe.winDuplicate'));
@@ -13013,6 +13035,7 @@ output_records = rows`
     const dis = busy ? ' disabled' : '';
     root.innerHTML = `
       <p class="portable-intro">${esc(t('pipe.portableIntro'))}</p>
+      ${typeof IS_MAC !== 'undefined' && IS_MAC ? `<div class="portable-note is-warn" role="status">${esc(t('pipe.portableMacNote'))}</div>` : ''}
       ${portable.wasDirty ? `<div class="portable-note is-warn" role="alert">${esc(t('pipe.portableDirtyWarn'))}</div>` : ''}
       <fieldset class="portable-group"${dis}>
         <legend>${esc(t('pipe.portableModeLegend'))}</legend>
@@ -13204,13 +13227,26 @@ output_records = rows`
     } catch (err) { showToast(err.message || String(err), true); }
   }
 
-  function downloadPortableZip() {
-    const a = document.createElement('a');
-    a.href = `/api/pipelines/portable/export/${encodeURIComponent(portable.jobId)}/download`;
-    a.download = '';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+  async function downloadPortableZip() {
+    const url = `/api/pipelines/portable/export/${encodeURIComponent(portable.jobId)}/download`;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const blob = await res.blob();
+      const disp = res.headers.get('Content-Disposition') || '';
+      const match = /filename\*?=(?:UTF-8'')?["']?([^"';]+)/i.exec(disp);
+      const fileName = match ? decodeURIComponent(match[1]) : 'portable.zip';
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (err) {
+      showToast(err.message || String(err), true);
+    }
   }
 
   // Expose hooks globally for inline HTML handlers & app.js

@@ -40,9 +40,13 @@ final class SmokeTest {
     private func checkFiles() {
         let file = workspace.appendingPathComponent("history/mac-samples.json")
         host.readFiles([file.path]) { answer in
-            guard let item = (answer["result"] as? [[String: Any]])?.first, item["name"] as? String == "mac-samples.json",
-                  (item["text"] as? String)?.isEmpty == false else { return self.fail("readFiles: \(answer)") }
-            print("SMOKE files: ok")
+            guard let item = (answer["result"] as? [[String: Any]])?.first,
+                  item["name"] as? String == "mac-samples.json",
+                  let text = item["text"] as? String,
+                  let data = text.data(using: .utf8),
+                  let samples = (try? JSONSerialization.jsonObject(with: data)) as? [String: String],
+                  !samples.isEmpty else { return self.fail("readFiles: \(answer)") }
+            print("SMOKE files: ok (\(samples.count) sample entries)")
             // Give the first screen a moment to finish its animations.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.snapshot() }
         }
@@ -50,7 +54,9 @@ final class SmokeTest {
 
     private func snapshot() {
         page.webView.takeSnapshot(with: nil) { image, error in
-            guard let tiff = image?.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]),
+            guard let tiff = image?.tiffRepresentation,
+                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]),
+                  png.count > 1000,
                   (try? png.write(to: self.output)) != nil else { return self.fail("snapshot: \(String(describing: error))") }
             print("SMOKE OK")
             // Quitting the normal way also checks that the server stops; a hang ends in the timeout above.

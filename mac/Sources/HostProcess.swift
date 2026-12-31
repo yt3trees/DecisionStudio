@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// The bundled web server (Decision.Web --desktop-host). It exits by itself when its stdin closes, so it never outlives the app.
@@ -14,7 +15,9 @@ final class HostProcess {
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
+    private let errorOutput = Pipe()
     private let writeQueue = DispatchQueue(label: "decision.host.write")
+    private let logQueue = DispatchQueue(label: "decision.host.log")
     private var buffer = Data()
     private var searched = 0
     private var log: FileHandle?
@@ -22,6 +25,17 @@ final class HostProcess {
     private var replies: [Int: ([String: Any]) -> Void] = [:]
 
     var isRunning: Bool { process.isRunning }
+
+    func appendLog(_ text: String) {
+        appendLogData(Data((text.hasSuffix("\n") ? text : text + "\n").utf8))
+    }
+
+    func appendLogData(_ data: Data) {
+        guard !data.isEmpty else { return }
+        logQueue.async { [weak self] in
+            try? self?.log?.write(contentsOf: data)
+        }
+    }
 
     func start(executable: URL, workspace: URL, seed: URL, port: Int, environment: [String: String]) throws {
         let files = FileManager.default
@@ -36,13 +50,22 @@ final class HostProcess {
         process.environment = environment
         process.standardInput = input
         process.standardOutput = output
-        process.standardError = output
+        process.standardError = errorOutput
         process.terminationHandler = { [weak self] _ in
             DispatchQueue.main.async { self?.onExit?() }
+        }
+        errorOutput.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+            } else {
+                self?.appendLogData(data)
+            }
         }
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             if data.isEmpty {
+                self?.flushBuffer()
                 handle.readabilityHandler = nil
             } else {
                 self?.consume(data)
@@ -69,7 +92,14 @@ final class HostProcess {
         DispatchQueue.global().async { [process] in
             let deadline = Date().addingTimeInterval(8)
             while process.isRunning && Date() < deadline { usleep(50_000) }
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            if process.isRunning {
+                let pid = process.processIdentifier
+                if pid > 0 {
+                    if kill(-pid, SIGKILL) != 0 {
+                        kill(pid, SIGKILL)
+                    }
+                }
+            }
             DispatchQueue.main.async(execute: completion)
         }
     }
@@ -86,11 +116,20 @@ final class HostProcess {
         searched = buffer.count
     }
 
+    // Runs on the stdout pipe's own serial queue when EOF arrives.
+    private func flushBuffer() {
+        guard !buffer.isEmpty else { return }
+        let line = buffer
+        buffer = Data()
+        searched = 0
+        handle(line)
+    }
+
     private func handle(_ line: Data) {
         guard line.starts(with: Self.prefix),
               let message = (try? JSONSerialization.jsonObject(with: line.dropFirst(Self.prefix.count))) as? [String: Any]
         else {
-            try? log?.write(contentsOf: line + Data([0x0A]))
+            appendLogData(line + Data([0x0A]))
             return
         }
         DispatchQueue.main.async { [weak self] in
@@ -125,7 +164,7 @@ enum HostEnvironment {
         let process = Process()
         let output = Pipe()
         process.executableURL = URL(fileURLWithPath: shell)
-        process.arguments = ["-ilc", "echo; echo \(mark); /usr/bin/printenv PATH; echo \(mark)"]
+        process.arguments = ["-lc", "echo; echo \(mark); /usr/bin/printenv PATH; echo \(mark)"]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -140,6 +179,12 @@ enum HostEnvironment {
         }
         guard done.wait(timeout: .now() + 4) == .success else {
             process.terminate()
+            let deadline = Date().addingTimeInterval(0.2)
+            while process.isRunning && Date() < deadline { usleep(20_000) }
+            if process.isRunning {
+                let pid = process.processIdentifier
+                if pid > 0 { kill(pid, SIGKILL) }
+            }
             return nil
         }
         let parts = String(decoding: data, as: UTF8.self).components(separatedBy: mark)

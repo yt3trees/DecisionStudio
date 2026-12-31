@@ -1,4 +1,7 @@
 # Built-in SQL Server connector. Uses the SQL client that ships with Windows (.NET Framework).
+if ($IsMacOS -or $IsLinux -or ($PSVersionTable.Platform -and $PSVersionTable.Platform -ne 'Win32NT')) {
+    throw "The built-in SQL Server connector is Windows-only (it requires Windows PowerShell and .NET Framework System.Data.SqlClient). On macOS or Linux, use a custom script step instead."
+}
 $s = $env:CONNECTOR_SETTINGS | ConvertFrom-Json
 $b = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
 $b['Data Source'] = $s.server

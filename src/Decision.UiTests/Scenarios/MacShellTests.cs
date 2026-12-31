@@ -19,9 +19,11 @@ public sealed class MacShellTests(BrowserFixture fixture)
     {
         var url = new Uri(baseUrl);
         var script = Regex.Match(Swift, "let bridge = \"\"\"\n(.*?)\n\\s*\"\"\"", RegexOptions.Singleline).Groups[1].Value
+            .Replace("\\(url.scheme?.lowercased() ?? \"http\")", url.Scheme.ToLowerInvariant())
             .Replace("\\(url.host ?? \"\")", url.Host)
             .Replace("\\(url.port ?? 0)", url.Port.ToString())
-            .Replace("\\(Self.handlerName)", "decisionDesktop");
+            .Replace("\\(Self.handlerName)", "decisionDesktop")
+            .Replace("\\(tokenScript)", "");
         Assert.Contains("postMessage", script);
         Assert.DoesNotContain("\\(", script);
         return "window.sent = []; window.webkit = { messageHandlers: { decisionDesktop: { postMessage: m => window.sent.push(m) } } };" + script;
@@ -66,9 +68,22 @@ public sealed class MacShellTests(BrowserFixture fixture)
         await using var s = await AppSession.StartAsync(fixture);
         await s.OpenAsync();
         Assert.False(await s.EvalAsync<bool>(expression));
+
         await s.EvalAsync<object?>("void (state.dirty = true)");
         Assert.True(await s.EvalAsync<bool>(expression));
         await s.EvalAsync<object?>("void (state.dirty = false)");
+        Assert.False(await s.EvalAsync<bool>(expression));
+
+        await s.EvalAsync<object?>("void (window.__origPipeUpdateState = window.decisionPipelineUpdateState, window.decisionPipelineUpdateState = () => ({ dirty: true }))");
+        try
+        {
+            Assert.True(await s.EvalAsync<bool>(expression));
+        }
+        finally
+        {
+            await s.EvalAsync<object?>("void (window.decisionPipelineUpdateState = window.__origPipeUpdateState, delete window.__origPipeUpdateState)");
+        }
+        Assert.False(await s.EvalAsync<bool>(expression));
     }
 
     [UiFact]
@@ -78,6 +93,9 @@ public sealed class MacShellTests(BrowserFixture fixture)
         await s.Page.AddInitScriptAsync(MacPlatform);
         await s.OpenAsync();
         Assert.Contains("Cmd+B", await s.EvalAsync<string>("t('sidebar.closeTitle')"));
+        Assert.Contains("Cmd+Shift+Z", await s.EvalAsync<string>("t('pipe.redo')"));
+        Assert.Contains("Option+F", await s.EvalAsync<string>("t('pipe.editorFormatTitle')"));
+        Assert.Contains("Cmd+J", await s.EvalAsync<string>("t('chat.openTitle')"));
         Assert.DoesNotContain("Ctrl", await s.EvalAsync<string>("t('pipe.cvZoomIn') + t('header.saveTitle') + t('tour.tree.body')"));
         Assert.DoesNotContain("Ctrl", await s.EvalAsync<string>(
             "[...document.querySelectorAll('kbd, .chat-composer-hint')].map(e => e.textContent).join()"));

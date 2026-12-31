@@ -1125,6 +1125,14 @@
     return `<details><summary data-id="${esc(`${p.branchId || ''}/${p.actionId}`)}">${esc(t('use.aiText'))}</summary>${data && typeof data === 'object' && !Array.isArray(data) ? valuesHtml(labelled(data, schema)) : `<pre>${esc(p.outputText)}</pre>`}</details>`;
   }
 
+  function joinPath(folder, rel) {
+    const base = String(folder || '').replace(/[\\/]+$/, '');
+    const child = String(rel || '');
+    if (!base) return child;
+    if (base.startsWith('/')) return base + '/' + child.replace(/\\/g, '/').replace(/^\/+/, '');
+    return base + '\\' + child.replace(/\//g, '\\').replace(/^\\+/, '');
+  }
+
   function filePath(r) {
     const abs = s => /^([A-Za-z]:[\\/]|\\\\|\/)/.test(s || '');
     if (abs(r.fields?.path)) return r.fields.path;
@@ -1132,7 +1140,7 @@
     const input = ps().pipeline.input || {};
     const folder = abs(input.folderPath) ? input.folderPath : use.count?.folder; // A relative folder starts at the data folder.
     return (input.sourceType || 'folder') === 'folder' && abs(folder) && r.source && !ps().inlineFiles?.length
-      ? folder.replace(/[\\/]+$/, '') + '\\' + r.source.replace(/\//g, '\\') : '';
+      ? joinPath(folder, r.source) : '';
   }
 
   const longHtml = r => { const note = window.plainWords.longNote(r); return note ? `<p class="use-hint">${esc(note)}</p>` : ''; };
@@ -1582,7 +1590,7 @@
       if (!pre.success) throw new Error(pre.errorMessage || pre.logs?.filter(l => l.level === 'error').map(l => l.message).join(' ') || t('use.failed'));
       if (!pre.records?.length && !skips) throw new Error(t('use.noRecords'));
       // "Open the file" has to find the copy, not a file of that name in the usual folder.
-      if (drop) for (const r of pre.records) if (r.fields && !r.fields.path && drop.some(f => f.name === r.source)) r.fields.path = `${pipeline.input.folderPath}\\${r.source}`;
+      if (drop) for (const r of pre.records) if (r.fields && !r.fields.path && drop.some(f => f.name === r.source)) r.fields.path = joinPath(pipeline.input.folderPath, r.source);
       const list = trial ? spread(pre.records) : pre.records;
       const toAi = list.filter(r => !r.branchSkippedAi).length;
       // The button already named the number of files. Ask only when far more came out of them; the new-only button names none.
@@ -2039,7 +2047,7 @@
   box.addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter' && e.target.closest('.rev-desk [data-use]')) e.preventDefault(); }); // So would holding the key down.
   box.addEventListener('keydown', e => {
     if (e.target.matches('.ask-cell') && answerTable.move(e.target, e.key)) return void e.preventDefault();
-    if (e.target.id !== 'useFolder' || e.isComposing) return;
+    if (e.target.id !== 'useFolder' || isImeComposing(e)) return;
     if (e.key === 'Enter') saveFolder(use.editing);
     if (e.key === 'Escape') { use.editing = null; render(); }
   });

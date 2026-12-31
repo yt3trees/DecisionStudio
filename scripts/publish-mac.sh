@@ -16,10 +16,30 @@ case "${1:-$(uname -m)}" in
   *) echo "usage: $0 [arm64|x64]" >&2; exit 2 ;;
 esac
 rid="osx-$arch"
-version="${APP_VERSION:-0.0.0}"
 build="${APP_BUILD:-1}"
+version="${APP_VERSION:-0.0.${build}}"
+if ! [[ "$build" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+  echo "Invalid APP_BUILD '$build' (expected digits like 42 or 1.2.3)." >&2
+  exit 1
+fi
+if ! [[ "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+  echo "Invalid APP_VERSION '$version' (expected digits like 1.2.3 or 0.0.42)." >&2
+  exit 1
+fi
 identity="${MAC_SIGN_IDENTITY:--}"
 min_macos=14.0   # .NET 10 supports macOS 14 and later.
+
+# Fail fast if partial notarization credentials are supplied or identity is ad hoc.
+if [ -n "${APPLE_ID:-}" ] || [ -n "${APPLE_TEAM_ID:-}" ] || [ -n "${APPLE_APP_PASSWORD:-}" ]; then
+  if [ -z "${APPLE_ID:-}" ] || [ -z "${APPLE_TEAM_ID:-}" ] || [ -z "${APPLE_APP_PASSWORD:-}" ]; then
+    echo "Notarization requires all three of APPLE_ID, APPLE_TEAM_ID, and APPLE_APP_PASSWORD." >&2
+    exit 1
+  fi
+  if [ "$identity" = "-" ]; then
+    echo "Notarization requires MAC_SIGN_IDENTITY to be set (cannot use ad-hoc signing)." >&2
+    exit 1
+  fi
+fi
 
 out="$root/dist/mac-$arch"
 app="$out/Decision Studio.app"
@@ -60,8 +80,10 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$res/AppIcon.icns"
 
-sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build/" -e "s/@MIN_MACOS@/$min_macos/" \
-  "$root/mac/Info.plist" > "$app/Contents/Info.plist"
+cp "$root/mac/Info.plist" "$app/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$build" "$app/Contents/Info.plist"
+plutil -replace LSMinimumSystemVersion -string "$min_macos" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 
 echo "==> sign ($identity)"
@@ -71,10 +93,21 @@ sign() {
   if [ "$identity" != "-" ]; then options+=(--timestamp); fi
   codesign "${options[@]}" "$1"
 }
+is_valid_signed_dependency() {
+  local target="$1"
+  codesign --verify --strict "$target" 2>/dev/null || return 1
+  local info
+  info="$(codesign -dvv "$target" 2>&1 || true)"
+  [[ "$info" == *"Authority=Developer ID Application"* ]] || return 1
+  grep -Eq '^CodeDirectory .*flags=.*(\(runtime\)|runtime)' <<< "$info" || return 1
+  grep -Eq '^Timestamp=[^[:space:]]+' <<< "$info" || return 1
+  ! grep -q '^Timestamp=none$' <<< "$info" || return 1
+  return 0
+}
 while IFS= read -r -d '' file; do
   [[ "$(file -b "$file")" == *Mach-O* ]] || continue
-  # Keep the signature GitHub put on its Copilot runtime.
-  if [[ "$(codesign -dvv "$file" 2>&1 || true)" == *"Authority=Developer ID Application"* ]]; then continue; fi
+  # Keep the signature GitHub put on its Copilot runtime only if it passes strict Developer ID + runtime + timestamp checks.
+  if is_valid_signed_dependency "$file"; then continue; fi
   sign "$file"
 done < <(find "$res/app" -type f -print0)
 sign "$app"

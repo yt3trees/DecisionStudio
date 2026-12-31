@@ -42,7 +42,8 @@
 
   async function extractFile(file, opts = {}) {
     const data = await toBase64(file);
-    const mode = opts.imageReadMode || 'local';
+    const defaultMode = (typeof IS_MAC !== 'undefined' && IS_MAC) ? 'ai' : 'local';
+    const mode = opts.imageReadMode || defaultMode;
     const ai = mode === 'ai' ? currentAiChoice() : { engine: null, model: null };
     const res = await fetch('/api/documents/extract', {
       method: 'POST',
@@ -71,22 +72,23 @@
       ? `<button type="button" class="btn btn-default btn-sm ai-mark" ${opts.fallbackAttr}>${escHtml(opts.fallbackLabel || (ja ? 'AI で読み直す (Claude / Copilot)' : 'Re-read with AI (Claude / Copilot)'))}</button>`
       : '';
     if (code === 'ocr_no_japanese_pack') {
-      const title = ja
-        ? 'Windows の日本語 OCR 言語パックが見つかりませんでした'
-        : 'Windows Japanese OCR language pack is not installed';
-      const detail = ja
-        ? '日本語の文字が正しく読み取れない場合があります。次のいずれかで対応できます。'
-        : 'Japanese text in images may not be read accurately. You can resolve this in either way:';
-      const step1 = ja
-        ? 'Windows で追加する (無料・ローカル): 「設定」>「時刻と言語」>「言語と地域」>「日本語」の「…」>「言語のオプション」>「光学式文字認識 (OCR)」をインストールして再実行'
-        : 'Install on Windows (free, local): Settings > Time & language > Language & region > Japanese > Language options > Optical character recognition, then re-run.';
-      const step2 = ja
-        ? 'AI 読み取りに切り替える: 既存の Claude Code / GitHub Copilot で表や日本語を精密に読み取る'
-        : 'Switch to AI reading: use your existing Claude Code / GitHub Copilot to read Japanese text and tables accurately.';
+      const mac = typeof IS_MAC !== 'undefined' && IS_MAC;
+      const title = mac
+        ? (ja ? 'ローカル OCR は macOS では利用できません' : 'Local Windows OCR is not available on macOS')
+        : (ja ? 'Windows の日本語 OCR 言語パックが見つかりませんでした' : 'Windows Japanese OCR language pack is not installed');
+      const detail = mac
+        ? (ja ? 'macOS で画像やスキャン PDF を読み取るには、AI 読み取り (Claude Code / GitHub Copilot) を利用してください。' : 'To read images and scanned PDFs on macOS, switch to AI reading (Claude Code / GitHub Copilot).')
+        : (ja ? '日本語の文字が正しく読み取れない場合があります。次のいずれかで対応できます。' : 'Japanese text in images may not be read accurately. You can resolve this in either way:');
+      const step1 = mac
+        ? (ja ? 'AI 読み取りに切り替える: 既存の Claude Code / GitHub Copilot で日本語や表を精密に読み取る' : 'Switch to AI reading: use your existing Claude Code / GitHub Copilot to read text and tables accurately.')
+        : (ja ? 'Windows で追加する (無料・ローカル): 「設定」>「時刻と言語」>「言語と地域」>「日本語」の「…」>「言語のオプション」>「光学式文字認識 (OCR)」をインストールして再実行' : 'Install on Windows (free, local): Settings > Time & language > Language & region > Japanese > Language options > Optical character recognition, then re-run.');
+      const step2 = mac
+        ? ''
+        : (ja ? 'AI 読み取りに切り替える: 既存の Claude Code / GitHub Copilot で表や日本語を精密に読み取る' : 'Switch to AI reading: use your existing Claude Code / GitHub Copilot to read Japanese text and tables accurately.');
       return `<div class="ocr-warn-banner" role="status">
         <div class="ocr-warn-head"><strong>${escHtml(title)}</strong>${fallbackBtn}</div>
         <p>${escHtml(detail)}</p>
-        <ul><li>${escHtml(step1)}</li><li>${escHtml(step2)}</li></ul>
+        <ul><li>${escHtml(step1)}</li>${step2 ? `<li>${escHtml(step2)}</li>` : ''}</ul>
       </div>`;
     }
     const generic = ja ? `画像読み取りの注意: ${code}` : `Image reading notice: ${code}`;

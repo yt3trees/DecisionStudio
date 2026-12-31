@@ -14,9 +14,19 @@ macOS blocks the first start of a build that Apple has not notarized. Close the 
 
 - Profiles, pipelines, samples, and history are kept in `~/Library/Application Support/DecisionStudio/workspace`. Open it with File → Open Data Folder. Replacing the app does not touch it.
 - PowerShell scripts need PowerShell 7 (`brew install powershell`).
-- Scripts that use Excel or Outlook COM, Windows OCR, scheduling through Windows Task Scheduler, and portable export work on Windows only.
+- The built-in SQL Server and Outlook connectors, scripts that use Excel or Outlook COM, Windows OCR, scheduling through Windows Task Scheduler, and portable export work on Windows only.
 - There are no automatic updates. Choose Decision Studio → Get the Latest Version and replace the app with the new one.
 - If the app does not start, see `~/Library/Logs/DecisionStudio/server.log`.
+
+### Uninstalling on macOS
+
+Quit Decision Studio and remove the following paths for a clean uninstall:
+
+- `/Applications/Decision Studio.app`
+- `~/Library/Application Support/DecisionStudio/` (workspace, `settings.json`, `pipeline-secrets.json`, `guard-endpoint.json`)
+- `~/.local/share/DecisionStudio/` (legacy settings/secrets from earlier builds, if present)
+- `~/Library/Logs/DecisionStudio/`
+- `~/Library/Preferences/io.github.yt3trees.decisionstudio.plist`
 
 ## Connect a provider
 
@@ -29,7 +39,7 @@ Choose a provider under **Settings → Decision engine** and check the connectio
 | OpenAI | API key (`OPENAI_API_KEY`) and optionally a custom `OPENAI_BASE_URL` |
 | Microsoft Foundry | Endpoint (`AZURE_OPENAI_ENDPOINT`), API key (`AZURE_OPENAI_API_KEY`), and deployment name |
 
-API keys entered in Settings are encrypted with DPAPI on Windows and stored with owner-only (`0600`) file permissions on Linux/macOS. To keep them out of the settings file, leave the key fields blank and set the environment variables before launch.
+API keys and pipeline secrets entered in Settings are encrypted per-user with Windows DPAPI on Windows (`%LOCALAPPDATA%\DecisionStudio\`), and stored as plaintext with owner-only (`0600`) file permissions on macOS (`~/Library/Application Support/DecisionStudio/`) and Linux (`~/.local/share/DecisionStudio/`). To keep API keys out of the settings file, leave the key fields blank and set the environment variables before launch.
 
 Batch questions and the **Use** view of a pipeline run live decisions. To check rules before connecting a provider, run profile tests in Mock mode.
 

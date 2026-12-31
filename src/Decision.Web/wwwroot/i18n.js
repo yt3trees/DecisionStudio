@@ -73,7 +73,7 @@ const I18N = {
     'provider.checking': 'Checking…',
     'provider.ok': '✓ Available: {n} model(s) in {ms} ms ({models})',
     'provider.ng': '✕ Not available ({kind}): {msg}',
-    'provider.note': 'API keys are stored in plain text in the settings file. On shared machines prefer the environment variables TYPESAFE_API_KEY, OPENAI_API_KEY and AZURE_OPENAI_API_KEY / AZURE_OPENAI_ENDPOINT. The OpenAI and Jev checks only list models; the Microsoft Foundry check asks the deployment one short yes/no question (a few tokens are billed).',
+    'provider.note': 'API keys are encrypted per-user with Windows DPAPI on Windows, and stored as plaintext with owner-only (0600) permissions in the settings file on macOS/Linux (~/Library/Application Support/DecisionStudio/ on macOS, ~/.local/share/DecisionStudio/ on Linux). On shared machines prefer the environment variables TYPESAFE_API_KEY, OPENAI_API_KEY and AZURE_OPENAI_API_KEY / AZURE_OPENAI_ENDPOINT. The OpenAI and Jev checks only list models; the Microsoft Foundry check asks the deployment one short yes/no question (a few tokens are billed).',
     'provider.saved': 'Decision engine: {p}',
     'provider.noKeyWarn': 'Jev is selected but no API key is set: Live runs will fail until you add one.',
     'settings.profilesDir': 'Profiles folder',
@@ -1096,7 +1096,7 @@ const I18N = {
     'pipe.envBtn': '⚙ Env',
     'pipe.envBtnCount': '⚙ Env ({n})',
     'pipe.envModalTitle': 'Environment variables',
-    'pipe.envDesc': 'Passed only to PowerShell / Python script child processes during this pipeline run ($env:NAME or os.environ.get("NAME")). Secret values are encrypted locally on this PC and are never written to .pipeline.json, portable exports, or AI chat.',
+    'pipe.envDesc': 'Passed only to PowerShell / Python script child processes during this pipeline run ($env:NAME or os.environ.get("NAME")). Secret values are encrypted per-user with Windows DPAPI on Windows, stored as plaintext with owner-only (0600) permissions on macOS/Linux, and never written to .pipeline.json, portable exports, or AI chat.',
     'pipe.envColName': 'Name',
     'pipe.envColValue': 'Value',
     'pipe.envColSecret': 'Secret',
@@ -1116,9 +1116,12 @@ const I18N = {
     'pipe.envSaveBtn': 'Save',
     'pipe.portableBtn': 'Export portable version',
     'pipe.portableHint': 'Export this pipeline and only the profiles and files it needs into a self-contained folder (and zip). The recipient runs run.cmd to get results in output/. Choose between bundling the executable (works as is) or definitions only (for people who already have the app or CLI).',
+    'pipe.filePathsPh': 'C:\\Design\\order.xlsx\nC:\\Design\\inventory.csv',
+    'mcpReg.folderPh': 'C:\\work\\my-project',
     'pipe.portableNeedSave': 'Save the pipeline first: only a saved pipeline can be exported',
     'pipe.portableTitle': 'Export portable version',
     'pipe.portableIntro': 'The pipeline and only the profiles it needs are written to a folder. The recipient runs run.cmd and finds the results in output/. They choose Claude Code or GitHub Copilot at run time.',
+    'pipe.portableMacNote': 'On macOS, the self-contained runtime bundle (Decision.Cli.exe / run.cmd) is Windows-only. Choose "Definitions only" to export a portable package on Mac.',
     'pipe.portableDirtyWarn': 'You have unsaved edits. The saved version of this pipeline is exported, not what is on screen.',
     'pipe.portableModeLegend': 'What to include',
     'pipe.portableModeFull': 'Include the executable (works as is)',
@@ -1200,6 +1203,7 @@ const I18N = {
     'pipe.cvInput': 'Input',
     'pipe.cvNewOnly': 'New only',
     'pipe.imageReadMode': 'Image & scanned PDF reading',
+    'pipe.imageModeLocalMacNote': 'Windows local OCR is not available on macOS. Switch to AI reading (Claude / Copilot) to read images and scanned PDFs.',
     'pipe.imageModeLocal': 'Local OCR (Windows, free)',
     'pipe.imageModeAi': 'Read with AI (Claude / Copilot)',
     'pipe.imageModeOff': 'Do not read images',
@@ -1470,6 +1474,7 @@ const I18N = {
     'pipe.schedInterval': 'Interval (minutes)',
     'pipe.schedMode': 'Execution mode',
     'pipe.cliSchedHeading': 'Windows Task Scheduler',
+    'pipe.winMacNote': 'Windows Task Scheduler registration (Register-ScheduledTask) is Windows-only. On macOS, run Decision.Cli periodically with launchd or cron.',
     'pipe.winRefresh': 'Refresh',
     'pipe.winAdvanced': 'Advanced options · XML and PowerShell',
     'pipe.winCreate': 'Register task',
@@ -1934,6 +1939,8 @@ const I18N = {
     'pipe.tipClickInsert': 'Click to insert into editor',
     'pipe.editorFormat': 'Format',
     'pipe.editorFormatTitle': 'Format code (Shift+Alt+F)',
+    'chat.openTitle': 'AI chat (Ctrl+J)',
+    'chat.sendTitle': 'Send (Ctrl+Enter)',
     'pipe.editorFormatted': 'Formatted code',
     'pipe.editorFormatNoChange': 'Already formatted',
     'pipe.editorFormatInvalidJson': 'Cannot format as JSON (syntax error or template placeholders)',
@@ -2047,7 +2054,7 @@ const I18N = {
     'provider.checking': '確認中…',
     'provider.ok': '✓ 使えます: モデル {n} 件 ({ms} ms) {models}',
     'provider.ng': '✕ 使えません ({kind}): {msg}',
-    'provider.note': 'API キーは設定ファイルに平文で保存されます。共有 PC では環境変数 TYPESAFE_API_KEY、OPENAI_API_KEY、AZURE_OPENAI_API_KEY / AZURE_OPENAI_ENDPOINT を推奨します。OpenAI と Jev の接続チェックはモデル一覧の取得だけです。Microsoft Foundry の接続チェックはデプロイに短い yes/no 設問を 1 つ送ります (数トークン分の課金があります)。',
+    'provider.note': 'API キーは Windows では Windows DPAPI でユーザーごとに暗号化され、macOS/Linux では設定ファイルに平文・所有者のみ読み書き可能 (0600) の権限で保存されます (macOS: ~/Library/Application Support/DecisionStudio/、Linux: ~/.local/share/DecisionStudio/)。共有 PC では環境変数 TYPESAFE_API_KEY、OPENAI_API_KEY、AZURE_OPENAI_API_KEY / AZURE_OPENAI_ENDPOINT を推奨します。OpenAI と Jev の接続チェックはモデル一覧の取得だけです。Microsoft Foundry の接続チェックはデプロイに短い yes/no 設問を 1 つ送ります (数トークン分の課金があります)。',
     'provider.saved': '判定エンジン: {p}',
     'provider.noKeyWarn': 'Jev を選びましたが API キーが未設定です。キーを設定するまで Live 実行は失敗します。',
     'settings.profilesDir': 'プロファイルの保存先',
@@ -3070,7 +3077,7 @@ const I18N = {
     'pipe.envBtn': '⚙ 環境変数',
     'pipe.envBtnCount': '⚙ 環境変数 ({n})',
     'pipe.envModalTitle': '環境変数',
-    'pipe.envDesc': 'このパイプラインの前処理・後続処理スクリプト実行時だけ子プロセスに渡されます (PowerShell: $env:NAME / Python: os.environ.get("NAME"))。秘密にチェックした値はこの PC に暗号化保存され、.pipeline.json・ポータブル版・AI チャットには含まれません。',
+    'pipe.envDesc': 'このパイプラインの前処理・後続処理スクリプト実行時だけ子プロセスに渡されます (PowerShell: $env:NAME / Python: os.environ.get("NAME"))。秘密にチェックした値は Windows では DPAPI で暗号化、macOS/Linux では所有者のみ読み書き可能 (0600) な権限の平文で保存され、.pipeline.json・ポータブル版・AI チャットには含まれません。',
     'pipe.envColName': '変数名',
     'pipe.envColValue': '値',
     'pipe.envColSecret': '秘密',
@@ -3090,9 +3097,12 @@ const I18N = {
     'pipe.envSaveBtn': '保存',
     'pipe.portableBtn': 'ポータブル版を書き出す',
     'pipe.portableHint': 'このパイプラインと、必要なプロファイル・ファイルだけを、単体で動くフォルダ (と zip) に書き出します。受け取った人は run.cmd を実行するだけで、結果が output/ に出ます。実行ファイルも同梱 (そのまま動く) か、定義だけ (アプリか CLI を持っている人向け) を選べます。',
+    'pipe.filePathsPh': 'C:\\Design\\order.xlsx\nC:\\Design\\inventory.csv',
+    'mcpReg.folderPh': 'C:\\work\\my-project',
     'pipe.portableNeedSave': '先にパイプラインを保存してください (保存済みのものだけ書き出せます)',
     'pipe.portableTitle': 'ポータブル版を書き出す',
     'pipe.portableIntro': 'パイプラインと、必要なプロファイルだけをフォルダに書き出します。受け取った人は run.cmd を実行すると output/ に結果が出ます。Claude Code か GitHub Copilot かは、実行時に受け取った人が選びます。',
+    'pipe.portableMacNote': 'macOS では実行ファイル同梱版 (Decision.Cli.exe / run.cmd) は Windows 専用です。Mac で書き出す場合は「定義のみ」を選んでください。',
     'pipe.portableDirtyWarn': '未保存の編集があります。書き出されるのは画面の内容ではなく、保存済みのパイプラインです。',
     'pipe.portableModeLegend': '含めるもの',
     'pipe.portableModeFull': '実行ファイルも同梱 (そのまま動く)',
@@ -3174,6 +3184,7 @@ const I18N = {
     'pipe.cvInput': '入力',
     'pipe.cvNewOnly': '新着だけ',
     'pipe.imageReadMode': '画像・スキャン PDF の読み取り',
+    'pipe.imageModeLocalMacNote': 'macOS では Windows 標準のローカル OCR は利用できません。画像やスキャン PDF を読むには AI 読み取り (Claude / Copilot) に切り替えてください。',
     'pipe.imageModeLocal': 'ローカル OCR (Windows 標準・無料)',
     'pipe.imageModeAi': 'AI で精密に読む (Claude / Copilot)',
     'pipe.imageModeOff': '画像は読み取らない',
@@ -3444,6 +3455,7 @@ const I18N = {
     'pipe.schedInterval': '実行間隔 (分)',
     'pipe.schedMode': '実行モード',
     'pipe.cliSchedHeading': 'Windows タスク スケジューラ',
+    'pipe.winMacNote': 'Windows タスク スケジューラ登録 (Register-ScheduledTask) は Windows 専用です。macOS では launchd や cron から Decision.Cli を定期実行できます。',
     'pipe.winRefresh': '再読み込み',
     'pipe.winAdvanced': '詳細オプション（XML・PowerShell）',
     'pipe.winCreate': 'タスクを登録',
@@ -3908,6 +3920,8 @@ const I18N = {
     'pipe.tipClickInsert': 'クリックでエディタに挿入',
     'pipe.editorFormat': '整形',
     'pipe.editorFormatTitle': 'コードを自動整形 (Shift+Alt+F)',
+    'chat.openTitle': 'AI チャット (Ctrl+J)',
+    'chat.sendTitle': '送信 (Ctrl+Enter)',
     'pipe.editorFormatted': 'コードを整形しました',
     'pipe.editorFormatNoChange': 'すでに整形済みです',
     'pipe.editorFormatInvalidJson': 'JSON として整形できません (構文エラーまたは {{変数}} を含む)',
@@ -3978,15 +3992,84 @@ function storeLang(lang) {
 // The shortcuts take Ctrl or Cmd; show the one Mac users press.
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform || '');
 
+// OS-specific wording overrides for macOS so Windows-only examples/shortcuts stay unchanged on Windows.
+const MAC_I18N_OVERRIDES = {
+  en: {
+    'pipe.redo': 'Redo (Cmd+Shift+Z)',
+    'pipe.filePathsPh': '/Users/you/Documents/order.xlsx\n/Users/you/Documents/inventory.csv',
+    'mcpReg.folderPh': '/Users/you/work/my-project',
+    'home.ocr.local': 'Local OCR (Windows only)',
+    'batch.pickFilesTitle': 'Pick multiple files in Finder and run them one by one',
+    'batch.pickDirTitle': 'Pick a folder in Finder and run every file in it one by one',
+    'batch.hint': 'Run a batch on a folder path, or use the buttons at the top right to pick multiple files or a folder in Finder and evaluate them one file at a time. Click a row to show it in the flow diagram and Run panel.',
+    'batch.folderPathPh': 'e.g. /Users/you/Documents/inbox',
+    'mcpReg.err.notAbsolute': 'Enter the full path of the folder, e.g. /Users/you/work/my-project.',
+    'pipe.guideTipAbsPath': 'Use an absolute path (e.g. /tmp/out.csv) when writing files. Post-action scripts run in a temporary folder that is deleted after execution.',
+    'guard.noCli': 'The checking program (Decision.Cli) is not next to the app, so it cannot be set up. Use a published build of the app.',
+    'guard.err.notAbsolute': 'Enter the full path of the folder, such as /Users/you/work/my-project.',
+    'guard.err.noCli': 'Decision.Cli was not found next to the app. Use a published build of the app.'
+  },
+  ja: {
+    'pipe.redo': 'やり直す (Cmd+Shift+Z)',
+    'pipe.filePathsPh': '/Users/you/Documents/order.xlsx\n/Users/you/Documents/inventory.csv',
+    'mcpReg.folderPh': '/Users/you/work/my-project',
+    'home.ocr.local': 'ローカル OCR (Windows 専用)',
+    'batch.pickFilesTitle': 'Finder から複数ファイルを選んで順次実行',
+    'batch.pickDirTitle': 'Finder からフォルダを選んで配下ファイルを順次実行',
+    'batch.hint': '特定フォルダのパスを指定して一括実行するか、右上のボタンから Finder で複数ファイル／フォルダを選んで1ファイルずつループ判定できます。行をクリックするとフロー図と実行パネルに反映されます。',
+    'batch.folderPathPh': '例: /Users/you/Documents/inbox',
+    'mcpReg.err.notAbsolute': 'フォルダのフルパスを入力してください (例: /Users/you/work/my-project)。',
+    'pipe.guideTipAbsPath': 'ファイル出力先はフルパス (例: /tmp/decision-output.csv) で書いてください。後続スクリプトは一時フォルダで実行され終了後に削除されます。',
+    'guard.noCli': '確認用のプログラム (Decision.Cli) がアプリの隣にないため、設定できません。発行した版のアプリを使ってください。',
+    'guard.err.notAbsolute': 'フォルダは /Users/you/work/my-project のような完全なパスで入力してください。',
+    'guard.err.noCli': 'Decision.Cli がアプリの隣にありません。発行した版のアプリを使ってください。'
+  }
+};
+
+function adaptShortcutsForMac(text) {
+  return text
+    .replace(/Ctrl(<\/kbd>| ?)\+/g, 'Cmd$1+')
+    .replace(/\bCtrl\b/g, 'Cmd')
+    .replace(/Alt(<\/kbd>| ?)\+/g, 'Option$1+');
+}
+
+// Shared Japanese IME composition guard: WKWebView / Safari can deliver keydown Enter with keyCode 229
+// or immediately after compositionend when confirming a kanji conversion.
+let imeLastEndTarget = null;
+let imeLastEndTime = 0;
+if (typeof document !== 'undefined') {
+  document.addEventListener('compositionstart', () => {
+    imeLastEndTarget = null;
+    imeLastEndTime = 0;
+  }, true);
+  document.addEventListener('compositionend', ev => {
+    imeLastEndTarget = ev.target || null;
+    imeLastEndTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }, true);
+}
+function isImeComposing(ev) {
+  if (!ev) return false;
+  if (ev.isComposing || ev.keyCode === 229) return true;
+  if (ev.key === 'Enter' && imeLastEndTarget && ev.target === imeLastEndTarget) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - imeLastEndTime < 80) {
+      imeLastEndTarget = null;
+      return true;
+    }
+  }
+  return false;
+}
+window.isImeComposing = isImeComposing;
+
 function t(key, params) {
   const dict = I18N[currentLang] || I18N.en;
-  let text = dict[key];
+  let text = (IS_MAC ? (MAC_I18N_OVERRIDES[currentLang]?.[key] ?? MAC_I18N_OVERRIDES.en?.[key]) : undefined) ?? dict[key];
   if (text === undefined) text = I18N.en[key];
   if (text === undefined) {
     console.warn(`[i18n] missing key: ${key}`);
     return key;
   }
-  if (IS_MAC) text = text.replace(/Ctrl(<\/kbd>| ?)\+/g, 'Cmd$1+');
+  if (IS_MAC) text = adaptShortcutsForMac(text);
   if (!params) return text;
   return text.replace(/\{(\w+)\}/g, (m, name) => (Object.prototype.hasOwnProperty.call(params, name) ? String(params[name] ?? '') : m));
 }
@@ -4001,7 +4084,7 @@ function applyI18n(root = document) {
   root.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
   root.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
   root.querySelectorAll('[data-i18n-aria-label]').forEach(el => { el.setAttribute('aria-label', t(el.dataset.i18nAriaLabel)); });
-  if (IS_MAC) root.querySelectorAll('kbd, .chat-composer-hint').forEach(el => { el.textContent = el.textContent.replace('Ctrl', 'Cmd'); });
+  if (IS_MAC) root.querySelectorAll('kbd, .chat-composer-hint').forEach(el => { el.textContent = adaptShortcutsForMac(el.textContent); });
   root.querySelectorAll('[data-manual-link]').forEach(el => { el.setAttribute('href', manualUrl() + (el.dataset.manualHash ? '#' + el.dataset.manualHash : '')); });
   root.querySelectorAll('.lang-btn[data-lang]').forEach(b => {
     const on = b.dataset.lang === currentLang;

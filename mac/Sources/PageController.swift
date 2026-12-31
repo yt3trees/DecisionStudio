@@ -12,6 +12,7 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
     private let host: HostProcess
     private var baseURL: URL?
     private var reloadConfirmed = false
+    private var downloads: [ObjectIdentifier: (target: URL, tempDir: URL, tempFile: URL)] = [:]
 
     init(window: NSWindow, host: HostProcess, devTools: Bool) {
         self.window = window
@@ -25,12 +26,43 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
         webView.configuration.userContentController.add(self, name: Self.handlerName)
     }
 
-    func load(_ url: URL) {
+    func load(_ url: URL, token: String? = nil) {
         baseURL = url
+        // Keep the session token inside the IIFE closure rather than exposing it on window.
+        let tokenScript: String
+        if let token, !token.isEmpty,
+           let encoded = try? JSONSerialization.data(withJSONObject: [token], options: []),
+           let arrayLiteral = String(data: encoded, encoding: .utf8),
+           arrayLiteral.count >= 2 {
+            let literal = String(arrayLiteral.dropFirst().dropLast())
+            tokenScript = """
+              const authToken = \(literal);
+              const origFetch = window.fetch;
+              if (typeof origFetch === 'function') {
+                window.fetch = function(input, init) {
+                  try {
+                    const rawUrl = typeof input === 'string' ? input : (input instanceof Request ? input.url : String(input));
+                    const resolved = new URL(rawUrl, location.href);
+                    if (resolved.origin === location.origin && (resolved.pathname === '/api' || resolved.pathname.startsWith('/api/'))) {
+                      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+                      headers.set('X-Decision-Token', authToken);
+                      if (input instanceof Request) {
+                        return origFetch.call(this, new Request(input, { ...(init || {}), headers }));
+                      }
+                      return origFetch.call(this, input, { ...(init || {}), headers });
+                    }
+                  } catch (_) {}
+                  return origFetch.apply(this, arguments);
+                };
+              }
+            """
+        } else {
+            tokenScript = ""
+        }
         // The page talks to the Windows shell through window.chrome.webview; this gives it the same interface here.
         let bridge = """
         (() => {
-          if (location.hostname !== '\(url.host ?? "")' || location.port !== '\(url.port ?? 0)') return;
+          if (location.protocol !== '\(url.scheme?.lowercased() ?? "http"):' || location.hostname !== '\(url.host ?? "")' || location.port !== '\(url.port ?? 0)') return;
           const target = new EventTarget();
           window.__decisionDesktopReceive = data => { target.dispatchEvent(new MessageEvent('message', { data })); };
           window.chrome = { ...window.chrome, webview: {
@@ -38,6 +70,7 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             addEventListener: (type, fn) => target.addEventListener(type, fn),
             removeEventListener: (type, fn) => target.removeEventListener(type, fn)
           } };
+        \(tokenScript)
         })();
         """
         webView.configuration.userContentController.addUserScript(
@@ -56,6 +89,32 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
     }
 
     func reload() { webView.reload() }
+
+    /// Runs pipeline editor undo/redo when focus is outside text inputs and the pipeline studio is active;
+    /// otherwise falls back to the native Cocoa undo/redo responder chain.
+    func performEditHistory(redo: Bool) {
+        let fn = redo ? "window.decisionRedoPipeline" : "window.decisionUndoPipeline"
+        let selector = Selector((redo ? "redo:" : "undo:"))
+        let js = """
+        (() => {
+          const el = document.activeElement;
+          if (el) {
+            const tag = el.tagName;
+            const isTextInput = tag === 'TEXTAREA' || el.isContentEditable
+              || (tag === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].includes((el.type || '').toLowerCase()));
+            if (isTextInput) return false;
+          }
+          return typeof \(fn) === 'function' ? Boolean(\(fn)()) : false;
+        })()
+        """
+        webView.evaluateJavaScript(js) { result, _ in
+            if (result as? Bool) != true {
+                DispatchQueue.main.async {
+                    NSApp.sendAction(selector, to: nil, from: nil)
+                }
+            }
+        }
+    }
 
     /// A page that does not answer within 3 seconds counts as having nothing to save.
     func checkUnsaved(_ completion: @escaping (Bool) -> Void) {
@@ -89,14 +148,19 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
 
     private func isAppURL(_ url: URL) -> Bool {
         if ["about", "blob", "data"].contains(url.scheme?.lowercased() ?? "") { return true }
-        return url.scheme == baseURL?.scheme && url.host == baseURL?.host && url.port == baseURL?.port
+        guard let baseURL else { return false }
+        return url.scheme?.lowercased() == baseURL.scheme?.lowercased()
+            && url.host == baseURL.host && url.port == baseURL.port
     }
 
     // MARK: Requests from the page
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         let origin = message.frameInfo.securityOrigin
-        guard message.frameInfo.isMainFrame, origin.host == baseURL?.host, origin.port == baseURL?.port,
+        guard message.frameInfo.isMainFrame,
+              origin.`protocol`.lowercased() == baseURL?.scheme?.lowercased(),
+              origin.host == baseURL?.host,
+              origin.port == baseURL?.port,
               let request = message.body as? [String: Any], let id = request["id"] as? Int else { return }
         let initial = request["initial"] as? String
 
@@ -153,9 +217,15 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { return decisionHandler(.cancel) }
+        if let frame = action.targetFrame, !frame.isMainFrame {
+            return decisionHandler(isAppURL(url) ? .allow : .cancel)
+        }
+        if action.shouldPerformDownload {
+            if isAppURL(url) { return decisionHandler(.download) }
+            decisionHandler(.cancel)
+            return Self.openExternal(url)
+        }
         // A nil target is a new window; createWebViewWith below sends it to the browser.
-        guard action.targetFrame?.isMainFrame != false else { return decisionHandler(.allow) }
-        if action.shouldPerformDownload { return decisionHandler(isAppURL(url) ? .download : .cancel) }
         if action.targetFrame == nil { return decisionHandler(.allow) }
         guard isAppURL(url) else {
             decisionHandler(.cancel)
@@ -204,16 +274,56 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
         let panel = NSSavePanel()
         panel.nameFieldStringValue = suggestedFilename
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let url = panel.url else { return completionHandler(nil) }
-            // The panel has already asked about replacing; WebKit refuses to write over an existing file.
-            try? FileManager.default.removeItem(at: url)
-            completionHandler(url)
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return completionHandler(nil) }
+            let files = FileManager.default
+            let tempDir: URL
+            do {
+                tempDir = try files.url(
+                    for: .itemReplacementDirectory,
+                    in: .userDomainMask,
+                    appropriateFor: url.deletingLastPathComponent(),
+                    create: true)
+            } catch {
+                let fallback = files.temporaryDirectory.appendingPathComponent("decision-download-\(UUID().uuidString)", isDirectory: true)
+                do {
+                    try files.createDirectory(at: fallback, withIntermediateDirectories: true)
+                    tempDir = fallback
+                } catch {
+                    self.showDownloadError(error)
+                    return completionHandler(nil)
+                }
+            }
+            let tempURL = tempDir.appendingPathComponent(url.lastPathComponent)
+            self.downloads[ObjectIdentifier(download)] = (target: url, tempDir: tempDir, tempFile: tempURL)
+            completionHandler(tempURL)
+        }
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let entry = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        let files = FileManager.default
+        defer { try? files.removeItem(at: entry.tempDir) }
+        do {
+            if files.fileExists(atPath: entry.target.path) {
+                _ = try files.replaceItemAt(entry.target, withItemAt: entry.tempFile)
+            } else {
+                try files.moveItem(at: entry.tempFile, to: entry.target)
+            }
+        } catch {
+            showDownloadError(error)
         }
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if let entry = downloads.removeValue(forKey: ObjectIdentifier(download)) {
+            try? FileManager.default.removeItem(at: entry.tempDir)
+        }
         if (error as NSError).code == NSURLErrorCancelled { return }
+        showDownloadError(error)
+    }
+
+    private func showDownloadError(_ error: Error) {
         let alert = NSAlert()
         alert.messageText = Strings.downloadFailed
         alert.informativeText = error.localizedDescription
