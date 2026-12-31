@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using Decision.Core.Chat;
 using Decision.Core.Copilot;
 using Decision.Core.Models;
 using Decision.Core.Storage;
@@ -449,19 +452,38 @@ public sealed class DecisionExecutionService
         var searchOption = request.IncludeSubdirectories
             ? SearchOption.AllDirectories
             : SearchOption.TopDirectoryOnly;
+        var enumOptions = new EnumerationOptions
+        {
+            RecurseSubdirectories = request.IncludeSubdirectories,
+            MatchCasing = MatchCasing.CaseInsensitive
+        };
 
-        var matchedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var matchedSet = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         foreach (var pattern in patterns)
         {
-            foreach (var file in Directory.EnumerateFiles(fullFolder, pattern, searchOption))
+            if (pattern.Any(c => c > 0x7F))
             {
-                matchedSet.Add(file);
+                var normPattern = pattern.Normalize(NormalizationForm.FormC);
+                foreach (var file in Directory.EnumerateFiles(fullFolder, "*", enumOptions))
+                {
+                    if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(normPattern, Path.GetFileName(file).Normalize(NormalizationForm.FormC), ignoreCase: true))
+                    {
+                        matchedSet.Add(file);
+                    }
+                }
+            }
+            else
+            {
+                foreach (var file in Directory.EnumerateFiles(fullFolder, pattern, enumOptions))
+                {
+                    matchedSet.Add(file);
+                }
             }
         }
 
         var orderedFiles = matchedSet.OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
-        var excludeTokens = (request.ExcludePattern ?? string.Empty)
-            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var excludeTokens = MacMetadataFiles.MergeWithDefaults(request.ExcludePattern);
+        var icloudSkipped = new List<string>();
         var minSizeBytes = request.MinSizeBytes is > 0 ? request.MinSizeBytes.Value : 0L;
         var maxSizeBytes = request.MaxSizeBytes is > 0 ? request.MaxSizeBytes.Value : 5L * 1024 * 1024;
         var modifiedCutoffUtc = request.ModifiedWithinHours is > 0
@@ -501,6 +523,10 @@ public sealed class DecisionExecutionService
 
             if (MatchesExclude(relPath, info.Name, excludeTokens))
             {
+                if (MacMetadataFiles.IsICloudPlaceholder(info.Name))
+                {
+                    icloudSkipped.Add(relPath);
+                }
                 batchResult.FilteredOutCount++;
                 continue;
             }
@@ -571,7 +597,7 @@ public sealed class DecisionExecutionService
                     }
                 }
 
-                var rawText = await File.ReadAllTextAsync(filePath, cancellationToken);
+                var rawText = TextFileCodec.Decode(await File.ReadAllBytesAsync(filePath, cancellationToken)).Text;
                 if (contentKeyword is not null &&
                     !rawText.Contains(contentKeyword, StringComparison.OrdinalIgnoreCase))
                 {
@@ -669,6 +695,28 @@ public sealed class DecisionExecutionService
             }
         }
 
+        if (icloudSkipped.Count > 0)
+        {
+            batchResult.Warnings = [MacMetadataFiles.FormatICloudWarning(icloudSkipped)];
+        }
+        else
+        {
+            // Also detect undownloaded iCloud placeholders when SearchPattern (e.g. *.pdf) did not match *.icloud.
+            var extraPlaceholders = new List<string>();
+            foreach (var file in Directory.EnumerateFiles(fullFolder, "*", searchOption))
+            {
+                var name = Path.GetFileName(file);
+                if (MacMetadataFiles.IsICloudPlaceholder(name))
+                {
+                    extraPlaceholders.Add(Path.GetRelativePath(fullFolder, file).Replace('\\', '/'));
+                }
+            }
+            if (extraPlaceholders.Count > 0)
+            {
+                batchResult.Warnings = [MacMetadataFiles.FormatICloudWarning(extraPlaceholders)];
+            }
+        }
+
         return batchResult;
     }
 
@@ -679,16 +727,19 @@ public sealed class DecisionExecutionService
             return false;
         }
 
-        var segments = relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var normFileName = fileName.Normalize(NormalizationForm.FormC);
+        var normRelPath = relativePath.Normalize(NormalizationForm.FormC);
+        var segments = normRelPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         foreach (var token in excludeTokens)
         {
-            if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(token, fileName, ignoreCase: true) ||
-                System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(token, relativePath, ignoreCase: true))
+            var normToken = token.Normalize(NormalizationForm.FormC);
+            if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(normToken, normFileName, ignoreCase: true) ||
+                System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(normToken, normRelPath, ignoreCase: true))
             {
                 return true;
             }
 
-            if (segments.Any(seg => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(token, seg, ignoreCase: true)))
+            if (segments.Any(seg => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(normToken, seg, ignoreCase: true)))
             {
                 return true;
             }
@@ -723,7 +774,7 @@ public sealed class DecisionExecutionService
                 ExpectedRoute = tc.ExpectedRoute,
                 ActualRoute = exec.Route,
                 Status = "fail",
-                Message = $"Expected route '{tc.ExpectedRoute}', got '{exec.Route}' (p={exec.PrimaryProbability?.ToString("0.00") ?? "n/a"}).",
+                Message = $"Expected route '{tc.ExpectedRoute}', got '{exec.Route}' (p={exec.PrimaryProbability?.ToString("0.00", CultureInfo.InvariantCulture) ?? "n/a"}).",
                 Execution = exec
             };
         }
@@ -737,7 +788,7 @@ public sealed class DecisionExecutionService
                 ExpectedRoute = tc.ExpectedRoute,
                 ActualRoute = exec.Route,
                 Status = "fail",
-                Message = $"Probability {exec.PrimaryProbability?.ToString("0.00") ?? "n/a"} < min {tc.MinProbability.Value:0.00}.",
+                Message = FormattableString.Invariant($"Probability {exec.PrimaryProbability?.ToString("0.00", CultureInfo.InvariantCulture) ?? "n/a"} < min {tc.MinProbability.Value:0.00}."),
                 Execution = exec
             };
         }
@@ -751,7 +802,7 @@ public sealed class DecisionExecutionService
                 ExpectedRoute = tc.ExpectedRoute,
                 ActualRoute = exec.Route,
                 Status = "fail",
-                Message = $"Probability {exec.PrimaryProbability?.ToString("0.00") ?? "n/a"} > max {tc.MaxProbability.Value:0.00}.",
+                Message = FormattableString.Invariant($"Probability {exec.PrimaryProbability?.ToString("0.00", CultureInfo.InvariantCulture) ?? "n/a"} > max {tc.MaxProbability.Value:0.00}."),
                 Execution = exec
             };
         }
@@ -767,7 +818,7 @@ public sealed class DecisionExecutionService
                 ExpectedRoute = tc.ExpectedRoute,
                 ActualRoute = exec.Route,
                 Status = "warn",
-                Message = $"Matched '{exec.Route}', but p={exec.PrimaryProbability.Value:0.00} is within ±{BoundaryWarnMargin:0.00} of gate boundary.",
+                Message = FormattableString.Invariant($"Matched '{exec.Route}', but p={exec.PrimaryProbability.Value:0.00} is within ±{BoundaryWarnMargin:0.00} of gate boundary."),
                 Execution = exec
             };
         }
@@ -779,7 +830,7 @@ public sealed class DecisionExecutionService
             ExpectedRoute = tc.ExpectedRoute,
             ActualRoute = exec.Route,
             Status = "pass",
-            Message = $"Matched '{exec.Route}' (p={exec.PrimaryProbability?.ToString("0.00") ?? "n/a"}).",
+            Message = $"Matched '{exec.Route}' (p={exec.PrimaryProbability?.ToString("0.00", CultureInfo.InvariantCulture) ?? "n/a"}).",
             Execution = exec
         };
     }

@@ -34,6 +34,7 @@ string? textArg = null;
 string? jsonArg = null;
 string? modeArg = null;
 int? intervalMinutes = null;
+string? formatArg = null;
 double? thresholdArg = null;
 string? targetProfile = null;
 var dryRun = false;
@@ -65,6 +66,19 @@ for (var i = 1; i < args.Length; i++)
                 return 2;
             }
             intervalMinutes = minutes;
+            break;
+        case "--format" when command == "pipeline-schedule":
+            if (++i >= args.Length)
+            {
+                Console.Error.WriteLine("Error: --format requires windows, launchd, or posix.");
+                return 2;
+            }
+            formatArg = args[i].Trim().ToLowerInvariant();
+            if (formatArg is not ("windows" or "launchd" or "posix"))
+            {
+                Console.Error.WriteLine("Error: --format must be windows, launchd, or posix.");
+                return 2;
+            }
             break;
         case "--input" when i + 1 < args.Length:
             inputArg = args[++i];
@@ -414,28 +428,95 @@ switch (command)
             Console.Error.WriteLine(ex.Message);
             return 2;
         }
-        static string PsLiteral(string value) =>
-            "'" + System.Text.RegularExpressions.Regex.Replace(value, "['‘’‚‛]", "'$&") + "'";
-        // A trailing backslash before a closing double quote must be doubled in native arguments.
-        static string NativeArg(string value) =>
-            "\"" + value + new string('\\', value.Length - value.TrimEnd('\\').Length) + "\"";
-        var exe = Environment.ProcessPath ?? "Decision.Cli.exe";
-        var prefix = Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
-            ? NativeArg(typeof(Program).Assembly.Location) + " " : "";
-        var scriptFlag = allowScripts ? " --allow-scripts" : string.Empty;
-        var keyArg = (targetProfile.StartsWith('-') ? "--profile " : "") + NativeArg(targetProfile);
-        var arguments = $"{prefix}pipeline-run {keyArg} --mode {mode}{scriptFlag}" + (exactKey ? " --exact-key" : "") +
-            $" --profiles {NativeArg(store.RootDirectory)} --pipelines {NativeArg(pipelineStore.RootDirectory)}";
-        var trigger = intervalMinutes is int interval
-            ? $"-Once -At (Get-Date).AddMinutes({interval}) -RepetitionInterval (New-TimeSpan -Minutes {interval})"
-            : "-Daily -At 09:00";
-        var psSnippet = $"""
-$action = New-ScheduledTaskAction -Execute {PsLiteral(exe)} -Argument {PsLiteral(arguments)} -WorkingDirectory {PsLiteral(Directory.GetCurrentDirectory())}
-$trigger = New-ScheduledTaskTrigger {trigger}
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 24)
-Register-ScheduledTask -TaskName {PsLiteral("DecisionStudio-" + targetProfile.Replace('/', '-'))} -Action $action -Trigger $trigger -Settings $settings -Description {PsLiteral("Decision Studio pipeline: " + targetProfile)}
-""";
-        Console.WriteLine(psSnippet);
+        var format = formatArg ?? (OperatingSystem.IsWindows() ? "windows" : "launchd");
+        var exe = Environment.ProcessPath ?? (OperatingSystem.IsWindows() ? "Decision.Cli.exe" : "Decision.Cli");
+        var isDotnetHost = Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+        var cliDllPath = isDotnetHost ? typeof(Program).Assembly.Location : null;
+        var cliExe = isDotnetHost ? null : exe;
+        var workingDir = Directory.GetCurrentDirectory();
+
+        if (format == "windows")
+        {
+            var psSnippet = ScheduleTemplateBuilder.BuildWindowsPowerShellSchedule(
+                targetProfile,
+                mode,
+                allowScripts,
+                exactKey,
+                store.RootDirectory,
+                pipelineStore.RootDirectory,
+                workingDir,
+                exe,
+                cliDllPath,
+                intervalMinutes);
+            Console.WriteLine(psSnippet);
+            return 0;
+        }
+
+        var posixCmd = ScheduleTemplateBuilder.BuildPosixRunCommand(
+            targetProfile,
+            mode,
+            allowScripts,
+            exactKey,
+            store.RootDirectory,
+            pipelineStore.RootDirectory,
+            cliExe,
+            cliProject: null,
+            cliDllPath: cliDllPath,
+            outputPath: ScheduleTemplateBuilder.BuildPosixDefaultOutputPath(targetProfile));
+
+        if (format == "posix")
+        {
+            Console.WriteLine(posixCmd);
+            return 0;
+        }
+
+        var label = ScheduleTemplateBuilder.LaunchdLabel(targetProfile);
+        var plistPath = ScheduleTemplateBuilder.LaunchdPlistPath(targetProfile);
+        var sched = new PipelineScheduleConfig
+        {
+            Enabled = true,
+            IntervalMinutes = intervalMinutes ?? 1440,
+            Mode = mode,
+            AllowAutoScripts = allowScripts
+        };
+        var calendar = intervalMinutes is null ? new LaunchdCalendarSchedule(Hour: 9, Minute: 0) : null;
+        var plist = ScheduleTemplateBuilder.BuildLaunchdPlist(
+            targetProfile,
+            sched,
+            store.RootDirectory,
+            pipelineStore.RootDirectory,
+            workingDir,
+            cliExe,
+            cliProject: null,
+            cliDllPath: cliDllPath,
+            dotnetExe: isDotnetHost ? exe : null,
+            calendarSchedule: calendar);
+        var posixScheduleCmd = ScheduleTemplateBuilder.BuildPosixRunCommand(
+            targetProfile,
+            mode,
+            allowScripts,
+            exactKey,
+            store.RootDirectory,
+            pipelineStore.RootDirectory,
+            cliExe,
+            cliProject: null,
+            cliDllPath: cliDllPath);
+        var cronLine = ScheduleTemplateBuilder.BuildCronLine(posixScheduleCmd, intervalMinutes);
+
+        Console.WriteLine($"# Save the plist below to: {plistPath}");
+        Console.WriteLine($"# Manual POSIX run: {posixCmd}");
+        Console.WriteLine();
+        foreach (var line in ScheduleTemplateBuilder.BuildLaunchctlInstructions(label, plistPath).Split('\n'))
+        {
+            Console.WriteLine(line.StartsWith('#') ? line : "# " + line);
+        }
+        if (cronLine is not null)
+        {
+            Console.WriteLine();
+            Console.WriteLine($"# cron alternative: {cronLine}");
+        }
+        Console.WriteLine();
+        Console.WriteLine(plist);
         return 0;
     }
 
@@ -503,7 +584,7 @@ Usage:
   decision-cli pipeline-preprocess <pipelineKey>
   decision-cli pipeline-run <pipelineKey> [--mode mock|live] [--dry-run] [--allow-scripts] [--output <file.json|.csv|.xlsx>]
                            [--input <dir>] [--ai-engine claude|copilot] [--approve <id[,id...]>] [--approve-all] [--recheck-all]
-  decision-cli pipeline-schedule <pipelineKey> [--mode mock|live] [--allow-scripts] [--interval-minutes 1..10080]
+  decision-cli pipeline-schedule <pipelineKey> [--mode mock|live] [--allow-scripts] [--interval-minutes 1..10080] [--format windows|launchd|posix]
   decision-cli export-pipeline <pipelineKey> [--out <dir>] [--definitions-only] [--no-tests] [--include-input-samples] [--no-zip]
   decision-cli portable-run --bundle <dir> [<input folder|files...>] [--input <dir>] [--ai-engine claude|copilot] [--yes] [--mode live|mock]
 
@@ -515,7 +596,7 @@ Commands:
   pipelines            List saved pipelines as JSON
   pipeline-preprocess  Run only preprocessing for a pipeline and print extracted records
   pipeline-run         Execute a pipeline (preprocess -> decision -> post-actions)
-  pipeline-schedule    Print PowerShell to register a repeating task (default: daily 09:00)
+  pipeline-schedule    Print OS scheduler setup (Windows Task Scheduler, macOS launchd plist, or POSIX CLI command; default: daily 09:00)
   export-pipeline      Export one pipeline and its profiles as a self-contained portable folder (+ zip)
   portable-run         Run an exported portable folder (used by its run.cmd; asks which AI to use and for approvals)
 

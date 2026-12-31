@@ -546,6 +546,12 @@ public sealed class WebApiIntegrationTests : IDisposable
     [InlineData("panel.cpl")]
     [InlineData("script.py")]
     [InlineData("run.command")]
+    [InlineData("link.webloc")]
+    [InlineData("link.inetloc")]
+    [InlineData("disk.dmg")]
+    [InlineData("profile.mobileconfig")]
+    [InlineData("script.jxa")]
+    [InlineData("script.osa")]
     [InlineData("entry.desktop")]
     [InlineData("run.sh")]
     [InlineData("MyApp.AppImage")]
@@ -590,6 +596,53 @@ public sealed class WebApiIntegrationTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("not allowed", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task LocalOpenPath_ResolvesSymlinksBeforeValidatingExtensionsBundlesAndExecBit()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var cmdTarget = Path.Combine(_tempDirectory, "evil.command");
+        File.WriteAllText(cmdTarget, "#!/bin/sh\necho hi\n");
+        var txtLinkToCmd = Path.Combine(_tempDirectory, "report.txt");
+        File.CreateSymbolicLink(txtLinkToCmd, cmdTarget);
+
+        var appTarget = Path.Combine(_tempDirectory, "Evil.app");
+        Directory.CreateDirectory(appTarget);
+        var dirLinkToApp = Path.Combine(_tempDirectory, "docs-folder");
+        Directory.CreateSymbolicLink(dirLinkToApp, appTarget);
+
+        var execTarget = Path.Combine(_tempDirectory, "runner");
+        File.WriteAllText(execTarget, "#!/bin/sh\necho hi\n");
+        File.SetUnixFileMode(execTarget, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var txtLinkToExec = Path.Combine(_tempDirectory, "notes.txt");
+        File.CreateSymbolicLink(txtLinkToExec, execTarget);
+
+        using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+                builder.UseSetting("ProfilesDir", _tempDirectory)
+                    .UseSetting("HistoryFile", Path.Combine(_tempDirectory, "history.jsonl"))
+                    .UseSetting("SettingsFile", Path.Combine(_tempDirectory, "settings.json")));
+        using var client = factory.CreateClient();
+
+        using (var r1 = await client.PostAsJsonAsync("/api/local/open-path", new { path = txtLinkToCmd, reveal = false }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, r1.StatusCode);
+            Assert.Contains("not allowed", await r1.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        using (var r2 = await client.PostAsJsonAsync("/api/local/open-path", new { path = dirLinkToApp, reveal = false }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, r2.StatusCode);
+            Assert.Contains("not allowed", await r2.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        using (var r3 = await client.PostAsJsonAsync("/api/local/open-path", new { path = txtLinkToExec, reveal = false }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, r3.StatusCode);
+            Assert.Contains("not allowed", await r3.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact]

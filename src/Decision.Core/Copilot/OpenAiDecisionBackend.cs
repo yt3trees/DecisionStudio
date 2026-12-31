@@ -32,6 +32,7 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
     public const string OpenAiBaseUrlEnvVar = "OPENAI_BASE_URL";
     public const string FoundryKeyEnvVar = "AZURE_OPENAI_API_KEY";
     public const string FoundryEndpointEnvVar = "AZURE_OPENAI_ENDPOINT";
+    public const string AllowInsecureHttpEnvVar = "DECISION_ALLOW_INSECURE_HTTP";
     public const string DefaultOpenAiBaseUrl = "https://api.openai.com/v1";
 
     /// <summary>The OpenAI decision model. The Decisions API supports only this model today.</summary>
@@ -46,6 +47,13 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
 
     /// <summary>The model id GitHub Copilot and model gateways use for gpt-6-luna.</summary>
     private const string GatewayLunaId = "gpt-6-luna-decisions";
+
+    internal static readonly TimeSpan ConnectionLifetime = TimeSpan.FromMinutes(5);
+
+    internal static SocketsHttpHandler CreateHttpHandler() => new()
+    {
+        PooledConnectionLifetime = ConnectionLifetime
+    };
 
     private readonly OpenAiFlavor _flavor;
     private readonly HttpClient _http;
@@ -70,7 +78,7 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
         _apiKeyProvider = apiKeyProvider;
         _endpointProvider = endpointProvider;
         _defaultModelProvider = defaultModelProvider;
-        _http = http ?? new HttpClient();
+        _http = http ?? new HttpClient(CreateHttpHandler());
         _ownsHttp = http is null;
     }
 
@@ -173,28 +181,80 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
         return _flavor == OpenAiFlavor.OpenAi ? NormalizeOpenAiModel(model) : StripPrefix(model);
     }
 
+    public static bool IsInsecureHttpAllowed()
+    {
+        var value = Environment.GetEnvironmentVariable(AllowInsecureHttpEnvVar)?.Trim();
+        return string.Equals(value, "1", StringComparison.Ordinal)
+            || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsAllowedEndpointUri(Uri uri)
+    {
+        if (string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+        {
+            return uri.IsLoopback || IsInsecureHttpAllowed();
+        }
+
+        return false;
+    }
+
+    public static bool IsAllowedEndpointUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url)
+        && Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
+        && !string.IsNullOrEmpty(uri.Host)
+        && IsAllowedEndpointUri(uri);
+
+    private string? RawConfiguredEndpoint()
+    {
+        var configured = _endpointProvider?.Invoke();
+        if (string.IsNullOrWhiteSpace(configured))
+        {
+            configured = Environment.GetEnvironmentVariable(_flavor == OpenAiFlavor.OpenAi ? OpenAiBaseUrlEnvVar : FoundryEndpointEnvVar);
+        }
+
+        return string.IsNullOrWhiteSpace(configured) ? null : configured.Trim();
+    }
+
+    private string MissingOrRejectedEndpointMessage()
+    {
+        var raw = RawConfiguredEndpoint();
+        if (raw is not null)
+        {
+            var withScheme = raw.Contains("://", StringComparison.Ordinal) ? raw : "https://" + raw;
+            if (Uri.TryCreate(withScheme, UriKind.Absolute, out var uri)
+                && string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                && !uri.IsLoopback
+                && !IsInsecureHttpAllowed())
+            {
+                return $"{DisplayName} endpoint must use https:// for non-loopback hosts (set {AllowInsecureHttpEnvVar}=1 to allow plaintext http://): {raw}";
+            }
+
+            return $"Invalid {DisplayName} endpoint: {raw}";
+        }
+
+        return _flavor == OpenAiFlavor.Foundry
+            ? $"Microsoft Foundry endpoint is not set. Enter it in settings or set {FoundryEndpointEnvVar}."
+            : $"OpenAI base URL is invalid or not set.";
+    }
+
     /// <summary>
     /// OpenAI: the API root that "/decisions" and "/models" are appended to. Foundry: the resource root that
-    /// <see cref="FoundryDecisionPath"/> is appended to, or null when no endpoint is set.
+    /// <see cref="FoundryDecisionPath"/> is appended to, or null when no endpoint is set or when non-loopback http:// is rejected.
     /// </summary>
     public string? BaseUrl
     {
         get
         {
-            var configured = _endpointProvider?.Invoke();
+            var configured = RawConfiguredEndpoint();
             if (_flavor == OpenAiFlavor.OpenAi)
             {
-                if (string.IsNullOrWhiteSpace(configured))
-                {
-                    configured = Environment.GetEnvironmentVariable(OpenAiBaseUrlEnvVar);
-                }
-
-                return (string.IsNullOrWhiteSpace(configured) ? DefaultOpenAiBaseUrl : configured.Trim()).TrimEnd('/');
-            }
-
-            if (string.IsNullOrWhiteSpace(configured))
-            {
-                configured = Environment.GetEnvironmentVariable(FoundryEndpointEnvVar);
+                var candidate = (string.IsNullOrWhiteSpace(configured) ? DefaultOpenAiBaseUrl : configured).TrimEnd('/');
+                return IsAllowedEndpointUrl(candidate) ? candidate : null;
             }
 
             return NormalizeFoundryEndpoint(configured);
@@ -223,7 +283,7 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
             text = "https://" + text;
         }
 
-        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(uri.Host))
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(uri.Host) || !IsAllowedEndpointUri(uri))
         {
             return null;
         }
@@ -281,7 +341,7 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
         if (baseUrl is null)
         {
             status.ErrorKind = "invalidRequest";
-            status.Message = $"Microsoft Foundry endpoint is not set. Enter it in settings or set {FoundryEndpointEnvVar}.";
+            status.Message = MissingOrRejectedEndpointMessage();
             return status;
         }
 
@@ -400,7 +460,7 @@ public sealed class OpenAiDecisionBackend : IDecisionBackend
         var apiKey = ApiKey
             ?? throw new DecisionBackendException("unauthorized", $"{KeyEnvVar} is not set. Set the {DisplayName} API key (settings or environment variable).");
         var baseUrl = BaseUrl
-            ?? throw new DecisionBackendException("invalidRequest", $"Microsoft Foundry endpoint is not set. Enter it in settings or set {FoundryEndpointEnvVar}.");
+            ?? throw new DecisionBackendException("invalidRequest", MissingOrRejectedEndpointMessage());
         var requestedModel = ResolveModel(model);
         if (string.IsNullOrWhiteSpace(requestedModel))
         {

@@ -1,5 +1,6 @@
 using Decision.Core.Connectors;
 using Decision.Core.Models;
+using Decision.Core.Storage;
 
 namespace Decision.Core.Portable;
 
@@ -23,11 +24,7 @@ public static class PortableConnectors
 
     /// <summary>コネクタ設定のパスを完全パスにする。相対パスは pipelines/ を置いたフォルダ (dataRoot) 基準。空なら空。</summary>
     public static string ResolvePath(string path, string dataRoot)
-    {
-        var trimmed = path.Trim().Trim('"');
-        if (trimmed.Length == 0) return string.Empty;
-        return Path.GetFullPath(Path.IsPathRooted(trimmed) ? trimmed : Path.Combine(dataRoot, trimmed));
-    }
+        => CrossPlatformPath.ResolvePath(path, dataRoot);
 
     /// <summary>Excel 入力のブックを差し替える。同じブックを指していた Excel 出力も一緒に差し替える。</summary>
     public static void RedirectWorkbook(PipelineDefinition pipeline, string dataRoot, string workbook)

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -164,7 +165,7 @@ public sealed class ChatService
         }
 
         var isNew = !ChatLogStore.IsValidChatId(request.ChatId) || _logs.GetSummary(request.ChatId!) is null;
-        var chatId = isNew ? $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}" : request.ChatId!;
+        var chatId = isNew ? $"{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..6]}" : request.ChatId!;
         var summary = isNew ? null : _logs.GetSummary(chatId);
         var title = summary?.Title is { Length: > 0 } t ? t : MakeTitle(request.Message);
 
@@ -382,18 +383,25 @@ public sealed class ChatService
     /// </summary>
     internal static string? McpLaunchProblem(McpLaunchSpec spec)
     {
+        var mcpExe = ChatText.McpExecutableName;
         var isDotnet = string.Equals(Path.GetFileNameWithoutExtension(spec.Command), "dotnet", StringComparison.OrdinalIgnoreCase);
         if (isDotnet)
         {
             var first = spec.Args.FirstOrDefault();
             if (first is null || string.Equals(first, "run", StringComparison.OrdinalIgnoreCase))
-                return "AI chat tools are unavailable: Decision.Mcp is not built. Build it (dotnet build src/Decision.Mcp) or use a published Decision Studio that includes Decision.Mcp.exe, then try again.";
+                return ChatText.L(
+                    $"AI chat tools are unavailable: Decision.Mcp is not built. Build it (dotnet build src/Decision.Mcp) or use a published Decision Studio that includes {mcpExe}, then try again.",
+                    $"AI チャットツールを利用できません: Decision.Mcp がビルドされていません。ビルドする (dotnet build src/Decision.Mcp) か、{mcpExe} を含む配布版 Decision Studio を使用して再試行してください。");
             if (first.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !File.Exists(first))
-                return $"AI chat tools are unavailable: {first} was not found. Rebuild Decision.Mcp and try again.";
+                return ChatText.L(
+                    $"AI chat tools are unavailable: {first} was not found. Rebuild Decision.Mcp and try again.",
+                    $"AI チャットツールを利用できません: {first} が見つかりませんでした。Decision.Mcp をビルドし直して再試行してください。");
             return null;
         }
         if (Path.IsPathRooted(spec.Command) && !File.Exists(spec.Command))
-            return $"AI chat tools are unavailable: {spec.Command} was not found. Reinstall Decision Studio or set up Decision.Mcp.exe next to the app.";
+            return ChatText.L(
+                $"AI chat tools are unavailable: {spec.Command} was not found. Reinstall Decision Studio or set up {mcpExe} next to the app.",
+                $"AI チャットツールを利用できません: {spec.Command} が見つかりませんでした。Decision Studio を再インストールするか、アプリの隣に {mcpExe} を配置してください。");
         return null;
     }
 

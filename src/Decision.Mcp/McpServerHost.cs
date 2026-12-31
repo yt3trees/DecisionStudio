@@ -34,6 +34,8 @@ public sealed partial class McpServerHost
     private readonly string? _chatAttachmentsDir;
     private readonly IReadOnlyList<string> _chatAllowedPaths;
     private readonly string? _chatDraftPath;
+    private readonly List<string> _allowedRoots;
+    private readonly bool _allowScripts;
     private ChatDrafts? _chatDrafts;
     private string? _chatDraftTurn;
 
@@ -51,7 +53,9 @@ public sealed partial class McpServerHost
         bool chatMode = false,
         string? chatAttachmentsDir = null,
         IReadOnlyList<string>? chatAllowedPaths = null,
-        string? chatDraftPath = null)
+        string? chatDraftPath = null,
+        IReadOnlyList<string>? allowedRoots = null,
+        bool? allowScripts = null)
     {
         _chatDraftPath = chatDraftPath;
         _chatAttachmentsDir = chatAttachmentsDir;
@@ -69,6 +73,113 @@ public sealed partial class McpServerHost
             _pipelineRunStore,
             new ScriptExecutionService());
         _authoring = new ChatAuthoring(_store, _executionService, _pipelineStore, _pipelineService);
+        _allowedRoots = BuildAllowedRoots(_store.RootDirectory, _pipelineStore.RootDirectory, allowedRoots);
+        _allowScripts = allowScripts ?? IsEnvTrue("DECISION_MCP_ALLOW_SCRIPTS");
+    }
+
+    private static bool IsEnvTrue(string name)
+    {
+        var value = Environment.GetEnvironmentVariable(name)?.Trim();
+        return string.Equals(value, "1", StringComparison.Ordinal)
+            || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static StringComparison McpPathComparison =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private static List<string> BuildAllowedRoots(string profilesDir, string pipelinesDir, IReadOnlyList<string>? extraRoots)
+    {
+        var set = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        void AddRoot(string? p)
+        {
+            if (string.IsNullOrWhiteSpace(p)) return;
+            var full = Path.GetFullPath(p.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!string.IsNullOrEmpty(full)) set.Add(full);
+        }
+
+        var fullProfiles = Path.GetFullPath(profilesDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        AddRoot(fullProfiles);
+        AddRoot(pipelinesDir);
+        if (string.Equals(Path.GetFileName(fullProfiles), "profiles", StringComparison.OrdinalIgnoreCase))
+        {
+            AddRoot(Path.GetDirectoryName(fullProfiles));
+        }
+
+        if (extraRoots is not null)
+        {
+            foreach (var extra in extraRoots) AddRoot(extra);
+        }
+
+        return [.. set];
+    }
+
+    private bool IsUnderAllowedRoot(string fullPath, out string? matchedRoot)
+    {
+        var normalized = Path.GetFullPath(fullPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        foreach (var root in _allowedRoots)
+        {
+            if (string.Equals(normalized, root, McpPathComparison)
+                || (normalized.Length > root.Length
+                    && normalized.StartsWith(root, McpPathComparison)
+                    && normalized[root.Length] == Path.DirectorySeparatorChar))
+            {
+                matchedRoot = root;
+                return true;
+            }
+        }
+
+        matchedRoot = null;
+        return false;
+    }
+
+    /// <summary>
+    /// In external MCP mode, restricts file/folder access to the workspace (profiles/pipelines roots)
+    /// and any roots explicitly granted via --allowed-root or DECISION_MCP_ALLOWED_PATHS.
+    /// </summary>
+    private void EnsureAllowedExternalPath(string rawPath, string purpose)
+    {
+        if (_chatMode) return;
+        if (string.IsNullOrWhiteSpace(rawPath)) return;
+
+        var resolved = Path.GetFullPath(_pipelineStore.ResolveInputPath(rawPath.Trim()));
+        if (!IsUnderAllowedRoot(resolved, out var matchedRoot))
+        {
+            throw new UnauthorizedAccessException(
+                $"Path for {purpose} is outside the allowed MCP workspace roots. Set DECISION_MCP_ALLOWED_PATHS or pass --allowed-root to allow wider access.");
+        }
+
+        // Check symlink targets strictly below matchedRoot so system prefixes like macOS /var -> /private/var still work.
+        var current = resolved.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        while (matchedRoot is not null && current.Length > matchedRoot.Length
+            && current.StartsWith(matchedRoot, McpPathComparison)
+            && current[matchedRoot.Length] == Path.DirectorySeparatorChar)
+        {
+            try
+            {
+                FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+                if (info.LinkTarget is not null)
+                {
+                    var target = info.ResolveLinkTarget(returnFinalTarget: true);
+                    if (target is null || !IsUnderAllowedRoot(target.FullName, out _))
+                    {
+                        throw new UnauthorizedAccessException(
+                            $"Symbolic link for {purpose} escapes the allowed MCP workspace roots.");
+                    }
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is IOException or NotSupportedException)
+            {
+                throw new UnauthorizedAccessException($"Cannot verify path for {purpose} inside allowed MCP workspace roots.");
+            }
+
+            var parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, McpPathComparison)) break;
+            current = parent;
+        }
     }
 
     public async Task RunStdioLoopAsync(TextReader input, TextWriter output, CancellationToken cancellationToken = default)
@@ -1235,6 +1346,7 @@ public sealed partial class McpServerHost
 
         try
         {
+            EnsureAllowedExternalPath(folderPath, "run_decision_folder");
             var batchRequest = new FolderBatchRequest
             {
                 FolderPath = folderPath,
@@ -1387,6 +1499,10 @@ public sealed partial class McpServerHost
         try
         {
             var outDir = args["outputDirectory"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(outDir))
+            {
+                EnsureAllowedExternalPath(outDir, "export_pipeline_portable");
+            }
             var options = new PortableExportOptions
             {
                 OutputDirectory = string.IsNullOrWhiteSpace(outDir) ? null : outDir.Trim(),
@@ -1468,6 +1584,21 @@ public sealed partial class McpServerHost
                 return BuildToolTextSuccess(id, JsonSerializer.Serialize(new { error = string.Join(" ", envErrors) }, JsonOptions), isError: true);
             }
 
+            if (!_chatMode && pipeline.Input is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(pipeline.Input.FolderPath))
+                {
+                    EnsureAllowedExternalPath(pipeline.Input.FolderPath, "save_decision_pipeline input.folderPath");
+                }
+                foreach (var fp in pipeline.Input.FilePaths ?? [])
+                {
+                    if (!string.IsNullOrWhiteSpace(fp))
+                    {
+                        EnsureAllowedExternalPath(fp, "save_decision_pipeline input.filePaths");
+                    }
+                }
+            }
+
             var saved = _pipelineStore.SavePipeline(key, pipeline);
             var warnings = _pipelineService.ValidatePipeline(saved.Pipeline);
             return BuildToolTextSuccess(id, JsonSerializer.Serialize(new
@@ -1496,17 +1627,45 @@ public sealed partial class McpServerHost
 
         try
         {
+            var allowScripts = args["allowScripts"]?.GetValue<bool>() ?? false;
+            if (!_chatMode && allowScripts && !_allowScripts)
+            {
+                return BuildToolTextSuccess(id, JsonSerializer.Serialize(new
+                {
+                    error = "allowScripts=true is disabled in external MCP mode. Set DECISION_MCP_ALLOW_SCRIPTS=1 or pass --allow-scripts to permit automatic script execution."
+                }, JsonOptions), isError: true);
+            }
+
             var dryRun = args["dryRun"]?.GetValue<bool>() ?? false;
             var trial = args["trial"]?.GetValue<bool>() ?? false;
             var files = await HandedOverAsync(args, key, cancellationToken);
+            var resolvedKey = _pipelineStore.ResolvePipelineKey(key) ?? key;
+            if (!_chatMode && files is null)
+            {
+                var savedInput = _pipelineStore.GetPipeline(resolvedKey)?.Pipeline.Input;
+                if (savedInput is not null)
+                {
+                    if (!string.IsNullOrWhiteSpace(savedInput.FolderPath))
+                    {
+                        EnsureAllowedExternalPath(savedInput.FolderPath, "run_decision_pipeline input.folderPath");
+                    }
+                    foreach (var fp in savedInput.FilePaths ?? [])
+                    {
+                        if (!string.IsNullOrWhiteSpace(fp))
+                        {
+                            EnsureAllowedExternalPath(fp, "run_decision_pipeline input.filePaths");
+                        }
+                    }
+                }
+            }
             var request = new PipelineRunRequest
             {
                 // The full key, so that the run shows up in the history of the pipeline.
-                PipelineKey = _pipelineStore.ResolvePipelineKey(key) ?? key,
+                PipelineKey = resolvedKey,
                 DryRun = dryRun,
                 Mode = args["mode"]?.GetValue<string>() ?? _defaultMode,
                 AutoRunPostActions = !dryRun,
-                AllowAutoScripts = args["allowScripts"]?.GetValue<bool>() ?? false,
+                AllowAutoScripts = allowScripts,
                 Trial = trial,
                 RecheckAll = args["recheckAll"]?.GetValue<bool>() ?? false
             };

@@ -401,4 +401,30 @@ public sealed class DesktopHostTests : IDisposable
             if (!process.HasExited) process.Kill(entireProcessTree: true);
         }
     }
+
+    [Fact]
+    public async Task MetaEndpointExposesSeedWarningOnlyWhenPresent()
+    {
+        var profiles = Directory.CreateDirectory(Path.Combine(_root, "seedwarn-profiles")).FullName;
+        var app = DecisionWebApp.Create([], new DecisionWebAppOptions
+        {
+            ProfilesDir = profiles,
+            SettingsFilePath = Path.Combine(_root, "seedwarn-settings.json"),
+            PipelineSecretsFilePath = Path.Combine(_root, "seedwarn-secrets.json"),
+            Urls = ["http://127.0.0.1:0"],
+            SeedWarning = "disk full"
+        });
+        await app.StartAsync();
+        try
+        {
+            using var http = new HttpClient { BaseAddress = new Uri(DecisionWebApp.GetListeningAddress(app)!) };
+            var meta = JsonDocument.Parse(await http.GetStringAsync("/api/meta")).RootElement;
+            Assert.Equal("disk full", meta.GetProperty("seedWarning").GetString());
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
 }

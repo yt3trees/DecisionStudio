@@ -137,6 +137,30 @@ public sealed class DefinitionVersionStore
         lock (_lock) MoveDirectory(FolderDirectory(kind, sourceFolder), FolderDirectory(kind, targetFolder));
     }
 
+    /// <summary>Removes stored versions for a deleted definition. Best-effort.</summary>
+    public void DeleteKey(string kind, string key)
+    {
+        lock (_lock) DeleteDirectory(KeyDirectory(kind, key));
+    }
+
+    /// <summary>Removes stored versions under a deleted folder. Best-effort.</summary>
+    public void DeleteFolder(string kind, string folder)
+    {
+        lock (_lock) DeleteDirectory(FolderDirectory(kind, folder));
+    }
+
+    private static void DeleteDirectory(string path)
+    {
+        try
+        {
+            if (System.IO.Directory.Exists(path)) System.IO.Directory.Delete(path, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Best-effort.
+        }
+    }
+
     private string CaptureCore(string kind, string key, string? name, string json, string source, DateTimeOffset? savedAt)
     {
         var hash = HashText(json);
@@ -166,9 +190,7 @@ public sealed class DefinitionVersionStore
                     Definition = JsonDocument.Parse(json).RootElement
                 };
                 var path = Path.Combine(directory, at.UtcDateTime.ToString(StampFormat, CultureInfo.InvariantCulture) + (source == SourceDraft ? DraftMark : "-") + hash + ".json");
-                var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(version, JsonOptions), new UTF8Encoding(false));
-                File.Move(temp, path, overwrite: true);
+                StoreFileLock.WriteAllTextAtomic(path, JsonSerializer.Serialize(version, JsonOptions));
 
                 // Saving a draft that was already run turns that draft entry into the saved one.
                 foreach (var draft in sameDrafts) File.Delete(draft);

@@ -44,6 +44,8 @@ enum MainMenu {
             system(l("About Decision Studio", "Decision Studio について"), #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             own(l("Get the Latest Version…", "最新版を入手…"), #selector(AppDelegate.openReleases(_:))),
             .separator(),
+            own(l("Settings…", "設定…"), #selector(AppDelegate.openSettings(_:)), ","),
+            .separator(),
             services,
             .separator(),
             system(l("Hide Decision Studio", "Decision Studio を隠す"), #selector(NSApplication.hide(_:)), "h"),
@@ -53,12 +55,15 @@ enum MainMenu {
             system(l("Quit Decision Studio", "Decision Studio を終了"), #selector(NSApplication.terminate(_:)), "q")
         ])
         _ = menu(l("File", "ファイル"), [
+            own(l("New", "新規作成"), #selector(AppDelegate.newItem(_:)), "n"),
             command(l("New Pipeline", "新しいパイプライン"), "new-pipeline"),
             command(l("New Profile", "新しいプロファイル"), "new-profile"),
             command(l("New Folder", "新しいフォルダ"), "new-folder"),
             command(l("Open Input File…", "入力ファイルを開く…"), "open-file", "o"),
             .separator(),
             command(l("Save", "保存"), "save", "s"),
+            .separator(),
+            own(l("Print…", "プリント…"), #selector(AppDelegate.printPage(_:)), "p"),
             .separator(),
             own(l("Open Data Folder", "データのフォルダを開く"), #selector(AppDelegate.openWorkspace(_:))),
             .separator(),

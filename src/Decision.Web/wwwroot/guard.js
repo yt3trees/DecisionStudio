@@ -36,7 +36,7 @@
             <label><input type="radio" name="gdScope" value="all"> ${esc(t('guard.scope.all'))}</label>
           </div>
           <div id="gdFolderRow" class="input-with-btn">
-            <input id="gdFolder" class="input mono" autocomplete="off" spellcheck="false" placeholder="C:\\work\\my-project" aria-label="${esc(t('guard.add.folder'))}">
+            <input id="gdFolder" class="input mono" autocomplete="off" spellcheck="false" placeholder="${esc(t('guard.folderPh'))}" aria-label="${esc(t('guard.add.folder'))}">
             <button id="gdBrowse" class="btn btn-default desktop-only" type="button">${esc(t('guard.browse'))}</button>
           </div>
           <button id="gdCheck" class="btn btn-primary" type="submit">${esc(t('guard.add.check'))}</button>
@@ -53,7 +53,7 @@
             ${EXAMPLES.map(x => `<button type="button" class="btn btn-default btn-sm mono" data-example="${esc(x)}">${esc(x)}</button>`).join('')}</div>
           <div class="gd-row">
             <label class="gd-field">${esc(t('guard.try.tool'))}<select id="gdTool" class="input-sm"><option value="Bash">Bash</option><option value="PowerShell">PowerShell</option></select></label>
-            <label class="gd-field gd-grow">${esc(t('guard.try.folder'))}<input id="gdTryFolder" class="input-sm mono" spellcheck="false" placeholder="C:\\work\\project"></label>
+            <label class="gd-field gd-grow">${esc(t('guard.try.folder'))}<input id="gdTryFolder" class="input-sm mono" spellcheck="false" placeholder="${esc(t('guard.try.folderPh'))}"></label>
           </div>
           <button id="gdTryRun" class="btn btn-primary" type="submit">${esc(t('guard.try.run'))}</button>
         </form>

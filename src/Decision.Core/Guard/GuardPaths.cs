@@ -11,7 +11,7 @@ internal sealed class GuardPaths(string? project, string home)
     private readonly string _home = Normalize(home) ?? "~";
 
     private static readonly string[] SystemDirs =
-        ["/etc", "/usr", "/bin", "/sbin", "/lib", "/var", "/boot", "/dev", "/opt", "/home", "/users", "/root", "/system", "/library"];
+        ["/etc", "/usr", "/bin", "/sbin", "/lib", "/var", "/boot", "/dev", "/opt", "/home", "/users", "/root", "/system", "/library", "/applications", "/private"];
 
     /// <summary>Forward slashes, lower case, drive letters for Git Bash and WSL paths, "." and ".." resolved. Null when not absolute.</summary>
     public static string? Normalize(string? path)
@@ -69,7 +69,9 @@ internal sealed class GuardPaths(string? project, string home)
 
         if (path is "/" || Regex.IsMatch(path, "^[a-z]:/$") || path == _home || Under(_home, path)) return PathKind.Critical;
         if (Regex.IsMatch(path, @"^[a-z]:/(windows|program files( \(x86\))?|programdata|users)(/|$)") && !IsUserPath(path)) return PathKind.Critical;
-        if (SystemDirs.Any(d => path == d || (d is "/etc" or "/usr" or "/bin" or "/sbin" or "/lib" or "/boot" or "/dev" or "/system" && Under(path, d)))) return PathKind.Critical;
+        if (Under(path, "/users") && !IsUserPath(path)) return PathKind.Critical;
+        if (path is "/private/var" || Under(path, "/private/etc") || Under(path, "/private/var/db") || Under(path, "/private/var/root")) return PathKind.Critical;
+        if (SystemDirs.Any(d => path == d || (d is "/etc" or "/usr" or "/bin" or "/sbin" or "/lib" or "/boot" or "/dev" or "/system" or "/library" or "/applications" && Under(path, d)))) return PathKind.Critical;
 
         if (_project is not null)
         {
@@ -82,7 +84,7 @@ internal sealed class GuardPaths(string? project, string home)
             }
         }
 
-        if (Under(path, "/tmp") || Under(path, _home + "/appdata/local/temp")) return PathKind.Temp;
+        if (Under(path, "/tmp") || Under(path, "/private/tmp") || Under(path, _home + "/appdata/local/temp")) return PathKind.Temp;
         return _project is null ? PathKind.Unknown : PathKind.Outside;
     }
 

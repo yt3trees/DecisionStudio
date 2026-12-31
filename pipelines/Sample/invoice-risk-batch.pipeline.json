@@ -31,9 +31,9 @@
       "enabled": true,
       "requireConfirmation": true,
       "scriptEngine": "powershell",
-      "script": "# hold と判定された請求書を output\\hold にコピーする (元ファイルは残すので再実行できる)\nif ($Records.Count -eq 0) {\n    return\n}\n$root = Split-Path -Parent (Split-Path -Parent $Records[0].path)\n$dest = Join-Path $root 'output\\hold'\nif (Test-Path $dest) {\n    Remove-Item -Path (Join-Path $dest '*.txt') -Force\n}\nNew-Item -ItemType Directory -Force -Path $dest | Out-Null\nforeach ($r in $Records) {\n    Copy-Item -LiteralPath $r.path -Destination $dest -Force\n}\nWrite-Output \"$($Records.Count) 件を $dest にコピーしました\"\n$Records | ForEach-Object { Write-Output (\"  {0}  {1}  {2:N0}円\" -f $_.source, $_.vendor, [long]$_.total) }",
+      "script": "# hold と判定された請求書を output/hold にコピーする (元ファイルは残すので再実行できる)\nif ($Records.Count -eq 0) {\n    return\n}\n$root = Split-Path -Parent (Split-Path -Parent $Records[0].path)\n$dest = Join-Path (Join-Path $root 'output') 'hold'\nif (Test-Path $dest) {\n    Remove-Item -Path (Join-Path $dest '*.txt') -Force\n}\nNew-Item -ItemType Directory -Force -Path $dest | Out-Null\nforeach ($r in $Records) {\n    Copy-Item -LiteralPath $r.path -Destination $dest -Force\n}\nWrite-Output \"$($Records.Count) 件を $dest にコピーしました\"\n$Records | ForEach-Object { Write-Output (\"  {0}  {1}  {2:N0}円\" -f $_.source, $_.vendor, [long]$_.total) }",
       "timeoutSec": 60,
-      "description": "支払保留の請求書を output\\hold にコピー"
+      "description": "支払保留の請求書を output/hold にコピー"
     },
     {
       "id": "copy-review",
@@ -44,9 +44,9 @@
       "enabled": true,
       "requireConfirmation": true,
       "scriptEngine": "powershell",
-      "script": "# review と判定された請求書を output\\review にコピーする (元ファイルは残すので再実行できる)\nif ($Records.Count -eq 0) {\n    return\n}\n$root = Split-Path -Parent (Split-Path -Parent $Records[0].path)\n$dest = Join-Path $root 'output\\review'\nif (Test-Path $dest) {\n    Remove-Item -Path (Join-Path $dest '*.txt') -Force\n}\nNew-Item -ItemType Directory -Force -Path $dest | Out-Null\nforeach ($r in $Records) {\n    Copy-Item -LiteralPath $r.path -Destination $dest -Force\n}\nWrite-Output \"$($Records.Count) 件を $dest にコピーしました\"\n$Records | ForEach-Object { Write-Output (\"  {0}  {1}  {2:N0}円\" -f $_.source, $_.vendor, [long]$_.total) }",
+      "script": "# review と判定された請求書を output/review にコピーする (元ファイルは残すので再実行できる)\nif ($Records.Count -eq 0) {\n    return\n}\n$root = Split-Path -Parent (Split-Path -Parent $Records[0].path)\n$dest = Join-Path (Join-Path $root 'output') 'review'\nif (Test-Path $dest) {\n    Remove-Item -Path (Join-Path $dest '*.txt') -Force\n}\nNew-Item -ItemType Directory -Force -Path $dest | Out-Null\nforeach ($r in $Records) {\n    Copy-Item -LiteralPath $r.path -Destination $dest -Force\n}\nWrite-Output \"$($Records.Count) 件を $dest にコピーしました\"\n$Records | ForEach-Object { Write-Output (\"  {0}  {1}  {2:N0}円\" -f $_.source, $_.vendor, [long]$_.total) }",
       "timeoutSec": 60,
-      "description": "要確認の請求書を output\\review にコピー"
+      "description": "要確認の請求書を output/review にコピー"
     },
     {
       "id": "copy-approve",
@@ -57,9 +57,9 @@
       "enabled": true,
       "requireConfirmation": true,
       "scriptEngine": "powershell",
-      "script": "# approve と判定された請求書を output\\approve にコピーする (元ファイルは残すので再実行できる)\nif ($Records.Count -eq 0) {\n    return\n}\n$root = Split-Path -Parent (Split-Path -Parent $Records[0].path)\n$dest = Join-Path $root 'output\\approve'\nif (Test-Path $dest) {\n    Remove-Item -Path (Join-Path $dest '*.txt') -Force\n}\nNew-Item -ItemType Directory -Force -Path $dest | Out-Null\nforeach ($r in $Records) {\n    Copy-Item -LiteralPath $r.path -Destination $dest -Force\n}\nWrite-Output \"$($Records.Count) 件を $dest にコピーしました\"\n$Records | ForEach-Object { Write-Output (\"  {0}  {1}  {2:N0}円\" -f $_.source, $_.vendor, [long]$_.total) }",
+      "script": "# approve と判定された請求書を output/approve にコピーする (元ファイルは残すので再実行できる)\nif ($Records.Count -eq 0) {\n    return\n}\n$root = Split-Path -Parent (Split-Path -Parent $Records[0].path)\n$dest = Join-Path (Join-Path $root 'output') 'approve'\nif (Test-Path $dest) {\n    Remove-Item -Path (Join-Path $dest '*.txt') -Force\n}\nNew-Item -ItemType Directory -Force -Path $dest | Out-Null\nforeach ($r in $Records) {\n    Copy-Item -LiteralPath $r.path -Destination $dest -Force\n}\nWrite-Output \"$($Records.Count) 件を $dest にコピーしました\"\n$Records | ForEach-Object { Write-Output (\"  {0}  {1}  {2:N0}円\" -f $_.source, $_.vendor, [long]$_.total) }",
       "timeoutSec": 60,
-      "description": "自動承認の請求書を output\\approve にコピー"
+      "description": "自動承認の請求書を output/approve にコピー"
     },
     {
       "id": "export-summary",
@@ -71,7 +71,7 @@
       "scriptEngine": "powershell",
       "script": "# 全件の判定結果を正解表 (manifest.csv) と突き合わせて CSV に出力する\nif ($Records.Count -eq 0) {\n    return\n}\n$root = Split-Path -Parent (Split-Path -Parent $Records[0].path)\n$out = Join-Path $root 'output'\nNew-Item -ItemType Directory -Force -Path $out | Out-Null\n$answer = @{}\n$manifestPath = Join-Path $root 'manifest.csv'\nif (Test-Path $manifestPath) {\n    Import-Csv -Path $manifestPath -Encoding UTF8 | ForEach-Object { $answer[$_.file] = $_ }\n}\n\n$rows = @($Records | Sort-Object source | ForEach-Object {\n    $a = $answer[$_.source]\n    [PSCustomObject]@{\n        ファイル = $_.source\n        取引先 = $_.vendor\n        請求金額 = $_.total\n        判定 = $_._route\n        判定ラベル = $_._routeLabel\n        リスク確率 = $_._primaryProbability\n        機械チェック = $_.issuesText\n        仕込んだリスク = $a.plantedRisk\n        期待ルート = $a.expectedRoute\n        一致 = if (-not $a) { '' } elseif ($a.expectedRoute -eq $_._route) { '○' } else { '×' }\n    }\n})\n$csvPath = Join-Path $out 'invoice-risk-summary.csv'\n$rows | Export-Csv -Path $csvPath -NoTypeInformation -Encoding UTF8\n\n$hit = @($rows | Where-Object { $_.一致 -eq '○' }).Count\nWrite-Output \"集計: $($rows.Count) 件中 $hit 件が正解表と一致 -> $csvPath\"\n$rows | Group-Object 判定 | ForEach-Object { Write-Output (\"  {0,-8} {1} 件\" -f $_.Name, $_.Count) }\n$rows | Where-Object { $_.一致 -eq '×' } | ForEach-Object {\n    Write-Output (\"  不一致: {0}  期待={1}  判定={2}  ({3})\" -f $_.ファイル, $_.期待ルート, $_.判定, $_.仕込んだリスク)\n}",
       "timeoutSec": 60,
-      "description": "全件の判定結果を正解表と突き合わせて output\\invoice-risk-summary.csv に出力"
+      "description": "全件の判定結果を正解表と突き合わせて output/invoice-risk-summary.csv に出力"
     }
   ],
   "tableConfig": {

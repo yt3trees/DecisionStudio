@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -26,7 +27,7 @@ public sealed partial class WorkFolder(Func<string> directory)
     [GeneratedRegex("^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")]
     private static partial Regex IdShape();
 
-    public static string NewId() => $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
+    public static string NewId() => $"{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..6]}";
 
     /// <summary>The folder of one piece of work. An id that did not come from NewId is refused, so it cannot name another place.</summary>
     public string PathOf(string id) =>

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using Decision.Core.Storage;
 
 namespace Decision.Core.Chat;
 
@@ -52,7 +53,9 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
             return new ChatBackendStatus
             {
                 Id = Id, Name = "Claude Code", Available = false, AllowCustomModel = true,
-                Detail = "claude CLI not found. Install Claude Code or set DECISION_CLAUDE_PATH."
+                Detail = ChatText.L(
+                    "claude CLI not found. Install Claude Code or set DECISION_CLAUDE_PATH.",
+                    "claude CLI が見つかりません。Claude Code をインストールするか、DECISION_CLAUDE_PATH を設定してください。")
             };
         }
 
@@ -63,7 +66,13 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
         return new ChatBackendStatus
         {
             Id = Id, Name = "Claude Code", Available = available, AllowCustomModel = true,
-            Detail = available ? exe : loggedIn == false ? "Not logged in. Run `claude auth login` in a terminal." : output.Trim()
+            Detail = available
+                ? exe
+                : loggedIn == false
+                    ? ChatText.L(
+                        "Not logged in. Run `claude auth login` in a terminal.",
+                        "ログインしていません。ターミナルで `claude auth login` を実行してください。")
+                    : output.Trim()
         };
     }
 
@@ -85,7 +94,9 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
         var exe = ResolveExecutable();
         if (exe is null)
         {
-            yield return ChatEvent.Error("claude CLI not found. Install Claude Code or set DECISION_CLAUDE_PATH.");
+            yield return ChatEvent.Error(ChatText.L(
+                "claude CLI not found. Install Claude Code or set DECISION_CLAUDE_PATH.",
+                "claude CLI が見つかりません。Claude Code をインストールするか、DECISION_CLAUDE_PATH を設定してください。"));
             yield break;
         }
 
@@ -108,10 +119,12 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
                 }
             };
             await File.WriteAllTextAsync(mcpFile, mcpConfig.ToJsonString(), new UTF8Encoding(false), cancellationToken);
-            request.Raw?.Invoke("diag", $"mcp: {request.Mcp.Command} {string.Join(" ", request.Mcp.Args)} (commandExists={(Path.IsPathRooted(request.Mcp.Command) ? File.Exists(request.Mcp.Command).ToString() : "n/a")}); resume={(string.IsNullOrWhiteSpace(request.BackendSessionId) ? "no" : request.BackendSessionId)}; mcpConfig={mcpConfig.ToJsonString()}; allowedTools={string.Join(",", AllowedTools)}");
+            OwnerOnlyStorage.SetPrivateFile(mcpFile);
+            LogRaw(request.Raw, "diag", $"mcp: {request.Mcp.Command} {string.Join(" ", request.Mcp.Args)} (commandExists={(Path.IsPathRooted(request.Mcp.Command) ? File.Exists(request.Mcp.Command).ToString() : "n/a")}); resume={(string.IsNullOrWhiteSpace(request.BackendSessionId) ? "no" : request.BackendSessionId)}; mcpConfig={mcpConfig.ToJsonString()}; allowedTools={string.Join(",", AllowedTools)}");
         }
-        else request.Raw?.Invoke("diag", $"direct: MCP disabled; resume={request.BackendSessionId ?? "no"}");
+        else LogRaw(request.Raw, "diag", $"direct: MCP disabled; resume={request.BackendSessionId ?? "no"}");
         await File.WriteAllTextAsync(promptFile, request.SystemPrompt, new UTF8Encoding(false), cancellationToken);
+        OwnerOnlyStorage.SetPrivateFile(promptFile);
 
         var psi = new ProcessStartInfo(exe)
         {
@@ -152,7 +165,7 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
         psi.Environment.Remove("CLAUDE_CODE_ENTRYPOINT");
         psi.Environment["CLAUDE_AGENT_SDK_CLIENT_APP"] = "decision-studio";
 
-        request.Raw?.Invoke("command", exe + " " + string.Join(" ", psi.ArgumentList.Select(a => a.Contains(' ') || a.Length == 0 ? $"\"{a}\"" : a)));
+        LogRaw(request.Raw, "command", exe + " " + string.Join(" ", psi.ArgumentList.Select(a => a.Contains(' ') || a.Length == 0 ? $"\"{a}\"" : a)));
 
         var channel = Channel.CreateUnbounded<ChatEvent>();
         using var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -170,7 +183,12 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
         if (startError is not null)
         {
             TryDelete(mcpFile, promptFile);
-            yield return new ChatEvent { Type = "done", Ok = false, Text = "Failed to start claude: " + startError };
+            yield return new ChatEvent
+            {
+                Type = "done",
+                Ok = false,
+                Text = ChatText.L($"Failed to start claude: {startError}", $"claude を起動できませんでした: {startError}")
+            };
             yield break;
         }
 
@@ -182,7 +200,7 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
             while ((line = await process.StandardError.ReadLineAsync()) is not null)
             {
                 lock (stderr) stderr.AppendLine(line);
-                request.Raw?.Invoke("stderr", line);
+                LogRaw(request.Raw, "stderr", line);
             }
         });
 
@@ -195,8 +213,8 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
                 while ((line = await process.StandardOutput.ReadLineAsync()) is not null)
                 {
                     if (line.Length == 0) continue;
-                    request.Raw?.Invoke("stdout", line);
-                    if (!request.Direct && line.Contains("\"subtype\":\"init\"")) request.Raw?.Invoke("diag", SummarizeInit(line));
+                    LogRaw(request.Raw, "stdout", line);
+                    if (!request.Direct && line.Contains("\"subtype\":\"init\"")) LogRaw(request.Raw, "diag", SummarizeInit(line));
                     foreach (var ev in parser.Parse(line)) await channel.Writer.WriteAsync(ev);
                 }
                 await process.WaitForExitAsync();
@@ -206,8 +224,11 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
                     string tail;
                     lock (stderr) tail = stderr.ToString().Trim();
                     var message = cancellationToken.IsCancellationRequested
-                        ? "Stopped."
-                        : $"claude exited with code {process.ExitCode} before finishing." + (tail.Length > 0 ? "\n" + Tail(tail, 1200) : string.Empty);
+                        ? ChatText.L("Stopped.", "停止しました。")
+                        : ChatText.L(
+                            $"claude exited with code {process.ExitCode} before finishing.",
+                            $"claude が完了前に終了しました (終了コード {process.ExitCode})。")
+                          + (tail.Length > 0 ? "\n" + Tail(tail, 1200) : string.Empty);
                     await channel.Writer.WriteAsync(new ChatEvent { Type = "done", Ok = false, Text = message });
                 }
             }
@@ -241,6 +262,9 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
     }
 
     /// <summary>One readable line from the stream-json init event: MCP server status and which chat tools were actually loaded.</summary>
+    private static void LogRaw(Action<string, string>? raw, string channel, string text) =>
+        raw?.Invoke(channel, Decision.Core.Guard.SecretRedactor.Redact(text));
+
     private static string SummarizeInit(string line)
     {
         try

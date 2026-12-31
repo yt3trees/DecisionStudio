@@ -57,7 +57,7 @@ internal static class StoreFileLock
         }
     }
 
-    public static void WriteAllTextAtomic(string filePath, string content, bool ownerOnly = false)
+    public static void WriteAllTextAtomic(string filePath, string content, bool ownerOnly = false, int moveRetryAttempts = MoveRetryAttempts)
     {
         var dir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrWhiteSpace(dir))
@@ -69,26 +69,31 @@ internal static class StoreFileLock
         var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         try
         {
+            var streamOptions = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None
+            };
             if (ownerOnly && !OperatingSystem.IsWindows())
             {
-                const UnixFileMode ownerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-                var streamOptions = new FileStreamOptions
-                {
-                    Mode = FileMode.CreateNew,
-                    Access = FileAccess.Write,
-                    Share = FileShare.None,
-                    UnixCreateMode = ownerReadWrite
-                };
-                using (var writer = new StreamWriter(tempPath, utf8NoBom, streamOptions))
-                {
-                    writer.Write(content);
-                }
-                File.SetUnixFileMode(tempPath, ownerReadWrite);
+                streamOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             }
-            else
+
+            using (var stream = new FileStream(tempPath, streamOptions))
+            using (var writer = new StreamWriter(stream, utf8NoBom, leaveOpen: true))
             {
-                File.WriteAllText(tempPath, content, utf8NoBom);
+                writer.Write(content);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
             }
+
+            if (ownerOnly && !OperatingSystem.IsWindows())
+            {
+                OwnerOnlyStorage.SetPrivateFile(tempPath);
+            }
+
+            var retries = Math.Max(1, moveRetryAttempts);
             for (var attempt = 0; ; attempt++)
             {
                 try
@@ -96,7 +101,7 @@ internal static class StoreFileLock
                     File.Move(tempPath, filePath, overwrite: true);
                     return;
                 }
-                catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < MoveRetryAttempts - 1)
+                catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < retries - 1)
                 {
                     Thread.Sleep(20 * (attempt + 1));
                 }
@@ -125,7 +130,9 @@ internal static class StoreFileLock
         {
             try
             {
-                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                var stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                MacBackupExclusion.ExcludeFromBackup(lockPath);
+                return stream;
             }
             catch (IOException) when (Environment.TickCount64 < deadline)
             {

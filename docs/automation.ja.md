@@ -102,3 +102,11 @@ $result.route
 1 件の判定は `run_decision_profile`、テストは `run_decision_tests` を使います。フォルダ全体を処理する場合は `run_decision_folder` に `dryRun: true` を指定して対象を確認し、実行時に `false` に変えます。
 
 パイプラインは `list_decision_pipelines` で探し、`run_decision_pipeline` で実行します。`trial: true` を指定すると最大 3 件を試し、後続処理を省きます。
+
+### 最小権限の MCP 運用
+
+外部 MCP モード（`Decision.Mcp`）では、既定でファイル・フォルダ操作がワークスペース（`profiles` / `pipelines` およびその親ワークスペース）内に制限され、`allowScripts: true` によるスクリプト自動実行も無効です。
+
+- 追加のフォルダを許可する必要がある場合のみ、`--allowed-root <path>` または `DECISION_MCP_ALLOWED_PATHS`（macOS/Linux は `:`、Windows は `;` 区切り）を指定してください。
+- 信頼できるパイプラインでのみ、`--allow-scripts` または `DECISION_MCP_ALLOW_SCRIPTS=1` で `allowScripts: true` を有効化してください。
+- 危険な OS / ランタイム環境変数（`DYLD_*`、`LD_*`、`PYTHON*`、`PATH`、`BASH_ENV`、`NODE_OPTIONS`、`*_PROXY` 等）はパイプライン定義およびシークレット更新時に常に拒否されます。

@@ -3,13 +3,19 @@ import Darwin
 import UserNotifications
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate, NSMenuItemValidation {
     private static let releases = URL(string: "https://github.com/yt3trees/DecisionStudio/releases")!
-    private let host = HostProcess()
+    private static let notificationPrefKey = "notificationsPermissionChoice"
+    private var host = HostProcess()
+    private let splash = NSStackView()
+    private let spinner = NSProgressIndicator()
     private let status = NSTextField(labelWithString: Strings.starting)
     private var window: NSWindow!
     private var page: PageController!
+    private var windowState = WindowState()
     private var quitting = false
+    private var showingFailureAlert = false
+    private var askingNotificationPermission = false
     private var smokeTest: SmokeTest?
     private var instanceLockFD: Int32 = -1
 
@@ -38,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Decision Studio"
-        window.minSize = NSSize(width: 960, height: 600)
+        window.minSize = NSSize(width: 680, height: 540)
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.tabbingMode = .disallowed
@@ -47,15 +53,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
         page = PageController(window: window, host: host, devTools: args.contains("--devtools"))
         page.webView.pageZoom = savedZoom
+        page.onOpenLog = { [weak self] in self?.revealLog() }
+        page.onLoadFailed = { [weak self] _ in
+            guard let self else { return }
+            self.removeSplash()
+            self.ensureWebViewAttached()
+            self.page.webView.isHidden = false
+        }
+        page.onWindowState = { [weak self] state in
+            guard let self else { return }
+            self.windowState = state
+            self.window.isDocumentEdited = state.dirty
+            let nextTitle = state.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.window.title = nextTitle.isEmpty ? "Decision Studio" : nextTitle
+            if !state.lang.isEmpty && state.lang != Strings.languageOverride {
+                Strings.languageOverride = state.lang
+                NSApp.mainMenu = MainMenu.build(target: self)
+            }
+        }
         let content = NSView()
         window.contentView = content
+        spinner.style = .spinning
+        spinner.controlSize = .regular
+        spinner.isDisplayedWhenStopped = false
         status.textColor = .secondaryLabelColor
-        status.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(status)
-        NSLayoutConstraint.activate([
-            status.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            status.centerYAnchor.constraint(equalTo: content.centerYAnchor)
-        ])
+        splash.orientation = .vertical
+        splash.alignment = .centerX
+        splash.spacing = 12
+        splash.translatesAutoresizingMaskIntoConstraints = false
+        splash.addArrangedSubview(spinner)
+        splash.addArrangedSubview(status)
+        showSplash()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
@@ -85,18 +113,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         }
     }
 
+    private func showSplash() {
+        guard let content = window.contentView else { return }
+        status.stringValue = Strings.starting
+        if splash.superview !== content {
+            content.addSubview(splash)
+            NSLayoutConstraint.activate([
+                splash.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+                splash.centerYAnchor.constraint(equalTo: content.centerYAnchor)
+            ])
+        }
+        splash.isHidden = false
+        spinner.startAnimation(nil)
+    }
+
+    private func removeSplash() {
+        spinner.stopAnimation(nil)
+        splash.removeFromSuperview()
+    }
+
+    private func ensureWebViewAttached() {
+        guard let content = window.contentView else { return }
+        if page.webView.superview !== content {
+            page.webView.frame = content.bounds
+            page.webView.autoresizingMask = [.width, .height]
+            content.addSubview(page.webView)
+        }
+    }
+
+    private func revealLog() {
+        let logURL = host.logURL
+        if FileManager.default.fileExists(atPath: logURL.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([logURL])
+        } else {
+            NSWorkspace.shared.open(logURL.deletingLastPathComponent())
+        }
+    }
+
+    private func retryHost() {
+        let oldHost = host
+        oldHost.onEvent = nil
+        oldHost.onExit = nil
+        oldHost.stop { [weak self] in
+            guard let self, !self.quitting else { return }
+            let fresh = HostProcess()
+            self.host = fresh
+            self.page.setHost(fresh)
+            self.page.webView.removeFromSuperview()
+            self.windowState = WindowState()
+            self.window.isDocumentEdited = false
+            self.window.title = "Decision Studio"
+            self.showSplash()
+            self.startHost()
+        }
+    }
+
     private func handle(_ event: [String: Any]) {
         switch event["type"] as? String {
         case "listening":
             guard let text = event["url"] as? String, let url = URL(string: text) else { return }
             // The same port next time keeps the page's localStorage.
             UserDefaults.standard.set(url.port ?? 0, forKey: "port")
-            let content = window.contentView!
-            page.webView.frame = content.bounds
-            page.webView.autoresizingMask = [.width, .height]
-            content.addSubview(page.webView)
+            ensureWebViewAttached()
             window.makeFirstResponder(page.webView)
-            page.onLoaded = { [weak self] in self?.smokeTest?.pageLoaded() }
+            page.onLoaded = { [weak self] in
+                self?.removeSplash()
+                self?.smokeTest?.pageLoaded()
+            }
             let token = event["token"] as? String
             page.load(url, token: token)
         case "running":
@@ -110,18 +193,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     }
 
     private func fail(_ message: String) {
-        if quitting { return }
-        quitting = true
+        if quitting || showingFailureAlert { return }
         if smokeTest != nil {
+            quitting = true
             print("SMOKE FAIL: \(message)")
             exit(1)
         }
-        let alert = NSAlert()
-        alert.alertStyle = .critical
-        alert.messageText = message
-        alert.informativeText = Strings.seeLog(host.logURL.path)
-        alert.runModal()
-        NSApp.terminate(nil)
+        showingFailureAlert = true
+        defer { showingFailureAlert = false }
+        while true {
+            let alert = NSAlert()
+            alert.alertStyle = .critical
+            alert.messageText = message
+            alert.informativeText = Strings.seeLog(host.logURL.path)
+            alert.addButton(withTitle: Strings.retry)
+            alert.addButton(withTitle: Strings.openLog)
+            alert.addButton(withTitle: Strings.quit)
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                retryHost()
+                return
+            case .alertSecondButtonReturn:
+                revealLog()
+            default:
+                quitting = true
+                NSApp.terminate(nil)
+                return
+            }
+        }
     }
 
     // MARK: Single instance
@@ -137,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let lockURL = workspace.appendingPathComponent(".instance.lock")
         let fd = open(lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(0o600))
         guard fd >= 0 else { return true }
+        HostProcess.excludeFromBackup(lockURL)
         if flock(fd, LOCK_EX | LOCK_NB) != 0 {
             let err = errno
             close(fd)
@@ -185,14 +285,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         content.title = event["title"] as? String ?? ""
         content.body = event["body"] as? String ?? ""
         content.sound = .default
-        center.requestAuthorization(options: [.alert, .sound]) { [weak self] granted, error in
-            if let error {
-                self?.host.appendLog("Notification authorization failed: \(error.localizedDescription)")
-            }
-            guard granted else { return }
+        let deliver: () -> Void = { [weak self] in
             center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
                 if let error {
                     self?.host.appendLog("Notification delivery failed: \(error.localizedDescription)")
+                }
+            }
+        }
+        center.getNotificationSettings { [weak self] settings in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch settings.authorizationStatus {
+                case .authorized, .provisional:
+                    deliver()
+                case .denied:
+                    break
+                case .notDetermined:
+                    let choice = UserDefaults.standard.string(forKey: Self.notificationPrefKey)
+                    if choice == "later" || self.askingNotificationPermission { return }
+                    if choice != "allow" {
+                        self.askingNotificationPermission = true
+                        let alert = NSAlert()
+                        alert.alertStyle = .informational
+                        alert.messageText = Strings.notificationPermissionTitle
+                        alert.informativeText = Strings.notificationPermissionBody
+                        alert.addButton(withTitle: Strings.allowNotifications)
+                        alert.addButton(withTitle: Strings.notNow)
+                        let response = alert.runModal()
+                        self.askingNotificationPermission = false
+                        if response != .alertFirstButtonReturn {
+                            UserDefaults.standard.set("later", forKey: Self.notificationPrefKey)
+                            return
+                        }
+                        UserDefaults.standard.set("allow", forKey: Self.notificationPrefKey)
+                    }
+                    center.requestAuthorization(options: [.alert, .sound]) { [weak self] granted, error in
+                        if let error {
+                            self?.host.appendLog("Notification authorization failed: \(error.localizedDescription)")
+                        }
+                        guard granted else { return }
+                        deliver()
+                    }
+                @unknown default:
+                    break
                 }
             }
         }
@@ -266,6 +401,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         page.send(["command": command])
     }
 
+    @objc func openSettings(_ sender: Any?) { page.send(["command": "settings"]) }
+    @objc func newItem(_ sender: Any?) { page.send(["command": "new-item"]) }
+    @objc func printPage(_ sender: Any?) { page.send(["command": "print"]) }
     @objc func performUndo(_ sender: Any?) { page.performEditHistory(redo: false) }
     @objc func performRedo(_ sender: Any?) { page.performEditHistory(redo: true) }
     @objc func openReleases(_ sender: Any?) { PageController.openExternal(Self.releases) }
@@ -274,6 +412,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     @objc func zoomIn(_ sender: Any?) { setZoom(page.webView.pageZoom + 0.1) }
     @objc func zoomOut(_ sender: Any?) { setZoom(page.webView.pageZoom - 0.1) }
     @objc func zoomReset(_ sender: Any?) { setZoom(1) }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        let loaded = page != nil && page.webView.superview != nil
+        switch menuItem.action {
+        case #selector(sendCommand(_:)):
+            guard loaded, let command = menuItem.representedObject as? String else { return false }
+            switch command {
+            case "save":
+                return windowState.canSave && windowState.dirty
+            case "run":
+                return windowState.canRun
+            case "run-tests":
+                return windowState.canRunTests
+            case "new-pipeline", "new-profile", "new-folder":
+                return windowState.canNew
+            default:
+                return true
+            }
+        case #selector(newItem(_:)):
+            return loaded && windowState.canNew
+        case #selector(printPage(_:)), #selector(openSettings(_:)), #selector(reloadPage(_:)):
+            return loaded
+        case #selector(zoomIn(_:)):
+            return loaded && page.webView.pageZoom < 2.0 - 0.001
+        case #selector(zoomOut(_:)):
+            return loaded && page.webView.pageZoom > 0.5 + 0.001
+        case #selector(zoomReset(_:)):
+            return loaded && abs(page.webView.pageZoom - 1.0) > 0.001
+        default:
+            return true
+        }
+    }
 
     private var savedZoom: CGFloat {
         let zoom = UserDefaults.standard.double(forKey: "zoom")

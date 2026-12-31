@@ -143,9 +143,9 @@ public static class SimpleXlsxExporter
 
         return ans.Kind.ToLowerInvariant() switch
         {
-            "boolean" => ans.Probability.HasValue ? $"{Math.Round(ans.Probability.Value * 100, 1)}%" : null,
+            "boolean" => ans.Probability.HasValue ? FormattableString.Invariant($"{Math.Round(ans.Probability.Value * 100, 1)}%") : null,
             "choice" => ans.Value ?? string.Empty,
-            "score" => ans.Score.HasValue ? $"{ans.Level} ({ans.Score.Value:0.00})" : ans.Level ?? string.Empty,
+            "score" => ans.Score.HasValue ? FormattableString.Invariant($"{ans.Level} ({ans.Score.Value:0.00})") : ans.Level ?? string.Empty,
             _ => ans.Value ?? ans.Level ?? (ans.Probability?.ToString("0.00", CultureInfo.InvariantCulture))
         };
     }
@@ -187,7 +187,7 @@ public static class SimpleXlsxExporter
         sb.Append("<cols>");
         for (var c = 0; c < colCount; c++)
         {
-            sb.Append($"<col min=\"{c + 1}\" max=\"{c + 1}\" width=\"{widths[c]:0.0}\" customWidth=\"1\"/>");
+            sb.Append(FormattableString.Invariant($"<col min=\"{c + 1}\" max=\"{c + 1}\" width=\"{widths[c]:0.0}\" customWidth=\"1\"/>"));
         }
 
         sb.Append("</cols><sheetData>");

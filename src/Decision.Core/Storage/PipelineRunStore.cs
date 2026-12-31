@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -56,7 +57,7 @@ public sealed class PipelineRunStore
     {
         if (string.IsNullOrWhiteSpace(run.RunId))
         {
-            run.RunId = $"{DateTimeOffset.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
+            run.RunId = $"{DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..6]}";
         }
 
         var safeId = ValidateRunId(run.RunId);
@@ -64,9 +65,9 @@ public sealed class PipelineRunStore
 
         lock (_lock)
         {
-            Directory.CreateDirectory(RootDirectory);
+            OwnerOnlyStorage.EnsurePrivateDirectory(RootDirectory);
             var path = GetSafeFilePath(safeId);
-            StoreFileLock.WriteAllTextAtomic(path, json);
+            StoreFileLock.WriteAllTextAtomic(path, json, ownerOnly: true);
             TrimUnlocked();
         }
     }

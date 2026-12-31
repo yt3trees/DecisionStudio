@@ -1,4 +1,5 @@
 "NSDesktopFolderUsageDescription" = "パイプラインで指定したファイルを読み書きします。";
 "NSDocumentsFolderUsageDescription" = "パイプラインで指定したファイルを読み書きします。";
 "NSDownloadsFolderUsageDescription" = "パイプラインで指定したファイルを読み書きします。";
-"NSAppleEventsUsageDescription" = "パイプラインのスクリプトがほかのアプリを操作することがあります。";
+"NSLocalNetworkUsageDescription" = "Decision Studio がローカルサーバーや設定された接続先へネットワーク経由で接続します。";
+"NSHumanReadableCopyright" = "Copyright © 2026 yt3trees";

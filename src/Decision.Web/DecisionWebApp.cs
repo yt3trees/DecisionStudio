@@ -27,6 +27,8 @@ namespace Decision.Web
         public IReadOnlyList<string>? Urls { get; init; }
         /// <summary>When set (desktop native shells), requires this token in X-Decision-Token for /api/* requests.</summary>
         public string? DesktopAuthToken { get; init; }
+        /// <summary>Non-fatal warning message captured when seeding bundled samples fails on startup.</summary>
+        public string? SeedWarning { get; init; }
         /// <summary>Tests only: judges Live runs instead of the real engines.</summary>
         public IDecisionBackend? LiveBackend { get; init; }
     }
@@ -39,6 +41,7 @@ namespace Decision.Web
         public bool FollowPipelineRuns { get; }
         public bool FollowHistory { get; }
         public bool FollowChat { get; }
+        public string? SeedWarning { get; }
 
         public StorageLocationCoordinator(
             UserSettingsStore settingsStore,
@@ -46,7 +49,8 @@ namespace Decision.Web
             bool followPipelines,
             bool followPipelineRuns,
             bool followHistory,
-            bool followChat)
+            bool followChat,
+            string? seedWarning = null)
         {
             SettingsStore = settingsStore;
             DefaultProfilesDir = Path.GetFullPath(defaultProfilesDir);
@@ -54,6 +58,7 @@ namespace Decision.Web
             FollowPipelineRuns = followPipelineRuns;
             FollowHistory = followHistory;
             FollowChat = followChat;
+            SeedWarning = seedWarning;
         }
     }
 
@@ -99,7 +104,8 @@ namespace Decision.Web
                 followPipelines: string.IsNullOrWhiteSpace(explicitPipelinesDir),
                 followPipelineRuns: string.IsNullOrWhiteSpace(explicitPipelineRunsDir),
                 followHistory: string.IsNullOrWhiteSpace(explicitHistoryFile),
-                followChat: string.IsNullOrWhiteSpace(builder.Configuration["ChatDir"]));
+                followChat: string.IsNullOrWhiteSpace(builder.Configuration["ChatDir"]),
+                seedWarning: options?.SeedWarning);
 
             builder.Services.AddSingleton(settingsStore);
             builder.Services.AddSingleton(pipelineSecretStore);
@@ -232,6 +238,21 @@ namespace Decision.Web
                 .ToList();
         }
 
+        private static long SafeDirSize(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return 0;
+            long total = 0;
+            try
+            {
+                foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories))
+                {
+                    try { total += file.Length; } catch { }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return total;
+        }
+
         private static void TryRecord(
             ExecutionHistoryStore history,
             DecisionExecutionResult result,
@@ -264,7 +285,7 @@ namespace Decision.Web
             sb.AppendLine(string.Join(",", headers.Select(CsvEsc)));
             foreach (var r in run.Records)
             {
-                var vals = new List<string> { r.Index.ToString(), CsvEsc(r.Source) };
+                var vals = new List<string> { r.Index.ToString(System.Globalization.CultureInfo.InvariantCulture), CsvEsc(r.Source) };
                 foreach (var c in cols)
                 {
                     var pRec = new PipelineRecord { Fields = r.Fields, Source = r.Source, Index = r.Index, RecordId = r.RecordId };
@@ -276,9 +297,9 @@ namespace Decision.Web
                     var ans = r.Execution?.Answers.FirstOrDefault(a => string.Equals(a.Name, q.Name, StringComparison.OrdinalIgnoreCase));
                     var cell = ans?.Kind?.ToLowerInvariant() switch
                     {
-                        "boolean" => ans.Probability.HasValue ? $"{Math.Round(ans.Probability.Value * 100, 1)}%" : string.Empty,
+                        "boolean" => ans.Probability.HasValue ? FormattableString.Invariant($"{Math.Round(ans.Probability.Value * 100, 1)}%") : string.Empty,
                         "choice" => ans.Value ?? string.Empty,
-                        "score" => ans.Score.HasValue ? $"{ans.Level} ({ans.Score.Value:0.00})" : ans.Level ?? string.Empty,
+                        "score" => ans.Score.HasValue ? FormattableString.Invariant($"{ans.Level} ({ans.Score.Value:0.00})") : ans.Level ?? string.Empty,
                         _ => string.Empty
                     };
                     vals.Add(CsvEsc(cell));
@@ -288,7 +309,7 @@ namespace Decision.Web
                 vals.Add(CsvEsc(r.Execution?.RouteLabel));
                 vals.Add(r.Execution?.PrimaryProbability?.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty);
                 vals.Add(CsvEsc(r.Status));
-                vals.Add(r.Execution?.LatencyMs.ToString() ?? string.Empty);
+                vals.Add(r.Execution?.LatencyMs.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty);
                 vals.Add(CsvEsc(r.Note ?? string.Empty));
                 sb.AppendLine(string.Join(",", vals));
             }
@@ -335,9 +356,6 @@ namespace Decision.Web
             StorageLocationCoordinator coordinator)
         {
             var (cliExe, cliProject) = FindCli();
-            static string PsLiteral(string value) =>
-                "'" + System.Text.RegularExpressions.Regex.Replace(value, "['‘’‚‛]", "'$&") + "'";
-            static string ShLiteral(string value) => "'" + value.Replace("'", @"'\''") + "'";
             var mcpSnippet = JsonSerializer.Serialize(new
             {
                 mcpServers = new Dictionary<string, object> { [McpRegistration.ServerName] = BuildMcpServerEntry(store) }
@@ -352,39 +370,54 @@ namespace Decision.Web
 
             return new
             {
+                platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux",
                 profilesDir = store.RootDirectory,
                 defaultProfilesDir = coordinator.DefaultProfilesDir,
                 isCustomProfilesDir = isCustom,
                 pipelinesDir = pipelineStore.RootDirectory,
                 defaultMode = Environment.GetEnvironmentVariable("DECISION_MODE") ?? "mock",
+                seedWarning = coordinator.SeedWarning,
                 mcpSnippet,
                 cliExe,
                 cliProject,
                 cliWorkingDirectory = Directory.GetCurrentDirectory(),
-                cliCommand = cliExe is not null ? (OperatingSystem.IsWindows() ? $"& {PsLiteral(cliExe)}" : ShLiteral(cliExe)) : $"dotnet run --project {PsLiteral(cliProject ?? @"src\Decision.Cli")} --"
+                cliCommand = cliExe is not null
+                    ? (OperatingSystem.IsWindows() ? $"& {ScheduleTemplateBuilder.PsLiteral(cliExe)}" : ScheduleTemplateBuilder.ShLiteral(cliExe))
+                    : (OperatingSystem.IsWindows()
+                        ? $"dotnet run --project {ScheduleTemplateBuilder.PsLiteral(cliProject ?? @"src\Decision.Cli")} --"
+                        : $"dotnet run --project {ScheduleTemplateBuilder.ShLiteral(cliProject ?? "src/Decision.Cli")} --")
             };
         }
 
         private static object BuildProviderSettingsPayload(UserSettingsStore settings)
         {
-            static string? Source(string? saved, string envVar) =>
+            static string? Source(string? saved, string envVar, bool needsReentry) =>
                 !string.IsNullOrWhiteSpace(saved) ? "settings"
-                : !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(envVar)) ? "env" : null;
+                : !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(envVar)) ? "env"
+                : needsReentry ? "needs_reentry"
+                : null;
 
             var s = settings.Load();
+            var unreadable = settings.GetKeysNeedingReentry();
+            var jevReentry = unreadable.Contains(UserSettingsStore.ProviderJev);
+            var openAiReentry = unreadable.Contains(UserSettingsStore.ProviderOpenAi);
+            var foundryReentry = unreadable.Contains(UserSettingsStore.ProviderFoundry);
             var foundryEnvEndpoint = Environment.GetEnvironmentVariable(OpenAiDecisionBackend.FoundryEndpointEnvVar);
             return new
             {
                 provider = settings.GetDecisionProvider(),
                 jevDefaultModel = settings.GetJevDefaultModel(),
-                jevKeySource = Source(s.JevApiKey, JevDecisionBackend.ApiKeyEnvVar),
+                jevKeySource = Source(s.JevApiKey, JevDecisionBackend.ApiKeyEnvVar, jevReentry),
+                jevKeyNeedsReentry = jevReentry,
                 openAiDefaultModel = OpenAiDecisionBackend.NormalizeOpenAiModel(s.OpenAiDefaultModel),
                 openAiBaseUrl = string.IsNullOrWhiteSpace(s.OpenAiBaseUrl) ? null : s.OpenAiBaseUrl.Trim(),
-                openAiKeySource = Source(s.OpenAiApiKey, OpenAiDecisionBackend.OpenAiKeyEnvVar),
+                openAiKeySource = Source(s.OpenAiApiKey, OpenAiDecisionBackend.OpenAiKeyEnvVar, openAiReentry),
+                openAiKeyNeedsReentry = openAiReentry,
                 foundryEndpoint = string.IsNullOrWhiteSpace(s.FoundryEndpoint) ? null : s.FoundryEndpoint.Trim(),
                 foundryEndpointFromEnv = string.IsNullOrWhiteSpace(s.FoundryEndpoint) && !string.IsNullOrWhiteSpace(foundryEnvEndpoint) ? foundryEnvEndpoint.Trim() : null,
                 foundryDefaultDeployment = string.IsNullOrWhiteSpace(s.FoundryDefaultDeployment) ? null : s.FoundryDefaultDeployment.Trim(),
-                foundryKeySource = Source(s.FoundryApiKey, OpenAiDecisionBackend.FoundryKeyEnvVar),
+                foundryKeySource = Source(s.FoundryApiKey, OpenAiDecisionBackend.FoundryKeyEnvVar, foundryReentry),
+                foundryKeyNeedsReentry = foundryReentry,
                 settingsFile = settings.FilePath
             };
         }
@@ -412,15 +445,30 @@ namespace Decision.Web
             }
 
             var openAiBaseUrl = req.OpenAiBaseUrl?.Trim();
-            if (!string.IsNullOrEmpty(openAiBaseUrl)
-                && (!Uri.TryCreate(openAiBaseUrl, UriKind.Absolute, out var u) || (u.Scheme != "https" && u.Scheme != "http")))
+            if (!string.IsNullOrEmpty(openAiBaseUrl))
             {
-                return $"OpenAI base URL must be an http(s) URL: {openAiBaseUrl}";
+                if (!Uri.TryCreate(openAiBaseUrl, UriKind.Absolute, out var u) || (u.Scheme != "https" && u.Scheme != "http") || string.IsNullOrEmpty(u.Host))
+                {
+                    return $"OpenAI base URL must be an http(s) URL: {openAiBaseUrl}";
+                }
+                if (!OpenAiDecisionBackend.IsAllowedEndpointUri(u))
+                {
+                    return $"OpenAI base URL must use https:// for non-loopback hosts (set {OpenAiDecisionBackend.AllowInsecureHttpEnvVar}=1 to allow plaintext http://): {openAiBaseUrl}";
+                }
             }
 
             var foundryEndpoint = req.FoundryEndpoint?.Trim();
             if (!string.IsNullOrEmpty(foundryEndpoint) && OpenAiDecisionBackend.NormalizeFoundryEndpoint(foundryEndpoint) is null)
             {
+                var withScheme = foundryEndpoint.Contains("://", StringComparison.Ordinal) ? foundryEndpoint : "https://" + foundryEndpoint;
+                if (Uri.TryCreate(withScheme, UriKind.Absolute, out var fu)
+                    && string.Equals(fu.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrEmpty(fu.Host)
+                    && !fu.IsLoopback
+                    && !OpenAiDecisionBackend.IsInsecureHttpAllowed())
+                {
+                    return $"Microsoft Foundry endpoint must use https:// for non-loopback hosts (set {OpenAiDecisionBackend.AllowInsecureHttpEnvVar}=1 to allow plaintext http://): {foundryEndpoint}";
+                }
                 return $"Invalid Microsoft Foundry endpoint: {foundryEndpoint}";
             }
 
@@ -441,7 +489,7 @@ namespace Decision.Web
                 if (req.FoundryDefaultDeployment is not null) s.FoundryDefaultDeployment = Clean(req.FoundryDefaultDeployment) is { } fd ? OpenAiDecisionBackend.StripPrefix(fd) : null;
                 if (req.ClearFoundryApiKey == true) s.FoundryApiKey = null;
                 else if (!string.IsNullOrWhiteSpace(req.FoundryApiKey)) s.FoundryApiKey = req.FoundryApiKey.Trim();
-            });
+            }, clearJev: req.ClearJevApiKey == true, clearOpenAi: req.ClearOpenAiApiKey == true, clearFoundry: req.ClearFoundryApiKey == true);
             return null;
         }
 
@@ -541,7 +589,9 @@ namespace Decision.Web
             var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 0 || parts.Any(p => p == "..")) return null;
             var full = Path.GetFullPath(Path.Combine(root, Path.Combine(parts.Where(p => p != ".").ToArray())));
-            return IsStrictlyInside(root, full) ? full : null;
+            if (!IsStrictlyInside(root, full)) return null;
+            if (ContainsLinkStrictlyInside(root, full)) return null;
+            return full;
         }
 
         private static string? ResolvePipelineFile(PipelineInputConfig input, PipelineStore store, string source)
@@ -574,8 +624,9 @@ namespace Decision.Web
             ".application", ".appref-ms", ".gadget", ".chm",
             // Cross-platform scripts
             ".py", ".pyw", ".pyz", ".pyzw",
-            // macOS scripts / installers
+            // macOS scripts / installers / link files / configuration profiles
             ".command", ".tool", ".pkg", ".mpkg", ".scpt",
+            ".webloc", ".inetloc", ".dmg", ".mobileconfig", ".jxa", ".osa",
             // Linux launchers, scripts, and executables
             ".desktop", ".sh", ".bash", ".zsh", ".fish", ".appimage", ".run", ".bin", ".deb", ".rpm"
         };
@@ -595,6 +646,56 @@ namespace Decision.Web
             return target.Length > rootFull.Length
                 && target.StartsWith(rootFull, PathComparison)
                 && target[rootFull.Length] == Path.DirectorySeparatorChar;
+        }
+
+        private static bool IsSymlinkOrJunction(string path)
+        {
+            try
+            {
+                var fileInfo = new FileInfo(path);
+                if (fileInfo.LinkTarget is not null) return true;
+                var dirInfo = new DirectoryInfo(path);
+                if (dirInfo.LinkTarget is not null) return true;
+                if (fileInfo.Exists || dirInfo.Exists)
+                {
+                    var attrs = File.GetAttributes(path);
+                    if (attrs.HasFlag(FileAttributes.ReparsePoint))
+                    {
+                        if (!OperatingSystem.IsWindows()) return true;
+                        if (attrs.HasFlag(FileAttributes.Directory)) return true;
+                        if (fileInfo.ResolveLinkTarget(returnFinalTarget: true) is not null) return true;
+                    }
+                }
+                return false;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Checks every path segment strictly below <paramref name="root"/> up to and including <paramref name="fullPath"/>.
+        /// Ancestors of <paramref name="root"/> (such as macOS /var -> /private/var) are intentionally not rejected.
+        /// </summary>
+        private static bool ContainsLinkStrictlyInside(string root, string fullPath)
+        {
+            var rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var current = Path.GetFullPath(fullPath);
+            while (current.Length > rootFull.Length
+                && current.StartsWith(rootFull, PathComparison)
+                && current[rootFull.Length] == Path.DirectorySeparatorChar)
+            {
+                if (IsSymlinkOrJunction(current)) return true;
+                var parent = Path.GetDirectoryName(current);
+                if (string.IsNullOrEmpty(parent) || parent.Equals(current, PathComparison)) break;
+                current = parent;
+            }
+            return false;
         }
 
         private static void MapEndpoints(WebApplication app)
@@ -761,6 +862,46 @@ namespace Decision.Web
             {
                 history.Clear();
                 return Results.Ok(new { cleared = true });
+            });
+
+            api.MapGet("/storage/usage", (PipelineRunStore runStore, PipelineExecutionService pipelineService, ChatLogStore chatLogs, ChatService chatService) =>
+            {
+                var ocrDir = DefinitionVersionStore.SiblingOfRuns(runStore.RootDirectory, "ocr-cache");
+                var ocr = new Decision.Core.Work.OcrCacheStore(ocrDir).GetUsage();
+                var quick = pipelineService.GetQuickInputUsage();
+                var chatBytes = SafeDirSize(chatLogs.Directory);
+                var attachmentsBytes = SafeDirSize(chatService.AttachmentsDirectory);
+                var askDir = DefinitionVersionStore.SiblingOfRuns(runStore.RootDirectory, "ask");
+                var versionsDir = DefinitionVersionStore.SiblingOfRuns(runStore.RootDirectory, "versions");
+                return Results.Ok(new
+                {
+                    ocrCache = new { entries = ocr.Entries, bytes = ocr.TotalBytes },
+                    quickInput = new { folders = quick.Folders, protectedFolders = quick.ProtectedFolders, bytes = quick.TotalBytes },
+                    chat = new { bytes = chatBytes, attachmentsBytes },
+                    ask = new { bytes = SafeDirSize(askDir) },
+                    versions = new { bytes = SafeDirSize(versionsDir) }
+                });
+            });
+
+            api.MapPost("/storage/cleanup", (StorageCleanupRequest? req, PipelineRunStore runStore, PipelineExecutionService pipelineService) =>
+            {
+                var ocrDir = DefinitionVersionStore.SiblingOfRuns(runStore.RootDirectory, "ocr-cache");
+                var ocrStore = new Decision.Core.Work.OcrCacheStore(ocrDir);
+                var ocrMaxAge = req?.ClearOcrCache == true
+                    ? TimeSpan.Zero
+                    : req?.OcrMaxAgeDays is > 0 ? TimeSpan.FromDays(req.OcrMaxAgeDays.Value) : (TimeSpan?)null;
+                var ocrResult = req?.ClearOcrCache == true
+                    ? ocrStore.Prune(maxAge: TimeSpan.Zero, maxEntries: 0, maxTotalBytes: 0)
+                    : ocrStore.Prune(maxAge: ocrMaxAge);
+
+                var quickMaxAge = req?.QuickInputMaxAgeDays is > 0 ? TimeSpan.FromDays(req.QuickInputMaxAgeDays.Value) : (TimeSpan?)null;
+                var quickResult = pipelineService.PruneQuickInput(maxAge: quickMaxAge);
+
+                return Results.Ok(new
+                {
+                    ocrCache = new { removed = ocrResult.Removed, bytesFreed = ocrResult.BytesFreed },
+                    quickInput = new { removed = quickResult.Removed, bytesFreed = quickResult.BytesFreed }
+                });
             });
 
             // Decision engine: GitHub Copilot (default), TypeSafe Jev, OpenAI or Microsoft Foundry. API keys are never sent back.
@@ -1228,7 +1369,7 @@ namespace Decision.Web
                     {
                         var quickRoot = DefinitionVersionStore.SiblingOfRuns(runs.RootDirectory, "quick-input");
                         var fullQuick = Path.GetFullPath(quickFolder.Trim().Trim('"'));
-                        if (!IsStrictlyInside(quickRoot, fullQuick))
+                        if (!IsStrictlyInside(quickRoot, fullQuick) || ContainsLinkStrictlyInside(quickRoot, fullQuick))
                         {
                             return Results.BadRequest(new { error = "quickFolder is outside the staged quick-input folder." });
                         }
@@ -1251,6 +1392,10 @@ namespace Decision.Web
                             if (!IsStrictlyInside(directory, matchedFull))
                             {
                                 return Results.BadRequest(new { error = "source escapes the input folder." });
+                            }
+                            if (IsSymlinkOrJunction(matchedFull))
+                            {
+                                return Results.BadRequest(new { error = "Cannot follow symbolic links in preview." });
                             }
 
                             return PreviewFile(matchedFull, pageNumber, http);
@@ -1538,8 +1683,10 @@ namespace Decision.Web
             api.MapGet("/pipelines/secrets/{*key}", (string key, PipelineSecretStore secretStore) =>
             {
                 var normalized = PipelineSecretStore.NormalizePipelineKey(Uri.UnescapeDataString(key));
-                var names = secretStore.GetSecretNames(normalized).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
-                return Results.Ok(new { pipelineKey = normalized, secretNames = names });
+                var (usable, needsReentry) = secretStore.GetSecretStatus(normalized);
+                var names = usable.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+                var unreadableNames = needsReentry.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+                return Results.Ok(new { pipelineKey = normalized, secretNames = names, unreadableSecretNames = unreadableNames });
             });
 
             api.MapPut("/pipelines/secrets/{*key}", (string key, PipelineSecretsUpdateRequest req, PipelineSecretStore secretStore) =>
@@ -1562,8 +1709,10 @@ namespace Decision.Web
                         }
                     }
                     secretStore.ApplyUpdates(normalized, req.Updates, req.KeepSecretNames);
-                    var names = secretStore.GetSecretNames(normalized).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
-                    return Results.Ok(new { pipelineKey = normalized, secretNames = names });
+                    var (usable, needsReentry) = secretStore.GetSecretStatus(normalized);
+                    var names = usable.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+                    var unreadableNames = needsReentry.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+                    return Results.Ok(new { pipelineKey = normalized, secretNames = names, unreadableSecretNames = unreadableNames });
                 }
                 catch (Exception ex)
                 {
@@ -1591,6 +1740,113 @@ namespace Decision.Web
                 pipelineService.AcceptNewOnlyRules(Uri.UnescapeDataString(key));
                 return pipelineService.NewOnlyStatus(Uri.UnescapeDataString(key));
             }));
+
+            // Generates a macOS launchd LaunchAgent plist (+ optional JSON bundle with launchctl/cron/POSIX commands).
+            api.MapGet("/pipelines/schedule/launchd-plist/{*key}", (
+                string key,
+                int? intervalMinutes,
+                string? mode,
+                bool? allowAutoScripts,
+                string? format,
+                HttpContext http,
+                PipelineStore store,
+                DecisionProfileStore profileStore) =>
+            {
+                string normalizedKey;
+                try
+                {
+                    normalizedKey = PipelineStore.ValidateAndNormalizeKey(Uri.UnescapeDataString(key));
+                }
+                catch (ArgumentException ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+
+                var doc = store.GetPipeline(normalizedKey);
+                if (doc is null || !string.Equals(doc.PipelineKey, normalizedKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Results.NotFound(new { error = $"Pipeline not found: {normalizedKey}" });
+                }
+
+                var saved = doc.Pipeline.Schedule ?? new PipelineScheduleConfig();
+                var interval = intervalMinutes ?? saved.IntervalMinutes;
+                if (interval is < 1 or > 10080)
+                {
+                    return Results.BadRequest(new { error = "intervalMinutes must be an integer from 1 to 10080." });
+                }
+
+                var normMode = (mode ?? saved.Mode ?? "mock").Trim().ToLowerInvariant();
+                if (normMode is not ("mock" or "live"))
+                {
+                    return Results.BadRequest(new { error = "mode must be mock or live." });
+                }
+
+                var scripts = allowAutoScripts ?? saved.AllowAutoScripts;
+                var (cliExe, cliProject) = FindCli();
+                if (cliExe is null && cliProject is null)
+                {
+                    return Results.BadRequest(new { error = "Decision.Cli is unavailable." });
+                }
+
+                var sched = new PipelineScheduleConfig
+                {
+                    Enabled = saved.Enabled,
+                    IntervalMinutes = interval,
+                    Mode = normMode,
+                    AllowAutoScripts = scripts
+                };
+                var label = ScheduleTemplateBuilder.LaunchdLabel(normalizedKey);
+                var fileName = ScheduleTemplateBuilder.LaunchdPlistFileName(normalizedKey);
+                var plistPath = ScheduleTemplateBuilder.LaunchdPlistPath(normalizedKey);
+                var workingDir = Directory.GetCurrentDirectory();
+                var plist = ScheduleTemplateBuilder.BuildLaunchdPlist(
+                    normalizedKey,
+                    sched,
+                    profileStore.RootDirectory,
+                    store.RootDirectory,
+                    workingDir,
+                    cliExe,
+                    cliProject);
+                var launchctl = ScheduleTemplateBuilder.BuildLaunchctlInstructions(label, plistPath);
+                var posixCommand = ScheduleTemplateBuilder.BuildPosixRunCommand(
+                    normalizedKey,
+                    normMode,
+                    scripts,
+                    exactKey: true,
+                    profileStore.RootDirectory,
+                    store.RootDirectory,
+                    cliExe,
+                    cliProject,
+                    outputPath: ScheduleTemplateBuilder.BuildPosixDefaultOutputPath(normalizedKey));
+                var posixScheduleCommand = ScheduleTemplateBuilder.BuildPosixRunCommand(
+                    normalizedKey,
+                    normMode,
+                    scripts,
+                    exactKey: true,
+                    profileStore.RootDirectory,
+                    store.RootDirectory,
+                    cliExe,
+                    cliProject);
+                var cronLine = ScheduleTemplateBuilder.BuildCronLine(posixScheduleCommand, interval);
+
+                if (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Results.Ok(new
+                    {
+                        pipelineKey = normalizedKey,
+                        label,
+                        fileName,
+                        plistPath,
+                        plist,
+                        launchctl,
+                        posixCommand,
+                        cronLine
+                    });
+                }
+
+                http.Response.Headers["X-Launchd-Label"] = label;
+                return Results.File(new UTF8Encoding(false).GetBytes(plist), "application/xml; charset=utf-8", fileName);
+            });
 
             api.MapGet("/pipelines/{*key}", (string key, PipelineStore store) =>
             {
@@ -1712,33 +1968,86 @@ namespace Decision.Web
                 }
 
                 var reveal = req.Reveal == true;
+                var targetPath = fullPath;
+                var targetIsFile = isFile;
+                var targetIsDir = isDir;
                 if (!reveal)
                 {
-                    if (isFile)
+                    if (IsSymlinkOrJunction(fullPath))
                     {
-                        var ext = Path.GetExtension(fullPath.TrimEnd('.', ' ')).ToLowerInvariant();
-                        if (BlockedOpenFileExtensions.Contains(ext))
+                        try
                         {
-                            return Results.BadRequest(new { error = $"Opening executable file type ({ext}) is not allowed. Use folder reveal instead." });
+                            FileSystemInfo info = isFile ? new FileInfo(fullPath) : new DirectoryInfo(fullPath);
+                            var resolved = info.ResolveLinkTarget(returnFinalTarget: true);
+                            if (resolved is null)
+                            {
+                                return Results.BadRequest(new { error = "Opening unresolved symbolic links is not allowed. Use folder reveal instead." });
+                            }
+                            targetPath = Path.GetFullPath(resolved.FullName);
+                            targetIsFile = File.Exists(targetPath);
+                            targetIsDir = !targetIsFile && Directory.Exists(targetPath);
+                            if (!targetIsFile && !targetIsDir)
+                            {
+                                return Results.NotFound(new { error = $"Path not found: {fullPath}" });
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+                        {
+                            return Results.BadRequest(new { error = "Opening this symbolic link is not allowed. Use folder reveal instead." });
                         }
                     }
-                    else if (isDir)
+
+                    // Validate both the requested path and the resolved symlink target.
+                    var candidates = string.Equals(targetPath, fullPath, PathComparison)
+                        ? new[] { (Path: fullPath, IsFile: isFile, IsDir: isDir) }
+                        : new[] { (Path: fullPath, IsFile: isFile, IsDir: isDir), (Path: targetPath, IsFile: targetIsFile, IsDir: targetIsDir) };
+
+                    foreach (var candidate in candidates)
                     {
-                        var ext = Path.GetExtension(Path.TrimEndingDirectorySeparator(fullPath).TrimEnd('.', ' ')).ToLowerInvariant();
-                        if (BlockedOpenBundleExtensions.Contains(ext))
+                        if (candidate.IsFile)
                         {
-                            return Results.BadRequest(new { error = $"Opening executable bundle type ({ext}) is not allowed. Use folder reveal instead." });
+                            var ext = Path.GetExtension(candidate.Path.TrimEnd('.', ' ')).ToLowerInvariant();
+                            if (BlockedOpenFileExtensions.Contains(ext))
+                            {
+                                return Results.BadRequest(new { error = $"Opening executable file type ({ext}) is not allowed. Use folder reveal instead." });
+                            }
+                            if (!OperatingSystem.IsWindows())
+                            {
+                                try
+                                {
+                                    var mode = File.GetUnixFileMode(candidate.Path);
+                                    const UnixFileMode execBits = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+                                    if ((mode & execBits) != 0)
+                                    {
+                                        return Results.BadRequest(new { error = "Opening executable files is not allowed. Use folder reveal instead." });
+                                    }
+                                }
+                                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                                {
+                                    return Results.BadRequest(new { error = "Cannot verify file permissions. Use folder reveal instead." });
+                                }
+                            }
+                        }
+                        else if (candidate.IsDir)
+                        {
+                            var ext = Path.GetExtension(Path.TrimEndingDirectorySeparator(candidate.Path).TrimEnd('.', ' ')).ToLowerInvariant();
+                            if (BlockedOpenBundleExtensions.Contains(ext))
+                            {
+                                return Results.BadRequest(new { error = $"Opening executable bundle type ({ext}) is not allowed. Use folder reveal instead." });
+                            }
                         }
                     }
                 }
 
+                var openPath = reveal ? fullPath : targetPath;
+                var openIsFile = reveal ? isFile : targetIsFile;
                 try
                 {
                     if (OperatingSystem.IsWindows())
                     {
                         if (reveal)
                         {
-                            var args = isFile ? $"/select,\"{fullPath}\"" : $"\"{fullPath}\"";
+                            var args = openIsFile ? $"/select,\"{openPath}\"" : $"\"{openPath}\"";
                             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", args)
                             {
                                 UseShellExecute = true
@@ -1746,7 +2055,7 @@ namespace Decision.Web
                         }
                         else
                         {
-                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(fullPath)
+                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(openPath)
                             {
                                 UseShellExecute = true
                             });
@@ -1755,13 +2064,13 @@ namespace Decision.Web
                     else if (OperatingSystem.IsMacOS())
                     {
                         var psi = new System.Diagnostics.ProcessStartInfo("open") { UseShellExecute = false };
-                        if (reveal && isFile) psi.ArgumentList.Add("-R");
-                        psi.ArgumentList.Add(fullPath);
+                        if (reveal && openIsFile) psi.ArgumentList.Add("-R");
+                        psi.ArgumentList.Add(openPath);
                         System.Diagnostics.Process.Start(psi);
                     }
                     else
                     {
-                        var target = reveal && isFile ? (Path.GetDirectoryName(fullPath) ?? fullPath) : fullPath;
+                        var target = reveal && openIsFile ? (Path.GetDirectoryName(openPath) ?? openPath) : openPath;
                         var psi = new System.Diagnostics.ProcessStartInfo("xdg-open") { UseShellExecute = false };
                         psi.ArgumentList.Add(target);
                         System.Diagnostics.Process.Start(psi);
@@ -1944,4 +2253,8 @@ public sealed record DraftFolderExecuteRequest(
     int? MaxCharsPerFile,
     string? Mode,
     double? ThresholdOverride);
+public sealed record StorageCleanupRequest(
+    bool? ClearOcrCache = null,
+    int? OcrMaxAgeDays = null,
+    int? QuickInputMaxAgeDays = null);
 

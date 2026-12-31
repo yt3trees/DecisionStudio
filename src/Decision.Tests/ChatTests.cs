@@ -2079,6 +2079,32 @@ public sealed class ChatTests : IDisposable
         Assert.NotNull(liveSessionType!.GetProperty("McpKey"));
     }
 
+    [Fact]
+    public void McpLaunchProblem_UsesOsExecutableNameAndLocalizes()
+    {
+        var expectedExe = OperatingSystem.IsWindows() ? "Decision.Mcp.exe" : "Decision.Mcp";
+        var original = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+            var enMsg = ChatService.McpLaunchProblem(new McpLaunchSpec("dotnet", ["run"]));
+            Assert.NotNull(enMsg);
+            Assert.Contains(expectedExe, enMsg);
+            if (!OperatingSystem.IsWindows()) Assert.DoesNotContain("Decision.Mcp.exe", enMsg);
+
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ja-JP");
+            var jaMsg = ChatService.McpLaunchProblem(new McpLaunchSpec("dotnet", ["run"]));
+            Assert.NotNull(jaMsg);
+            Assert.Contains(expectedExe, jaMsg);
+            Assert.Contains("利用できません", jaMsg);
+            if (!OperatingSystem.IsWindows()) Assert.DoesNotContain("Decision.Mcp.exe", jaMsg);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = original;
+        }
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory)) Directory.Delete(_tempDirectory, recursive: true);

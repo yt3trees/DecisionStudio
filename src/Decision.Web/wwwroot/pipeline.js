@@ -3,6 +3,20 @@
   // Records judged at the same time. Mirrors PipelineConcurrency on the server.
   const PIPE_CONCURRENCY_DEFAULT = 4;
   const PIPE_CONCURRENCY_MAX = 64;
+  const isMacPlatform = () => typeof IS_MAC !== 'undefined' && IS_MAC;
+  const sampleOutPath = name => (isMacPlatform() ? `/tmp/${name}` : `C:\\temp\\${name}`);
+  const sampleDataRoot = () => (isMacPlatform() ? '/Users/you/data' : 'C:\\data');
+  const sampleDataInput = () => (isMacPlatform() ? '/Users/you/data/input' : 'C:\\data\\input');
+  const sampleJoin = (dir, name) => (isMacPlatform() || dir.includes('/') ? `${dir.replace(/[\\\/]+$/, '')}/${name}` : `${dir.replace(/[\\\/]+$/, '')}\\${name}`);
+  const hideWindowsOnlyTemplates = () => {
+    const mac = isMacPlatform();
+    ['pipePreTemplateSelect', 'pipeCodeEditorPreTpl'].forEach(id => {
+      const opt = document.getElementById(id)?.querySelector('option[value="excel-com"]');
+      if (!opt) return;
+      opt.hidden = mac;
+      opt.disabled = mac;
+    });
+  };
   const PIPELINE_SCRIPT_TEMPLATES = {
     'excel-importexcel': {
       engine: 'powershell',
@@ -137,6 +151,7 @@ output_records = rows`
     currentKey: '',
     pipeline: createBlankPipeline(),
     savedSecretNames: new Set(),
+    unreadableSecretNames: new Set(),
     pendingSecrets: {},
     runs: [],
     currentRunId: '',
@@ -658,7 +673,7 @@ output_records = rows`
       const safePath = esc(node.path);
       if (node.kind === 'folder') {
         const expanded = filter ? true : isPipelineFolderExpanded(node.path);
-        html += `<div class="tree-item tree-folder" style="padding-left:${indent}px;" role="treeitem" aria-expanded="${expanded}" onclick="togglePipelineFolder('${jsAttr(safePath)}')">
+        html += `<div class="tree-item tree-folder" style="padding-left:${indent}px;" role="treeitem" tabindex="0" aria-expanded="${expanded}" data-tree-kind="folder" data-tree-path="${safePath}" onclick="togglePipelineFolder('${jsAttr(safePath)}')">
             <span class="tree-caret ${expanded ? 'is-open' : ''}" aria-hidden="true">${icons.chevron || ''}</span>
             <span class="tree-label" title="${esc(node.name)}">${esc(node.name)}</span>
             <span class="tree-row-actions" onclick="event.stopPropagation()">
@@ -680,7 +695,7 @@ output_records = rows`
         const caretHtml = hasRefs
           ? `<button type="button" class="tree-caret tree-caret-btn ${expanded ? 'is-open' : ''}" title="${esc(toggleLabel)}" aria-label="${esc(toggleLabel)}" aria-expanded="${expanded}" onclick="event.stopPropagation(); togglePipelineProfiles('${jsAttr(safePath)}')">${icons.chevron || ''}</button>`
           : '';
-        html += `<div class="tree-item ${selected ? 'selected' : ''}" role="treeitem" style="padding-left:${indent}px;" onclick="navigateTo('pipeline', '${jsAttr(safePath)}')">
+        html += `<div class="tree-item ${selected ? 'selected' : ''}" role="treeitem" tabindex="0" aria-selected="${selected}" data-tree-kind="pipeline" data-tree-path="${safePath}" style="padding-left:${indent}px;" onclick="navigateTo('pipeline', '${jsAttr(safePath)}')">
             <span class="tree-icon tree-icon-pipeline" aria-hidden="true">${icons.pipeline || ''}</span>
             <span class="tree-label" title="${esc(node.name)}&#10;${safePath}">${esc(node.name)}</span>
             ${sched ? `<span class="tree-meta" title="${esc(t('pipe.schedOnTitle'))}">⏱</span>` : ''}
@@ -714,7 +729,7 @@ output_records = rows`
             const titleText = missing
               ? `${ref.key}\n${t('pipe.profileMissing')}`
               : `${profName}\n${ref.key}${ref.detail ? `\n(${ref.detail})` : ''}`;
-            html += `<div class="tree-item tree-child-profile ${profSelected ? 'selected' : ''} ${missing ? 'is-missing' : ''}" role="treeitem" style="padding-left:${childIndent}px; --tree-guide:${indent + 10}px;" ${clickAttr}>
+            html += `<div class="tree-item tree-child-profile ${profSelected ? 'selected' : ''} ${missing ? 'is-missing' : ''}" role="treeitem" tabindex="0" aria-selected="${profSelected}"${missing ? ' aria-disabled="true"' : ''} data-tree-kind="child-profile" data-tree-path="${safePath}::${safeProfKey}" style="padding-left:${childIndent}px; --tree-guide:${indent + 10}px;" ${clickAttr}>
                 <span class="tree-icon tree-icon-profile" aria-hidden="true">${icons.profile || ''}</span>
                 <span class="tree-label" title="${esc(titleText)}">${esc(profName)}</span>
                 ${roleTag}${sharedTag}
@@ -734,7 +749,7 @@ output_records = rows`
     const onView = state?.view === 'pipeline';
     let html = '';
     if (pState.initialized && !pState.starting && !pState.currentKey && !pState.emptyState) {
-      html += `<div class="tree-item ${onView ? 'selected' : ''}" role="treeitem" style="padding-left:8px;">
+      html += `<div class="tree-item ${onView ? 'selected' : ''}" role="treeitem" tabindex="0" aria-selected="${onView}" data-tree-kind="pipeline-draft" style="padding-left:8px;">
           <span class="tree-icon tree-icon-pipeline" aria-hidden="true">${typeof TREE_ICONS !== 'undefined' ? TREE_ICONS.pipeline : ''}</span>
           <span class="tree-label">${esc(pState.pipeline.name || t('pipe.draftOption'))}</span>
           <span class="tree-meta">${esc(t('pipe.draftBadge'))}</span>
@@ -931,7 +946,10 @@ output_records = rows`
     }
     const desc = document.getElementById('pipelineHeadDesc');
     if (desc) desc.textContent = pState.pipeline?.description || '';
-    if (state?.view === 'pipeline') document.title = `${headName} — Decision Studio`;
+    if (state?.view === 'pipeline') {
+      document.title = `${headName} — Decision Studio`;
+      window.syncDesktopWindowState?.();
+    }
     window.renderUse?.();
     window.onPipelineSelectionChanged?.();
     const sel = document.getElementById('pipelineSelect');
@@ -1224,6 +1242,7 @@ output_records = rows`
     const folder = pState.newDraftFolder ? `${pState.newDraftFolder}/` : '';
     pState.pipeline.id = freePipelineKey(folder + pState.pipeline.id).slice(folder.length);
     pState.savedSecretNames = new Set();
+    pState.unreadableSecretNames = new Set();
     pState.pendingSecrets = {};
     pState.previewResult = null;
     pState.inputCheck = null;
@@ -1295,6 +1314,7 @@ output_records = rows`
     pState.pipeline.tableConfig = pState.pipeline.tableConfig || { hiddenColumns: [], columnOrder: [] };
     pState.pipeline.schedule = pState.pipeline.schedule || { enabled: false, intervalMinutes: 60, mode: 'mock', allowAutoScripts: false };
     pState.savedSecretNames = new Set();
+    pState.unreadableSecretNames = new Set();
     pState.pendingSecrets = {};
     fetchPipelineSecrets(doc.pipelineKey);
     pState.hiddenColumns = new Set(pState.pipeline.tableConfig.hiddenColumns || []);
@@ -1349,6 +1369,7 @@ output_records = rows`
     }
     updatePortableButton();
     recordPipelineHistory();
+    window.syncDesktopWindowState?.();
   }
   function markPipelineClean() {
     pState.savedSnapshot = pipelineSnapshot();
@@ -1611,6 +1632,7 @@ output_records = rows`
     fetchConnectors();
     renderPostActionsEditor();
     enhanceAllScriptEditors();
+    hideWindowsOnlyTemplates();
     if (typeof renderBatchFilterChips === 'function') renderBatchFilterChips();
     updateStepperBadges();
   }
@@ -1626,18 +1648,23 @@ output_records = rows`
     if (!warnHost) return;
     if (mode !== 'local' || !window.imageUi) { warnHost.innerHTML = ''; return; }
     if (typeof IS_MAC !== 'undefined' && IS_MAC) {
-      warnHost.innerHTML = window.imageUi.warningBannerHtml('ocr_no_japanese_pack', {
+      warnHost.innerHTML = window.imageUi.warningBannerHtml('ocr_unavailable', {
         fallbackAttr: 'onclick="switchPipelineImageModeToAi()"',
-        fallbackLabel: getLang() === 'ja' ? 'AI 読み取りに切り替える' : 'Switch to AI reading'
+        fallbackLabel: t('ocr.switchAi')
       });
       return;
     }
     window.imageUi.getOcrStatus().then(st => {
       if (!st || (document.getElementById('pipeImageReadMode')?.value || 'local') !== 'local') { warnHost.innerHTML = ''; return; }
-      if (!st.hasJapanese && getLang() === 'ja') {
+      if (st.available === false) {
+        warnHost.innerHTML = window.imageUi.warningBannerHtml('ocr_unavailable', {
+          fallbackAttr: 'onclick="switchPipelineImageModeToAi()"',
+          fallbackLabel: t('ocr.switchAi')
+        });
+      } else if (!st.hasJapanese && getLang() === 'ja') {
         warnHost.innerHTML = window.imageUi.warningBannerHtml('ocr_no_japanese_pack', {
           fallbackAttr: 'onclick="switchPipelineImageModeToAi()"',
-          fallbackLabel: 'AI 読み取りに切り替える'
+          fallbackLabel: t('ocr.switchAi')
         });
       } else {
         warnHost.innerHTML = '';
@@ -2065,7 +2092,7 @@ output_records = rows`
       const secretNamesInDef = (res.document.pipeline?.env || [])
         .filter(v => v && v.secret && v.name)
         .map(v => v.name);
-      if (hasPendingSecretChanges() || pState.savedSecretNames.size > 0 || secretNamesInDef.length > 0) {
+      if (hasPendingSecretChanges() || pState.savedSecretNames.size > 0 || pState.unreadableSecretNames.size > 0 || secretNamesInDef.length > 0) {
         const secRes = await api(`/api/pipelines/secrets/${encodeURIComponent(savedKey)}`, {
           method: 'PUT',
           body: JSON.stringify({
@@ -2074,6 +2101,7 @@ output_records = rows`
           })
         });
         pState.savedSecretNames = new Set(secRes?.secretNames || []);
+        pState.unreadableSecretNames = new Set(secRes?.unreadableSecretNames || []);
         pState.pendingSecrets = {};
       }
       pState.pipelines = res.pipelines || [];
@@ -2538,7 +2566,7 @@ output_records = rows`
         }
       }
       return `
-      <tr class="batch-row-clickable" onclick="inspectPreviewRecord(${idx})">
+      <tr class="batch-row-clickable" tabindex="0" onclick="inspectPreviewRecord(${idx})">
         <td class="mono">${rec.index}</td>
         ${branchCell}
         <td class="mono">${esc(rec.source)}</td>
@@ -2794,7 +2822,7 @@ output_records = rows`
         .join(' ');
       const statusBadge = r.status === 'ok' ? 'badge-pass' : (r.status === 'ready' || r.status === 'unmatched') ? 'badge-warn' : 'badge-fail';
 
-      return `<tr class="batch-row-clickable" onclick="openPipelineRecordFromTable(${idx})">
+      return `<tr class="batch-row-clickable" tabindex="0" onclick="openPipelineRecordFromTable(${idx})">
         <td onclick="event.stopPropagation()"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleSelectPipelineRecord('${jsAttr(esc(r.recordId))}', this.checked)" /></td>
         <td class="mono">${r.index}</td>
         ${pinOrder.map(id => id.startsWith('in:')
@@ -4058,8 +4086,8 @@ output_records = rows`
       contextTemplate: '',
       scriptEngine: 'powershell',
       script: actionType !== 'script' ? '' : (isAiSkipParent
-        ? '$Records |\n  Select-Object _source, _branchLabel, _status |\n  Export-Csv -Path "C:\\temp\\branch-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"'
-        : '$Records |\n  Select-Object _source, _routeLabel, _primaryProbability |\n  Export-Csv -Path "C:\\temp\\decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"'),
+        ? `$Records |\n  Select-Object _source, _branchLabel, _status |\n  Export-Csv -Path "${sampleOutPath('branch-output.csv')}" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"`
+        : `$Records |\n  Select-Object _source, _routeLabel, _primaryProbability |\n  Export-Csv -Path "${sampleOutPath('decision-output.csv')}" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"`),
       timeoutSec: 60,
       description: '',
       postActions: []
@@ -4239,7 +4267,7 @@ output_records = rows`
       typeIcon = '↗';
       const targetProfMeta = profiles.find(p => p.key === act.targetProfileKey);
       chainedProf = act.targetProfileKey ? getProfileByKey(act.targetProfileKey) : null;
-      targetName = targetProfMeta?.name || chainedProf?.name || (act.targetProfileKey || '(未選択)');
+      targetName = targetProfMeta?.name || chainedProf?.name || (act.targetProfileKey || t('pipe.unselected'));
       typeLabel = `${t('pipe.thenProfile')}: ${targetName}`;
       const childActions = (act.postActions || []).filter(c => c.enabled !== false && c.actionType !== 'none');
       if (childActions.length) {
@@ -6877,7 +6905,7 @@ output_records = rows`
         ? `<div class="pipe-branch-inline-edit" style="margin:6px 0 8px;">${renderBranchInspectorHtml(bp)}</div>`
         : '';
       return `
-        <div class="pipe-branch-item ${isSel ? 'is-selected' : ''} ${b.enabled === false ? 'is-disabled' : ''}" onclick="selectPipelineNode('branch', '${bp}')">
+        <div class="pipe-branch-item ${isSel ? 'is-selected' : ''} ${b.enabled === false ? 'is-disabled' : ''}" tabindex="0" role="button" aria-pressed="${isSel}" onclick="selectPipelineNode('branch', '${bp}')">
           <div class="pipe-branch-item-main">
             <div class="pipe-branch-item-head">
               <span class="pipe-branch-order">${esc(orderLbl)}</span>
@@ -9966,7 +9994,7 @@ output_records = rows`
       if (triggerKind === 'slash') {
         const cols = [...upstream.slice(0, 3), '_routeLabel', ...(ctx.depth > 0 ? ['_chainedRouteLabel'] : [])];
         items.push(
-          { label: '/csv', insert: `import csv\nwith open(r"C:\\temp\\decision-output.csv", "w", newline="", encoding="utf-8-sig") as f:\n    cols = ${JSON.stringify(cols)}\n    w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")\n    w.writeheader()\n    w.writerows(Records)\nprint(f"Exported {len(Records)} records")`, desc: t('pipe.snipCsv'), tag: 'snippet' },
+          { label: '/csv', insert: `import csv\nwith open(r"${sampleOutPath('decision-output.csv')}", "w", newline="", encoding="utf-8-sig") as f:\n    cols = ${JSON.stringify(cols)}\n    w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")\n    w.writeheader()\n    w.writerows(Records)\nprint(f"Exported {len(Records)} records")`, desc: t('pipe.snipCsv'), tag: 'snippet' },
           { label: '/loop', insert: 'for r in Records:\n    print(r.get("_source"), r.get("_routeLabel"))', desc: t('pipe.snipLoop'), tag: 'snippet' }
         );
       }
@@ -9985,7 +10013,7 @@ output_records = rows`
       const selCols = [...upstream.slice(0, 3), '_routeLabel', ...(ctx.depth > 0 ? ['_chainedRouteLabel'] : []), '_primaryProbability'];
       const uniqueCols = [...new Set(selCols.length ? selCols : ['_source', '_routeLabel', '_primaryProbability'])];
       items.push(
-        { label: '/csv', insert: `$Records |\n  Select-Object ${uniqueCols.join(', ')} |\n  Export-Csv -Path "C:\\temp\\decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"`, desc: t('pipe.snipCsv'), tag: 'snippet' },
+        { label: '/csv', insert: `$Records |\n  Select-Object ${uniqueCols.join(', ')} |\n  Export-Csv -Path "${sampleOutPath('decision-output.csv')}" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"`, desc: t('pipe.snipCsv'), tag: 'snippet' },
         { label: '/loop', insert: `foreach ($r in $Records) {\n  Write-Output "$($r._source) -> $($r.${ctx.depth > 0 ? '_chainedRouteLabel' : '_routeLabel'})"\n}`, desc: t('pipe.snipLoop'), tag: 'snippet' },
         { label: '/select', insert: `Select-Object ${uniqueCols.join(', ')}`, desc: t('pipe.snipSelect'), tag: 'snippet' }
       );
@@ -10415,9 +10443,9 @@ output_records = rows`
       if (low.includes('count') || low.includes('size') || low.includes('total') || low.includes('amount') || low.includes('tax') || low.includes('subtotal') || low === 'row') {
         out[f] = 1000;
       } else if (low === 'root' || low.includes('folder') || low.includes('dir')) {
-        out[f] = 'C:\\data';
+        out[f] = sampleDataRoot();
       } else if (low.includes('path')) {
-        out[f] = 'C:\\data\\input\\sample.txt';
+        out[f] = sampleJoin(sampleDataInput(), 'sample.txt');
       } else if (low === 'source' || low === 'filename') {
         out[f] = 'sample-001.txt';
       } else if (low.includes('json')) {
@@ -10508,14 +10536,14 @@ output_records = rows`
   function getPreprocessSampleContext(engine) {
     const isPy = (engine || 'powershell').toLowerCase() === 'python';
     const inp = pState.pipeline?.input || {};
-    const folder = inp.folderPath || 'C:\\data\\input';
+    const folder = inp.folderPath || sampleDataInput();
     const staged = Array.isArray(pState.browserFiles) ? pState.browserFiles : [];
     const prevRecs = Array.isArray(pState.previewResult?.records) ? pState.previewResult.records : [];
     const files = staged.length
       ? staged.slice(0, 5).map(f => f.relativePath || f.name)
       : prevRecs.length
         ? prevRecs.slice(0, 5).map(r => r.fields?.path || r.source || 'file.txt')
-        : [`${folder.replace(/[\\\/]+$/, '')}\\sample-001.txt`, `${folder.replace(/[\\\/]+$/, '')}\\sample-002.txt`];
+        : [sampleJoin(folder, 'sample-001.txt'), sampleJoin(folder, 'sample-002.txt')];
     const inRecs = prevRecs.length ? prevRecs.slice(0, 2).map(r => r.fields || {}) : [];
     const payload = isPy
       ? { InputFolder: folder, InputFiles: files, InputRecords: inRecs }
@@ -11740,6 +11768,7 @@ output_records = rows`
     const engineEl = document.getElementById('pipeCodeEditorEngine');
     const modeEl = document.getElementById('pipeCodeEditorMode');
     const preTplEl = document.getElementById('pipeCodeEditorPreTpl');
+    hideWindowsOnlyTemplates();
     const fmtWrapEl = document.getElementById('pipeCodeEditorFormatWrap');
     const fmtEl = document.getElementById('pipeCodeEditorFormat');
     const loadBtn = document.getElementById('pipeCodeEditorLoadBtn');
@@ -12113,9 +12142,9 @@ output_records = rows`
     const colsUnique = [...new Set(sampleCols.length ? sampleCols : ['_source', '_routeLabel', '_primaryProbability'])];
     const firstField = upstream.fields[0] || '_source';
 
-    const psBatchEx = `$Records |\n  Select-Object ${colsUnique.join(', ')} |\n  Export-Csv -Path "C:\\temp\\decision-output.csv" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"`;
+    const psBatchEx = `$Records |\n  Select-Object ${colsUnique.join(', ')} |\n  Export-Csv -Path "${sampleOutPath('decision-output.csv')}" -NoTypeInformation -Encoding UTF8\nWrite-Output "Exported $($Records.Count) records"`;
     const psItemEx = `Write-Output "$($Record.${firstField}) -> $($Record.${depth > 0 ? '_chainedRouteLabel' : '_routeLabel'}) ($($Record._primaryProbability))"`;
-    const pyBatchEx = `import csv\ncols = ${JSON.stringify(colsUnique)}\nwith open(r"C:\\temp\\decision-output.csv", "w", newline="", encoding="utf-8-sig") as f:\n    w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")\n    w.writeheader()\n    w.writerows(Records)\nprint(f"Exported {len(Records)} records")`;
+    const pyBatchEx = `import csv\ncols = ${JSON.stringify(colsUnique)}\nwith open(r"${sampleOutPath('decision-output.csv')}", "w", newline="", encoding="utf-8-sig") as f:\n    w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")\n    w.writeheader()\n    w.writerows(Records)\nprint(f"Exported {len(Records)} records")`;
     const pyItemEx = `print(f'{Record.get("${firstField}")} -> {Record.get("${depth > 0 ? '_chainedRouteLabel' : '_routeLabel'}")}')`;
 
     const exCode = isPy
@@ -12194,6 +12223,12 @@ output_records = rows`
 
   let winTask = null;
   let winBusy = false;
+  let launchdReqSeq = 0;
+
+  function isPosixScheduleMode() {
+    return winTask?.state === 'unsupported'
+      || (isMacPlatform() && winTask?.state !== 'absent' && winTask?.state !== 'registered');
+  }
 
   function taskSummary(info) {
     if (!info) return t('pipe.winLoading');
@@ -12209,19 +12244,49 @@ output_records = rows`
   function renderWindowsTask() {
     const submit = document.getElementById('winSubmit');
     const remove = document.getElementById('winRemove');
+    const refresh = document.getElementById('winRefresh');
+    const winActions = document.getElementById('pipeWinActions');
+    const winAdvanced = document.getElementById('pipeWinAdvanced');
+    const posixSched = document.getElementById('pipePosixSched');
+    const heading = document.getElementById('pipeOsSchedHeading');
+    const runHint = document.getElementById('pipeSchedRunHint');
+    const posixMode = isPosixScheduleMode();
     const registered = winTask?.state === 'registered';
     const saved = pState.currentKey && pipelineSaveKey() === pState.currentKey;
-    const ready = registered || winTask?.state === 'absent';
+    const ready = !posixMode && (registered || winTask?.state === 'absent');
     const sched = pState.pipeline.schedule;
     const notice = [];
-    if (typeof IS_MAC !== 'undefined' && IS_MAC) notice.push(t('pipe.winMacNote'));
+
+    if (heading) {
+      heading.dataset.i18n = posixMode ? 'pipe.cliSchedHeadingPosix' : 'pipe.cliSchedHeading';
+      heading.textContent = t(heading.dataset.i18n);
+    }
+    if (runHint) {
+      runHint.dataset.i18n = posixMode ? 'pipe.schedRunPosix' : 'pipe.schedRun';
+      runHint.textContent = t(runHint.dataset.i18n);
+    }
+    winActions?.classList.toggle('hidden', posixMode);
+    winAdvanced?.classList.toggle('hidden', posixMode);
+    refresh?.classList.toggle('hidden', posixMode);
+    posixSched?.classList.toggle('hidden', !posixMode);
+
+    if (posixMode) {
+      if (!saved) notice.push(t('pipe.win_saveFirst'));
+      if (sched.enabled && saved) notice.push(t('pipe.winDuplicate'));
+      document.getElementById('winStatus').textContent = t('pipe.win_unsupported_detail');
+      document.getElementById('winNotice').textContent = notice.join(' ');
+      submit.classList.add('hidden');
+      remove.classList.add('hidden');
+      return;
+    }
+
     if (!saved) notice.push(t('pipe.win_saveFirst'));
     if (winTask?.state === 'invalidInterval') notice.push(t('pipe.schedInvalid'));
     if (ready && sched.enabled) notice.push(t('pipe.winDuplicate'));
     if (ready && saved) notice.push(t('pipe.winHint'));
     document.getElementById('winStatus').textContent = taskSummary(winTask);
     document.getElementById('winNotice').textContent = notice.join(' ');
-    document.getElementById('winRefresh').disabled = winBusy;
+    refresh.disabled = winBusy;
     submit.classList.toggle('hidden', !ready || !saved);
     submit.disabled = winBusy || document.getElementById('pipeTaskXml').disabled;
     submit.textContent = t(registered ? 'pipe.winUpdate' : 'pipe.winCreate');
@@ -12254,6 +12319,7 @@ output_records = rows`
         if (!document.getElementById('pipelineScheduleModal').classList.contains('hidden')) loadWindowsTask();
       } else {
         renderWindowsTask();
+        renderScheduleCommands();
         window.renderChatContext?.();
       }
     }
@@ -12283,6 +12349,88 @@ output_records = rows`
     }, { okLabel: label, okVariant: remove ? 'danger' : 'primary', destructive: remove, html: lines.map(esc).join('<br>') });
   }
 
+  function launchdQueryString(minutes, sched) {
+    const mode = sched.mode === 'live' ? 'live' : 'mock';
+    const scripts = sched.allowAutoScripts ? 'true' : 'false';
+    return `intervalMinutes=${encodeURIComponent(String(minutes))}&mode=${encodeURIComponent(mode)}&allowAutoScripts=${scripts}`;
+  }
+
+  function setLaunchdPreviewState({ caption = '', plist = '', launchctl = '', cronLine = null, cronNote = '', ready = false }) {
+    const capEl = document.getElementById('pipePosixCaption');
+    const plistBtn = document.getElementById('pipeLaunchdPlist');
+    const copyPlistBtn = document.getElementById('pipeCopyLaunchd');
+    const copyCtlBtn = document.getElementById('pipeCopyLaunchctl');
+    const ctlPre = document.getElementById('pipeLaunchctlPre');
+    const plistPre = document.getElementById('pipeLaunchdSnippetPre');
+    const cronWrap = document.getElementById('pipeCronWrap');
+    const cronNoteEl = document.getElementById('pipeCronNote');
+    const cronPre = document.getElementById('pipeCronSnippetPre');
+    if (capEl) capEl.textContent = caption;
+    if (plistBtn) plistBtn.disabled = !ready;
+    if (copyPlistBtn) copyPlistBtn.disabled = !plist;
+    if (copyCtlBtn) copyCtlBtn.disabled = !launchctl;
+    if (ctlPre) ctlPre.textContent = launchctl;
+    if (plistPre) plistPre.textContent = plist;
+    if (cronWrap) cronWrap.classList.toggle('hidden', !cronNote && !cronLine);
+    if (cronNoteEl) cronNoteEl.textContent = cronNote;
+    if (cronPre) {
+      cronPre.textContent = cronLine || '';
+      cronPre.classList.toggle('hidden', !cronLine);
+    }
+  }
+
+  async function refreshLaunchdPreview(key, minutes, sched) {
+    const seq = ++launchdReqSeq;
+    const url = `/api/pipelines/schedule/launchd-plist/${encodeKeyPath(key)}?${launchdQueryString(minutes, sched)}&format=json`;
+    try {
+      const data = await api(url);
+      if (seq !== launchdReqSeq) return;
+      const cronNote = data.cronLine
+        ? t('pipe.cronHint')
+        : t('pipe.cronUnsupported', { n: minutes });
+      setLaunchdPreviewState({
+        caption: t('pipe.launchdCaption', { n: minutes }),
+        plist: data.plist || '',
+        launchctl: data.launchctl || '',
+        cronLine: data.cronLine || null,
+        cronNote,
+        ready: Boolean(data.plist)
+      });
+    } catch {
+      if (seq !== launchdReqSeq) return;
+      setLaunchdPreviewState({
+        caption: t('pipe.launchdLoadFailed'),
+        plist: '',
+        launchctl: '',
+        cronLine: null,
+        cronNote: '',
+        ready: false
+      });
+    }
+  }
+
+  async function downloadLaunchdPlist() {
+    const key = pipelineSaveKey().replaceAll('\\', '/').split('/').filter(Boolean).join('/').replace(/\.pipeline\.json$/i, '');
+    const minutes = Number(document.getElementById('pipeSchedInterval')?.value);
+    const sched = pState.pipeline.schedule;
+    const saved = pState.currentKey && pipelineSaveKey() === pState.currentKey;
+    if (!saved || !key || !Number.isInteger(minutes) || minutes < 1 || minutes > 10080) {
+      showToast(t(saved ? 'pipe.schedInvalid' : 'pipe.launchdSaveFirst'), true);
+      return;
+    }
+    try {
+      const url = `/api/pipelines/schedule/launchd-plist/${encodeKeyPath(key)}?${launchdQueryString(minutes, sched)}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(await res.text());
+      const blob = await res.blob();
+      const disp = res.headers.get('Content-Disposition') || '';
+      const match = disp.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+      const fileName = match ? decodeURIComponent(match[1]) : 'com.decisionstudio.pipeline.plist';
+      triggerDownload(blob, fileName);
+    } catch {
+      showToast(t('pipe.launchdLoadFailed'), true);
+    }
+  }
 
   function renderScheduleCommands() {
     const el = document.getElementById('pipeCliSnippetPre');
@@ -12295,22 +12443,50 @@ output_records = rows`
     const key = pipelineSaveKey().replaceAll('\\', '/').split('/').filter(Boolean).join('/').replace(/\.pipeline\.json$/i, '');
     const minutes = Number(document.getElementById('pipeSchedInterval')?.value);
     const meta = state.meta;
+    const posixMode = isPosixScheduleMode();
     if (!key || key.includes('..') || /[<>:"|?*\x00-\x1f]/.test(key) || key.split('/').includes('.') ||
         !Number.isInteger(minutes) || minutes < 1 || minutes > 10080 || !meta?.profilesDir || !meta.pipelinesDir) {
+      launchdReqSeq++;
       el.textContent = task.textContent = '# ' + t('pipe.schedInvalid');
       caption.textContent = t('pipe.schedInvalid');
       download.disabled = copyTask.disabled = copyRun.disabled = true;
+      setLaunchdPreviewState({ caption: t('pipe.schedInvalid'), ready: false });
       return;
     }
     copyRun.disabled = false;
     const sched = pState.pipeline.schedule;
-    const cli = meta.cliCommand || 'dotnet run --project src\\Decision.Cli --';
     const buildArgs = quote => [
       ...(key.startsWith('-') ? ['--profile'] : []), quote(key),
       '--mode', sched.mode === 'live' ? 'live' : 'mock', '--exact-key',
       '--profiles', quote(meta.profilesDir), '--pipelines', quote(meta.pipelinesDir),
       ...(sched.allowAutoScripts ? ['--allow-scripts'] : [])
     ].join(' ');
+
+    if (posixMode) {
+      const shQuote = value => "'" + String(value).replace(/'/g, "'\\''") + "'";
+      const cli = meta.cliCommand || 'dotnet run --project src/Decision.Cli --';
+      const common = buildArgs(shQuote);
+      const output = shQuote('./out/' + key + '.xlsx');
+      el.textContent = `${cli} pipeline-run ${common} --output ${output}`;
+      download.disabled = copyTask.disabled = true;
+      task.textContent = '';
+      const saved = pState.currentKey && pipelineSaveKey() === pState.currentKey;
+      if (!meta.cliExe && !meta.cliProject) {
+        launchdReqSeq++;
+        setLaunchdPreviewState({ caption: t('pipe.taskMissing'), ready: false });
+        return;
+      }
+      if (!saved) {
+        launchdReqSeq++;
+        setLaunchdPreviewState({ caption: t('pipe.launchdSaveFirst'), ready: false });
+        return;
+      }
+      refreshLaunchdPreview(key, minutes, sched);
+      return;
+    }
+
+    launchdReqSeq++;
+    const cli = meta.cliCommand || 'dotnet run --project src\\Decision.Cli --';
     const quote = value => "'" + value.replace(/['‘’‚‛]/g, "'$&") + "'";
     const common = buildArgs(quote);
     const output = quote('.\\out\\' + key.replaceAll('/', '\\') + '.xlsx');
@@ -12406,12 +12582,14 @@ output_records = rows`
   async function fetchPipelineSecrets(pipelineKey) {
     if (!pipelineKey) {
       pState.savedSecretNames = new Set();
+    pState.unreadableSecretNames = new Set();
       return;
     }
     try {
       const res = await api(`/api/pipelines/secrets/${encodeURIComponent(pipelineKey)}`);
       if (pState.currentKey === pipelineKey) {
         pState.savedSecretNames = new Set(res?.secretNames || []);
+        pState.unreadableSecretNames = new Set(res?.unreadableSecretNames || []);
         if (document.getElementById('pipelineEnvModal')?.classList.contains('hidden') === false) {
           renderPipelineEnvModal();
         }
@@ -12457,6 +12635,7 @@ output_records = rows`
       const hasPending = isSecret && name && Object.prototype.hasOwnProperty.call(pState.pendingSecrets, name);
       const pendingVal = hasPending ? pState.pendingSecrets[name] : undefined;
       const isSaved = isSecret && name && pState.savedSecretNames.has(name);
+      const needsReentry = isSecret && name && !isSaved && pState.unreadableSecretNames.has(name);
 
       let valueCell;
       if (isSecret) {
@@ -12467,12 +12646,16 @@ output_records = rows`
           badgeHtml = `<span class="pipe-env-badge is-pending">${esc(t('pipe.envSecretPending'))}</span>`;
         } else if (isSaved) {
           badgeHtml = `<span class="pipe-env-badge is-saved">${esc(t('pipe.envSecretSaved'))}</span>`;
+        } else if (needsReentry) {
+          badgeHtml = `<span class="pipe-env-badge is-warn">${esc(t('pipe.envSecretNeedsReentry'))}</span>`;
         } else {
           badgeHtml = `<span class="pipe-env-badge">${esc(t('pipe.envSecretUnset'))}</span>`;
         }
-        const ph = isSaved ? t('pipe.envSecretSavedPh') : t('pipe.envSecretUnsetPh');
+        const ph = isSaved ? t('pipe.envSecretSavedPh')
+          : needsReentry ? t('pipe.envSecretNeedsReentryPh')
+          : t('pipe.envSecretUnsetPh');
         const currentInput = hasPending && typeof pendingVal === 'string' ? pendingVal : '';
-        const clearBtn = (isSaved || (hasPending && pendingVal))
+        const clearBtn = (isSaved || needsReentry || (hasPending && pendingVal))
           ? `<button type="button" class="btn btn-ghost btn-xs" onclick="clearPipelineEnvSecret(${idx})">${esc(t('pipe.envSecretClear'))}</button>`
           : '';
         valueCell = `<div class="pipe-env-val-wrap">
@@ -13320,6 +13503,7 @@ output_records = rows`
     loadWindowsTask: () => loadWindowsTask(),
     confirmWindowsTask,
     downloadPipelineTask,
+    downloadLaunchdPlist,
     openPendingApprovals,
     openPipelineProfile,
     pipelinesUsingProfile,

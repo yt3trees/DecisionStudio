@@ -71,6 +71,19 @@
     const fallbackBtn = opts.fallbackAttr
       ? `<button type="button" class="btn btn-default btn-sm ai-mark" ${opts.fallbackAttr}>${escHtml(opts.fallbackLabel || (ja ? 'AI で読み直す (Claude / Copilot)' : 'Re-read with AI (Claude / Copilot)'))}</button>`
       : '';
+    if (code === 'ocr_unavailable') {
+      const mac = typeof IS_MAC !== 'undefined' && IS_MAC;
+      const title = mac
+        ? (ja ? 'ローカル OCR は macOS では利用できません' : 'Local Windows OCR is not available on macOS')
+        : (ja ? 'ローカル OCR を利用できません' : 'Local OCR is unavailable on this system');
+      const detail = mac
+        ? (ja ? 'macOS で画像やスキャン PDF を読み取るには、AI 読み取り (Claude Code / GitHub Copilot) を利用してください。' : 'To read images and scanned PDFs on macOS, switch to AI reading (Claude Code / GitHub Copilot).')
+        : (ja ? 'この環境ではローカル OCR が利用できません。画像やスキャン PDF を読み取るには、AI 読み取り (Claude Code / GitHub Copilot) に切り替えてください。' : 'Local OCR is not available on this OS. Switch to AI reading (Claude Code / GitHub Copilot) to read images and scanned PDFs.');
+      return `<div class="ocr-warn-banner" role="status">
+        <div class="ocr-warn-head"><strong>${escHtml(title)}</strong>${fallbackBtn}</div>
+        <p>${escHtml(detail)}</p>
+      </div>`;
+    }
     if (code === 'ocr_no_japanese_pack') {
       const mac = typeof IS_MAC !== 'undefined' && IS_MAC;
       const title = mac

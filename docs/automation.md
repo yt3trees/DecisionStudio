@@ -102,3 +102,11 @@ Load it with `launchctl load ~/Library/LaunchAgents/io.github.yt3trees.decisions
 Use `run_decision_profile` for one decision and `run_decision_tests` for tests. For a folder, preview the input with `run_decision_folder` and `dryRun: true`, then set it to `false` to process the files.
 
 Find pipelines with `list_decision_pipelines` and run them with `run_decision_pipeline`. Set `trial: true` to try up to three items without follow-up actions.
+
+### Least-privilege MCP configuration
+
+In external MCP mode (`Decision.Mcp`), file and folder access is restricted to the workspace roots (`profiles` / `pipelines` and the parent workspace directory) by default, and automatic script execution (`allowScripts: true`) is disabled unless explicitly opted in.
+
+- Add extra allowed folders only when needed via `--allowed-root <path>` or `DECISION_MCP_ALLOWED_PATHS` (separated by `:` on macOS/Linux or `;` on Windows).
+- Enable `allowScripts: true` only for trusted pipelines via `--allow-scripts` or `DECISION_MCP_ALLOW_SCRIPTS=1`.
+- Dangerous OS/runtime environment variables (`DYLD_*`, `LD_*`, `PYTHON*`, `PATH`, `BASH_ENV`, `NODE_OPTIONS`, `*_PROXY`, etc.) are always rejected in pipeline definitions and secret updates.

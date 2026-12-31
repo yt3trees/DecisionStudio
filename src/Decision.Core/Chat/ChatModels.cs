@@ -1,7 +1,17 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Decision.Core.Chat;
+
+/// <summary>Localized user-facing messages for chat setup and runtime errors.</summary>
+internal static class ChatText
+{
+    public static string McpExecutableName => OperatingSystem.IsWindows() ? "Decision.Mcp.exe" : "Decision.Mcp";
+
+    public static string L(string en, string ja) =>
+        CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("ja", StringComparison.OrdinalIgnoreCase) ? ja : en;
+}
 
 /// <summary>
 /// One event of a chat turn, normalized across backends (Claude Code CLI, GitHub Copilot SDK).

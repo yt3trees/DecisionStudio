@@ -111,19 +111,283 @@ public sealed class MacShellSourceTests
         // Without local networking the page on 127.0.0.1 may be refused; the others are asked when a pipeline opens those folders.
         var ats = ParsePlistDict(plistDict["NSAppTransportSecurity"]);
         Assert.Equal("true", ats["NSAllowsLocalNetworking"].Name.LocalName);
-        foreach (var key in new[] { "NSDocumentsFolderUsageDescription", "NSDesktopFolderUsageDescription", "NSDownloadsFolderUsageDescription" })
+        foreach (var key in new[]
+        {
+            "NSDocumentsFolderUsageDescription",
+            "NSDesktopFolderUsageDescription",
+            "NSDownloadsFolderUsageDescription",
+            "NSLocalNetworkUsageDescription",
+            "NSHumanReadableCopyright"
+        })
         {
             Assert.Equal("string", plistDict[key].Name.LocalName);
             Assert.False(string.IsNullOrWhiteSpace(plistDict[key].Value), $"{key} must not be empty.");
         }
 
-        // The .NET runtime cannot start under the hardened runtime without these.
-        var entitlementsDoc = XDocument.Parse(Regex.Replace(Read("mac", "DecisionStudio.entitlements"), "<!DOCTYPE[^>]*>", ""));
-        var entitlements = ParsePlistDict(entitlementsDoc.Root!.Element("dict")!);
-        Assert.Equal("true", entitlements["com.apple.security.cs.allow-jit"].Name.LocalName);
-        Assert.Equal("true", entitlements["com.apple.security.cs.disable-library-validation"].Name.LocalName);
+        // The Swift shell must not carry .NET JIT, library-validation bypass, or Apple Events entitlements.
+        Assert.False(plistDict.ContainsKey("NSAppleEventsUsageDescription"));
+        var shellEntitlementsDoc = XDocument.Parse(Regex.Replace(Read("mac", "DecisionStudio.entitlements"), "<!DOCTYPE[^>]*>", ""));
+        var shellEntitlements = ParsePlistDict(shellEntitlementsDoc.Root!.Element("dict")!);
+        foreach (var forbidden in new[]
+        {
+            "com.apple.security.cs.allow-jit",
+            "com.apple.security.cs.allow-unsigned-executable-memory",
+            "com.apple.security.cs.disable-library-validation",
+            "com.apple.security.automation.apple-events"
+        })
+        {
+            Assert.False(shellEntitlements.ContainsKey(forbidden), $"Swift shell entitlements must not contain {forbidden}.");
+        }
 
-        var script = File.ReadAllBytes(Path.Combine(Root, "scripts", "publish-mac.sh"));
-        Assert.DoesNotContain((byte)'\r', script); // bash on the Mac stops at a CR.
+        // The .NET executables carry their own separated entitlements (still without Apple Events).
+        var dotnetEntitlementsDoc = XDocument.Parse(Regex.Replace(Read("mac", "DecisionStudio.dotnet.entitlements"), "<!DOCTYPE[^>]*>", ""));
+        var dotnetEntitlements = ParsePlistDict(dotnetEntitlementsDoc.Root!.Element("dict")!);
+        Assert.Equal("true", dotnetEntitlements["com.apple.security.cs.allow-jit"].Name.LocalName);
+        Assert.Equal("true", dotnetEntitlements["com.apple.security.cs.allow-unsigned-executable-memory"].Name.LocalName);
+        Assert.Equal("true", dotnetEntitlements["com.apple.security.cs.disable-library-validation"].Name.LocalName);
+        Assert.False(dotnetEntitlements.ContainsKey("com.apple.security.automation.apple-events"));
+
+        foreach (var lang in new[] { "en.lproj", "ja.lproj" })
+        {
+            var strings = Read("mac", "Resources", lang, "InfoPlist.strings");
+            Assert.DoesNotContain("NSAppleEventsUsageDescription", strings);
+            Assert.Contains("\"NSLocalNetworkUsageDescription\"", strings);
+            Assert.Contains("\"NSHumanReadableCopyright\"", strings);
+        }
+
+        var scriptBytes = File.ReadAllBytes(Path.Combine(Root, "scripts", "publish-mac.sh"));
+        Assert.DoesNotContain((byte)'\r', scriptBytes); // bash on the Mac stops at a CR.
+        var scriptText = System.Text.Encoding.UTF8.GetString(scriptBytes);
+        Assert.Contains("DecisionStudio.dotnet.entitlements", scriptText);
+        Assert.Contains("DecisionStudio.entitlements", scriptText);
+        Assert.Contains("sign \"$app\" \"$root/mac/DecisionStudio.entitlements\"", scriptText);
+        Assert.DoesNotContain("--entitlements \"$root/mac/DecisionStudio.entitlements\" --sign", scriptText);
+    }
+
+    [Fact]
+    public void PageController_HidesGlobalReceiveCallback_AndGuardsOrigins()
+    {
+        var swift = Read("mac", "Sources", "PageController.swift");
+        Assert.DoesNotContain("__decisionDesktopReceive", swift);
+        Assert.Contains("receiveEventName", swift);
+        Assert.Contains("private func isMainAppFrame(_ frame: WKFrameInfo) -> Bool", swift);
+        Assert.Contains("private func isAppOrigin(_ url: URL) -> Bool", swift);
+        Assert.Equal(3, Regex.Matches(swift, @"guard isMainAppFrame\(frame\) else").Count);
+        Assert.Contains("guard isMainAppFrame(message.frameInfo)", swift);
+        Assert.Contains("guard let currentURL = webView.url, isAppOrigin(currentURL) else", swift);
+    }
+
+    [Fact]
+    public void MacShell_ExcludesTransientFilesAndCachesFromTimeMachine()
+    {
+        var hostSwift = Read("mac", "Sources", "HostProcess.swift");
+        var appSwift = Read("mac", "Sources", "AppDelegate.swift");
+        Assert.Contains("static func excludeFromBackup(_ url: URL)", hostSwift);
+        Assert.Contains("values.isExcludedFromBackup = true", hostSwift);
+        Assert.Contains("Self.excludeFromBackup(logDir)", hostSwift);
+        Assert.Contains("Self.excludeFromBackup(logURL)", hostSwift);
+        Assert.Contains("\"ocr-cache\"", hostSwift);
+        Assert.Contains("\"quick-input\"", hostSwift);
+        Assert.Contains("\"guard-endpoint.json\"", hostSwift);
+        Assert.Contains("HostProcess.excludeFromBackup(lockURL)", appSwift);
+    }
+
+    [Fact]
+    public void MacShell_HandlesWebViewLoadFailuresAndStartupRetry()
+    {
+        var pageSwift = Read("mac", "Sources", "PageController.swift");
+        var appSwift = Read("mac", "Sources", "AppDelegate.swift");
+        var stringsSwift = Read("mac", "Sources", "Strings.swift");
+
+        Assert.Contains("didFailProvisionalNavigation", pageSwift);
+        Assert.Contains("didFail navigation:", pageSwift);
+        Assert.Contains("NSURLErrorCancelled", pageSwift);
+        Assert.Contains("showLoadError", pageSwift);
+        Assert.Contains("hideLoadError", pageSwift);
+        Assert.Contains("Strings.reload", pageSwift);
+        Assert.Contains("Strings.openLog", pageSwift);
+        Assert.Contains("if webView.url == nil, let baseURL", pageSwift);
+        Assert.Contains("onLoadFailed", pageSwift);
+
+        Assert.Contains("Strings.retry", appSwift);
+        Assert.Contains("Strings.openLog", appSwift);
+        Assert.Contains("Strings.quit", appSwift);
+        Assert.Contains("revealLog()", appSwift);
+        Assert.Contains("activateFileViewerSelecting", appSwift);
+        Assert.Contains("retryHost()", appSwift);
+        Assert.Contains("let fresh = HostProcess()", appSwift);
+        Assert.Contains("self.page.setHost(fresh)", appSwift);
+        Assert.Contains("ensureWebViewAttached()", appSwift);
+
+        Assert.Contains("static var retry", stringsSwift);
+        Assert.Contains("static var openLog", stringsSwift);
+        Assert.Contains("static var quit", stringsSwift);
+        Assert.Contains("static var reload", stringsSwift);
+        Assert.Contains("static var loadFailedTitle", stringsSwift);
+        Assert.Contains("static var loadFailedBody", stringsSwift);
+    }
+
+    [Fact]
+    public void MacShell_PolishesFirstRunSplashAndNotificationPermission()
+    {
+        var appSwift = Read("mac", "Sources", "AppDelegate.swift");
+        var stringsSwift = Read("mac", "Sources", "Strings.swift");
+
+        Assert.Contains("NSProgressIndicator()", appSwift);
+        Assert.Contains("spinner.startAnimation(nil)", appSwift);
+        Assert.Contains("spinner.stopAnimation(nil)", appSwift);
+        Assert.Contains("splash.removeFromSuperview()", appSwift);
+        Assert.Contains("removeSplash()", appSwift);
+
+        Assert.Contains("getNotificationSettings", appSwift);
+        Assert.Contains("Strings.notificationPermissionTitle", appSwift);
+        Assert.Contains("Strings.notificationPermissionBody", appSwift);
+        Assert.Contains("Strings.allowNotifications", appSwift);
+        Assert.Contains("Strings.notNow", appSwift);
+        Assert.Contains("notificationsPermissionChoice", appSwift);
+        Assert.Contains("case .notDetermined:", appSwift);
+
+        Assert.Contains("static var notificationPermissionTitle", stringsSwift);
+        Assert.Contains("static var notificationPermissionBody", stringsSwift);
+        Assert.Contains("static var allowNotifications", stringsSwift);
+        Assert.Contains("static var notNow", stringsSwift);
+    }
+
+    [Fact]
+    public void MacShell_SupportsSplitViewWindowStateSyncMenusAndValidation()
+    {
+        var appSwift = Read("mac", "Sources", "AppDelegate.swift");
+        var pageSwift = Read("mac", "Sources", "PageController.swift");
+        var menuSwift = Read("mac", "Sources", "MainMenu.swift");
+
+        Assert.Contains("NSSize(width: 680, height: 540)", appSwift);
+        Assert.Contains("NSMenuItemValidation", appSwift);
+        Assert.Contains("func validateMenuItem(_ menuItem: NSMenuItem) -> Bool", appSwift);
+        Assert.Contains("self.window.isDocumentEdited = state.dirty", appSwift);
+        Assert.Contains("self.window.title =", appSwift);
+        Assert.Contains("@objc func openSettings(_ sender: Any?)", appSwift);
+        Assert.Contains("@objc func newItem(_ sender: Any?)", appSwift);
+        Assert.Contains("@objc func printPage(_ sender: Any?)", appSwift);
+        Assert.Contains("page.webView.pageZoom < 2.0", appSwift);
+        Assert.Contains("page.webView.pageZoom > 0.5", appSwift);
+
+        Assert.Contains("struct WindowState", pageSwift);
+        Assert.Contains("onWindowState", pageSwift);
+        Assert.Contains("request[\"type\"] as? String == \"windowState\"", pageSwift);
+
+        Assert.Contains("AppDelegate.openSettings", menuSwift);
+        Assert.Contains("AppDelegate.newItem", menuSwift);
+        Assert.Contains("AppDelegate.printPage", menuSwift);
+        Assert.Contains("\",\"", menuSwift);
+        Assert.Contains("\"n\"", menuSwift);
+        Assert.Contains("\"p\"", menuSwift);
+    }
+
+    [Fact]
+    public void MacShell_SyncsNativeMenuAndStringsLanguageFromWebUi()
+    {
+        var stringsSwift = Read("mac", "Sources", "Strings.swift");
+        var pageSwift = Read("mac", "Sources", "PageController.swift");
+        var appSwift = Read("mac", "Sources", "AppDelegate.swift");
+
+        Assert.Contains("static var languageOverride: String?", stringsSwift);
+        Assert.Contains("static var isJapanese: Bool", stringsSwift);
+        Assert.DoesNotContain("static let isJapanese", stringsSwift);
+        Assert.DoesNotContain("static let unsavedTitle", stringsSwift);
+
+        Assert.Contains("var lang: String = \"\"", pageSwift);
+        Assert.Contains("request[\"lang\"] as? String", pageSwift);
+
+        Assert.Contains("Strings.languageOverride = state.lang", appSwift);
+        Assert.Contains("NSApp.mainMenu = MainMenu.build(target: self)", appSwift);
+    }
+
+    [Fact]
+    public void PublishMacScript_EnablesSingleFileCompression()
+    {
+        var scriptText = Read("scripts", "publish-mac.sh");
+        Assert.Contains("-p:PublishSingleFile=true", scriptText);
+        Assert.Contains("-p:EnableCompressionInSingleFile=true", scriptText);
+    }
+
+    [Fact]
+    public void PublishMacScript_ExcludesDevSampleGenerators_AndSamplesAreOsNeutral()
+    {
+        var scriptText = Read("scripts", "publish-mac.sh");
+        Assert.Contains("find \"$res/seed/samples\" -type f", scriptText);
+        Assert.Contains("New-*.ps1", scriptText);
+        Assert.Contains("New-*.py", scriptText);
+        Assert.Contains("-delete", scriptText);
+
+        var localJsonRun = Read("samples", "connectors", "local-json", "run.ps1");
+        Assert.DoesNotContain(@"..\..", localJsonRun);
+        Assert.Contains("Join-Path (Join-Path $env:CONNECTOR_DIR '..') '..'", localJsonRun);
+
+        var invoiceBatch = Read("pipelines", "Sample", "invoice-risk-batch.pipeline.json");
+        Assert.DoesNotContain(@"output\\", invoiceBatch);
+        Assert.Contains("Join-Path (Join-Path $root 'output') 'hold'", invoiceBatch);
+
+        var expenseBatch = Read("pipelines", "Sample", "expense-claim-batch.pipeline.json");
+        Assert.DoesNotContain(@"output\\", expenseBatch);
+
+        var receiptCheck = Read("pipelines", "Sample", "scanned-receipt-check.pipeline.json");
+        using (var doc = System.Text.Json.JsonDocument.Parse(receiptCheck))
+        {
+            var desc = doc.RootElement.GetProperty("description").GetString() ?? "";
+            Assert.Contains("Windows", desc);
+            Assert.Contains("Mac", desc);
+        }
+    }
+
+    [Fact]
+    public void HostEnvironment_ImportsAllowlistedProxyCaAndProviderVars_WithoutDangerousVars()
+    {
+        var swift = Read("mac", "Sources", "HostProcess.swift");
+        var listMatch = Regex.Match(swift, @"static let allowedEnvKeys:\s*\[String\]\s*=\s*\[(.*?)\]", RegexOptions.Singleline);
+        Assert.True(listMatch.Success, "allowedEnvKeys array was not found in HostProcess.swift");
+        var allowlist = Matches(listMatch.Groups[1].Value, @"""([A-Za-z0-9_]+)""");
+
+        foreach (var expected in new[]
+        {
+            "PATH",
+            "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+            "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+            "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+            "NODE_EXTRA_CA_CERTS", "PIP_CERT",
+            "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL",
+            "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT",
+            "TYPESAFE_API_KEY", "TYPESAFE_BASE_URL",
+            "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN",
+            "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+            "DECISION_CLAUDE_PATH",
+            "GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN", "COPILOT_HOME"
+        })
+        {
+            Assert.Contains(expected, allowlist);
+        }
+
+        foreach (var dangerous in new[]
+        {
+            "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "LD_PRELOAD", "LD_LIBRARY_PATH",
+            "BASH_ENV", "ENV", "ZDOTDIR", "SHELLOPTS", "NODE_OPTIONS",
+            "PYTHONPATH", "PYTHONSTARTUP", "PSModulePath", "DOTNET_STARTUP_HOOKS"
+        })
+        {
+            Assert.DoesNotContain(dangerous, allowlist);
+        }
+
+        Assert.DoesNotContain(allowlist, k => k.StartsWith("DYLD_", StringComparison.Ordinal) || k.StartsWith("LD_", StringComparison.Ordinal));
+
+        // Explicit process environment wins, bounded-timeout interactive login shell (-ilc) with -lc fallback, NUL-delimited parsing.
+        Assert.Contains("if (existing ?? \"\").isEmpty, let value = shellEnv[key], !value.isEmpty", swift);
+        Assert.Contains("done.wait(timeout: .now() + timeoutSeconds)", swift);
+        Assert.Contains("flag: \"-ilc\"", swift);
+        Assert.Contains("flag: \"-lc\"", swift);
+        Assert.Contains("process.arguments = [flag, command]", swift);
+        Assert.Contains("payload.split(separator: 0x00)", swift);
+        Assert.Contains("entry.firstIndex(of: 0x3D)", swift);
+        Assert.Contains("allowedEnvKeySet.contains(key)", swift);
+        Assert.DoesNotContain("print(env", swift);
+        Assert.DoesNotContain("appendLog", swift.Substring(swift.IndexOf("enum HostEnvironment", StringComparison.Ordinal)));
     }
 }

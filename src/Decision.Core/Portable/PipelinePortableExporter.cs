@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Decision.Core.Chat;
 using Decision.Core.Models;
 using Decision.Core.Storage;
 
@@ -153,7 +155,7 @@ public sealed class PipelinePortableExporter
             plan.Warnings.Add(new PortableWarning
             {
                 Code = "SCHEDULE_IGNORED",
-                Message = "定期実行の設定は配布先では使われません (無効にして出力します)。必要ならタスクスケジューラ等で run.cmd を呼び出してください。"
+                Message = "定期実行の設定は配布先では使われません (無効にして出力します)。必要ならタスクスケジューラや launchd / cron 等で起動スクリプトを呼び出してください。"
             });
             work.Schedule = new PipelineScheduleConfig();
         }
@@ -266,12 +268,14 @@ public sealed class PipelinePortableExporter
 
     internal static bool ReferencesFileName(string script, string fileName)
     {
+        var normScript = script.Normalize(NormalizationForm.FormC);
+        var normFileName = fileName.Normalize(NormalizationForm.FormC);
         var idx = 0;
-        while ((idx = script.IndexOf(fileName, idx, StringComparison.OrdinalIgnoreCase)) >= 0)
+        while ((idx = normScript.IndexOf(normFileName, idx, StringComparison.OrdinalIgnoreCase)) >= 0)
         {
-            var before = idx == 0 ? ' ' : script[idx - 1];
-            var afterIdx = idx + fileName.Length;
-            var after = afterIdx >= script.Length ? ' ' : script[afterIdx];
+            var before = idx == 0 ? ' ' : normScript[idx - 1];
+            var afterIdx = idx + normFileName.Length;
+            var after = afterIdx >= normScript.Length ? ' ' : normScript[afterIdx];
             if (!char.IsLetterOrDigit(before) && before is not ('-' or '_' or '.') && !char.IsLetterOrDigit(after) && after is not ('-' or '_' or '.'))
             {
                 return true;
@@ -625,8 +629,21 @@ public sealed class PipelinePortableExporter
     {
         if (!string.IsNullOrWhiteSpace(inline) || string.IsNullOrWhiteSpace(scriptFile)) return;
         var trimmed = scriptFile.Trim().Trim('"');
-        var candidates = new List<string> { Path.GetFullPath(trimmed) };
-        if (!Path.IsPathRooted(trimmed)) candidates.Add(Path.GetFullPath(Path.Combine(CoreDataRoot, trimmed)));
+        var candidates = new List<string>();
+        if (CrossPlatformPath.IsAnyRootedPath(trimmed))
+        {
+            if (!CrossPlatformPath.IsForeignWindowsRooted(trimmed))
+            {
+                candidates.Add(Path.GetFullPath(trimmed));
+            }
+        }
+        else
+        {
+            var relative = CrossPlatformPath.NormalizeSeparatorsForOs(trimmed);
+            candidates.Add(Path.GetFullPath(Path.Combine(CoreDataRoot, relative)));
+            candidates.Add(Path.GetFullPath(relative));
+        }
+
         var found = candidates.FirstOrDefault(File.Exists);
         if (found is null)
         {
@@ -639,7 +656,7 @@ public sealed class PipelinePortableExporter
             return;
         }
 
-        setScript(File.ReadAllText(found, Encoding.UTF8));
+        setScript(TextFileCodec.Decode(File.ReadAllBytes(found)).Text);
         plan.Warnings.Add(new PortableWarning
         {
             Code = "SCRIPT_FILE_INLINED",
@@ -860,7 +877,7 @@ public sealed class PipelinePortableExporter
             plan.Warnings.Add(new PortableWarning
             {
                 Code = "RUNTIME_NOT_FOUND",
-                Message = "同梱用の Decision.Cli.exe (自己完結版) が見つかりません。publish.cmd で発行してから実行するか、「定義のみ」で出力してください。"
+                Message = "同梱用の Decision.Cli (自己完結版) が見つかりません。publish.cmd (macOS は publish-mac.sh) で発行してから実行するか、「定義のみ」で出力してください。"
             });
             return;
         }
@@ -932,7 +949,7 @@ public sealed class PipelinePortableExporter
         {
             root = Path.GetDirectoryName(_profiles.RootDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? root;
         }
-        return Path.Combine(root, "exports", $"{pipelineId}-portable-{DateTime.Now:yyyyMMdd-HHmmss}");
+        return Path.Combine(root, "exports", $"{pipelineId}-portable-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}");
     }
 
     /// <summary>この出力先が、実行中の別の書き出しに確保されているか。</summary>
@@ -991,7 +1008,7 @@ public sealed class PipelinePortableExporter
         if (options.IncludeRuntime && !plan.Runtime.Found)
         {
             throw new PortableExportException(
-                "同梱用の Decision.Cli.exe (自己完結版) が見つかりません。publish.cmd で発行してから実行するか、「定義のみ」(ランタイムを含めない) で出力してください。");
+                "同梱用の Decision.Cli (自己完結版) が見つかりません。publish.cmd (macOS は publish-mac.sh) で発行してから実行するか、「定義のみ」(ランタイムを含めない) で出力してください。");
         }
 
         var pipelineBytes = Encoding.UTF8.GetByteCount(state.PipelineJson);

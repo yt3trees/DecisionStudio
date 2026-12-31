@@ -193,7 +193,12 @@ public sealed class CopilotChatBackend : IChatAgentBackend, IAsyncDisposable
 
         if (session is null)
         {
-            yield return new ChatEvent { Type = "done", Ok = false, Text = "Copilot session could not start: " + openError };
+            yield return new ChatEvent
+            {
+                Type = "done",
+                Ok = false,
+                Text = ChatText.L($"Copilot session could not start: {openError}", $"Copilot セッションを開始できませんでした: {openError}")
+            };
             yield break;
         }
 
@@ -251,7 +256,7 @@ public sealed class CopilotChatBackend : IChatAgentBackend, IAsyncDisposable
                     channel.Writer.TryWrite(new ChatEvent { Type = "session", SessionId = session.SessionId, Model = usage.Data!.Model });
                     break;
                 case SessionErrorEvent e:
-                    lastError = e.Data?.Message ?? "Copilot reported an error.";
+                    lastError = e.Data?.Message ?? ChatText.L("Copilot reported an error.", "Copilot からエラーが報告されました。");
                     break;
                 case SessionIdleEvent idle:
                     var aborted = idle.Data?.Aborted == true;
@@ -259,7 +264,7 @@ public sealed class CopilotChatBackend : IChatAgentBackend, IAsyncDisposable
                     {
                         Type = "done",
                         Ok = lastError is null && !aborted,
-                        Text = aborted ? "Stopped." : lastError,
+                        Text = aborted ? ChatText.L("Stopped.", "停止しました。") : lastError,
                         SessionId = session.SessionId,
                         DurationMs = (long)(DateTime.UtcNow - started).TotalMilliseconds
                     });
@@ -271,7 +276,7 @@ public sealed class CopilotChatBackend : IChatAgentBackend, IAsyncDisposable
         using var abortOnCancel = cancellationToken.Register(() =>
         {
             _ = session.AbortAsync(CancellationToken.None);
-            channel.Writer.TryWrite(new ChatEvent { Type = "done", Ok = false, Text = "Stopped.", SessionId = session.SessionId });
+            channel.Writer.TryWrite(new ChatEvent { Type = "done", Ok = false, Text = ChatText.L("Stopped.", "停止しました。"), SessionId = session.SessionId });
             channel.Writer.TryComplete();
         });
 

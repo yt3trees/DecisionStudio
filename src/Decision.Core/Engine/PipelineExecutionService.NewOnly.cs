@@ -52,17 +52,17 @@ public sealed partial class PipelineExecutionService
         {
             Applied = true;
             var batch = records.GetRange(start, records.Count - start);
-            var sources = batch.Select(SourceOf).Where(s => s.Length > 0)
+            var sources = batch.Select(f => SourceOf(f).Normalize(NormalizationForm.FormC)).Where(s => s.Length > 0)
                 .GroupBy(s => s, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
             var candidates = batch.Select((fields, i) =>
             {
-                var source = SourceOf(fields);
+                var source = SourceOf(fields).Normalize(NormalizationForm.FormC);
                 // "source" the reader added says where a record was found, not what it is: a row number or a file name.
                 var fromReader = fileNames.Contains(source) || fields.ContainsKey("_row") && ExcelSourceRegex().IsMatch(source);
                 var hash = ContentHash(fields, fromReader);
                 var named = !string.IsNullOrWhiteSpace(keyField) && fields.TryGetValue(keyField.Trim(), out var value)
-                    ? RecordTemplateRenderer.FormatValue(value).Trim() : string.Empty;
+                    ? RecordTemplateRenderer.FormatValue(value).Trim().Normalize(NormalizationForm.FormC) : string.Empty;
                 var isFile = fileNames.Contains(source) && sources[source] == 1 && !fields.ContainsKey("_row")
                     && (fields.ContainsKey("content") && fields.ContainsKey("sizeBytes") || Path.GetExtension(source).ToLowerInvariant() is not (".csv" or ".tsv" or ".xlsx" or ".xlsm"));
                 var key = named.Length > 0 ? "k:" + named : isFile ? "s:" + source : "h:" + hash;
@@ -96,7 +96,7 @@ public sealed partial class PipelineExecutionService
         private static string SourceOf(Dictionary<string, object?> fields) =>
             fields.TryGetValue("source", out var value) ? RecordTemplateRenderer.FormatValue(value) : string.Empty;
 
-        private static string ContentHash(Dictionary<string, object?> fields, bool sourceFromReader)
+        internal static string ContentHash(Dictionary<string, object?> fields, bool sourceFromReader)
         {
             var text = new StringBuilder();
             foreach (var (name, value) in fields.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
@@ -107,24 +107,50 @@ public sealed partial class PipelineExecutionService
                     continue;
                 }
 
-                text.Append(JsonSerializer.Serialize(name.ToLowerInvariant(), HashJson)).Append(':').Append(JsonSerializer.Serialize(value, HashJson)).Append('\n');
+                text.Append(JsonSerializer.Serialize(name.ToLowerInvariant(), HashJson)).Append(':').Append(JsonSerializer.Serialize(NormalizeLineEndings(value), HashJson)).Append('\n');
             }
 
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant();
         }
 
+        private static object? NormalizeLineEndings(object? value) => value switch
+        {
+            string s => s.ReplaceLineEndings("\n"),
+            JsonElement el => NormalizeJsonElement(el),
+            JsonNode node => NormalizeJsonNode(node),
+            _ => value
+        };
+
+        private static object? NormalizeJsonElement(JsonElement el) => el.ValueKind switch
+        {
+            JsonValueKind.String => el.GetString()?.ReplaceLineEndings("\n"),
+            JsonValueKind.Object or JsonValueKind.Array => NormalizeJsonNode(JsonNode.Parse(el.GetRawText())!),
+            _ => el
+        };
+
+        private static JsonNode? NormalizeJsonNode(JsonNode? node) => node switch
+        {
+            JsonValue v when v.TryGetValue<string>(out var s) => JsonValue.Create(s.ReplaceLineEndings("\n")),
+            JsonObject obj => new JsonObject(obj.Select(kv => new KeyValuePair<string, JsonNode?>(kv.Key, NormalizeJsonNode(kv.Value)))),
+            JsonArray arr => new JsonArray(arr.Select(NormalizeJsonNode).ToArray()),
+            _ => node?.DeepClone()
+        };
+
         [GeneratedRegex(@"#.*!\d+$")]
         private static partial Regex ExcelSourceRegex();
     }
+
+    internal static string ComputeNewOnlyContentHash(Dictionary<string, object?> fields, bool sourceFromReader) =>
+        NewOnlyPass.ContentHash(fields, sourceFromReader);
 
     private static HashSet<string> InputFileNames(string? folder, IEnumerable<string> files)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in files)
         {
-            names.Add(Path.GetFileName(file));
-            names.Add(file);
-            if (folder is not null) names.Add(Path.GetRelativePath(folder, file).Replace('\\', '/'));
+            names.Add(Path.GetFileName(file).Normalize(NormalizationForm.FormC));
+            names.Add(file.Normalize(NormalizationForm.FormC));
+            if (folder is not null) names.Add(Path.GetRelativePath(folder, file).Replace('\\', '/').Normalize(NormalizationForm.FormC));
         }
 
         return names;

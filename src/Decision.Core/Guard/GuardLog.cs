@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Decision.Core.Storage;
 using Decision.Core.Work;
 
 namespace Decision.Core.Guard;
@@ -15,7 +16,7 @@ public sealed class GuardLog(Func<string> directory)
         try
         {
             var dir = directory();
-            Directory.CreateDirectory(dir);
+            OwnerOnlyStorage.EnsurePrivateDirectory(dir);
             var path = Path.Combine(dir, entry.Time.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".jsonl");
             var isNew = !File.Exists(path);
             var line = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(entry, WorkFolder.Json) + "\n");
@@ -24,7 +25,14 @@ public sealed class GuardLog(Func<string> directory)
                 try
                 {
                     // Nobody else may write while we do, or two processes would write over each other.
-                    using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+                    var streamOptions = new FileStreamOptions
+                    {
+                        Mode = FileMode.OpenOrCreate,
+                        Access = FileAccess.Write,
+                        Share = FileShare.Read
+                    };
+                    if (!OperatingSystem.IsWindows()) streamOptions.UnixCreateMode = OwnerOnlyStorage.OwnerFileMode;
+                    using var stream = new FileStream(path, streamOptions);
                     stream.Seek(0, SeekOrigin.End);
                     stream.Write(line);
                     break;
@@ -35,7 +43,11 @@ public sealed class GuardLog(Func<string> directory)
                 }
             }
 
-            if (isNew) Prune(dir);
+            if (isNew)
+            {
+                OwnerOnlyStorage.SetPrivateFile(path);
+                Prune(dir);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

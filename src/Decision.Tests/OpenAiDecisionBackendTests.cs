@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Decision.Core.Copilot;
@@ -31,7 +32,7 @@ public sealed class OpenAiDecisionBackendTests
     }
 
     private static OpenAiDecisionBackend OpenAi(FakeHandler h, string? key = "sk-test", string? model = null) =>
-        new(OpenAiFlavor.OpenAi, () => key, () => "http://fake.test/v1", () => model, new HttpClient(h));
+        new(OpenAiFlavor.OpenAi, () => key, () => "https://fake.test/v1", () => model, new HttpClient(h));
 
     private static OpenAiDecisionBackend Foundry(FakeHandler h, string? endpoint = "https://res.services.ai.azure.com/", string? deployment = "dec-1-1") =>
         new(OpenAiFlavor.Foundry, () => "az-key", () => endpoint, () => deployment, new HttpClient(h));
@@ -66,7 +67,7 @@ public sealed class OpenAiDecisionBackendTests
         var r = await OpenAi(h).AskAsync("text", "hello", [Bool(), Choice(), Score()], "openai:gpt-6-luna");
 
         var (req, body) = Assert.Single(h.Requests);
-        Assert.Equal("http://fake.test/v1/decisions", req.RequestUri!.ToString());
+        Assert.Equal("https://fake.test/v1/decisions", req.RequestUri!.ToString());
         Assert.Equal("Bearer", req.Headers.Authorization!.Scheme);
         Assert.Equal("sk-test", req.Headers.Authorization.Parameter);
         using var doc = JsonDocument.Parse(body);
@@ -227,8 +228,55 @@ public sealed class OpenAiDecisionBackendTests
     [InlineData("https://res.services.ai.azure.com/api/projects/proj", "https://res.services.ai.azure.com")]
     [InlineData("https://res.services.ai.azure.com/providers/microsoft/v1/systemone", "https://res.services.ai.azure.com")]
     [InlineData("https://res.openai.azure.com/openai/v1/", "https://res.openai.azure.com")]
+    [InlineData("http://localhost:8080/v1", "http://localhost:8080")]
+    [InlineData("http://127.0.0.1:8080/v1", "http://127.0.0.1:8080")]
+    [InlineData("http://[::1]:8080/v1", "http://[::1]:8080")]
     public void Foundry_NormalizesPortalEndpoints(string input, string expected) =>
         Assert.Equal(expected, OpenAiDecisionBackend.NormalizeFoundryEndpoint(input));
+
+    [Fact]
+    public async Task Endpoints_RejectNonLoopbackHttpByDefault_AllowLoopback_AndHonorOptIn()
+    {
+        var prev = Environment.GetEnvironmentVariable(OpenAiDecisionBackend.AllowInsecureHttpEnvVar);
+        Environment.SetEnvironmentVariable(OpenAiDecisionBackend.AllowInsecureHttpEnvVar, null);
+        try
+        {
+            Assert.Null(OpenAiDecisionBackend.NormalizeFoundryEndpoint("http://remote.example.com"));
+            Assert.Equal("http://localhost:11434", OpenAiDecisionBackend.NormalizeFoundryEndpoint("http://localhost:11434/v1"));
+            Assert.Equal("http://127.0.0.1:11434", OpenAiDecisionBackend.NormalizeFoundryEndpoint("http://127.0.0.1:11434/v1"));
+            Assert.Equal("http://[::1]:11434", OpenAiDecisionBackend.NormalizeFoundryEndpoint("http://[::1]:11434/v1"));
+
+            var h = FakeHandler.Json(HttpStatusCode.OK, "{}");
+            var openAiRemoteHttp = new OpenAiDecisionBackend(
+                OpenAiFlavor.OpenAi,
+                apiKeyProvider: () => "sk-test",
+                endpointProvider: () => "http://remote.example.com/v1",
+                defaultModelProvider: () => "gpt-6-luna",
+                http: new HttpClient(h));
+            Assert.Null(openAiRemoteHttp.BaseUrl);
+            var ex = await Assert.ThrowsAsync<DecisionBackendException>(() => openAiRemoteHttp.AskAsync("text", "x", [Bool()]));
+            Assert.Equal("invalidRequest", ex.ErrorKind);
+            Assert.Contains("https://", ex.Message);
+            Assert.Contains(OpenAiDecisionBackend.AllowInsecureHttpEnvVar, ex.Message);
+            Assert.Empty(h.Requests);
+
+            var openAiLocalHttp = new OpenAiDecisionBackend(
+                OpenAiFlavor.OpenAi,
+                apiKeyProvider: () => "sk-test",
+                endpointProvider: () => "http://localhost:11434/v1",
+                defaultModelProvider: () => "gpt-6-luna",
+                http: new HttpClient(h));
+            Assert.Equal("http://localhost:11434/v1", openAiLocalHttp.BaseUrl);
+
+            Environment.SetEnvironmentVariable(OpenAiDecisionBackend.AllowInsecureHttpEnvVar, "1");
+            Assert.Equal("http://remote.example.com", OpenAiDecisionBackend.NormalizeFoundryEndpoint("http://remote.example.com"));
+            Assert.Equal("http://remote.example.com/v1", openAiRemoteHttp.BaseUrl);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(OpenAiDecisionBackend.AllowInsecureHttpEnvVar, prev);
+        }
+    }
 
     [Fact]
     public async Task Foundry_WithoutEndpointOrDeployment_FailsBeforeCallingTheApi()
@@ -295,7 +343,7 @@ public sealed class OpenAiDecisionBackendTests
         var ok = await OpenAi(h, model: "gpt-4.1-mini").CheckConnectionAsync();
         Assert.True(ok.Ok);
         Assert.Equal("GET", h.Requests[0].Request.Method.Method);
-        Assert.Equal("http://fake.test/v1/models", h.Requests[0].Request.RequestUri!.ToString());
+        Assert.Equal("https://fake.test/v1/models", h.Requests[0].Request.RequestUri!.ToString());
         Assert.Equal(["openai:gpt-6-luna"], ok.Models.Select(m => m.Id));
 
         var envKey = Environment.GetEnvironmentVariable(OpenAiDecisionBackend.OpenAiKeyEnvVar);
@@ -401,5 +449,24 @@ public sealed class OpenAiDecisionBackendTests
         };
         var exScore = await Assert.ThrowsAsync<DecisionBackendException>(() => OpenAi(h).AskAsync("text", "hello", [dupScore]));
         Assert.Equal("invalidRequest", exScore.ErrorKind);
+    }
+
+    [Fact]
+    public async Task DefaultHttpClient_SetsPooledConnectionLifetimeToFiveMinutes()
+    {
+        using (var handler = OpenAiDecisionBackend.CreateHttpHandler())
+        {
+            Assert.Equal(TimeSpan.FromMinutes(5), handler.PooledConnectionLifetime);
+        }
+
+        await using var backend = new OpenAiDecisionBackend(OpenAiFlavor.OpenAi);
+        var httpField = typeof(OpenAiDecisionBackend).GetField("_http", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(httpField);
+        var http = Assert.IsType<HttpClient>(httpField.GetValue(backend));
+        var handlerField = typeof(HttpMessageInvoker).GetField("_handler", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(handlerField);
+        var socketsHandler = Assert.IsType<SocketsHttpHandler>(handlerField.GetValue(http));
+        Assert.Equal(TimeSpan.FromMinutes(5), socketsHandler.PooledConnectionLifetime);
+        Assert.Equal(TimeSpan.FromSeconds(100), http.Timeout);
     }
 }

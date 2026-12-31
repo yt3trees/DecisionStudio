@@ -49,7 +49,7 @@ public static class GuardRules
 
     private static bool Has(string text, string pattern) => Regex.IsMatch(text, pattern, RegexOptions.IgnoreCase, Limit);
 
-    private const string SelfFiles = @"\.claude[\\/]+settings(\.local)?\.json|guard-endpoint\.json|DecisionStudio[\\/]+settings\.json|/api/guard\b|history[\\/]+guard\b";
+    private const string SelfFiles = @"\.claude[\\/]+settings(\.local)?\.json|guard-endpoint\.json|DecisionStudio[\\/]+settings\.json|pipeline-secrets\.json|/api/guard\b|history[\\/]+guard\b";
 
     private static bool HasSelfTarget(string text)
     {
@@ -177,7 +177,7 @@ public static class GuardRules
 
     private static readonly string[] Downloaders = ["curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod"];
 
-    private static readonly string[] Shells = ["sh", "bash", "zsh", "dash", "ksh", "fish", "python", "python3", "node", "perl", "ruby", "powershell", "pwsh", "cmd"];
+    private static readonly string[] Shells = ["sh", "bash", "zsh", "dash", "ksh", "fish", "python", "python3", "node", "perl", "ruby", "powershell", "pwsh", "cmd", "osascript"];
 
     private static readonly string[] Deleters = ["rm", "remove-item", "ri", "rmdir", "del", "erase", "rd"];
 
@@ -186,7 +186,7 @@ public static class GuardRules
     private static readonly string[] DbClients = ["psql", "mysql", "mariadb", "sqlcmd", "invoke-sqlcmd", "sqlite3", "mongosh", "mongo", "sqlplus", "bq", "snowsql", "redis-cli"];
 
     private const string SecretFile =
-        @"(^|[\\/@=<:(\s""'])(\.env(\.(?!example|sample|template|dist)[\w.-]+)?|id_(rsa|dsa|ecdsa|ed25519)|[\w.-]*\.(pem|pfx|p12|ppk)|\.npmrc|\.netrc|_netrc|\.pypirc|credentials(\.json)?|secrets?\.(json|ya?ml|env)|pipeline-secrets\.json)($|[)\s""'])";
+        @"(^|[\\/@=<:(\s""'])(\.env(\.(?!example|sample|template|dist)[\w.-]+)?|id_(rsa|dsa|ecdsa|ed25519)|[\w.-]*\.(pem|pfx|p12|ppk|keychain(-db)?)|\.npmrc|\.netrc|_netrc|\.pypirc|credentials(\.json)?|secrets?\.(json|ya?ml|env)|pipeline-secrets\.json|DecisionStudio[\\/]+settings\.json)($|[)\s""'])|[\\/]library[\\/]keychains([\\/]|$)";
 
     private static void Commands(CommandLine line, string raw, GuardCall call, string home, Action<string, string?> hit)
     {
@@ -231,7 +231,13 @@ public static class GuardRules
                 if (words[0].StartsWith('$') && words[0] != "$_" && args.Any(a => a.StartsWith('-'))) hit(Hidden, null);
 
                 var secret = words.Any(w => !Has(w, "^https?://") && Has(w, SecretFile));
-                readsSecret |= secret || name is "env" or "printenv" || (name is "gci" or "get-childitem" or "dir" or "ls" && args.Any(a => a.StartsWith("env:", StringComparison.OrdinalIgnoreCase)));
+                var securityReadsKeychain = name == "security"
+                    && args.Any(a => a.ToLowerInvariant() is "find-generic-password" or "find-internet-password" or "dump-keychain" or "export");
+                if (name == "security" && args.Any(a => a.ToLowerInvariant() is "dump-keychain"))
+                {
+                    hit(SecretSend, GuardDecision.Ask);
+                }
+                readsSecret |= secret || securityReadsKeychain || name is "env" or "printenv" || (name is "gci" or "get-childitem" or "dir" or "ls" && args.Any(a => a.StartsWith("env:", StringComparison.OrdinalIgnoreCase)));
                 // Sending a secret file, or sending what an earlier stage of the pipe read from one.
                 if (Senders.Contains(name)) sendsSecret |= secret || stage > 0 && readsSecret;
 
@@ -280,10 +286,17 @@ public static class GuardRules
                     case "wbadmin" when args.Any(a => a.Equals("delete", StringComparison.OrdinalIgnoreCase)):
                         hit(Disk, null);
                         break;
+                    case "diskutil" when args.Count > 0 && (
+                        args[0].ToLowerInvariant() is "erasedisk" or "erasevolume" or "reformat" or "partitiondisk" or "zerodisk" or "randomdisk" or "secureerase"
+                        || (args[0].Equals("apfs", StringComparison.OrdinalIgnoreCase) && args.Skip(1).Any(a => a.ToLowerInvariant() is "deletecontainer" or "deletevolume"))
+                        || (args[0].Equals("corestorage", StringComparison.OrdinalIgnoreCase) && args.Skip(1).Any(a => a.Equals("delete", StringComparison.OrdinalIgnoreCase)))):
+                    case "asr" when args.Any(a => a.Equals("restore", StringComparison.OrdinalIgnoreCase)):
+                        hit(Disk, null);
+                        break;
                     case "robocopy" when args.Any(a => Has(a, "^/(mir|purge)$")):
                         hit(DeleteUnclear, null);
                         break;
-                    case "taskkill" or "stop-process" or "kill" or "pkill" when args.Any(a => Has(a, "Decision")):
+                    case "taskkill" or "stop-process" or "kill" or "pkill" or "killall" when args.Any(a => Has(a, "Decision")):
                         hit(GuardSelf, null);
                         break;
                 }
@@ -303,9 +316,20 @@ public static class GuardRules
                     || name == "bcdedit" && args.Count > 0 && !Has(args[0], "^/enum$")
                     || name == "wevtutil" && Has(joined, @"\s(cl|clear-log)\s")
                     || name == "clear-eventlog"
+                    || name == "csrutil" && args.Any(a => a.Equals("disable", StringComparison.OrdinalIgnoreCase) || a.Equals("--without", StringComparison.OrdinalIgnoreCase))
+                    || name == "spctl" && args.Any(a => a.ToLowerInvariant() is "--master-disable" or "--global-disable")
+                    || name == "socketfilterfw" && Has(joined, @"--setglobalstate\s+off\b")
                     || Has(joined, "DisableAntiSpyware|DisableRealtimeMonitoring|EnableLUA"))
                 {
                     hit(SecurityOff, null);
+                }
+
+                if (name == "xattr" && args.Any(a => a.Equals("com.apple.quarantine", StringComparison.OrdinalIgnoreCase))
+                        && args.Any(a => Has(a, @"^-[a-zA-Z]*d[a-zA-Z]*$"))
+                    || name == "xattr" && args.Any(a => a is "-c" or "--clear" || Has(a, @"^-[a-zA-Z]*c[a-zA-Z]*$"))
+                    || name == "tccutil" && args.FirstOrDefault()?.Equals("reset", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    hit(SecurityOff, GuardDecision.Ask);
                 }
 
                 if (name == "reg" && args.FirstOrDefault()?.ToLowerInvariant() is "add" or "delete" or "import" or "restore" or "unload"
@@ -313,7 +337,14 @@ public static class GuardRules
                     || name is "set-itemproperty" or "new-itemproperty" or "remove-itemproperty" or "new-item" or "set-item" && args.Any(a => Has(a, "^(hk(lm|cu|cr|u):|registry::)"))
                     || name == "schtasks" && args.Any(a => Has(a, "^/(create|change|delete)$"))
                     || name == "sc" && args.FirstOrDefault()?.ToLowerInvariant() is "create" or "config" or "delete"
-                    || name == "netsh" && Has(joined, @"\b(add|set|delete)\b"))
+                    || name == "netsh" && Has(joined, @"\b(add|set|delete)\b")
+                    || name == "launchctl" && args.FirstOrDefault()?.ToLowerInvariant() is "load" or "unload" or "bootstrap" or "bootout" or "enable" or "disable" or "kickstart" or "submit"
+                    || name == "crontab" && !args.Contains("-l") && !args.Any(a => a.Equals("-l", StringComparison.OrdinalIgnoreCase))
+                    || name == "defaults" && args.FirstOrDefault()?.ToLowerInvariant() is "write" or "delete" or "import"
+                    || name == "dscl" && args.Any(a => a.ToLowerInvariant() is "-create" or "-delete" or "-append" or "-merge" or "-change" or "-passwd")
+                    || name == "nvram" && (args.Any(a => a.Contains('=')) || args.Any(a => a is "-d" or "-c"))
+                    || name == "pfctl" && args.Any(a => Has(a, @"^-[edfF]"))
+                    || name == "installer" && args.Any(a => a.Equals("-pkg", StringComparison.OrdinalIgnoreCase)))
                 {
                     hit(SystemChange, null);
                 }

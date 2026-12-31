@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Decision.Core.Copilot;
@@ -367,5 +368,24 @@ public sealed class JevDecisionBackendTests
         again.SetJevApiKey("");
         Assert.Null(new UserSettingsStore(file).GetJevApiKey());
         Directory.Delete(Path.GetDirectoryName(file)!, true);
+    }
+
+    [Fact]
+    public async Task DefaultHttpClient_SetsPooledConnectionLifetimeToFiveMinutes()
+    {
+        using (var handler = JevDecisionBackend.CreateHttpHandler())
+        {
+            Assert.Equal(TimeSpan.FromMinutes(5), handler.PooledConnectionLifetime);
+        }
+
+        await using var backend = new JevDecisionBackend();
+        var httpField = typeof(JevDecisionBackend).GetField("_http", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(httpField);
+        var http = Assert.IsType<HttpClient>(httpField.GetValue(backend));
+        var handlerField = typeof(HttpMessageInvoker).GetField("_handler", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(handlerField);
+        var socketsHandler = Assert.IsType<SocketsHttpHandler>(handlerField.GetValue(http));
+        Assert.Equal(TimeSpan.FromMinutes(5), socketsHandler.PooledConnectionLifetime);
+        Assert.Equal(TimeSpan.FromSeconds(100), http.Timeout);
     }
 }

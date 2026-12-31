@@ -388,6 +388,66 @@ public sealed class ImagePipelineAndApiTests : IDisposable
     }
 
     [Fact]
+    public async Task PipelinePreviewEndpoint_RejectsSymlinkEscapeInFolderQuickFolderAndFilesMode()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var root = Path.Combine(_dir, "api-pipeline-preview-symlink");
+        var input = Path.Combine(root, "inbox");
+        var outside = Path.Combine(root, "outside");
+        Directory.CreateDirectory(input);
+        Directory.CreateDirectory(outside);
+        var secretPath = Path.Combine(outside, "secret.png");
+        var validPath = Path.Combine(input, "valid.png");
+        var png = Png("OK");
+        await File.WriteAllBytesAsync(validPath, png);
+        await File.WriteAllBytesAsync(secretPath, Png("SECRET"));
+
+        // Direct file symlink and intermediate directory symlink inside input folder.
+        File.CreateSymbolicLink(Path.Combine(input, "leak.png"), secretPath);
+        Directory.CreateSymbolicLink(Path.Combine(input, "dirlink"), outside);
+
+        using var factory = CreateFactory(root);
+        using var client = factory.CreateClient();
+        var store = factory.Services.GetRequiredService<PipelineStore>();
+        store.SavePipeline("sym-folder", new PipelineDefinition
+        {
+            Id = "sym-folder",
+            Name = "Sym Folder",
+            Input = new PipelineInputConfig { SourceType = "folder", FolderPath = input, SearchPattern = "*.png" }
+        });
+        store.SavePipeline("sym-files", new PipelineDefinition
+        {
+            Id = "sym-files",
+            Name = "Sym Files",
+            Input = new PipelineInputConfig { SourceType = "files", FilePaths = [Path.Combine(input, "leak.png"), validPath] }
+        });
+
+        using var validRes = await client.GetAsync("/api/pipelines/preview?pipelineKey=sym-folder&source=valid.png");
+        Assert.Equal(HttpStatusCode.OK, validRes.StatusCode);
+
+        using var fileLinkRes = await client.GetAsync("/api/pipelines/preview?pipelineKey=sym-folder&source=leak.png");
+        Assert.Equal(HttpStatusCode.BadRequest, fileLinkRes.StatusCode);
+
+        using var dirLinkRes = await client.GetAsync("/api/pipelines/preview?pipelineKey=sym-folder&source=dirlink/secret.png");
+        Assert.Equal(HttpStatusCode.BadRequest, dirLinkRes.StatusCode);
+
+        using var filesModeLinkRes = await client.GetAsync("/api/pipelines/preview?pipelineKey=sym-files&source=leak.png");
+        Assert.Equal(HttpStatusCode.BadRequest, filesModeLinkRes.StatusCode);
+
+        // Symlinked quickFolder inside history/quick-input.
+        var runs = factory.Services.GetRequiredService<PipelineRunStore>();
+        var quickRoot = DefinitionVersionStore.SiblingOfRuns(runs.RootDirectory, "quick-input");
+        Directory.CreateDirectory(quickRoot);
+        var quickLink = Path.Combine(quickRoot, "escaped-run");
+        Directory.CreateSymbolicLink(quickLink, outside);
+
+        using var quickRes = await client.GetAsync(
+            "/api/pipelines/preview?quickFolder=" + Uri.EscapeDataString(quickLink) + "&source=secret.png");
+        Assert.Equal(HttpStatusCode.BadRequest, quickRes.StatusCode);
+    }
+
+    [Fact]
     public async Task AskPreviewEndpoint_RendersPdfPageAsPng_WithTotalPagesHeader()
     {
         using var factory = CreateFactory(Path.Combine(_dir, "api-ask-pdf-preview"));

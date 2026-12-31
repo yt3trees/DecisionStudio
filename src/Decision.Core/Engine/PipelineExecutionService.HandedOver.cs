@@ -158,8 +158,11 @@ public sealed partial class PipelineExecutionService
         return pipeline.Input?.ExpandStructuredFiles == false ? ["*", "*.xlsx", "*.xlsm"] : ["*"];
     }
 
-    private static bool Fits(List<string> patterns, string name) =>
-        patterns.Any(p => p == "*.*" || FileSystemName.MatchesSimpleExpression(p, name, ignoreCase: true));
+    private static bool Fits(List<string> patterns, string name)
+    {
+        var normName = name.Normalize(NormalizationForm.FormC);
+        return patterns.Any(p => p == "*.*" || FileSystemName.MatchesSimpleExpression(p.Normalize(NormalizationForm.FormC), normName, ignoreCase: true));
+    }
 
     private static bool IsJson(string text)
     {

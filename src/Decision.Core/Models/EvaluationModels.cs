@@ -324,7 +324,7 @@ public sealed class FolderBatchRequest
     public string SearchPattern { get; set; } = "*.txt;*.md;*.json;*.log;*.csv";
 
     [JsonPropertyName("excludePattern")]
-    public string? ExcludePattern { get; set; } = "*.bak;*.tmp;node_modules;bin;obj;.git";
+    public string? ExcludePattern { get; set; } = Decision.Core.Engine.MacMetadataFiles.DefaultExcludePattern;
 
     [JsonPropertyName("includeSubdirectories")]
     public bool IncludeSubdirectories { get; set; }
@@ -430,6 +430,10 @@ public sealed class FolderBatchResult
 
     [JsonPropertyName("items")]
     public List<FolderBatchItemResult> Items { get; set; } = [];
+
+    [JsonPropertyName("warnings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Warnings { get; set; }
 }
 
 public sealed class DecisionModelSummary

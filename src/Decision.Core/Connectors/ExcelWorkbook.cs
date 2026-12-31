@@ -215,7 +215,7 @@ public static class ExcelWorkbook
 
             if (backup && string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
             {
-                var stem = Path.Combine(Path.GetDirectoryName(source)!, $"{Path.GetFileNameWithoutExtension(source)}.bak-{DateTime.Now:yyyyMMdd-HHmmss}");
+                var stem = Path.Combine(Path.GetDirectoryName(source)!, $"{Path.GetFileNameWithoutExtension(source)}.bak-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}");
                 var ext = Path.GetExtension(source);
                 var path = stem + ext;
                 for (var i = 2; File.Exists(path); i++)

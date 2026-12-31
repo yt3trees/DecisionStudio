@@ -189,7 +189,7 @@ public sealed class PortableRunner : IAsyncDisposable
 
         var outputDir = Path.Combine(BundleDirectory, PipelinePortableExporter.OutputFolderName);
         Directory.CreateDirectory(outputDir);
-        var stem = $"{DateTime.Now:yyyyMMdd-HHmmss}-{SafeFileName(Manifest.PipelineId)}";
+        var stem = $"{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{SafeFileName(Manifest.PipelineId)}";
         outcome.JsonPath = Path.Combine(outputDir, stem + ".json");
         outcome.XlsxPath = Path.Combine(outputDir, stem + ".xlsx");
         await File.WriteAllTextAsync(outcome.JsonPath, JsonSerializer.Serialize(result, OutputJson), new UTF8Encoding(false), cancellationToken);
@@ -337,16 +337,18 @@ public sealed class PortableRunner : IAsyncDisposable
     public static string ResolveInputPath(string path, string? baseDirectory)
     {
         var trimmed = path.Trim().Trim('"');
-        if (Path.IsPathRooted(trimmed)) return Path.GetFullPath(trimmed);
+        if (trimmed.Length == 0) return string.Empty;
+        if (CrossPlatformPath.IsAnyRootedPath(trimmed))
+        {
+            return CrossPlatformPath.IsForeignWindowsRooted(trimmed) ? trimmed : Path.GetFullPath(trimmed);
+        }
+
         var baseDir = string.IsNullOrWhiteSpace(baseDirectory) ? Directory.GetCurrentDirectory() : baseDirectory.Trim().Trim('"');
-        return Path.GetFullPath(trimmed, Path.GetFullPath(baseDir));
+        return CrossPlatformPath.ResolvePath(trimmed, Path.GetFullPath(baseDir));
     }
 
     private string ResolveInsideBundle(string path)
-    {
-        var trimmed = path.Trim().Trim('"');
-        return Path.IsPathRooted(trimmed) ? Path.GetFullPath(trimmed) : Path.GetFullPath(Path.Combine(BundleDirectory, trimmed));
-    }
+        => CrossPlatformPath.ResolvePath(path, BundleDirectory);
 
     private static string SafeFileName(string value)
     {

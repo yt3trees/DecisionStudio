@@ -23,6 +23,7 @@ public sealed class MacShellTests(BrowserFixture fixture)
             .Replace("\\(url.host ?? \"\")", url.Host)
             .Replace("\\(url.port ?? 0)", url.Port.ToString())
             .Replace("\\(Self.handlerName)", "decisionDesktop")
+            .Replace("\\(eventLiteral)", "'__decisionDesktopEvent_test'")
             .Replace("\\(tokenScript)", "");
         Assert.Contains("postMessage", script);
         Assert.DoesNotContain("\\(", script);
@@ -39,15 +40,16 @@ public sealed class MacShellTests(BrowserFixture fixture)
 
         await s.EvalAsync<object?>("void (window.answer = desktopRequest('pickFolder', { initial: undefined, title: 'x' }))");
         Assert.Equal("pickFolder|x|false", await s.EvalAsync<string>("[sent[0].type, sent[0].title, 'initial' in sent[0]].join('|')"));
+        Assert.False(await s.EvalAsync<bool>("'__decisionDesktopReceive' in window"));
         Assert.Equal("/Users/me/メモ", await s.EvalAsync<string>(
-            "(__decisionDesktopReceive({ id: sent[0].id, result: '/Users/me/メモ' }), window.answer)"));
+            "(document.dispatchEvent(new CustomEvent('__decisionDesktopEvent_test', { detail: { id: sent[0].id, result: '/Users/me/メモ' } })), window.answer)"));
 
         Assert.Equal("nope", await s.EvalAsync<string>(
-            "(() => { const p = desktopRequest('openFiles').catch(e => e.message); __decisionDesktopReceive({ id: sent.at(-1).id, error: 'nope' }); return p; })()"));
+            "(() => { const p = desktopRequest('openFiles').catch(e => e.message); document.dispatchEvent(new CustomEvent('__decisionDesktopEvent_test', { detail: { id: sent.at(-1).id, error: 'nope' } })); return p; })()"));
 
         var collapsed = "document.getElementById('appShell').classList.contains('sidebar-collapsed')";
         var before = await s.EvalAsync<bool>(collapsed);
-        await s.EvalAsync<object?>("__decisionDesktopReceive({ command: 'toggle-sidebar' })");
+        await s.EvalAsync<object?>("document.dispatchEvent(new CustomEvent('__decisionDesktopEvent_test', { detail: { command: 'toggle-sidebar' } }))");
         Assert.Equal(!before, await s.EvalAsync<bool>(collapsed));
         await s.AssertNoProblemsAsync();
     }
