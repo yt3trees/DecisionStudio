@@ -16,7 +16,11 @@ public sealed class DesktopHostTests : IDisposable
     private string Source => Path.Combine(_root, "seed");
     private string Work => Path.Combine(_root, "work");
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose()
+    {
+        // On Windows a just-killed child can still hold its working directory briefly.
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
 
     private static void Put(string root, string name, string text)
     {
@@ -365,6 +369,8 @@ public sealed class DesktopHostTests : IDisposable
         start.Environment["DECISION_SETTINGS_FILE"] = Path.Combine(_root, "port-settings.json");
         start.Environment.Remove("DECISION_PROFILES_DIR");
         using var process = Process.Start(start)!;
+        // The bind failure logs a stack trace to stderr; an undrained pipe (4 KB on Windows) blocks the child.
+        _ = process.StandardError.ReadToEndAsync();
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));

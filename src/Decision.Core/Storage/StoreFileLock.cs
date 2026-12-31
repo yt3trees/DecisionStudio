@@ -14,7 +14,8 @@ internal static class StoreFileLock
 
     private const int LockTimeoutMs = 3000;
     private const int ReadRetryAttempts = 5;
-    private const int MoveRetryAttempts = 5;
+    // Windows antivirus/indexer can briefly hold the freshly flushed target; match ReviewStore's patience.
+    private const int MoveRetryAttempts = 20;
 
     public static object GetInProcessLock(string filePath) =>
         InProcessLocks.GetOrAdd(Path.GetFullPath(filePath), static _ => new object());
