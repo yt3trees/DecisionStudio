@@ -153,8 +153,7 @@ jobs:
           APP_BUILD: ${{ github.run_number }}
         run: |
           version='^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$'
-          if [[ "$GITHUB_REF" =~ $version ]]; then export APP_VERSION="${BASH_REMATCH[1]}"; fi
-     bash scripts/publish-mac.sh ${{ matrix.arch }}
+          if [[ "$GITHUB_REF" =~ $version ]]; then export APP_VERSION="${BASH_REMATCH[1]}"; fi&&     bash scripts/publish-mac.sh ${{ matrix.arch }}
       - name: Start the app and check it
         run: |
           status=0
