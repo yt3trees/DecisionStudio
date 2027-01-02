@@ -746,11 +746,11 @@ function handleCommand(cmd) {
     case 'view-profile': return navigateTo('profile');
     case 'view-pipeline': return navigateTo('pipeline');
     case 'toggle-mode': return requestMode(state.mode === 'live' ? 'mock' : 'live');
-    case 'new-profile': return openNewProfileModal('');
+    case 'new-profile': return getTopOpenModal() ? undefined : openNewProfileModal('');
     case 'new-pipeline': return getTopOpenModal() ? undefined : window.newPipelineFromSidebar?.();
     // These two follow the list on screen, so what is made shows up where the user is looking.
-    case 'new-item': return handleCommand(state.sidebarList === 'pipeline' ? 'new-pipeline' : 'new-profile');
-    case 'new-folder': return openCreateFolderModal('', state.sidebarList);
+    case 'new-item': return getTopOpenModal() ? undefined : handleCommand(state.sidebarList === 'pipeline' ? 'new-pipeline' : 'new-profile');
+    case 'new-folder': return getTopOpenModal() ? undefined : openCreateFolderModal('', state.sidebarList);
     case 'open-file': return pickSingleFile();
     case 'mcp': return openMcpModal();
     case 'settings': return openProviderModal();
@@ -824,11 +824,14 @@ function syncDesktopWindowState() {
     : !!window.decisionPipelineUpdateState?.().dirty;
   const profileDirty = !!state.dirty;
   const view = state.view || 'home';
-  const canSave = (view === 'profile' && !!state.doc)
-    || (view === 'pipeline' && !!pipe && !pipe.emptyState && (!window.isUseSide?.() || pipeDirty));
-  const canRun = view === 'profile' && !!state.doc;
-  const canRunTests = view === 'profile' && !!state.doc;
-  const canNew = !getTopOpenModal();
+  const modalOpen = !!getTopOpenModal();
+  const profileCanSave = view === 'profile' && !!state.doc && profileDirty;
+  const pipeCanSave = view === 'pipeline' && !!pipe && !pipe.emptyState
+    && (window.isUseSide?.() ? pipeDirty : (pipeDirty || !pipe.currentKey));
+  const canSave = !modalOpen && (profileCanSave || pipeCanSave);
+  const canRun = !modalOpen && view === 'profile' && !!state.doc;
+  const canRunTests = !modalOpen && view === 'profile' && !!state.doc;
+  const canNew = !modalOpen;
   const payload = {
     type: 'windowState',
     title: document.title || 'Decision Studio',
@@ -846,6 +849,36 @@ function syncDesktopWindowState() {
   window.chrome.webview.postMessage(payload);
 }
 window.syncDesktopWindowState = syncDesktopWindowState;
+
+// Keep native menu validation in sync whenever any modal opens or closes.
+if (isDesktop && typeof MutationObserver !== 'undefined') {
+  const watchModals = () => {
+    const observer = new MutationObserver(() => syncDesktopWindowState());
+    document.querySelectorAll('.modal-backdrop').forEach(el => {
+      observer.observe(el, { attributes: true, attributeFilter: ['class'] });
+    });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchModals, { once: true });
+  else watchModals();
+}
+
+/**
+ * Triggers a browser/WKWebView file download from a Blob.
+ * Keeps the anchor in the DOM for the click and delays URL revocation so macOS WKDownload + NSSavePanel can read it.
+ */
+function downloadBlob(blob, filename) {
+  const safeName = String(filename || 'download').replace(/[\\/]+/g, '-');
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = safeName;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+window.downloadBlob = downloadBlob;
 
 function desktopRequest(type, payload = {}) {
   return new Promise((resolve, reject) => {
@@ -3415,12 +3448,7 @@ function exportBatchCsv() {
     ].join(','));
   }
   const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `decision-batch-${state.doc?.profile?.id || 'results'}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, `decision-batch-${state.doc?.profile?.id || 'results'}.csv`);
 }
 
 function selectQuickCase(index) {
@@ -6992,12 +7020,7 @@ function exportHistoryCsv() {
     ].join(','));
   }
   const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'decision-history.csv';
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, 'decision-history.csv');
 }
 
 function confirmClearHistory() {

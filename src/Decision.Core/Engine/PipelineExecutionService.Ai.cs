@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Decision.Core.Models;
+using Decision.Core.Storage;
 
 namespace Decision.Core.Engine;
 
@@ -775,11 +776,9 @@ public sealed partial class PipelineExecutionService
 
     private string ResolveDataPath(string path)
     {
-        var trimmed = path.Trim().Trim('"');
-        if (Path.IsPathRooted(trimmed)) return Path.GetFullPath(trimmed);
         var root = _pipelineStore.RootDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var baseDir = Path.GetDirectoryName(root);
-        return Path.GetFullPath(Path.Combine(string.IsNullOrEmpty(baseDir) ? Directory.GetCurrentDirectory() : baseDir, trimmed));
+        return CrossPlatformPath.ResolvePath(path, string.IsNullOrEmpty(baseDir) ? Directory.GetCurrentDirectory() : baseDir);
     }
 
     private static PipelinePostActionRunResult NewAiResult(PipelinePostActionDef action, List<PipelineRecordResult> records, string actionType) => new()

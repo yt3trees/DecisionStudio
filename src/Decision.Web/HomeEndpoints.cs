@@ -25,7 +25,9 @@ internal static class HomeEndpoints
         var full = store.ResolveInputPath(path);
         // The contract check needs its list of items beside the documents.
         return path == Contracts
-            ? Directory.Exists(full) && Directory.EnumerateFiles(full).Any() && File.Exists(Path.Combine(full, "..", "checklist.txt"))
+            ? Directory.Exists(full)
+                && Directory.EnumerateFiles(full).Any(f => !Decision.Core.Engine.MacMetadataFiles.IsMacMetadataFile(Path.GetFileName(f)))
+                && File.Exists(Path.Combine(full, "..", "checklist.txt"))
             : File.Exists(full);
     }
 }

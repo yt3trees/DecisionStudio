@@ -79,7 +79,11 @@ final class HostProcess {
         process.standardOutput = output
         process.standardError = errorOutput
         process.terminationHandler = { [weak self] _ in
-            DispatchQueue.main.async { self?.onExit?() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.failPendingReplies("The internal server stopped.")
+                self.onExit?()
+            }
         }
         errorOutput.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -105,27 +109,55 @@ final class HostProcess {
     func readFiles(_ paths: [String], reply: @escaping ([String: Any]) -> Void) {
         nextId += 1
         let id = nextId
+        guard process.isRunning else {
+            reply(["type": "reply", "id": id, "error": "The internal server is not running."])
+            return
+        }
+        guard var line = try? JSONSerialization.data(withJSONObject: ["id": id, "type": "readFiles", "paths": paths]) else {
+            reply(["type": "reply", "id": id, "error": "Could not encode file request."])
+            return
+        }
         replies[id] = reply
-        guard var line = try? JSONSerialization.data(withJSONObject: ["id": id, "type": "readFiles", "paths": paths]) else { return }
         line.append(0x0A)
-        writeQueue.async { [input] in try? input.fileHandleForWriting.write(contentsOf: line) }
+        writeQueue.async { [weak self, input] in
+            do {
+                try input.fileHandleForWriting.write(contentsOf: line)
+            } catch {
+                DispatchQueue.main.async {
+                    self?.replies.removeValue(forKey: id)?(["type": "reply", "id": id, "error": error.localizedDescription])
+                }
+            }
+        }
+    }
+
+    private func failPendingReplies(_ message: String) {
+        guard !replies.isEmpty else { return }
+        let pending = replies
+        replies.removeAll()
+        for (id, callback) in pending {
+            callback(["type": "reply", "id": id, "error": message])
+        }
     }
 
     /// Asks the server to stop and calls back once it is gone; after 8 seconds it is killed.
     func stop(_ completion: @escaping () -> Void) {
         onExit = nil
+        failPendingReplies("The internal server stopped.")
         guard process.isRunning else { return completion() }
         writeQueue.async { [input] in try? input.fileHandleForWriting.close() }
         DispatchQueue.global().async { [process] in
+            let pid = process.processIdentifier
             let deadline = Date().addingTimeInterval(8)
             while process.isRunning && Date() < deadline { usleep(50_000) }
             if process.isRunning {
-                let pid = process.processIdentifier
                 if pid > 0 {
                     if kill(-pid, SIGKILL) != 0 {
                         kill(pid, SIGKILL)
                     }
                 }
+            } else if pid > 0 {
+                // Reap any lingering descendant processes in the host's process group after clean exit.
+                _ = kill(-pid, SIGKILL)
             }
             DispatchQueue.main.async(execute: completion)
         }
@@ -198,7 +230,8 @@ enum HostEnvironment {
     /// Apps started from Finder get a bare environment, missing Homebrew/CLI PATH, corporate proxies, custom CAs, and API keys.
     static func make() -> [String: String] {
         var env = ProcessInfo.processInfo.environment
-        let shellEnv = loginShellEnvironment(env["SHELL"] ?? "/bin/zsh")
+        let rawShell = (env["SHELL"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let shellEnv = loginShellEnvironment(rawShell.isEmpty ? "/bin/zsh" : rawShell)
         let home = NSHomeDirectory()
         var paths = (shellEnv["PATH"] ?? env["PATH"] ?? "").split(separator: ":").map(String.init)
         for extra in ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
@@ -249,12 +282,16 @@ enum HostEnvironment {
         let command = "/bin/sh -c '\(inner)'"
 
         // Try interactive login shell first so exports in ~/.zshrc (not only ~/.zprofile) are inherited;
-        // fall back to non-interactive login shell if an interactive rc file hangs or fails.
+        // fall back to non-interactive login shell, then plain -c (required by tcsh/csh which reject -ilc/-lc).
         let interactive = runLoginShell(shell, flag: "-ilc", command: command, timeoutSeconds: 3)
         if !interactive.isEmpty {
             return interactive
         }
-        return runLoginShell(shell, flag: "-lc", command: command, timeoutSeconds: 2)
+        let nonInteractive = runLoginShell(shell, flag: "-lc", command: command, timeoutSeconds: 2)
+        if !nonInteractive.isEmpty {
+            return nonInteractive
+        }
+        return runLoginShell(shell, flag: "-c", command: command, timeoutSeconds: 2)
     }
 
     private static func runLoginShell(_ shell: String, flag: String, command: String, timeoutSeconds: Double) -> [String: String] {

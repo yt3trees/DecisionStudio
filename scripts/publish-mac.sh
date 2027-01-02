@@ -125,6 +125,15 @@ done < <(find "$res/app" -type f -print0)
 sign "$app" "$root/mac/DecisionStudio.entitlements"
 codesign --verify --strict --deep "$app"
 
+if [ "$identity" != "-" ] && [ -n "${APPLE_ID:-}" ]; then
+  echo "==> notarize app"
+  app_zip="$out/tmp/DecisionStudio-$rid-app.zip"
+  ditto -c -k --keepParent "$app" "$app_zip"
+  xcrun notarytool submit "$app_zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+  xcrun stapler staple "$app"
+  rm -f "$app_zip"
+fi
+
 echo "==> dmg"
 mkdir "$out/tmp/dmg"
 cp -R "$app" "$out/tmp/dmg/"
@@ -139,7 +148,7 @@ done
 if [ "$identity" != "-" ]; then
   codesign --force --timestamp --sign "$identity" "$dmg"
   if [ -n "${APPLE_ID:-}" ]; then
-    echo "==> notarize"
+    echo "==> notarize dmg"
     xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
     xcrun stapler staple "$dmg"
   fi

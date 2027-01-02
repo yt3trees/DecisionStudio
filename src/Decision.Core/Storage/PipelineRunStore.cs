@@ -247,12 +247,16 @@ public sealed class PipelineRunStore
         }
     }
 
+    private static readonly char[] ExtraInvalidRunIdChars = ['<', '>', ':', '"', '|', '?', '*'];
+
     private static string ValidateRunId(string runId)
     {
         var trimmed = runId.Trim();
         if (string.IsNullOrWhiteSpace(trimmed) ||
             trimmed.Contains("..", StringComparison.Ordinal) ||
             trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            trimmed.IndexOfAny(ExtraInvalidRunIdChars) >= 0 ||
+            trimmed.Any(char.IsControl) ||
             trimmed.Contains('/') || trimmed.Contains('\\'))
         {
             throw new ArgumentException($"Invalid runId: {runId}", nameof(runId));
@@ -267,7 +271,8 @@ public sealed class PipelineRunStore
         var rootWithSep = RootDirectory.EndsWith(Path.DirectorySeparatorChar)
             ? RootDirectory
             : RootDirectory + Path.DirectorySeparatorChar;
-        if (!path.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!path.StartsWith(rootWithSep, comparison))
         {
             throw new InvalidOperationException("Run path escapes root directory.");
         }

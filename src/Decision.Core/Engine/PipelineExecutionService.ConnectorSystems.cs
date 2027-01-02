@@ -15,7 +15,7 @@ public sealed partial class PipelineExecutionService
     private static partial Regex SqlParameterRegex();
 
     /// <summary>PowerShell adds the script position to an error; that means nothing for a script the user never sees.</summary>
-    [GeneratedRegex(@"\r?\n[^\r\n]*\\run\.ps1:\d+[\s\S]*$")]
+    [GeneratedRegex(@"\r?\n[^\r\n]*[\\/]run\.ps1:\d+[\s\S]*$")]
     private static partial Regex ScriptPositionRegex();
 
     private static string? BuiltInError(string? message) => message is null ? null : ScriptPositionRegex().Replace(message, string.Empty).Trim();

@@ -194,7 +194,9 @@ public sealed partial class AskService(
         var full = Path.IsPathRooted(relative) || relative.Split('/').Contains("..") ? string.Empty : pipelines.ResolveInputPath(relative);
         if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new AskException("badSample", $"Not a sample: {sample}");
         var paths = File.Exists(full) ? [full]
-            : Directory.Exists(full) ? Directory.EnumerateFiles(full).Where(TableReader.CanRead).Order(StringComparer.OrdinalIgnoreCase).Take(MaxRows).ToList()
+            : Directory.Exists(full) ? Directory.EnumerateFiles(full)
+                .Where(f => !MacMetadataFiles.IsMacMetadataFile(Path.GetFileName(f)) && TableReader.CanRead(f))
+                .Order(StringComparer.OrdinalIgnoreCase).Take(MaxRows).ToList()
             : [];
         if (paths.Count == 0) throw new AskException("badSample", $"Sample not found: {sample}");
         return paths.Select(p => new QuickInputFile { Name = Path.GetFileName(p), Data = File.ReadAllBytes(p) }).ToList();

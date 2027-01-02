@@ -1168,6 +1168,22 @@ public sealed class ChatTests : IDisposable
         var quoted = ChatFileScope.ExtractPaths("見て \"C:\\my data\\file name.csv\" お願い");
         Assert.Equal(["C:\\my data\\file name.csv"], quoted);
 
+        var quotedPosix = ChatFileScope.ExtractPaths("見て \"/Users/me/my docs/a.csv\" お願い");
+        Assert.Equal(["/Users/me/my docs/a.csv"], quotedPosix);
+
+        var barePosix = ChatFileScope.ExtractPaths("/Users/me/a.xlsxを読んで");
+        Assert.Equal(["/Users/me/a.xlsx"], barePosix);
+
+        Assert.Empty(ChatFileScope.ExtractPaths("see https://example.com/a/b for details"));
+
+        if (!OperatingSystem.IsWindows())
+        {
+            var mentioned = "/Users/me/my docs/a.csv";
+            var scope = ChatFileScope.Create(ProfilesDir, null, AttachDir, [mentioned]);
+            Assert.Contains(mentioned, scope.MentionedPaths);
+            Assert.Null(scope.CheckRead(mentioned));
+        }
+
         Assert.Empty(ChatFileScope.ExtractPaths("just a sentence about samples/x.csv and nothing absolute"));
         Assert.Empty(ChatFileScope.ExtractPaths(null));
         Assert.Empty(ChatFileScope.ExtractPaths("   "));

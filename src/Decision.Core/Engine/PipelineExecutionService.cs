@@ -2947,8 +2947,14 @@ public sealed partial class PipelineExecutionService
             results.Add(filePath);
         }
 
-        // Also detect undownloaded iCloud placeholders when SearchPattern (e.g. *.pdf) did not match *.icloud.
-        foreach (var file in Directory.EnumerateFiles(fullFolder, "*", searchOption))
+        // Also detect undownloaded iCloud placeholders (dot-prefixed hidden files on macOS) when SearchPattern did not match *.icloud.
+        var icloudEnumOptions = new EnumerationOptions
+        {
+            RecurseSubdirectories = input.IncludeSubdirectories,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.System
+        };
+        foreach (var file in Directory.EnumerateFiles(fullFolder, "*", icloudEnumOptions))
         {
             var name = Path.GetFileName(file);
             if (!MacMetadataFiles.IsICloudPlaceholder(name)) continue;

@@ -141,7 +141,13 @@ public sealed partial class McpServerHost
         if (_chatMode) return;
         if (string.IsNullOrWhiteSpace(rawPath)) return;
 
-        var resolved = Path.GetFullPath(_pipelineStore.ResolveInputPath(rawPath.Trim()));
+        var candidate = _pipelineStore.ResolveInputPath(rawPath.Trim());
+        if (CrossPlatformPath.IsForeignWindowsRooted(candidate))
+        {
+            throw new UnauthorizedAccessException(
+                $"Windows path for {purpose} cannot be accessed on this OS: {candidate}");
+        }
+        var resolved = Path.GetFullPath(candidate);
         if (!IsUnderAllowedRoot(resolved, out var matchedRoot))
         {
             throw new UnauthorizedAccessException(

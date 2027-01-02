@@ -72,6 +72,22 @@ public sealed class DesktopHostTests : IDisposable
         Assert.True(File.Exists(Path.Combine(Work, winCom)));
     }
 
+    [Fact]
+    public void SeederSkipsMacMetadataFiles()
+    {
+        const string dsStore = "samples/.DS_Store";
+        const string appleDouble = "profiles/Sample/._sample.json";
+        const string iCloud = "pipelines/Sample/foo.icloud";
+        const string regular = "samples/regular.txt";
+        foreach (var name in new[] { dsStore, appleDouble, iCloud, regular }) Put(Source, name, "x");
+
+        Assert.Equal(1, SampleSeeder.Seed(Source, Work));
+        Assert.True(File.Exists(Path.Combine(Work, regular)));
+        Assert.False(File.Exists(Path.Combine(Work, dsStore)));
+        Assert.False(File.Exists(Path.Combine(Work, appleDouble)));
+        Assert.False(File.Exists(Path.Combine(Work, iCloud)));
+    }
+
     [Theory]
     [InlineData("--port 51234 --seed s --x 1", 51234, "s", "--x 1")]
     [InlineData("--port 0", 0, null, "")]
@@ -154,7 +170,7 @@ public sealed class DesktopHostTests : IDisposable
 
             process.StandardInput.Close();
             await process.WaitForExitAsync(timeout.Token);
-            if (OperatingSystem.IsWindows()) Assert.Equal(0, process.ExitCode); // Elsewhere it ends its whole process group.
+            Assert.Equal(0, process.ExitCode);
         }
         finally
         {

@@ -42,6 +42,11 @@ public sealed class ClaudeCliChatBackend : IChatAgentBackend
         }
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         candidates.Add(Path.Combine(home, ".local", "bin", OperatingSystem.IsWindows() ? "claude.exe" : "claude"));
+        if (!OperatingSystem.IsWindows())
+        {
+            candidates.Add("/opt/homebrew/bin/claude");
+            candidates.Add("/usr/local/bin/claude");
+        }
         return candidates.FirstOrDefault(File.Exists);
     }
 

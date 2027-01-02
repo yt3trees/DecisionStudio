@@ -824,18 +824,35 @@ $Record = if ($InputRecords.Count -gt 0) { $InputRecords[0] } else { $null }
 
     internal static string ResolvePythonExecutable()
     {
-        return FindExecutableOnPath(["python.exe", "python", "python3.exe", "python3", "py.exe"]) ?? "python";
+        if (OperatingSystem.IsWindows())
+        {
+            return FindExecutableOnPath(["python.exe", "python", "python3.exe", "python3", "py.exe"]) ?? "python";
+        }
+
+        return FindExecutableOnPath(["python3", "python"]) ?? "python3";
     }
 
     private static string? FindExecutableOnPath(string[] candidates)
     {
+        var dirs = new List<string>();
         var pathEnv = Environment.GetEnvironmentVariable("PATH");
-        if (string.IsNullOrWhiteSpace(pathEnv))
+        if (!string.IsNullOrWhiteSpace(pathEnv))
         {
-            return null;
+            dirs.AddRange(pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
         }
 
-        var dirs = pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        if (!OperatingSystem.IsWindows())
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            foreach (var extra in new[] { "/opt/homebrew/bin", "/usr/local/bin", string.IsNullOrWhiteSpace(home) ? string.Empty : Path.Combine(home, ".local", "bin") })
+            {
+                if (!string.IsNullOrWhiteSpace(extra) && !dirs.Contains(extra, StringComparer.Ordinal))
+                {
+                    dirs.Add(extra);
+                }
+            }
+        }
+
         foreach (var candidate in candidates)
         {
             foreach (var dir in dirs)

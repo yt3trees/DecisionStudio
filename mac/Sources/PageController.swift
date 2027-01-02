@@ -47,6 +47,14 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
         webView.configuration.userContentController.add(self, name: Self.handlerName)
     }
 
+    func printPage() {
+        guard let window, window.attachedSheet == nil, let currentURL = webView.url, isAppOrigin(currentURL) else { return }
+        let operation = webView.printOperation(with: NSPrintInfo.shared)
+        operation.showsPrintPanel = true
+        operation.showsProgressPanel = true
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
     func load(_ url: URL, token: String? = nil) {
         baseURL = url
         // Keep the session token inside the IIFE closure rather than exposing it on window.
@@ -99,6 +107,7 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             addEventListener: (type, fn) => target.addEventListener(type, fn),
             removeEventListener: (type, fn) => target.removeEventListener(type, fn)
           } };
+          window.print = () => window.webkit.messageHandlers.\(Self.handlerName).postMessage({ type: 'print' });
         \(tokenScript)
         })();
         """
@@ -144,7 +153,7 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
 
         let overlay = NSBox()
         overlay.boxType = .custom
-        overlay.borderType = .noBorder
+        overlay.borderWidth = 0
         overlay.fillColor = .windowBackgroundColor
         overlay.contentViewMargins = .zero
         overlay.translatesAutoresizingMaskIntoConstraints = false
@@ -217,7 +226,8 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
     func performEditHistory(redo: Bool) {
         let fn = redo ? "window.decisionRedoPipeline" : "window.decisionUndoPipeline"
         let selector = Selector((redo ? "redo:" : "undo:"))
-        guard let currentURL = webView.url, isAppOrigin(currentURL) else {
+        guard let window, window.attachedSheet == nil, NSApp.keyWindow === window,
+              let currentURL = webView.url, isAppOrigin(currentURL) else {
             DispatchQueue.main.async {
                 NSApp.sendAction(selector, to: nil, from: nil)
             }
@@ -313,6 +323,10 @@ final class PageController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard isMainAppFrame(message.frameInfo),
               let request = message.body as? [String: Any] else { return }
+        if request["type"] as? String == "print" {
+            printPage()
+            return
+        }
         if request["type"] as? String == "windowState" {
             let state = WindowState(
                 title: request["title"] as? String ?? "Decision Studio",

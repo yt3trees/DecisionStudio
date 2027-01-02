@@ -114,12 +114,82 @@ public sealed class CopilotPipelineAiRunner : IAsyncDisposable
         {
             return false;
         }
-        if (!IsUnderRoot(rootDir, full)) return false;
-        if (ContainsLinkInTraversal(rootDir, path) || ContainsLinkUnderRoot(rootDir, full)) return false;
+        var effectiveRoot = rootDir;
+        var effectiveFull = full;
+        if (!IsUnderRoot(effectiveRoot, effectiveFull))
+        {
+            // On macOS, system prefixes such as /var -> /private/var and /tmp -> /private/tmp mean
+            // Path.GetTempPath() and the Copilot runtime may disagree on the prefix above rootDir.
+            // Resolve symlinks only up to rootDir itself so symlinks inside rootDir remain rejected.
+            var canonicalRoot = ResolveRootAncestors(rootDir);
+            var canonicalFull = ResolveMatchingPrefix(full, rootDir, canonicalRoot);
+            if (!IsUnderRoot(canonicalRoot, canonicalFull)) return false;
+            effectiveRoot = canonicalRoot;
+            effectiveFull = canonicalFull;
+        }
+        if (ContainsLinkInTraversal(effectiveRoot, path) || ContainsLinkUnderRoot(effectiveRoot, effectiveFull)) return false;
         if (patterns is null) return true;
-        var fullRoot = rootDir.EndsWith(Path.DirectorySeparatorChar) ? rootDir : rootDir + Path.DirectorySeparatorChar;
-        var rel = Path.GetRelativePath(fullRoot, full).Replace('\\', '/');
+        var fullRoot = effectiveRoot.EndsWith(Path.DirectorySeparatorChar) ? effectiveRoot : effectiveRoot + Path.DirectorySeparatorChar;
+        var rel = Path.GetRelativePath(fullRoot, effectiveFull).Replace('\\', '/');
         return patterns.Any(p => GlobToRegex(p).IsMatch(rel));
+    }
+
+    private static string ResolveRootAncestors(string rootDir)
+    {
+        if (OperatingSystem.IsWindows()) return rootDir;
+        try
+        {
+            var root = Path.GetPathRoot(rootDir) ?? Path.DirectorySeparatorChar.ToString();
+            var rest = rootDir[root.Length..];
+            var current = root;
+            foreach (var seg in rest.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = Path.Combine(current, seg);
+                var info = new DirectoryInfo(current);
+                if (info.Exists && info.LinkTarget is not null && info.ResolveLinkTarget(returnFinalTarget: true) is { } resolved)
+                {
+                    current = NormalizeDir(Path.GetFullPath(resolved.FullName));
+                }
+            }
+            return NormalizeDir(current);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return rootDir;
+        }
+    }
+
+    private static string ResolveMatchingPrefix(string candidateFull, string originalRoot, string canonicalRoot)
+    {
+        if (OperatingSystem.IsWindows() || string.Equals(originalRoot, canonicalRoot, StringComparison.Ordinal))
+        {
+            return candidateFull;
+        }
+        if (IsUnderRoot(canonicalRoot, candidateFull)) return candidateFull;
+        try
+        {
+            var root = Path.GetPathRoot(candidateFull) ?? Path.DirectorySeparatorChar.ToString();
+            var segments = candidateFull[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+            var current = root;
+            for (var i = 0; i < segments.Length; i++)
+            {
+                current = Path.Combine(current, segments[i]);
+                var info = new DirectoryInfo(current);
+                if (info.Exists && info.LinkTarget is not null && info.ResolveLinkTarget(returnFinalTarget: true) is { } resolved)
+                {
+                    var expanded = NormalizeDir(Path.GetFullPath(resolved.FullName));
+                    var remaining = segments[(i + 1)..];
+                    var rebuilt = remaining.Length == 0 ? expanded : NormalizeDir(Path.Combine([expanded, .. remaining]));
+                    if (IsUnderRoot(canonicalRoot, rebuilt)) return rebuilt;
+                    current = expanded;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            // Fall through to original candidate.
+        }
+        return candidateFull;
     }
 
     private static string NormalizeDir(string fullPath)

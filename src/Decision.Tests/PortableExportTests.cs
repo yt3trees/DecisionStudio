@@ -572,7 +572,7 @@ public sealed class PortableExportTests : IDisposable
 
         var ex = await Assert.ThrowsAsync<PortableExportException>(() =>
             _exporter.ExportAsync("flow", new PortableExportOptions { OutputDirectory = outDir, RuntimeSourceDirectory = emptyRuntime, CreateZip = false }));
-        Assert.Contains("publish.cmd", ex.Message);
+        Assert.Contains(OperatingSystem.IsWindows() ? "publish.cmd" : "Windows 専用", ex.Message);
         Assert.False(Directory.Exists(outDir));
     }
 

@@ -88,7 +88,7 @@ public sealed class ChatFileScope
     {
         var rel = Path.GetRelativePath(root, fullPath);
         return rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            .Any(s => HiddenSegments.Contains(s, StringComparer.OrdinalIgnoreCase));
+            .Any(s => HiddenSegments.Contains(s.TrimEnd('.', ' '), StringComparer.OrdinalIgnoreCase));
     }
 
     public bool IsBaseDirectory(string fullPath) => fullPath.Equals(BaseDirectory, PathComparison);
@@ -136,15 +136,17 @@ public sealed class ChatFileScope
         var root = Path.GetPathRoot(fullPath) ?? string.Empty;
         if (fullPath.AsSpan(root.Length).Contains(':'))
             return ("File names cannot contain ':' (alternate data streams are not writable from the chat).", false);
-        if (ReservedSuffixes.Any(s => name.EndsWith(s, StringComparison.OrdinalIgnoreCase)))
+        var effectiveName = name.TrimEnd('.', ' ');
+        if (string.IsNullOrEmpty(effectiveName)) return ("A file name is required.", false);
+        if (ReservedSuffixes.Any(s => effectiveName.EndsWith(s, StringComparison.OrdinalIgnoreCase)))
             return ("Profiles, unit tests and pipelines are edited with propose_decision_profile / propose_decision_pipeline, not as files.", false);
-        if (BlockedWriteExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase))
-            return ($"Files of type {Path.GetExtension(name)} cannot be written from the chat.", false);
+        if (BlockedWriteExtensions.Contains(Path.GetExtension(effectiveName), StringComparer.OrdinalIgnoreCase))
+            return ($"Files of type {Path.GetExtension(effectiveName)} cannot be written from the chat.", false);
         if (Directory.Exists(fullPath)) return ("The target is a folder; give a file path.", false);
         if (AttachmentsDirectory is not null && IsUnder(fullPath, AttachmentsDirectory))
             return ("Attachments are read-only. Place the file in the workspace (e.g. samples/ or profiles/<folder>/).", false);
         var segs = fullPath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (segs.Any(s => s.Equals(".git", StringComparison.OrdinalIgnoreCase))) return ("Files under .git cannot be written.", false);
+        if (segs.Any(s => s.TrimEnd('.', ' ').Equals(".git", StringComparison.OrdinalIgnoreCase))) return ("Files under .git cannot be written.", false);
         if (WorkspaceRoots.FirstOrDefault(r => IsUnder(fullPath, r) && !HasHiddenSegment(fullPath, r)) is { } workspaceRoot)
         {
             if (ContainsLinkFromRoot(fullPath, workspaceRoot) || ContainsLinkInRawTraversal(rawPath, workspaceRoot))
@@ -239,13 +241,13 @@ public sealed class ChatFileScope
         }
     }
 
-    private static readonly Regex QuotedPath = new("[\"'`「『]((?:[A-Za-z]:[\\\\/]|\\\\\\\\)[^\"'`」』\\r\\n]+)[\"'`」』]", RegexOptions.Compiled);
-    private static readonly Regex BarePath = new("(?<![\\w/\\\\])((?:[A-Za-z]:[\\\\/]|\\\\\\\\[^\\s\\\\/]+[\\\\/])[^\\s\"'`<>|*?「」『』（）()、。，,]*)", RegexOptions.Compiled);
+    private static readonly Regex QuotedPath = new("[\"'`「『]((?:[A-Za-z]:[\\\\/]|\\\\\\\\|/(?=[^/\\s\"'`」』\\r\\n]))[^\"'`」』\\r\\n]+)[\"'`」』]", RegexOptions.Compiled);
+    private static readonly Regex BarePath = new("(?<![\\w/\\\\:])((?:[A-Za-z]:[\\\\/]|\\\\\\\\[^\\s\\\\/]+[\\\\/]|/(?:[^/\\s\"'`<>|*?「」『』（）()、。，,]+/)+)[^\\s\"'`<>|*?「」『』（）()、。，,]*)", RegexOptions.Compiled);
 
     /// <summary>
-    /// Absolute Windows / UNC paths the user wrote in a message. Unquoted paths end at whitespace; when such a path
-    /// runs into Japanese text ("C:\data\a.xlsxを読んで"), the longest existing prefix is used, else it is cut
-    /// at the first non-ASCII character after the last separator's extension.
+    /// Absolute Windows, UNC, or POSIX paths the user wrote in a message. Unquoted paths end at whitespace; when such a path
+    /// runs into Japanese text ("C:\data\a.xlsxを読んで" or "/Users/you/a.xlsxを読んで"), the longest existing prefix is used,
+    /// else it is cut at the first non-ASCII character after the last separator's extension.
     /// </summary>
     public static IReadOnlyList<string> ExtractPaths(string? text)
     {
@@ -259,8 +261,8 @@ public sealed class ChatFileScope
             if (candidate.Length < 4) continue;
             result.Add(TrimToExisting(candidate));
         }
-        return result.Where(p => { try { return Path.IsPathFullyQualified(p); } catch { return false; } })
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return result.Where(p => { try { return CrossPlatformPath.IsAnyRootedPath(p); } catch { return false; } })
+            .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToList();
     }
 
     private static string TrimToExisting(string candidate)

@@ -208,4 +208,64 @@ public sealed class FrontendMediumFixesTests
         Assert.Contains("'pipe.tplExcelCom': 'Excel (COM / Windows only)'", i18nJs);
         Assert.Contains("'pipe.tplExcelCom': 'Excel (COM / Windows 専用)'", i18nJs);
     }
+
+    [Fact]
+    public void WkWebViewFixes_DownloadsUseDelayedRevoke_FilePickersAttachToBody_AndMacDefaultsImageAi()
+    {
+        var appJs = File.ReadAllText(Path.Combine(WwwRoot(), "app.js"));
+        var askJs = File.ReadAllText(Path.Combine(WwwRoot(), "ask.js"));
+        var pipeJs = File.ReadAllText(Path.Combine(WwwRoot(), "pipeline.js"));
+        var handOverJs = File.ReadAllText(Path.Combine(WwwRoot(), "hand-over.js"));
+        var useJs = File.ReadAllText(Path.Combine(WwwRoot(), "use.js"));
+
+        var dl = Regex.Match(appJs, @"function downloadBlob\(blob, filename\)\s*\{[\s\S]*?\n\}");
+        Assert.True(dl.Success, "downloadBlob not found in app.js");
+        Assert.Contains("document.body.appendChild(a)", dl.Value);
+        Assert.Contains("setTimeout(() => URL.revokeObjectURL(url),", dl.Value);
+
+        foreach (var (name, src) in new[] { ("app.js", appJs), ("ask.js", askJs), ("pipeline.js", pipeJs) })
+        {
+            Assert.False(Regex.IsMatch(src, @"\.click\(\);\s*(?:[a-zA-Z0-9_]+\.remove\(\);\s*)?URL\.revokeObjectURL\("),
+                $"{name} must not revoke object URLs synchronously after click().");
+        }
+
+        Assert.Contains("const macDefaultAi = hasVisual && !what.imageReadMode && typeof IS_MAC !== 'undefined' && IS_MAC;", askJs);
+        Assert.Contains("const imageReadMode = what.imageReadMode || (macDefaultAi ? 'ai' : null);", askJs);
+
+        var handOverPicker = Regex.Match(handOverJs, @"function pickFiles\(onFiles, accept = ''\)\s*\{[\s\S]*?\n  \}");
+        Assert.True(handOverPicker.Success, "pickFiles not found in hand-over.js");
+        Assert.True(handOverPicker.Value.IndexOf("document.body.appendChild(input);", StringComparison.Ordinal) <
+                    handOverPicker.Value.IndexOf("input.click();", StringComparison.Ordinal));
+        Assert.Contains("input.remove()", handOverPicker.Value);
+        Assert.Contains("input.addEventListener('cancel', cleanup);", handOverPicker.Value);
+
+        var usePicker = Regex.Match(useJs, @"function pickFiles\(\)\s*\{[\s\S]*?\n  \}");
+        Assert.True(usePicker.Success, "pickFiles not found in use.js");
+        Assert.True(usePicker.Value.IndexOf("document.body.appendChild(el);", StringComparison.Ordinal) <
+                    usePicker.Value.IndexOf("el.click();", StringComparison.Ordinal));
+        Assert.Contains("el.remove()", usePicker.Value);
+        Assert.Contains("el.addEventListener('cancel', cleanup);", usePicker.Value);
+    }
+
+    [Fact]
+    public void DesktopWindowState_GuardsModalCommands_ComputesPerViewCanSave_AndWatchesModals()
+    {
+        var appJs = File.ReadAllText(Path.Combine(WwwRoot(), "app.js"));
+
+        Assert.Contains("case 'new-profile': return getTopOpenModal() ? undefined : openNewProfileModal('');", appJs);
+        Assert.Contains("case 'new-item': return getTopOpenModal() ? undefined : handleCommand(", appJs);
+        Assert.Contains("case 'new-folder': return getTopOpenModal() ? undefined : openCreateFolderModal('', state.sidebarList);", appJs);
+
+        var syncFn = Regex.Match(appJs, @"function syncDesktopWindowState\(\)\s*\{[\s\S]*?\n\}");
+        Assert.True(syncFn.Success, "syncDesktopWindowState not found in app.js");
+        Assert.Contains("const modalOpen = !!getTopOpenModal();", syncFn.Value);
+        Assert.Contains("const profileCanSave = view === 'profile' && !!state.doc && profileDirty;", syncFn.Value);
+        Assert.Contains("const pipeCanSave = view === 'pipeline' && !!pipe && !pipe.emptyState", syncFn.Value);
+        Assert.Contains("const canSave = !modalOpen && (profileCanSave || pipeCanSave);", syncFn.Value);
+
+        var watchBlock = Regex.Match(appJs, @"const watchModals = \(\) => \{[\s\S]*?\n  \};");
+        Assert.True(watchBlock.Success, "watchModals not found in app.js");
+        Assert.Contains("new MutationObserver(() => syncDesktopWindowState())", watchBlock.Value);
+        Assert.Contains("document.querySelectorAll('.modal-backdrop')", watchBlock.Value);
+    }
 }

@@ -403,7 +403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
     @objc func openSettings(_ sender: Any?) { page.send(["command": "settings"]) }
     @objc func newItem(_ sender: Any?) { page.send(["command": "new-item"]) }
-    @objc func printPage(_ sender: Any?) { page.send(["command": "print"]) }
+    @objc func printPage(_ sender: Any?) { page.printPage() }
     @objc func performUndo(_ sender: Any?) { page.performEditHistory(redo: false) }
     @objc func performRedo(_ sender: Any?) { page.performEditHistory(redo: true) }
     @objc func openReleases(_ sender: Any?) { PageController.openExternal(Self.releases) }
@@ -415,12 +415,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let loaded = page != nil && page.webView.superview != nil
+        let hasSheet = window?.attachedSheet != nil
         switch menuItem.action {
         case #selector(sendCommand(_:)):
-            guard loaded, let command = menuItem.representedObject as? String else { return false }
+            guard loaded, !hasSheet, let command = menuItem.representedObject as? String else { return false }
             switch command {
             case "save":
-                return windowState.canSave && windowState.dirty
+                return windowState.canSave
             case "run":
                 return windowState.canRun
             case "run-tests":
@@ -431,15 +432,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                 return true
             }
         case #selector(newItem(_:)):
-            return loaded && windowState.canNew
+            return loaded && !hasSheet && windowState.canNew
         case #selector(printPage(_:)), #selector(openSettings(_:)), #selector(reloadPage(_:)):
-            return loaded
+            return loaded && !hasSheet
         case #selector(zoomIn(_:)):
-            return loaded && page.webView.pageZoom < 2.0 - 0.001
+            return loaded && !hasSheet && page.webView.pageZoom < 2.0 - 0.001
         case #selector(zoomOut(_:)):
-            return loaded && page.webView.pageZoom > 0.5 + 0.001
+            return loaded && !hasSheet && page.webView.pageZoom > 0.5 + 0.001
         case #selector(zoomReset(_:)):
-            return loaded && abs(page.webView.pageZoom - 1.0) > 0.001
+            return loaded && !hasSheet && abs(page.webView.pageZoom - 1.0) > 0.001
         default:
             return true
         }

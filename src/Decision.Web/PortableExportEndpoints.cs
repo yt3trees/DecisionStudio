@@ -229,7 +229,9 @@ internal static class PortableExportEndpoints
                 {
                     return Results.BadRequest(new
                     {
-                        error = "同梱用の Decision.Cli.exe (自己完結版) が見つかりません。publish.cmd で発行してから実行するか、「定義のみ」(ランタイムを含めない) で出力してください。"
+                        error = OperatingSystem.IsWindows()
+                            ? "同梱用の Decision.Cli.exe (自己完結版) が見つかりません。publish.cmd で発行してから実行するか、「定義のみ」(ランタイムを含めない) で出力してください。"
+                            : "実行ファイル同梱版 (Decision.Cli.exe / run.cmd) は Windows 専用です。macOS / Linux では「定義のみ」(ランタイムを含めない) で出力してください。"
                     });
                 }
                 var outDir = exporter.ValidateOutputDirectory(plan.OutputDirectory);

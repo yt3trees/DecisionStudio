@@ -139,14 +139,18 @@
         }
       }
       if (!files && !what.text?.trim() && !what.sample) { if (seq === S.seq) showStart(); return; }
+      const hasVisual = !!(files && files.some(f => window.imageUi?.isPreviewable(f.name)));
+      const macDefaultAi = hasVisual && !what.imageReadMode && typeof IS_MAC !== 'undefined' && IS_MAC;
+      const imageReadMode = what.imageReadMode || (macDefaultAi ? 'ai' : null);
+      const aiChoice = imageReadMode === 'ai' && !what.imageAiEngine ? window.imageUi?.currentAiChoice?.() : null;
       const view = await post('/api/ask', {
         files,
         text: files ? null : what.text,
         sample: what.sample,
         lang: getLang(),
-        imageReadMode: what.imageReadMode || null,
-        imageAiEngine: what.imageAiEngine || null,
-        imageAiModel: what.imageAiModel || null
+        imageReadMode,
+        imageAiEngine: what.imageAiEngine || aiChoice?.engine || null,
+        imageAiModel: what.imageAiModel || aiChoice?.model || null
       });
       if (seq !== S.seq) return;
       takeView(view);
@@ -1208,10 +1212,7 @@
     try {
       const res = await fetch(workUrl('/export'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows, lang: getLang() }) });
       if (!res.ok) throw new Error(problemText(await res.json().catch(() => ({ error: 'HTTP ' + res.status }))));
-      const url = URL.createObjectURL(await res.blob());
-      const a = Object.assign(document.createElement('a'), { href: url, download: S.work.name.replace(/\.[^.]+$/, '') + '-answers.xlsx' });
-      a.click();
-      URL.revokeObjectURL(url);
+      window.downloadBlob(await res.blob(), S.work.name.replace(/\.[^.]+$/, '') + '-answers.xlsx');
       showToast(t('ask.export.done', { n: num(rows.length) }));
     } catch (e) { showToast(e.message, true); }
   }

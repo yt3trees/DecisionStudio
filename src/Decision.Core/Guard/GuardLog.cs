@@ -18,30 +18,22 @@ public sealed class GuardLog(Func<string> directory)
             var dir = directory();
             OwnerOnlyStorage.EnsurePrivateDirectory(dir);
             var path = Path.Combine(dir, entry.Time.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".jsonl");
-            var isNew = !File.Exists(path);
             var line = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(entry, WorkFolder.Json) + "\n");
-            for (var attempt = 0; ; attempt++)
+            var isNew = false;
+            StoreFileLock.WithWriteLock(path, () =>
             {
-                try
+                isNew = !File.Exists(path);
+                var streamOptions = new FileStreamOptions
                 {
-                    // Nobody else may write while we do, or two processes would write over each other.
-                    var streamOptions = new FileStreamOptions
-                    {
-                        Mode = FileMode.OpenOrCreate,
-                        Access = FileAccess.Write,
-                        Share = FileShare.Read
-                    };
-                    if (!OperatingSystem.IsWindows()) streamOptions.UnixCreateMode = OwnerOnlyStorage.OwnerFileMode;
-                    using var stream = new FileStream(path, streamOptions);
-                    stream.Seek(0, SeekOrigin.End);
-                    stream.Write(line);
-                    break;
-                }
-                catch (IOException) when (attempt < 200)
-                {
-                    Thread.Sleep(Random.Shared.Next(2, 15));
-                }
-            }
+                    Mode = FileMode.Append,
+                    Access = FileAccess.Write,
+                    Share = FileShare.ReadWrite
+                };
+                if (!OperatingSystem.IsWindows()) streamOptions.UnixCreateMode = OwnerOnlyStorage.OwnerFileMode;
+                using var stream = new FileStream(path, streamOptions);
+                stream.Write(line);
+                stream.Flush();
+            });
 
             if (isNew)
             {

@@ -13,6 +13,19 @@ internal sealed class GuardPaths(string? project, string home)
     private static readonly string[] SystemDirs =
         ["/etc", "/usr", "/bin", "/sbin", "/lib", "/var", "/boot", "/dev", "/opt", "/home", "/users", "/root", "/system", "/library", "/applications", "/private"];
 
+    /// <summary>Canonicalizes macOS /private/{etc,tmp,var} aliases so /var and /private/var compare equal.</summary>
+    private static string CanonicalizeMacPrivateAlias(string path)
+    {
+        if (path is "/private/etc" or "/private/tmp" or "/private/var") return path["/private".Length..];
+        if (path.StartsWith("/private/etc/", StringComparison.Ordinal)
+            || path.StartsWith("/private/tmp/", StringComparison.Ordinal)
+            || path.StartsWith("/private/var/", StringComparison.Ordinal))
+        {
+            return path["/private".Length..];
+        }
+        return path;
+    }
+
     /// <summary>Forward slashes, lower case, drive letters for Git Bash and WSL paths, "." and ".." resolved. Null when not absolute.</summary>
     public static string? Normalize(string? path)
     {
@@ -35,7 +48,7 @@ internal sealed class GuardPaths(string? project, string home)
             parts.Add(part);
         }
 
-        return root + string.Join('/', parts);
+        return CanonicalizeMacPrivateAlias(root + string.Join('/', parts));
     }
 
     private static bool Under(string path, string folder) =>
@@ -70,7 +83,7 @@ internal sealed class GuardPaths(string? project, string home)
         if (path is "/" || Regex.IsMatch(path, "^[a-z]:/$") || path == _home || Under(_home, path)) return PathKind.Critical;
         if (Regex.IsMatch(path, @"^[a-z]:/(windows|program files( \(x86\))?|programdata|users)(/|$)") && !IsUserPath(path)) return PathKind.Critical;
         if (Under(path, "/users") && !IsUserPath(path)) return PathKind.Critical;
-        if (path is "/private/var" || Under(path, "/private/etc") || Under(path, "/private/var/db") || Under(path, "/private/var/root")) return PathKind.Critical;
+        if (path is "/var/db" or "/var/root" || Under(path, "/var/db") || Under(path, "/var/root")) return PathKind.Critical;
         if (SystemDirs.Any(d => path == d || (d is "/etc" or "/usr" or "/bin" or "/sbin" or "/lib" or "/boot" or "/dev" or "/system" or "/library" or "/applications" && Under(path, d)))) return PathKind.Critical;
 
         if (_project is not null)
@@ -84,7 +97,7 @@ internal sealed class GuardPaths(string? project, string home)
             }
         }
 
-        if (Under(path, "/tmp") || Under(path, "/private/tmp") || Under(path, _home + "/appdata/local/temp")) return PathKind.Temp;
+        if (Under(path, "/tmp") || Under(path, _home + "/appdata/local/temp")) return PathKind.Temp;
         return _project is null ? PathKind.Unknown : PathKind.Outside;
     }
 

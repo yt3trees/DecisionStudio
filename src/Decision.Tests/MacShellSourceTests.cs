@@ -284,6 +284,52 @@ public sealed class MacShellSourceTests
     }
 
     [Fact]
+    public void MacShell_BridgesNativePrinting_AndGuardsSheetModals()
+    {
+        var pageSwift = Read("mac", "Sources", "PageController.swift");
+        var appSwift = Read("mac", "Sources", "AppDelegate.swift");
+
+        Assert.Contains("func printPage()", pageSwift);
+        Assert.Contains("webView.printOperation(with: NSPrintInfo.shared)", pageSwift);
+        Assert.Contains("operation.runModal(for: window,", pageSwift);
+        Assert.Contains("window.print = () => window.webkit.messageHandlers.", pageSwift);
+        Assert.Contains("request[\"type\"] as? String == \"print\"", pageSwift);
+        Assert.Contains("@objc func printPage(_ sender: Any?) { page.printPage() }", appSwift);
+
+        var editHistory = Regex.Match(pageSwift, @"func performEditHistory\(redo: Bool\)\s*\{[\s\S]*?\n    \}");
+        Assert.True(editHistory.Success, "performEditHistory not found in PageController.swift");
+        Assert.Contains("window.attachedSheet == nil", editHistory.Value);
+        Assert.Contains("NSApp.keyWindow === window", editHistory.Value);
+
+        var validateMenu = Regex.Match(appSwift, @"func validateMenuItem\(_ menuItem: NSMenuItem\) -> Bool\s*\{[\s\S]*?\n    \}");
+        Assert.True(validateMenu.Success, "validateMenuItem not found in AppDelegate.swift");
+        Assert.Contains("let hasSheet = window?.attachedSheet != nil", validateMenu.Value);
+        Assert.Contains("guard loaded, !hasSheet,", validateMenu.Value);
+        Assert.Contains("return loaded && !hasSheet && windowState.canNew", validateMenu.Value);
+        Assert.Contains("return loaded && !hasSheet", validateMenu.Value);
+    }
+
+    [Fact]
+    public void HostProcess_FailsPendingReplies_AndHandlesEmptyShellAndTcshFallback()
+    {
+        var swift = Read("mac", "Sources", "HostProcess.swift");
+
+        var failFn = Regex.Match(swift, @"private func failPendingReplies\(_ message: String\)\s*\{[\s\S]*?\n    \}");
+        Assert.True(failFn.Success, "failPendingReplies not found in HostProcess.swift");
+        Assert.Contains("replies.removeAll()", failFn.Value);
+        Assert.Contains("callback([\"type\": \"reply\", \"id\": id, \"error\": message])", failFn.Value);
+        Assert.Contains("self.failPendingReplies(", swift);
+        Assert.Contains("self?.replies.removeValue(forKey: id)?([\"type\": \"reply\", \"id\": id, \"error\": error.localizedDescription])", swift);
+
+        var stopFn = Regex.Match(swift, @"func stop\(_ completion: @escaping \(\) -> Void\)\s*\{[\s\S]*?\n    \}");
+        Assert.True(stopFn.Success, "stop not found in HostProcess.swift");
+        Assert.Contains("failPendingReplies(", stopFn.Value);
+
+        Assert.Contains("rawShell.isEmpty ? \"/bin/zsh\" : rawShell", swift);
+        Assert.Contains("flag: \"-c\"", swift);
+    }
+
+    [Fact]
     public void MacShell_SyncsNativeMenuAndStringsLanguageFromWebUi()
     {
         var stringsSwift = Read("mac", "Sources", "Strings.swift");
@@ -308,6 +354,22 @@ public sealed class MacShellSourceTests
         var scriptText = Read("scripts", "publish-mac.sh");
         Assert.Contains("-p:PublishSingleFile=true", scriptText);
         Assert.Contains("-p:EnableCompressionInSingleFile=true", scriptText);
+    }
+
+    [Fact]
+    public void PublishMacScript_NotarizesAndStaplesAppBeforeDmg_AndDmgAfter()
+    {
+        var scriptText = Read("scripts", "publish-mac.sh");
+        var appNotarizeIdx = scriptText.IndexOf("==> notarize app", StringComparison.Ordinal);
+        var dmgIdx = scriptText.IndexOf("==> dmg", StringComparison.Ordinal);
+        var dmgNotarizeIdx = scriptText.IndexOf("==> notarize dmg", StringComparison.Ordinal);
+
+        Assert.True(appNotarizeIdx > 0 && dmgIdx > appNotarizeIdx && dmgNotarizeIdx > dmgIdx,
+            "Expected app notarization before DMG creation and DMG notarization after.");
+        Assert.Contains("xcrun notarytool submit \"$app_zip\"", scriptText.Substring(appNotarizeIdx, dmgIdx - appNotarizeIdx));
+        Assert.Contains("xcrun stapler staple \"$app\"", scriptText.Substring(appNotarizeIdx, dmgIdx - appNotarizeIdx));
+        Assert.Contains("xcrun notarytool submit \"$dmg\"", scriptText.Substring(dmgNotarizeIdx));
+        Assert.Contains("xcrun stapler staple \"$dmg\"", scriptText.Substring(dmgNotarizeIdx));
     }
 
     [Fact]

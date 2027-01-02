@@ -223,7 +223,8 @@ public sealed class PortableRunner : IAsyncDisposable
             {
                 return $"入力フォルダが見つかりません: {folder}";
             }
-            if (!isScript && !Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any())
+            if (!isScript && !Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                    .Any(f => !MacMetadataFiles.IsMacMetadataFile(Path.GetFileName(f))))
             {
                 return $"入力フォルダが空です。判定したいファイルを入れてから実行してください: {folder}";
             }
@@ -300,9 +301,11 @@ public sealed class PortableRunner : IAsyncDisposable
         }
         else if (Directory.Exists(paths[0]))
         {
-            // ~$ で始まるのは Excel が開いている間の一時ファイル
+            // ~$ で始まるのは Excel が開いている間の一時ファイル、._ は macOS AppleDouble
             var books = Directory.EnumerateFiles(paths[0])
-                .Where(f => PortableConnectors.IsWorkbook(f) && !Path.GetFileName(f).StartsWith("~$", StringComparison.Ordinal))
+                .Where(f => PortableConnectors.IsWorkbook(f)
+                    && !Path.GetFileName(f).StartsWith("~$", StringComparison.Ordinal)
+                    && !MacMetadataFiles.IsMacMetadataFile(Path.GetFileName(f)))
                 .Take(2)
                 .ToList();
             if (books.Count != 1)

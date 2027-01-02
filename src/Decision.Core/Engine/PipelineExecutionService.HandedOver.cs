@@ -99,7 +99,8 @@ public sealed partial class PipelineExecutionService
             if (!Path.IsPathFullyQualified(path)) throw new ArgumentException($"Give an absolute path: '{path}'.");
             if (Directory.Exists(path))
             {
-                var inside = Directory.EnumerateFiles(path).Where(f => Fits(patterns, Path.GetFileName(f)))
+                var inside = Directory.EnumerateFiles(path)
+                    .Where(f => !MacMetadataFiles.IsMacMetadataFile(Path.GetFileName(f)) && Fits(patterns, Path.GetFileName(f)))
                     .Order(StringComparer.OrdinalIgnoreCase).Take(HandedOverMaxFiles + 1).ToList();
                 if (inside.Count == 0) throw new ArgumentException($"No file directly in '{path}' matches what this pipeline reads ({string.Join(';', patterns)}).");
                 found.AddRange(inside);

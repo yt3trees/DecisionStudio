@@ -739,9 +739,10 @@ public sealed class PipelinePortableExporter
     {
         if (string.IsNullOrWhiteSpace(cfg.WorkDirectory)) return;
         var raw = cfg.WorkDirectory.Trim().Trim('"');
-        var rooted = Path.IsPathRooted(raw);
+        var rooted = CrossPlatformPath.IsAnyRootedPath(raw);
+        var foreignWindows = CrossPlatformPath.IsForeignWindowsRooted(raw);
         var dataRoot = CoreDataRoot;
-        var src = Path.GetFullPath(rooted ? raw : Path.Combine(dataRoot, raw));
+        var src = CrossPlatformPath.ResolvePath(raw, dataRoot);
 
         if (state.WorkDirMap.TryGetValue(src, out var known))
         {
@@ -750,8 +751,8 @@ public sealed class PipelinePortableExporter
         }
 
         // 広すぎる指定 (データフォルダ全体・その親・ドライブ直下) は中身を丸ごとコピーしない
-        var tooBroad = IsUnderOrEqual(dataRoot, src)
-            || string.Equals(Path.GetPathRoot(src)?.TrimEnd('\\', '/'), src.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        var tooBroad = !foreignWindows && (IsUnderOrEqual(dataRoot, src)
+            || string.Equals(Path.GetPathRoot(src)?.TrimEnd('\\', '/'), src.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase));
         var inside = !rooted && !tooBroad && IsUnderOrEqual(src, dataRoot);
 
         string destRel;
@@ -877,7 +878,9 @@ public sealed class PipelinePortableExporter
             plan.Warnings.Add(new PortableWarning
             {
                 Code = "RUNTIME_NOT_FOUND",
-                Message = "同梱用の Decision.Cli (自己完結版) が見つかりません。publish.cmd (macOS は publish-mac.sh) で発行してから実行するか、「定義のみ」で出力してください。"
+                Message = OperatingSystem.IsWindows()
+                    ? "同梱用の Decision.Cli.exe (自己完結版) が見つかりません。publish.cmd で発行してから実行するか、「定義のみ」で出力してください。"
+                    : "実行ファイル同梱版 (Decision.Cli.exe / run.cmd) は Windows 専用です。macOS / Linux では「定義のみ」で出力してください。"
             });
             return;
         }
@@ -1007,8 +1010,9 @@ public sealed class PipelinePortableExporter
 
         if (options.IncludeRuntime && !plan.Runtime.Found)
         {
-            throw new PortableExportException(
-                "同梱用の Decision.Cli (自己完結版) が見つかりません。publish.cmd (macOS は publish-mac.sh) で発行してから実行するか、「定義のみ」(ランタイムを含めない) で出力してください。");
+            throw new PortableExportException(OperatingSystem.IsWindows()
+                ? "同梱用の Decision.Cli.exe (自己完結版) が見つかりません。publish.cmd で発行してから実行するか、「定義のみ」(ランタイムを含めない) で出力してください。"
+                : "実行ファイル同梱版 (Decision.Cli.exe / run.cmd) は Windows 専用です。macOS / Linux では「定義のみ」(ランタイムを含めない) で出力してください。");
         }
 
         var pipelineBytes = Encoding.UTF8.GetByteCount(state.PipelineJson);

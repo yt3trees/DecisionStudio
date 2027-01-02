@@ -79,7 +79,15 @@ internal static partial class DesktopHost
             // Shutting down; nothing more to do.
         }
 
-        if (ownGroup) KillProcess(0, 9);
+        if (ownGroup)
+        {
+            // Ignore SIGTERM in this host so signalling the process group cleans up child scripts
+            // without killing Decision.Web itself; let the host return exit code 0 cleanly.
+            _ = Signal(SigTerm, SigIgn);
+            _ = KillProcess(0, SigTerm);
+        }
+        try { _protocolOut?.Flush(); } catch { }
+        try { Console.Error.Flush(); } catch { }
         return 0;
     }
 
@@ -198,11 +206,17 @@ internal static partial class DesktopHost
         }
     }
 
+    private const int SigTerm = 15;
+    private static readonly nint SigIgn = 1;
+
     [LibraryImport("libc", EntryPoint = "setpgid")]
     private static partial int SetProcessGroup(int pid, int group);
 
     [LibraryImport("libc", EntryPoint = "kill")]
     private static partial int KillProcess(int pid, int signal);
+
+    [LibraryImport("libc", EntryPoint = "signal")]
+    private static partial nint Signal(int sig, nint handler);
 }
 
 /// <summary>
@@ -233,7 +247,8 @@ internal static class SampleSeeder
             : [];
         var changed = 0;
         foreach (var file in Folders.Select(f => Path.Combine(source, f)).Where(Directory.Exists)
-                     .SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories)))
+                     .SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
+                     .Where(f => !Decision.Core.Engine.MacMetadataFiles.IsMacMetadataFile(Path.GetFileName(f))))
         {
             var name = Path.GetRelativePath(source, file).Replace('\\', '/');
             if (excludeWindowsOnlySamples && WindowsOnlySamples.Contains(name))

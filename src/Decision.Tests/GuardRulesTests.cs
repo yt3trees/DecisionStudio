@@ -118,6 +118,11 @@ public sealed class GuardRulesTests
     [InlineData("Bash", "asr restore --source a.dmg --target /Volumes/B --erase", "disk")]
     [InlineData("Bash", "killall DecisionStudio", "guard-self")]
     [InlineData("Bash", "rm -rf /private/etc/hosts", "delete-outside")]
+    [InlineData("Bash", "rm -rf /private/etc", "delete-outside")]
+    [InlineData("Bash", "rm -rf /private/var/db", "delete-outside")]
+    [InlineData("Bash", "rm -rf /private/var/root", "delete-outside")]
+    [InlineData("Bash", "rm -rf /var/db/foo", "delete-outside")]
+    [InlineData("Bash", "rm -rf /var/root/foo", "delete-outside")]
     [InlineData("Bash", "rm -rf /Library/LaunchDaemons/com.x.plist", "delete-outside")]
     [InlineData("Bash", "rm -rf /Applications/Foo.app", "delete-outside")]
     [InlineData("Bash", "rm -rf /Users/otheruser", "delete-outside")]
@@ -131,6 +136,20 @@ public sealed class GuardRulesTests
         Assert.NotNull(verdict);
         Assert.Equal((GuardBasis.Fixed, rule), (verdict.Basis, verdict.RuleId));
         Assert.Equal(GuardRules.All.First(r => r.Id == rule).DefaultAction, verdict.Decision);
+    }
+
+    [Fact]
+    public void MacPrivateVarAlias_AllowsDeleteInsideProject()
+    {
+        var call = new GuardCall
+        {
+            ToolName = "Bash",
+            ToolInput = new JsonObject { ["command"] = "rm -rf ./build" },
+            ProjectDir = "/var/folders/xx/proj",
+            Cwd = "/private/var/folders/xx/proj"
+        };
+        var verdict = new GuardService(null, null, "/Users/me").CheckWithoutModel(call, new GuardSettings());
+        Assert.True(verdict is null, $"Unexpected verdict: {verdict?.RuleId}");
     }
 
     [Theory]

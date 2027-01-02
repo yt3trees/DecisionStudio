@@ -82,7 +82,8 @@ internal static class GuardEndpoints
         guard.MapPost("/try", async (TryRequest req, GuardHost host, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(req.Command)) return Results.BadRequest(new { error = "Write a command first." });
-            var folder = string.IsNullOrWhiteSpace(req.Folder) ? @"C:\work\project" : req.Folder.Trim().Trim('"');
+            var defaultFolder = OperatingSystem.IsWindows() ? @"C:\work\project" : "/Users/you/work/project";
+            var folder = string.IsNullOrWhiteSpace(req.Folder) ? defaultFolder : req.Folder.Trim().Trim('"');
             var tool = req.Tool == "PowerShell" ? "PowerShell" : "Bash";
             var call = new GuardCall { ToolName = tool, ToolInput = new JsonObject { ["command"] = req.Command }, Cwd = folder, ProjectDir = folder };
             var verdict = await host.Service.CheckAsync(call, host.Settings(), req.Mode == "mock" ? "mock" : "live", ct);

@@ -262,6 +262,12 @@ public static class ScheduleTemplateBuilder
             dictElements.Add(new XElement("dict", calDict));
         }
 
+        dictElements.Add(new XElement("key", "EnvironmentVariables"));
+        dictElements.Add(new XElement("dict",
+            new XElement("key", "PATH"),
+            new XElement("string", DefaultLaunchdPath()),
+            new XElement("key", "LANG"),
+            new XElement("string", DefaultLaunchdLang())));
         dictElements.Add(new XElement("key", "StandardOutPath"));
         dictElements.Add(new XElement("string", outLog));
         dictElements.Add(new XElement("key", "StandardErrorPath"));
@@ -383,6 +389,23 @@ Register-ScheduledTask -TaskName {PsLiteral("DecisionStudio-" + normalized.Repla
         }
         return norm;
     }
+
+    private static string DefaultLaunchdPath()
+    {
+        var dirs = new List<string> { "/opt/homebrew/bin", "/usr/local/bin", "/usr/local/share/dotnet" };
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(home) && home.StartsWith('/'))
+        {
+            dirs.Add($"{home.TrimEnd('/')}/.local/bin");
+        }
+        dirs.AddRange(["/usr/bin", "/bin", "/usr/sbin", "/sbin"]);
+        return string.Join(':', dirs);
+    }
+
+    private static string DefaultLaunchdLang() =>
+        CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("ja", StringComparison.OrdinalIgnoreCase)
+            ? "ja_JP.UTF-8"
+            : "en_US.UTF-8";
 
     private static string DefaultLogPath(string label, string suffix)
     {

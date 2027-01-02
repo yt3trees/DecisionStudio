@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Decision.Core.Storage;
 
 /// <summary>
@@ -5,6 +7,46 @@ namespace Decision.Core.Storage;
 /// </summary>
 public static class CrossPlatformPath
 {
+    /// <summary>
+    /// Walks relative segments under <paramref name="rootDirectory"/> and replaces each segment with its actual
+    /// on-disk casing (also matching NFC/NFD equivalents). Returns <paramref name="fullPath"/> unchanged if any
+    /// segment does not exist.
+    /// </summary>
+    public static string ResolveOnDiskCasing(string rootDirectory, string fullPath)
+    {
+        var root = Path.GetFullPath(rootDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var target = Path.GetFullPath(fullPath);
+        if (!Directory.Exists(root)) return target;
+
+        var rel = Path.GetRelativePath(root, target);
+        if (rel is "." or "" || rel.StartsWith("..", StringComparison.Ordinal)) return target;
+
+        var current = root;
+        foreach (var seg in rel.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!Directory.Exists(current)) return target;
+            var normSeg = seg.Normalize(NormalizationForm.FormC);
+            string? matched = null;
+            foreach (var entry in Directory.EnumerateFileSystemEntries(current))
+            {
+                var name = Path.GetFileName(entry);
+                if (string.Equals(name, seg, StringComparison.Ordinal))
+                {
+                    matched = entry;
+                    break;
+                }
+                if (matched is null && string.Equals(name.Normalize(NormalizationForm.FormC), normSeg, StringComparison.OrdinalIgnoreCase))
+                {
+                    matched = entry;
+                }
+            }
+
+            if (matched is null) return target;
+            current = matched;
+        }
+
+        return current;
+    }
     public static bool IsWindowsDrivePath(string path) =>
         path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/';
 

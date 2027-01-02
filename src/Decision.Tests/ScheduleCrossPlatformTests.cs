@@ -112,6 +112,17 @@ public sealed class ScheduleCrossPlatformTests : IDisposable
         Assert.Contains("/Users/you/pipelines <prod>", args);
         Assert.DoesNotContain("Register-ScheduledTask", plist);
         Assert.DoesNotContain("Decision.Cli.exe", plist);
+
+        var envChildren = dict["EnvironmentVariables"].Elements().ToList();
+        var env = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i + 1 < envChildren.Count; i += 2)
+        {
+            if (envChildren[i].Name == "key") env[envChildren[i].Value] = envChildren[i + 1].Value;
+        }
+        Assert.Contains("/opt/homebrew/bin", env["PATH"]);
+        Assert.Contains("/usr/local/bin", env["PATH"]);
+        Assert.Contains("/usr/bin", env["PATH"]);
+        Assert.EndsWith("UTF-8", env["LANG"], StringComparison.Ordinal);
     }
 
     [Fact]

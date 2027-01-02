@@ -40,12 +40,23 @@
     });
   }
 
+  let activePicker = null;
   function pickFiles(onFiles, accept = '') {
+    activePicker?.remove();
     const input = document.createElement('input');
     input.type = 'file';
     input.multiple = true;
     input.accept = accept;
-    input.addEventListener('change', () => { if (input.files.length) onFiles(input.files); });
+    input.style.display = 'none';
+    const cleanup = () => { input.remove(); if (activePicker === input) activePicker = null; };
+    input.addEventListener('change', () => {
+      const picked = input.files?.length ? [...input.files] : [];
+      cleanup();
+      if (picked.length) onFiles(picked);
+    });
+    input.addEventListener('cancel', cleanup);
+    document.body.appendChild(input);
+    activePicker = input;
     input.click();
   }
 

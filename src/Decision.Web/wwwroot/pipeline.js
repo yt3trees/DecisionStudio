@@ -9486,12 +9486,20 @@ output_records = rows`
   }
 
   function triggerDownload(blob, filename) {
+    if (typeof window.downloadBlob === 'function') {
+      window.downloadBlob(blob, filename);
+      return;
+    }
+    const safeName = String(filename || 'download').replace(/[\\/]+/g, '-');
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = filename;
+    a.download = safeName;
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   /* Subtabs, Accordions, Modals */

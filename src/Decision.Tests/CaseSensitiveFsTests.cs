@@ -36,6 +36,12 @@ public sealed class CaseSensitiveFsTests : IDisposable
         File.WriteAllText(Path.Combine(folder, "Report.txt"), "upper");
         File.WriteAllText(Path.Combine(folder, "INVOICE.TXT"), "caps");
 
+        var onDiskFiles = Directory.GetFiles(folder)
+            .Select(Path.GetFileName)
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToArray();
+        var isCaseSensitiveFs = onDiskFiles.Count(f => string.Equals(f, "report.txt", StringComparison.OrdinalIgnoreCase)) == 2;
+
         var profiles = new DecisionProfileStore(Path.Combine(_tempDir, "profiles"));
         var pipelines = new PipelineStore(Path.Combine(_tempDir, "pipelines"));
         var runs = new PipelineRunStore(Path.Combine(_tempDir, "history", "pipeline-runs"));
@@ -50,9 +56,14 @@ public sealed class CaseSensitiveFsTests : IDisposable
 
         var batchFiles = batchResult.Items.Select(i => i.RelativePath).OrderBy(x => x, StringComparer.Ordinal).ToArray();
         Assert.Contains("INVOICE.TXT", batchFiles);
-        if (!OperatingSystem.IsWindows())
+        if (isCaseSensitiveFs)
         {
             Assert.Equal(["INVOICE.TXT", "Report.txt", "report.txt"], batchFiles);
+        }
+        else
+        {
+            Assert.Equal(2, batchFiles.Length);
+            Assert.Contains(batchFiles, f => string.Equals(f, "report.txt", StringComparison.OrdinalIgnoreCase));
         }
 
         var pipeService = new PipelineExecutionService(profiles, decisionService, pipelines, runs, new ScriptExecutionService());
@@ -70,9 +81,14 @@ public sealed class CaseSensitiveFsTests : IDisposable
         Assert.True(pipeResult.Success, pipeResult.ErrorMessage);
         var pipeFiles = pipeResult.Records.Select(r => r.Source).OrderBy(x => x, StringComparer.Ordinal).ToArray();
         Assert.Contains("INVOICE.TXT", pipeFiles);
-        if (!OperatingSystem.IsWindows())
+        if (isCaseSensitiveFs)
         {
             Assert.Equal(["INVOICE.TXT", "Report.txt", "report.txt"], pipeFiles);
+        }
+        else
+        {
+            Assert.Equal(2, pipeFiles.Length);
+            Assert.Contains(pipeFiles, f => string.Equals(f, "report.txt", StringComparison.OrdinalIgnoreCase));
         }
     }
 
@@ -129,5 +145,18 @@ public sealed class CaseSensitiveFsTests : IDisposable
 
         var pipelineEx2 = Assert.Throws<TargetInvocationException>(() => pipelineMethod.Invoke(pipelineStore, [absSibling]));
         Assert.IsType<InvalidOperationException>(pipelineEx2.InnerException);
+    }
+
+    [Fact]
+    public void ResolveKey_ReturnsActualOnDiskCasing()
+    {
+        var profiles = new DecisionProfileStore(Path.Combine(_tempDir, "profiles"));
+        var pipelines = new PipelineStore(Path.Combine(_tempDir, "pipelines"));
+
+        profiles.SaveProfile("Sample/MyItem", SimpleProfile());
+        pipelines.SavePipeline("Sample/MyItem", new PipelineDefinition { Id = "MyItem", Name = "My Item", ProfileKey = "Sample/MyItem" });
+
+        Assert.Equal("Sample/MyItem", profiles.ResolveProfileKey("sample/myitem"));
+        Assert.Equal("Sample/MyItem", pipelines.ResolvePipelineKey("sample/myitem"));
     }
 }

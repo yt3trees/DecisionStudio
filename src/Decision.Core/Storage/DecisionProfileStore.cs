@@ -82,7 +82,7 @@ public sealed class DecisionProfileStore
         var normalized = NormalizeKey(idOrKey);
         if (TryGetProfileFilePath(normalized, out var directPath) && File.Exists(directPath))
         {
-            return normalized;
+            return FilePathToProfileKey(directPath);
         }
 
         var all = ListAllProfiles();
@@ -443,9 +443,13 @@ public sealed class DecisionProfileStore
         {
             var validated = ValidateAndNormalizeKey(normalizedKey);
             fullPath = GetSafeAbsolutePath(validated + ProfileSuffix);
-            if (!File.Exists(fullPath) && Directory.Exists(RootDirectory))
+            if (File.Exists(fullPath))
             {
-                // On normalization-sensitive filesystems (e.g. Linux or imported NFD names),
+                fullPath = CrossPlatformPath.ResolveOnDiskCasing(RootDirectory, fullPath);
+            }
+            else if (Directory.Exists(RootDirectory))
+            {
+                // On normalization-sensitive or case-sensitive filesystems,
                 // locate the actual on-disk path while keeping NFC keys for comparison.
                 var found = Directory.EnumerateFiles(RootDirectory, $"*{ProfileSuffix}", SearchOption.AllDirectories)
                     .FirstOrDefault(f => string.Equals(FilePathToProfileKey(f), validated, StringComparison.OrdinalIgnoreCase));

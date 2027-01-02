@@ -447,11 +447,22 @@
     render();
   }
 
+  let activePicker = null;
   function pickFiles() {
+    activePicker?.remove();
     const el = document.createElement('input');
     el.type = 'file';
     el.multiple = true;
-    el.addEventListener('change', () => addFiles(el.files));
+    el.style.display = 'none';
+    const cleanup = () => { el.remove(); if (activePicker === el) activePicker = null; };
+    el.addEventListener('change', () => {
+      const picked = el.files?.length ? [...el.files] : [];
+      cleanup();
+      if (picked.length) addFiles(picked);
+    });
+    el.addEventListener('cancel', cleanup);
+    document.body.appendChild(el);
+    activePicker = el;
     el.click();
   }
 
